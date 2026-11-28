@@ -662,7 +662,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
             if (launch.value("presentation_adapter", Json{}) !=
                 passion_presentation_contract(family, !prepared_mcu.empty(),
-                                              passion_wheel_partial(capability))) {
+                                              passion_wheel_partial(capability),
+                                              passion_mcu_has_tpms(launch))) {
                 return false;
             }
 
@@ -1420,7 +1421,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                 launch["mcu_property_adapter"] = prepared_mcu;
                 launch["presentation_adapter"] = passion_presentation_contract(
                         family, true,
-                        passion_wheel_partial(launch.value("wheel_capability", Json())));
+                        passion_wheel_partial(launch.value("wheel_capability", Json())),
+                        passion_mcu_has_tpms(launch));
             }
 
             if (api == 28) {

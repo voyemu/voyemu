@@ -324,7 +324,8 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
     if (manifest.at("android").contains("mcu_property")) {
         android["mcu_property_adapter"] = portable_passion_mcu(seed, manifest, definition);
         android["presentation_adapter"] = passion_presentation_contract(
-                family, true, passion_wheel_partial(android.value("wheel_capability", Json())));
+                family, true, passion_wheel_partial(android.value("wheel_capability", Json())),
+                passion_mcu_has_tpms(android));
     }
 
     if (manifest.at("android").contains("camera_package")) {

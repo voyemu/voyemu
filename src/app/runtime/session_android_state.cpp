@@ -215,7 +215,8 @@ void Session::deliver_android_state() {
                     }
 
                     return parse_android_provider_reply(reply.output);
-                });
+                },
+                passion_mcu_has_tpms(android_spec_));
         deliveries_["android"]["vehicle"] = delivery;
         android_revision_ = delivery.at("sequence").get<std::uint32_t>();
 

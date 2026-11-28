@@ -66,6 +66,42 @@ int main() try {
     assert(p.at("soc") == 23 && p.size() == 5 &&
            p.at("source_sha256") == sha256_bytes(state.dump()));
     assert(!p.contains("target"));
+    const Json pressures = {{"FL", 0}, {"FR", 27}, {"RL", 70}, {"RR", 255}};
+    auto extended = p;
+    extended["schema"] = 2;
+    extended["tire_pressure"] = pressures;
+    const auto args = passion_mcu_call(&extended);
+    assert(std::find(args.begin(), args.end(), "submit_tpms") != args.end());
+    assert(std::find(args.begin(), args.end(), "pressure_fl:i:0") != args.end());
+    assert(std::find(args.begin(), args.end(), "pressure_fr:i:27") != args.end());
+    assert(std::find(args.begin(), args.end(), "pressure_rl:i:70") != args.end());
+    assert(std::find(args.begin(), args.end(), "pressure_rr:i:255") != args.end());
+    const std::string pressure_field =
+            "TpmsService.Notify_f_TPMSFunMsg.TPMSFunMsg.FUN_TirePressureAll.TirePressure_";
+    const auto tpms_state = apply_patch(state, {{pressure_field + "FL", 0},
+                                                {pressure_field + "FR", 27},
+                                                {pressure_field + "RL", 70},
+                                                {pressure_field + "RR", 255}});
+    assert(passion_mcu_projection(tpms_state, boot, true).at("tire_pressure") == pressures);
+    rejects([&] {
+        passion_mcu_projection(apply_patch(state, {{pressure_field + "FR", 71}}), boot, true);
+    });
+    auto tpms_receipt = receipt(tpms_state);
+    tpms_receipt["schema"] = 2;
+    tpms_receipt["supported_fields"] = Json::array({"soc", "tpms"});
+    tpms_receipt["tpms_status"] = "available";
+    tpms_receipt["tpms_readback"] = {
+            {"TirePressure", {{"FL", 0.0}, {"FR", 2.7}, {"RL", 7.0}, {"RR", nullptr}}}};
+    assert(passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, true));
+    assert(!passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot));
+    auto swapped = tpms_receipt;
+    std::swap(swapped["tpms_readback"]["TirePressure"]["RL"],
+              swapped["tpms_readback"]["TirePressure"]["RR"]);
+    assert(!passion_mcu_receipt_matches(swapped, tpms_state, boot, true));
+    tpms_receipt["tpms_status"] = "missing_oem_config";
+    assert(!passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, true));
+    tpms_receipt["tpms_readback"] = nullptr;
+    assert(passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, true));
     auto missing = state;
     missing["raw_oem"].erase(soc);
     rejects([&] {

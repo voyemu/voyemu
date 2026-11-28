@@ -34,7 +34,8 @@ inline bool passion_mcu_pin(const std::string &pin) {
 
 inline void passion_mcu_helper_receipt(const std::string &apk, const Json &helper) {
     passion_mcu_need(helper.is_object() && helper.size() == 6 &&
-                             helper.at("contract") == "passion-mcu-property-helper-v1" &&
+                             (helper.at("contract") == "passion-mcu-property-helper-v1" ||
+                              helper.at("contract") == "passion-mcu-property-helper-v2") &&
                              helper.at("artifact") == "patched:MonzaCarService" &&
                              helper.at("archive_sha256") == apk &&
                              helper.at("entry") == "classes18.dex" &&
@@ -160,7 +161,9 @@ inline Json passion_mcu_contract(const Json &definition, const Json &candidate,
     passion_mcu_helper_receipt(apk, helper);
 
     return {{"schema", 1},
-            {"capability", passion_mcu_capability()},
+            {"capability",
+             passion_mcu_capability(abi == "x86_64" &&
+                                    helper.at("contract") == "passion-mcu-property-helper-v2")},
             {"helper", helper},
             {"apk_sha256", apk},
             {"artifact_result_sha256", candidate.at("artifact_result_sha256")}};

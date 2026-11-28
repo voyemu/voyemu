@@ -13,9 +13,11 @@ public final class PassionMcuPropertyTest {
     private static final String SHA =
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     private static final int SOC = PassionMcuProperty.SOC;
+    private static final int TPMS = 0x09000001;
 
     private static final class Original implements IProperty {
         int reads, writes, subscriptions, errors, events, releases;
+        final SparseArray<CarPropertyConfig<?>> configs = new SparseArray<>();
 
         @Override
         public boolean enableDispatchInitValue() {
@@ -41,7 +43,7 @@ public final class PassionMcuPropertyTest {
 
         @Override
         public SparseArray<CarPropertyConfig<?>> getPropertyConfigMap() {
-            return new SparseArray<>();
+            return configs;
         }
 
         @Override
@@ -212,8 +214,57 @@ public final class PassionMcuPropertyTest {
         assert !reentrant.submit(BOOT, 1, 25, SHA).callbackReturned;
         assert reentrant.status().generation == 2 && reentrant.status().soc == 62;
         assert reentrant.submit(BOOT, 2, 62, SHA).callbackReturned;
+        checkTpms();
         System.out.println(
-                "PASS MCU snapshot generations, actual receiver callback, failure retry and"
-                        + " reentrant ownership");
+                "PASS MCU generations, receiver retry, reentrant ownership and original TPMS"
+                        + " configuration");
+    }
+
+    private static void checkTpms() {
+        Original tpmsOriginal = new Original();
+
+        tpmsOriginal.configs.put(SOC, new CarPropertyConfig<>(SOC, Float.class));
+        var input = PassionMcuProtocolTest.valid();
+        input.putAll(
+                java.util.Map.of(
+                        "schema",
+                        2,
+                        "pressure_fl",
+                        21,
+                        "pressure_fr",
+                        22,
+                        "pressure_rl",
+                        23,
+                        "pressure_rr",
+                        24));
+        var projection = PassionMcuProtocol.decode(input, BOOT);
+        var missing = new PassionMcuProperty(tpmsOriginal, BOOT);
+        assert missing.getPropertyConfigMap() == tpmsOriginal.configs;
+        missing.submit(projection);
+        assert missing.tpmsStatus().equals("missing_oem_config");
+        assert missing.getProperty(TPMS, 0) == null;
+        assert missing.getProperty(SOC, 0).getValue().equals(Float.valueOf(55));
+
+        tpmsOriginal.configs.put(TPMS, new CarPropertyConfig<>(TPMS, Integer.class));
+        var wrongType = new PassionMcuProperty(tpmsOriginal, BOOT);
+        assert wrongType.getPropertyConfigMap() == tpmsOriginal.configs;
+        wrongType.submit(projection);
+        assert wrongType.tpmsStatus().equals("unexpected_oem_config");
+        assert wrongType.getProperty(TPMS, 0) == null;
+
+        tpmsOriginal.configs.put(TPMS, new CarPropertyConfig<>(TPMS, String.class));
+        var tires = new PassionMcuProperty(tpmsOriginal, BOOT);
+        assert tires.getPropertyConfigMap() == tpmsOriginal.configs;
+        assert tires.getProperty(TPMS, 0) == null;
+        tires.submit(projection);
+        assert tires.tpmsStatus().equals("available");
+        assert tires.getProperty(TPMS, 0)
+                .getValue()
+                .equals("{\"TirePressure\":{\"FL\":2.1,\"FR\":2.2,\"RL\":2.3,\"RR\":2.4}}");
+        assert tires.getProperty(TPMS, 1) == null;
+        assert tires.getPermission(TPMS).equals("original-permission");
+        rejects(() -> tires.setProperty(new CarPropertyValue<String>(TPMS, 0, "arbitrary")));
+        input.put("pressure_rr", 25);
+        rejects(() -> tires.submit(PassionMcuProtocol.decode(input, BOOT)));
     }
 }

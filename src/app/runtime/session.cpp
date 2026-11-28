@@ -185,7 +185,8 @@ Json Session::snapshot() const {
 
     if (passion_mcu_available(android_spec_)) {
         passion_mcu_expire(observed_deliveries["android"], android_transport_boot_,
-                           model_.state()["sequence"].get<std::uint32_t>(), passion_mcu_now_ms());
+                           model_.state()["sequence"].get<std::uint32_t>(), passion_mcu_now_ms(),
+                           passion_mcu_has_tpms(android_spec_));
     }
 
     add_interguest_delivery(observed_deliveries["android"]);

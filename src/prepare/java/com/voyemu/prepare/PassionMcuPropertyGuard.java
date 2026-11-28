@@ -218,6 +218,7 @@ final class PassionMcuPropertyGuard {
                                 Set.of(
                                         BRIDGE,
                                         "Lcom/voyemu/vehicle/PassionMcuProtocol;",
+                                        "Lcom/voyemu/vehicle/PassionMcuProtocol$TirePressure;",
                                         "Lcom/voyemu/vehicle/PassionMcuProvider;",
                                         "Lcom/voyemu/vehicle/PassionMcuProperty;",
                                         "Lcom/voyemu/vehicle/PassionMcuProperty$1;",

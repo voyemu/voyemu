@@ -3,6 +3,7 @@ package com.voyemu.vehicle;
 import android.util.SparseArray;
 
 import com.mega.car.hal.IProperty;
+import com.voyemu.vehicle.PassionMcuProtocol.TirePressure;
 
 import mega.car.hardware.CarPropertyConfig;
 import mega.car.hardware.CarPropertyValue;
@@ -13,8 +14,10 @@ import mega.car.hardware.property.CarPropertyEvent;
  */
 public final class PassionMcuProperty implements IProperty {
     public static final int SOC = 0x0500001d;
+    static final int TPMS = 0x09000001;
     private final IProperty original;
     private final String boot;
+    private String tpmsConfig = "unobserved_oem_config";
     private Receiver listener;
     private boolean subscribed;
     private boolean notifying;
@@ -26,13 +29,20 @@ public final class PassionMcuProperty implements IProperty {
         public final long generation;
         public final int soc;
         public final boolean callbackReturned;
+        final TirePressure tires;
 
         private Snapshot(
-                String boot, long generation, int soc, String sourceSha256, boolean returned) {
+                String boot,
+                long generation,
+                int soc,
+                String sourceSha256,
+                TirePressure tires,
+                boolean returned) {
             this.boot = boot;
             this.generation = generation;
             this.soc = soc;
             this.sourceSha256 = sourceSha256;
+            this.tires = tires;
             this.callbackReturned = returned;
         }
     }
@@ -52,6 +62,15 @@ public final class PassionMcuProperty implements IProperty {
     /** Only the protected in-process provider may call this after full host-state validation. */
     public synchronized Snapshot submit(
             String boot, long generation, int soc, String sourceSha256) {
+        return submit(boot, generation, soc, sourceSha256, null);
+    }
+
+    synchronized Snapshot submit(PassionMcuProtocol input) {
+        return submit(input.boot, input.generation, input.soc, input.sourceSha256, input.tires);
+    }
+
+    private Snapshot submit(
+            String boot, long generation, int soc, String sourceSha256, TirePressure tires) {
         if (closed
                 || !this.boot.equals(boot)
                 || generation < 1
@@ -67,6 +86,7 @@ public final class PassionMcuProperty implements IProperty {
                 && (generation < snapshot.generation
                         || (generation == snapshot.generation
                                 && (soc != snapshot.soc
+                                        || !TirePressure.same(tires, snapshot.tires)
                                         || !sourceSha256.equals(snapshot.sourceSha256))))) {
             throw new IllegalArgumentException("PASSION_MCU: stale or conflicting generation");
         }
@@ -75,7 +95,7 @@ public final class PassionMcuProperty implements IProperty {
             return snapshot;
         }
 
-        snapshot = new Snapshot(boot, generation, soc, sourceSha256, false);
+        snapshot = new Snapshot(boot, generation, soc, sourceSha256, tires, false);
         notifySoc();
 
         return snapshot;
@@ -104,7 +124,12 @@ public final class PassionMcuProperty implements IProperty {
             if (snapshot == pending) {
                 snapshot =
                         new Snapshot(
-                                boot, pending.generation, pending.soc, pending.sourceSha256, true);
+                                boot,
+                                pending.generation,
+                                pending.soc,
+                                pending.sourceSha256,
+                                pending.tires,
+                                true);
             }
         } finally {
             notifying = false;
@@ -117,15 +142,37 @@ public final class PassionMcuProperty implements IProperty {
             return value();
         }
 
+        if (property == TPMS && area == 0 && tpmsPublished()) {
+            return new CarPropertyValue<String>(TPMS, 0, snapshot.tires.payload());
+        }
+
         return original.getProperty(property, area);
     }
 
+    private boolean tpmsPublished() {
+        return snapshot != null && snapshot.tires != null && "available".equals(tpmsConfig);
+    }
+
+    synchronized String tpmsStatus() {
+        return tpmsConfig;
+    }
+
     @Override
-    public SparseArray<CarPropertyConfig<?>> getPropertyConfigMap() {
+    public synchronized SparseArray<CarPropertyConfig<?>> getPropertyConfigMap() {
         SparseArray<CarPropertyConfig<?>> configs = original.getPropertyConfigMap();
 
         if (configs.get(SOC) == null) {
             throw new IllegalStateException("PASSION_MCU: original SOC config missing");
+        }
+
+        CarPropertyConfig<?> tpms = configs.get(TPMS);
+
+        if (tpms == null) {
+            tpmsConfig = "missing_oem_config";
+        } else if (tpms.getPropertyId() != TPMS || !String.class.equals(tpms.getPropertyType())) {
+            tpmsConfig = "unexpected_oem_config";
+        } else {
+            tpmsConfig = "available";
         }
 
         return configs;
@@ -184,9 +231,11 @@ public final class PassionMcuProperty implements IProperty {
     }
 
     @Override
-    public void setProperty(CarPropertyValue value) {
-        if (value != null && value.getPropertyId() == SOC) {
-            throw new UnsupportedOperationException("PASSION_MCU: SOC is manual-input read-only");
+    public synchronized void setProperty(CarPropertyValue value) {
+        if (value != null
+                && (value.getPropertyId() == SOC
+                        || (value.getPropertyId() == TPMS && tpmsPublished()))) {
+            throw new UnsupportedOperationException("PASSION_MCU: projected input is read-only");
         }
 
         original.setProperty(value);

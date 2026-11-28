@@ -107,6 +107,21 @@ int main() try {
                       catalog_field(VehicleCatalog::passion,
                                     "PowerSysInfo.Notify_f_EnergyInform.EnergyInform.SOC"),
               "Passion with its MCU property receives the SOC signal");
+        passion_mcu["presentation_adapter"] = passion_presentation_contract("test-passion", true,
+                                                                            false, true);
+        passion_mcu["mcu_property_adapter"] = passion_mcu_capability(true);
+        const auto tpms = multimedia(passion_mcu);
+        check(tpms.size() == 5 &&
+                      tpms.contains("PowerSysInfo.Notify_f_EnergyInform.EnergyInform.SOC") &&
+                      tpms.contains(
+                              "TpmsService.Notify_f_TPMSFunMsg.TPMSFunMsg.FUN_TirePressureAll.TirePressure_FL") &&
+                      tpms.contains(
+                              "TpmsService.Notify_f_TPMSFunMsg.TPMSFunMsg.FUN_TirePressureAll.TirePressure_FR") &&
+                      tpms.contains(
+                              "TpmsService.Notify_f_TPMSFunMsg.TPMSFunMsg.FUN_TirePressureAll.TirePressure_RL") &&
+                      tpms.contains(
+                              "TpmsService.Notify_f_TPMSFunMsg.TPMSFunMsg.FUN_TirePressureAll.TirePressure_RR"),
+              "the TPMS helper supports exactly four pressure inputs and SOC");
     }
 
     FieldDelivery delivery{{"speed", "soc"}, {"soc"}};

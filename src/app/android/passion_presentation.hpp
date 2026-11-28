@@ -131,11 +131,11 @@ inline Json passion_startup_values(const Json &definition) {
 
 // The family is the reference profile of the machine.
 inline Json passion_presentation_contract(std::string_view family, bool mcu = false,
-                                          bool media_wheel = false) {
+                                          bool media_wheel = false, bool tpms = false) {
     return {{"family", family},
             {"secondary_component", passion_secondary},
             {"bootstrap_component", "com.voyemu/com.voyemu.output.SecondScreenService"},
-            {"vehicle_state", mcu ? "partial-soc" : "unsupported"},
+            {"vehicle_state", tpms ? "partial-soc-tpms" : (mcu ? "partial-soc" : "unsupported")},
             {"wheel", media_wheel ? "android-media-keys" : "unsupported"},
             {"language", "unsupported"}};
 }
@@ -153,7 +153,7 @@ inline bool passion_presentation(const Json &android) {
     if (reference.empty() ||
         android.at("presentation_adapter") !=
                 passion_presentation_contract(reference, passion_mcu_available(android),
-                                              media_wheel) ||
+                                              media_wheel, passion_mcu_has_tpms(android)) ||
         android.value("api", 0) != 30 ||
         android.value("home", Json::object()) !=
                 Json{{"package", "com.voyah.os.carlauncher"}, {"component", passion_home}} ||

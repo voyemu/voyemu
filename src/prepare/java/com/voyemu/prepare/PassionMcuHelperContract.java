@@ -22,7 +22,7 @@ final class PassionMcuHelperContract {
 
         return Map.of(
                 "contract",
-                "passion-mcu-property-helper-v1",
+                "passion-mcu-property-helper-v2",
                 "artifact",
                 ARTIFACT,
                 "archive_sha256",

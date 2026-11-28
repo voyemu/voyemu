@@ -50,6 +50,34 @@ public final class PassionMcuProtocolTest {
         rejects(() -> PassionMcuProtocol.authorize(0, true, 1000, "foreign"));
         var v = valid();
         assert PassionMcuProtocol.decode(v, BOOT).soc == 55;
+        var pressures = valid();
+        pressures.putAll(
+                Map.of(
+                        "schema",
+                        2,
+                        "pressure_fl",
+                        0,
+                        "pressure_fr",
+                        27,
+                        "pressure_rl",
+                        70,
+                        "pressure_rr",
+                        255));
+        var tpms = PassionMcuProtocol.decode(pressures, BOOT);
+        assert tpms.soc == 55;
+        assert tpms.tires
+                .payload()
+                .equals("{\"TirePressure\":{\"FL\":0.0,\"FR\":2.7,\"RL\":7.0,\"RR\":null}}");
+
+        for (Object invalid : new Object[] {-1, 71, 254, 256, 27L, "27", null}) {
+            var bad = new HashMap<>(pressures);
+            bad.put("pressure_fl", invalid);
+            rejects(() -> PassionMcuProtocol.decode(bad, BOOT));
+        }
+
+        var incomplete = new HashMap<>(pressures);
+        incomplete.remove("pressure_rl");
+        rejects(() -> PassionMcuProtocol.decode(incomplete, BOOT));
 
         for (var entry :
                 Map.<String, Object>of(

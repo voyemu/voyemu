@@ -347,6 +347,11 @@ Json Session::handle(const Json &operation) {
 
             auto values = operation.at("values");
             auto candidate = apply_patch(model_.state(), values);
+
+            if (passion_mcu_has_tpms(android_spec_)) {
+                (void)passion_mcu_tire_pressures(candidate);
+            }
+
             auto reconciled = adas_.reconcile(candidate);
 
             // Explicit raw ADAS status injection remains available for firmware display tests.

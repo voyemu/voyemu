@@ -4,17 +4,68 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Map;
 
-/** Closed, partial MCU projection; callers validate the full source model before extracting SOC. */
+/** Closed projection of the host vehicle model. */
 public final class PassionMcuProtocol {
+    private static final String[] PRESSURES = {
+        "pressure_fl", "pressure_fr", "pressure_rl", "pressure_rr"
+    };
     public final String boot, sourceSha256;
     public final long generation;
     public final int soc;
+    final TirePressure tires;
 
-    private PassionMcuProtocol(String boot, long generation, int soc, String sourceSha256) {
+    private PassionMcuProtocol(
+            String boot, long generation, int soc, String sourceSha256, TirePressure tires) {
         this.boot = boot;
         this.generation = generation;
         this.soc = soc;
         this.sourceSha256 = sourceSha256;
+        this.tires = tires;
+    }
+
+    static final class TirePressure {
+        private final int[] raw;
+
+        TirePressure(Map<String, Object> input) {
+            raw = new int[PRESSURES.length];
+
+            for (int i = 0; i < raw.length; i++) {
+                Object value = input.get(PRESSURES[i]);
+
+                if (!(value instanceof Integer)) {
+                    throw new IllegalArgumentException("PASSION_MCU: exact TPMS integers required");
+                }
+
+                int pressure = (Integer) value;
+
+                if (pressure != 255 && (pressure < 0 || pressure > 70)) {
+                    throw new IllegalArgumentException("PASSION_MCU: TPMS pressure out of range");
+                }
+
+                raw[i] = pressure;
+            }
+        }
+
+        static boolean same(TirePressure left, TirePressure right) {
+            return left == right
+                    || (left != null && right != null && Arrays.equals(left.raw, right.raw));
+        }
+
+        private static String bar(int value) {
+            return value == 255 ? "null" : (value / 10) + "." + (value % 10);
+        }
+
+        String payload() {
+            return "{\"TirePressure\":{\"FL\":"
+                    + bar(raw[0])
+                    + ",\"FR\":"
+                    + bar(raw[1])
+                    + ",\"RL\":"
+                    + bar(raw[2])
+                    + ",\"RR\":"
+                    + bar(raw[3])
+                    + "}}";
+        }
     }
 
     public static void authorize(
@@ -29,18 +80,18 @@ public final class PassionMcuProtocol {
     }
 
     public static PassionMcuProtocol decode(Map<String, Object> input, String actualBoot) {
+        HashSet<String> fields =
+                new HashSet<String>(
+                        Arrays.asList("schema", "boot", "sequence", "soc", "source_sha256"));
+        boolean withTpms = input != null && Integer.valueOf(2).equals(input.get("schema"));
+
+        if (withTpms) {
+            fields.addAll(Arrays.asList(PRESSURES));
+        }
+
         if (input == null
-                || !input.keySet()
-                        .equals(
-                                new HashSet<String>(
-                                        Arrays.asList(
-                                                "schema",
-                                                "boot",
-                                                "sequence",
-                                                "soc",
-                                                "source_sha256")))
-                || !(input.get("schema") instanceof Integer)
-                || ((Integer) input.get("schema")) != 1
+                || !input.keySet().equals(fields)
+                || (!withTpms && !Integer.valueOf(1).equals(input.get("schema")))
                 || !(input.get("boot") instanceof String)
                 || !actualBoot.equals(input.get("boot"))
                 || !(input.get("sequence") instanceof Long)
@@ -63,6 +114,7 @@ public final class PassionMcuProtocol {
             throw new IllegalArgumentException("PASSION_MCU: projection value out of range");
         }
 
-        return new PassionMcuProtocol(actualBoot, sequence, soc, sha);
+        return new PassionMcuProtocol(
+                actualBoot, sequence, soc, sha, withTpms ? new TirePressure(input) : null);
     }
 }

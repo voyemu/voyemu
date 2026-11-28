@@ -80,12 +80,21 @@ std::set<std::string> multimedia_fields(const Json &android) {
         return {};
     }
 
-    // The Passion VHAL provider receives the charge concept of the Passion catalogue.
     if (passion_presentation(android)) {
-        return passion_mcu_available(android)
-                       ? std::set<std::string>{concept_field(VehicleCatalog::passion,
-                                                             VehicleConcept::charge)}
-                       : std::set<std::string>{};
+        if (!passion_mcu_available(android)) {
+            return {};
+        }
+
+        std::set<std::string> fields{
+                concept_field(VehicleCatalog::passion, VehicleConcept::charge)};
+
+        if (passion_mcu_has_tpms(android)) {
+            for (const auto corner : passion_mcu_corners) {
+                fields.insert(passion_mcu_tire_field(corner));
+            }
+        }
+
+        return fields;
     }
 
     return canbus_multimedia_fields();
