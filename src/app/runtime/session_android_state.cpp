@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "passion_mcu_wheel_pair.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
@@ -167,7 +168,7 @@ void Session::schedule_android_state(std::uint32_t previous_revision) {
     }
 }
 
-Json Session::call_passion_mcu(const std::vector<std::string> &args) {
+Json Session::call_passion_mcu(const std::vector<std::string> &args, int budget_ms) {
     std::string command;
 
     for (const auto &arg : args) {
@@ -178,7 +179,7 @@ Json Session::call_passion_mcu(const std::vector<std::string> &args) {
         command += android_shell_quote(arg);
     }
 
-    const auto reply = adb({"shell", command}, 2500);
+    const auto reply = adb({"shell", command}, budget_ms);
 
     if (reply.exit_code || reply.timed_out) {
         throw VoyemuError("PASSION_MCU", "protected provider unavailable");
@@ -624,11 +625,20 @@ Json Session::wheel_provider(const std::string &method, const std::vector<std::s
     return reply;
 }
 
-void Session::deliver_monza_wheel(const WheelEvent &event) {
-    const auto &target = *event.monza_target;
-    const auto sequence = event.sequence;
+void Session::deliver_monza_wheel(const WheelEvent &event, const WheelEvent *release, int hold_ms) {
+    const auto &target = event.monza_target.value();
+    const auto &final_edge = release ? *release : event;
+    const auto sequence = final_edge.sequence;
+
+    if (release &&
+        (event.id != release->id || event.owner != release->owner || event.phase != "down" ||
+         release->phase != "up" || event.monza_target != release->monza_target ||
+         sequence != event.sequence + 1 || hold_ms < 1 || hold_ms > 2000)) {
+        throw VoyemuError("WHEEL_PAIR", "paired Monza release does not match its press");
+    }
+
     Json delivery = {{"button", event.id},
-                     {"phase", event.phase},
+                     {"phase", final_edge.phase},
                      {"event_sequence", sequence},
                      {"press_sequence", target.press_sequence},
                      {"service_pid", target.pid},
@@ -689,7 +699,7 @@ void Session::deliver_monza_wheel(const WheelEvent &event) {
         return;
     }
 
-    if (android_monza_sequence_ == UINT32_MAX) {
+    if (android_monza_sequence_ > UINT32_MAX - (release ? 2u : 1u)) {
         finish("sequence_exhausted");
 
         return;
@@ -701,8 +711,9 @@ void Session::deliver_monza_wheel(const WheelEvent &event) {
         pending->second.wire_press = wire_sequence;
     }
 
+    const auto wire_final = release ? ++android_monza_sequence_ : wire_sequence;
     const auto wire_press = pending->second.wire_press;
-    delivery["wire_event_sequence"] = wire_sequence;
+    delivery["wire_event_sequence"] = wire_final;
     delivery["wire_press_sequence"] = wire_press;
 
     const Json expected = {{"button", event.id},
@@ -717,7 +728,7 @@ void Session::deliver_monza_wheel(const WheelEvent &event) {
                            {"area", 0}};
 
     auto command = passion_mcu_call();
-    command.back() = "input_wheel";
+    command.back() = release ? "input_wheel_pair" : "input_wheel";
 
     for (const auto &value :
          {std::string("boot:s:") + target.boot, "service_pid:i:" + std::to_string(target.pid),
@@ -729,47 +740,64 @@ void Session::deliver_monza_wheel(const WheelEvent &event) {
         command.push_back(value);
     }
 
+    if (release) {
+        command.insert(command.end(), {"--extra", "up_sequence:l:" + std::to_string(wire_final),
+                                       "--extra", "hold_ms:i:" + std::to_string(hold_ms)});
+    }
+
     Json receipt;
 
     try {
-        receipt = call_passion_mcu(command);
+        receipt = call_passion_mcu(command, release ? hold_ms + 4000 : 2500);
     } catch (const std::exception &) {
-        // Recover a lost reply without repeating an OEM callback.
-        try {
-            auto query = passion_mcu_call();
-            query.back() = "status_wheel";
-            receipt = call_passion_mcu(query);
-        } catch (const std::exception &) {}
+        if (!release) {
+            try {
+                auto query = passion_mcu_call();
+                query.back() = "status_wheel";
+                receipt = call_passion_mcu(query);
+            } catch (const std::exception &) {
+                // Ignored: a lost receipt cannot justify repeating an OEM callback.
+            }
+        }
     }
 
-    if (receipt.is_object() && receipt.contains("status") && receipt.at("status").is_string()) {
-        auto reported = receipt;
-        const auto status = reported.at("status").get<std::string>();
-        reported.erase("status");
+    auto expected_final = expected;
 
-        if (reported == expected && receipt.at("service_pid").is_number_integer() &&
-            receipt.at("service_uid").is_number_integer() &&
-            receipt.at("area").is_number_integer() &&
-            receipt.at("service_started_ms").is_number_integer() &&
-            receipt.at("event_sequence").is_number_integer() &&
-            receipt.at("press_sequence").is_number_integer() &&
-            receipt.at("property").is_number_integer() &&
-            (status == "oem_callback_returned" || status == "oem_unavailable" ||
-             status == "phase_mismatch" || status == "press_not_held" ||
-             status == "outcome_unknown")) {
-            delivery["receipt"] = receipt;
-            delivery["receipt"]["submission_confirmed"] = status == "oem_callback_returned";
+    if (release) {
+        expected_final.update({{"phase", "up"}, {"event_sequence", wire_final}});
 
-            if ((event.phase != "down" &&
-                 (status == "oem_callback_returned" || status == "press_not_held")) ||
-                (event.phase == "down" && status == "oem_unavailable")) {
-                forget();
-            }
-
-            finish(status.c_str());
-
-            return;
+        if (!monza_wheel_pair_matches(receipt, expected, expected_final, hold_ms)) {
+            auto query = passion_mcu_call();
+            query.back() = "status_wheel_pair";
+            receipt = recover_monza_wheel_pair(
+                    expected, expected_final, hold_ms,
+                    [&]() {
+                        return call_passion_mcu(query, 800);
+                    },
+                    []() {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(120));
+                    });
         }
+
+        if (!receipt.is_null()) {
+            delivery["pair"] = receipt;
+            receipt = delivery.at("pair").at("up");
+        }
+    }
+
+    if (const auto status = monza_wheel_status(receipt, expected_final, release != nullptr)) {
+        delivery["receipt"] = receipt;
+        delivery["receipt"]["submission_confirmed"] = *status == "oem_callback_returned";
+
+        if ((final_edge.phase != "down" &&
+             (*status == "oem_callback_returned" || *status == "press_not_held")) ||
+            (final_edge.phase == "down" && *status == "oem_unavailable")) {
+            forget();
+        }
+
+        finish(status->c_str());
+
+        return;
     }
 
     try {
@@ -783,7 +811,9 @@ void Session::deliver_monza_wheel(const WheelEvent &event) {
 
             return;
         }
-    } catch (const std::exception &) {}
+    } catch (const std::exception &) {
+        // Ignored: keep the original press until its release or process exit can be proved.
+    }
 
     finish("outcome_unknown");
 }

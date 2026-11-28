@@ -19,12 +19,23 @@ Json Api::dispatch_input(const std::string &op, const Json &request, Clock::time
         const auto hold = number(request, "hold_ms", 100, 1, 2000);
         const auto owner = request.at("session").at("ownership_id");
 
-        if (!os::host_windows && op == "input.wheel.press" &&
-            (id == "volume_up" || id == "volume_down") && hold <= 200) {
-            const auto current = control(request, {{"op", "status"}});
+        const bool media_pair = (id == "volume_up" || id == "volume_down") && hold <= 200;
+        const bool monza_button = id == "passenger_home" || id == "ok";
 
-            if (qinggan11_partial_wheel_capability_matches(
-                        current.value("wheel_capability", Json(nullptr)))) {
+        if (!os::host_windows && op == "input.wheel.press" && (media_pair || monza_button)) {
+            const auto current = control(request, {{"op", "status"}});
+            const auto routes = current.value("wheel_routes", Json::object());
+            const auto route = routes.is_object() ? routes.value(id, Json::object())
+                                                  : Json::object();
+            const auto delivery = route.value("android", Json::object());
+            const bool monza_pair = monza_button && delivery.is_object() &&
+                                    delivery.value("transport", std::string{}) ==
+                                            "original Monza IProperty" &&
+                                    delivery.value("paired_hold", false);
+
+            if (monza_pair ||
+                (media_pair && qinggan11_partial_wheel_capability_matches(
+                                       current.value("wheel_capability", Json(nullptr))))) {
                 auto paired = control(
                         request,
                         {{"op", "wheel_pair"}, {"id", id}, {"owner", owner}, {"hold_ms", hold}},

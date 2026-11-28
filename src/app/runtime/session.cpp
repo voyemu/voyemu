@@ -175,6 +175,10 @@ Json Session::snapshot() const {
         for (const auto button : {"passenger_home", "ok"}) {
             wheel_routes[button]["android"] = {{"property", passion_mcu_wheel_property(button)},
                                                {"transport", "original Monza IProperty"}};
+
+            if (passion_mcu_wheel_pair(android_spec_, button)) {
+                wheel_routes[button]["android"]["paired_hold"] = true;
+            }
         }
     }
 

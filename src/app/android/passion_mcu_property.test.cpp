@@ -1,5 +1,6 @@
 #include "passion_mcu_property.hpp"
 #include "os/platform.hpp"
+#include "passion_mcu_wheel_pair.hpp"
 #include <cassert>
 #include <exception>
 #include <iostream>
@@ -55,8 +56,74 @@ static Json charge(int percent) {
     return concept_patch(VehicleCatalog::passion, VehicleConcept::charge, percent);
 }
 
+static void wheel_pair_recovery() {
+    const Json down = {{"boot", boot},
+                       {"button", "passenger_home"},
+                       {"phase", "down"},
+                       {"event_sequence", 10u},
+                       {"press_sequence", 10u},
+                       {"service_pid", 42},
+                       {"service_started_ms", 50},
+                       {"service_uid", 1000},
+                       {"property", 0x17000001},
+                       {"area", 0}};
+    auto up = down;
+
+    up.update({{"phase", "up"}, {"event_sequence", 11u}});
+    auto completed_down = down, completed_up = up;
+    completed_down.update(
+            {{"status", "oem_callback_returned"}, {"receiver_started_ns", 100000000}});
+    completed_up.update({{"status", "oem_callback_returned"}, {"receiver_started_ns", 250000000}});
+    const Json completed = {{"down", completed_down},
+                            {"up", completed_up},
+                            {"hold_ms", 150},
+                            {"elapsed_ns", 150000000},
+                            {"interrupted", false}};
+    auto stale = completed;
+    stale["down"]["service_pid"] = 40;
+    auto too_short = completed;
+    too_short["up"]["receiver_started_ns"] = 249000000;
+    too_short["elapsed_ns"] = 149000000;
+    assert(!monza_wheel_pair_matches(stale, down, up, 150));
+    assert(!monza_wheel_pair_matches(too_short, down, up, 150));
+    too_short["interrupted"] = true;
+    assert(monza_wheel_pair_matches(too_short, down, up, 150));
+
+    int reads = 0, pauses = 0;
+    const auto recovered = recover_monza_wheel_pair(
+            down, up, 150,
+            [&] {
+                ++reads;
+
+                if (reads == 1) {
+                    throw std::runtime_error("ADB disconnected after executing the pair");
+                }
+
+                return reads == 2 ? stale : completed;
+            },
+            [&] {
+                ++pauses;
+            });
+    assert(recovered == completed && reads == 3 && pauses == 2);
+
+    reads = 0;
+    pauses = 0;
+    const auto absent = recover_monza_wheel_pair(
+            down, up, 150,
+            [&] {
+                ++reads;
+
+                return Json::object();
+            },
+            [&] {
+                ++pauses;
+            });
+    assert(absent.is_null() && reads == 3 && pauses == 2);
+}
+
 int main() try {
 #ifndef NDEBUG
+    wheel_pair_recovery();
     const auto soc = concept_field(VehicleCatalog::passion, VehicleConcept::charge);
     auto state = apply_patch(initial_state(VehicleCatalog::passion), charge(23));
     auto p = passion_mcu_projection(state, boot);

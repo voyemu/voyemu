@@ -186,8 +186,20 @@ void Session::advance_android(bool guest_possible, std::chrono::steady_clock::ti
                     }
 
                     const auto release = android_events_[1];
-                    deliver_android_short_pair(event, release, pair->second.first,
-                                               pair->second.second);
+
+                    if (event.monza_target) {
+                        if (!pair->second.second) {
+                            pair->second.second = true;
+                            deliver_monza_wheel(event, &release, pair->second.first);
+                        } else {
+                            deliveries_["android"]["wheel"] = {{"event_sequence", release.sequence},
+                                                               {"status", "outcome_unknown"}};
+                        }
+                    } else {
+                        deliver_android_short_pair(event, release, pair->second.first,
+                                                   pair->second.second);
+                    }
+
                     android_events_.pop_front();
                     android_events_.pop_front();
                     android_short_pairs_.erase(pair);

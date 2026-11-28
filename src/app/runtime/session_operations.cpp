@@ -410,6 +410,46 @@ Json Session::handle(const Json &operation) {
                                   "steering-wheel button has no verified active route");
             }
 
+            const auto admit_monza_press = [&]() {
+                const auto vehicle = deliveries_["android"].value("vehicle", Json::object());
+
+                if (!passion_mcu_delivery_current(vehicle, android_transport_boot_,
+                                                  model_.state()["sequence"].get<std::uint32_t>(),
+                                                  passion_mcu_now_ms()) ||
+                    !vehicle.contains("service_started_ms")) {
+                    throw VoyemuError("PASSION_MCU", "no current Monza wheel owner");
+                }
+
+                auto target = MonzaWheelTarget{
+                        android_transport_boot_, vehicle.at("service_pid").get<int>(),
+                        vehicle.at("service_started_ms").get<std::int64_t>()};
+                const auto pending = android_monza_pressed_.find(button);
+
+                if (pending != android_monza_pressed_.end() &&
+                    pending->second.target.same_receiver(target)) {
+                    throw VoyemuError("WHEEL_HELD",
+                                      "cancel the previous Monza press before pressing again");
+                }
+
+                if (!android_monza_observed_ || !android_monza_observed_->same_receiver(target)) {
+                    if (!vehicle.at("wheel_idle").get<bool>()) {
+                        throw VoyemuError("PASSION_MCU",
+                                          "retained Monza owner has unresolved wheel inputs");
+                    }
+
+                    android_monza_observed_ = target;
+                }
+
+                return target;
+            };
+
+            const auto remember_monza_press = [&](const WheelEvent &down) {
+                if (down.monza_target) {
+                    android_monza_pressed_[button] = {*down.monza_target};
+                    android_possible_pressed_[button] = down.owner;
+                }
+            };
+
             if (op == "wheel_pair") {
                 require_short_pair_transport();
 
@@ -422,24 +462,32 @@ Json Session::handle(const Json &operation) {
                                       "delivery queues await guest acknowledgement");
                 }
 
-                const auto hold = operation.at("hold_ms").get<int>();
+                const auto duration = operation.at("hold_ms");
+                const bool monza_pair = passion_mcu_wheel_pair(android_spec_, button);
 
+                if (duration < 1 || duration > (monza_pair ? 2000 : 200)) {
+                    throw VoyemuError("WHEEL_PAIR", "hold is outside the active route limit");
+                }
+
+                const auto hold = duration.get<int>();
                 const Json pressed_capability = android_spec_.contains("wheel_capability")
                                                         ? android_spec_.at("wheel_capability")
                                                         : Json(nullptr);
 
-                if ((button != "volume_up" && button != "volume_down") ||
-                    !qinggan11_partial_wheel_capability_matches(pressed_capability) || hold < 1 ||
-                    hold > 200) {
+                if (!monza_pair &&
+                    ((button != "volume_up" && button != "volume_down") ||
+                     !qinggan11_partial_wheel_capability_matches(pressed_capability))) {
                     throw VoyemuError("WHEEL_PAIR", "verified Free short press required");
                 }
 
                 // Validate both phases on a copy before exposing either acceptance.
                 auto pending = events_;
+                const auto target = monza_pair ? std::optional(admit_monza_press()) : std::nullopt;
                 const auto down = pending.submit(button, "down",
-                                                 operation.at("owner").get<std::string>());
+                                                 operation.at("owner").get<std::string>(), target);
                 const auto up = pending.submit(button, "up", down.owner);
                 events_ = std::move(pending);
+                remember_monza_press(down);
                 android_short_pairs_[down.sequence] = {hold, false};
                 tick_inputs();
                 auto accepted = [&](const WheelEvent &event) {
@@ -473,44 +521,14 @@ Json Session::handle(const Json &operation) {
                 std::optional<MonzaWheelTarget> target;
 
                 if (monza_wheel && phase == "down") {
-                    const auto vehicle = deliveries_["android"].value("vehicle", Json::object());
-
-                    if (!passion_mcu_delivery_current(
-                                vehicle, android_transport_boot_,
-                                model_.state()["sequence"].get<std::uint32_t>(),
-                                passion_mcu_now_ms()) ||
-                        !vehicle.contains("service_started_ms")) {
-                        throw VoyemuError("PASSION_MCU", "no current Monza wheel owner");
-                    }
-
-                    target = MonzaWheelTarget{android_transport_boot_,
-                                              vehicle.at("service_pid").get<int>(),
-                                              vehicle.at("service_started_ms").get<std::int64_t>()};
-                    const auto pending = android_monza_pressed_.find(button);
-
-                    if (pending != android_monza_pressed_.end() &&
-                        pending->second.target.same_receiver(*target)) {
-                        throw VoyemuError("WHEEL_HELD",
-                                          "cancel the previous Monza press before pressing again");
-                    }
-
-                    if (!android_monza_observed_ ||
-                        !android_monza_observed_->same_receiver(*target)) {
-                        if (!vehicle.at("wheel_idle").get<bool>()) {
-                            throw VoyemuError("PASSION_MCU",
-                                              "retained Monza owner has unresolved wheel inputs");
-                        }
-
-                        android_monza_observed_ = target;
-                    }
+                    target = admit_monza_press();
                 }
 
                 auto event = events_.submit(button, phase, operation.at("owner").get<std::string>(),
                                             std::move(target));
 
-                if (phase == "down" && event.monza_target) {
-                    android_monza_pressed_[button] = {*event.monza_target};
-                    android_possible_pressed_[button] = event.owner;
+                if (phase == "down") {
+                    remember_monza_press(event);
                 }
 
                 tick_inputs();

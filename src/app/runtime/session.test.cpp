@@ -422,6 +422,61 @@ struct SessionPersistenceFixture {
         std::filesystem::remove_all(root);
     }
 
+    static void monza_pair_run() {
+        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                          ("voyemu-monza-pair-" + random_token());
+        ensure_private_directory(root);
+        {
+            Session session(root, random_token());
+            session.android_spec_ = {{"api", 30},
+                                     {"mcu_property_adapter",
+                                      passion_mcu_capability(PassionMcuSchema::vehicle, true)}};
+            session.android_transport_boot_ = "12345678-1234-1234-1234-123456789abc";
+            session.deliveries_["android"]["vehicle"] = {
+                    {"status", "partial_snapshot_published"},
+                    {"projection_acknowledged", true},
+                    {"boot", session.android_transport_boot_},
+                    {"sequence", session.model_.state().at("sequence")},
+                    {"service_pid", 42},
+                    {"service_started_ms", 50},
+                    {"wheel_idle", true},
+                    {"verified_steady_ms", passion_mcu_now_ms()}};
+            Json press = {{"op", "wheel_pair"},
+                          {"id", "passenger_home"},
+                          {"owner", "test"},
+                          {"hold_ms", 2001}};
+            assert(session.handle(press).at("ok") == false && session.android_events_.empty());
+            press["hold_ms"] = 150;
+            const auto accepted = session.handle(press);
+            assert(accepted.at("ok") == true && !accepted.at("guest_acknowledged").get<bool>());
+            assert(session.android_events_.size() == 2);
+            const auto down = session.android_events_.front();
+            const auto up = session.android_events_.back();
+            assert(down.phase == "down" && up.phase == "up" &&
+                   up.monza_target == down.monza_target);
+
+            if (!down.monza_target) {
+                throw std::runtime_error("Monza wheel identity missing from the pair");
+            }
+
+            assert(down.monza_target->press_sequence == down.sequence &&
+                   down.monza_target->pid == 42 && down.monza_target->started_ms == 50);
+            assert(session.android_short_pairs_.at(down.sequence).first == 150 &&
+                   session.handle({{"op", "status"}})
+                                   .at("wheel_routes")
+                                   .at("passenger_home")
+                                   .at("android")
+                                   .at("paired_hold") == true);
+            assert(session.handle(press).at("ok") == false && session.android_events_.size() == 2);
+
+            session.flush_android_releases(false);
+            assert(session.android_short_pairs_.empty() && session.android_events_.size() == 1 &&
+                   session.android_events_.front().phase == "cancel" &&
+                   session.android_events_.front().monza_target == down.monza_target);
+        }
+        std::filesystem::remove_all(root);
+    }
+
     static void wheel_pair_flush_run() {
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                           ("voyemu-wheel-flush-" + random_token());
@@ -5133,6 +5188,10 @@ int main(int argc, char **argv) try {
 
     if (const auto code = persistence_qmp_fixture(argc, argv)) {
         return *code;
+    }
+
+    if (!os::host_windows && argc == 1) {
+        SessionPersistenceFixture::monza_pair_run();
     }
 
     // The wheel pair flush belongs to the Android startup transaction of Windows.

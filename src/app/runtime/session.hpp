@@ -401,8 +401,9 @@ private:
     void deliver_android_state();
     void schedule_android_state(std::uint32_t previous_revision);
     void deliver_android_event(const WheelEvent &event, bool retained_identity = false);
-    Json call_passion_mcu(const std::vector<std::string> &args);
-    void deliver_monza_wheel(const WheelEvent &event);
+    Json call_passion_mcu(const std::vector<std::string> &args, int budget_ms = 2500);
+    void deliver_monza_wheel(const WheelEvent &event, const WheelEvent *release = nullptr,
+                             int hold_ms = 0);
     void prepare_android_wheel();
     void deliver_android_short_pair(const WheelEvent &down, const WheelEvent &up, int hold_ms,
                                     bool &submitted);
