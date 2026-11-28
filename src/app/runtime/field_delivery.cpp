@@ -94,6 +94,10 @@ std::set<std::string> multimedia_fields(const Json &android) {
             }
         }
 
+        if (passion_mcu_schema(android) == PassionMcuSchema::vehicle) {
+            fields.insert(passion_mcu_usage_field);
+        }
+
         return fields;
     }
 

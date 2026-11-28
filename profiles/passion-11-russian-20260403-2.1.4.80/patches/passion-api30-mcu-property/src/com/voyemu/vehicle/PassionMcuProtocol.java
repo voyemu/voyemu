@@ -13,14 +13,21 @@ public final class PassionMcuProtocol {
     public final long generation;
     public final int soc;
     final TirePressure tires;
+    final Integer usageMode;
 
     private PassionMcuProtocol(
-            String boot, long generation, int soc, String sourceSha256, TirePressure tires) {
+            String boot,
+            long generation,
+            int soc,
+            String sourceSha256,
+            TirePressure tires,
+            Integer usageMode) {
         this.boot = boot;
         this.generation = generation;
         this.soc = soc;
         this.sourceSha256 = sourceSha256;
         this.tires = tires;
+        this.usageMode = usageMode;
     }
 
     static final class TirePressure {
@@ -79,11 +86,26 @@ public final class PassionMcuProtocol {
         }
     }
 
+    static void requireOwner(Object expectedPid, Object expectedStart, int pid, long start) {
+        if (pid <= 0
+                || start <= 0
+                || !Integer.valueOf(pid).equals(expectedPid)
+                || !Long.valueOf(start).equals(expectedStart)) {
+            throw new IllegalArgumentException("PASSION_MCU: exact current process required");
+        }
+    }
+
     public static PassionMcuProtocol decode(Map<String, Object> input, String actualBoot) {
         HashSet<String> fields =
                 new HashSet<String>(
                         Arrays.asList("schema", "boot", "sequence", "soc", "source_sha256"));
-        boolean withTpms = input != null && Integer.valueOf(2).equals(input.get("schema"));
+        Object schema = input == null ? null : input.get("schema");
+        boolean withUsageMode = Integer.valueOf(3).equals(schema);
+        boolean withTpms = withUsageMode || Integer.valueOf(2).equals(schema);
+
+        if (withUsageMode) {
+            fields.add("usage_mode");
+        }
 
         if (withTpms) {
             fields.addAll(Arrays.asList(PRESSURES));
@@ -91,7 +113,7 @@ public final class PassionMcuProtocol {
 
         if (input == null
                 || !input.keySet().equals(fields)
-                || (!withTpms && !Integer.valueOf(1).equals(input.get("schema")))
+                || (!withTpms && !Integer.valueOf(1).equals(schema))
                 || !(input.get("boot") instanceof String)
                 || !actualBoot.equals(input.get("boot"))
                 || !(input.get("sequence") instanceof Long)
@@ -104,7 +126,20 @@ public final class PassionMcuProtocol {
         int soc = (Integer) input.get("soc");
         String sha = (String) input.get("source_sha256");
 
-        if (!actualBoot.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+        validateSource(actualBoot, sequence, soc, sha);
+        Integer usageMode = withUsageMode ? usageMode(input.get("usage_mode")) : null;
+
+        return new PassionMcuProtocol(
+                actualBoot,
+                sequence,
+                soc,
+                sha,
+                withTpms ? new TirePressure(input) : null,
+                usageMode);
+    }
+
+    private static void validateSource(String boot, long sequence, int soc, String sha) {
+        if (!boot.matches("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
                 || sequence < 1
                 || sequence > 0xffffffffL
                 || soc < 0
@@ -113,8 +148,13 @@ public final class PassionMcuProtocol {
                 || !sha.matches("[0-9a-f]{64}")) {
             throw new IllegalArgumentException("PASSION_MCU: projection value out of range");
         }
+    }
 
-        return new PassionMcuProtocol(
-                actualBoot, sequence, soc, sha, withTpms ? new TirePressure(input) : null);
+    private static Integer usageMode(Object value) {
+        if (!(value instanceof Integer) || (Integer) value < 0 || (Integer) value > 4) {
+            throw new IllegalArgumentException("PASSION_MCU: usage mode out of range");
+        }
+
+        return (Integer) value;
     }
 }

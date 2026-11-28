@@ -12,15 +12,31 @@
 namespace voyemu {
 inline constexpr Check passion_mcu_need{"PASSION_MCU"};
 
-inline Json passion_mcu_fields(bool with_tpms) {
-    return with_tpms ? Json::array({"soc", "tpms"}) : Json::array({"soc"});
+enum class PassionMcuSchema {
+    charge = 1,
+    tyres = 2,
+    vehicle = 3
+};
+
+inline Json passion_mcu_fields(PassionMcuSchema schema) {
+    auto fields = Json::array({"soc"});
+
+    if (schema >= PassionMcuSchema::tyres) {
+        fields.push_back("tpms");
+    }
+
+    if (schema == PassionMcuSchema::vehicle) {
+        fields.push_back("usage_mode");
+    }
+
+    return fields;
 }
 
-inline Json passion_mcu_capability(bool with_tpms = false) {
+inline Json passion_mcu_capability(PassionMcuSchema schema = PassionMcuSchema::charge) {
     Json capability = {
-            {"schema", with_tpms ? 2 : 1},
+            {"schema", static_cast<int>(schema)},
             {"authority", "com.voyemu.passion.mcu"},
-            {"supported_fields", passion_mcu_fields(with_tpms)},
+            {"supported_fields", passion_mcu_fields(schema)},
             {"property", 0x0500001d},
             {"area", 0},
             {"type", "Float"},
@@ -29,11 +45,34 @@ inline Json passion_mcu_capability(bool with_tpms = false) {
             {"manifest_sha256", "d202150ee9301eded31efb9f28645af1dd9c9988875905bc07becc655e2fea85"},
             {"full_wire_verified", false}};
 
-    if (with_tpms) {
+    if (schema >= PassionMcuSchema::tyres) {
         capability["tpms"] = {{"property", 0x09000001}, {"area", 0}, {"type", "String"}};
     }
 
+    if (schema == PassionMcuSchema::vehicle) {
+        capability["usage_mode"] = {{"property", 0x0900003f}, {"area", 0}, {"type", "Integer"}};
+        capability["wheel"] = {{"passenger_home", 0x17000001}, {"ok", 0x07000016}};
+    }
+
     return capability;
+}
+
+inline PassionMcuSchema passion_mcu_read_schema(const Json &value) {
+    passion_mcu_need(value.is_number_integer() && value >= 1 && value <= 3,
+                     "unsupported partial vehicle schema");
+
+    return static_cast<PassionMcuSchema>(value.get<int>());
+}
+
+inline PassionMcuSchema passion_mcu_schema(const Json &android) {
+    if (!android.contains("mcu_property_adapter")) {
+        return PassionMcuSchema::charge;
+    }
+
+    const auto &capability = android.at("mcu_property_adapter");
+    passion_mcu_need(capability.contains("schema"), "prepared partial vehicle schema required");
+
+    return passion_mcu_read_schema(capability.at("schema"));
 }
 
 // windows selects the Windows host, which refuses the partial projection.
@@ -47,16 +86,43 @@ inline bool passion_mcu_available(const Json &android, bool windows = os::host_w
     }
 
     const auto &capability = android.at("mcu_property_adapter");
-    passion_mcu_need(android.at("api") == 30 && (capability == passion_mcu_capability() ||
-                                                 capability == passion_mcu_capability(true)),
+    passion_mcu_need(android.at("api") == 30 &&
+                             capability == passion_mcu_capability(passion_mcu_schema(android)),
                      "exact prepared partial vehicle capability required");
 
     return true;
 }
 
 inline bool passion_mcu_has_tpms(const Json &android) {
-    return android.contains("mcu_property_adapter") &&
-           android.at("mcu_property_adapter").value("schema", 0) == 2;
+    return passion_mcu_schema(android) >= PassionMcuSchema::tyres;
+}
+
+inline int passion_mcu_wheel_property(std::string_view button) {
+    if (button == "passenger_home") {
+        return 0x17000001;
+    }
+
+    return button == "ok" ? 0x07000016 : 0;
+}
+
+inline bool passion_mcu_wheel_route(const Json &android, std::string_view button) {
+    return passion_mcu_schema(android) == PassionMcuSchema::vehicle &&
+           passion_mcu_wheel_property(button) != 0;
+}
+
+inline constexpr auto passion_mcu_usage_field =
+        "VI_MN_VehicleModeManager.NotifyCycle_f_usageMode_VMM.VI_enum_UsageModes";
+
+inline bool passion_mcu_valid_usage_mode(const Json &value) {
+    return value.is_number_integer() && value >= 0 && value <= 4;
+}
+
+inline Json passion_mcu_usage_mode(const Json &state) {
+    const auto &mode = state.at("raw_oem").at(passion_mcu_usage_field);
+
+    passion_mcu_need(passion_mcu_valid_usage_mode(mode), "invalid raw usage mode");
+
+    return mode;
 }
 
 inline constexpr std::array<std::string_view, 4> passion_mcu_corners{"FL", "FR", "RL", "RR"};
@@ -96,7 +162,7 @@ inline Json passion_mcu_tire_readback(const Json &pressures) {
 // The provider takes the charge concept as soc in whole percent: the SOC signal of the Passion
 // catalogue in 0.1 % rounds to the nearest percent.
 inline Json passion_mcu_projection(const Json &state, const std::string &boot,
-                                   bool with_tpms = false) {
+                                   PassionMcuSchema schema = PassionMcuSchema::charge) {
     validate_state(state);
     passion_mcu_need(android_boot_id_valid(boot), "actual boot required");
     const auto charge = concept_value(state, VehicleConcept::charge);
@@ -105,40 +171,56 @@ inline Json passion_mcu_projection(const Json &state, const std::string &boot,
         throw VoyemuError("PASSION_MCU", "charge concept required");
     }
 
-    Json projection = {{"schema", with_tpms ? 2 : 1},
+    Json projection = {{"schema", static_cast<int>(schema)},
                        {"boot", boot},
                        {"sequence", state.at("sequence")},
                        {"soc", *charge},
                        {"source_sha256", sha256_bytes(state.dump())}};
 
-    if (with_tpms) {
+    if (schema >= PassionMcuSchema::tyres) {
         projection["tire_pressure"] = passion_mcu_tire_pressures(state);
+    }
+
+    if (schema == PassionMcuSchema::vehicle) {
+        projection["usage_mode"] = passion_mcu_usage_mode(state);
     }
 
     return projection;
 }
 
 inline bool passion_mcu_status(const Json &receipt, const std::string &boot,
-                               bool with_tpms = false) {
+                               PassionMcuSchema schema = PassionMcuSchema::charge) {
     try {
         if (!receipt.is_object() || !android_boot_id_valid(boot) ||
-            receipt.at("schema") != (with_tpms ? 2 : 1) ||
+            receipt.at("schema") != (static_cast<int>(schema)) ||
             !receipt.at("schema").is_number_integer() || receipt.at("boot") != boot ||
             receipt.at("service_uid") != 1000 || !receipt.at("service_uid").is_number_integer() ||
             !receipt.at("service_pid").is_number_integer() ||
             receipt.at("service_pid").get<std::int64_t>() <= 0 ||
+            receipt.at("service_pid").get<std::int64_t>() > INT32_MAX ||
             receipt.at("full_wire_verified") != false ||
             receipt.at("visible_effect_verified") != false ||
-            receipt.at("supported_fields") != passion_mcu_fields(with_tpms)) {
+            receipt.at("supported_fields") != passion_mcu_fields(schema)) {
+            return false;
+        }
+
+        const bool vehicle = schema == PassionMcuSchema::vehicle;
+
+        if (vehicle &&
+            (!receipt.at("service_started_ms").is_number_integer() ||
+             receipt.at("service_started_ms").get<std::int64_t>() <= 0 ||
+             !receipt.at("wheel_sequence").is_number_integer() ||
+             receipt.at("wheel_sequence") < 0 || receipt.at("wheel_sequence") > UINT32_MAX ||
+             !receipt.at("wheel_idle").is_boolean())) {
             return false;
         }
 
         if (receipt.at("status") == "not-ready") {
-            return receipt.size() == 8;
+            return receipt.size() == (vehicle ? 11 : 8);
         }
 
         if (receipt.at("status") != "snapshot_published" ||
-            receipt.size() != (with_tpms ? 18 : 16) ||
+            receipt.size() != (vehicle ? 25 : (schema == PassionMcuSchema::tyres ? 18 : 16)) ||
             !receipt.at("sequence").is_number_integer() ||
             receipt.at("sequence").get<std::uint64_t>() < 1 ||
             receipt.at("sequence").get<std::uint64_t>() > UINT32_MAX ||
@@ -156,7 +238,7 @@ inline bool passion_mcu_status(const Json &receipt, const std::string &boot,
             return false;
         }
 
-        if (with_tpms) {
+        if (schema >= PassionMcuSchema::tyres) {
             const auto &status = receipt.at("tpms_status");
             const auto &readback = receipt.at("tpms_readback");
 
@@ -183,6 +265,23 @@ inline bool passion_mcu_status(const Json &receipt, const std::string &boot,
             }
         }
 
+        if (schema == PassionMcuSchema::vehicle) {
+            const auto &status = receipt.at("usage_mode_status");
+            const auto &readback = receipt.at("usage_mode_readback");
+            const auto &callback = receipt.at("usage_mode_callback_returned");
+            const auto &outcome = receipt.at("usage_mode_callback_status");
+
+            if (!callback.is_boolean() || callback != (outcome == "returned") ||
+                (outcome != "returned" && outcome != "pending" && outcome != "outcome_unknown") ||
+                (status == "available"
+                         ? !passion_mcu_valid_usage_mode(readback)
+                         : (!readback.is_null() || outcome != "pending" ||
+                            (status != "unobserved_oem_config" && status != "missing_oem_config" &&
+                             status != "unexpected_oem_config")))) {
+                return false;
+            }
+        }
+
         return receipt.at("snapshot_readback").is_number() &&
                std::isfinite(receipt.at("snapshot_readback").get<double>()) &&
                receipt.at("snapshot_readback").get<double>() == receipt.at("soc").get<double>();
@@ -192,37 +291,48 @@ inline bool passion_mcu_status(const Json &receipt, const std::string &boot,
 }
 
 inline bool passion_mcu_receipt_matches(const Json &receipt, const Json &state,
-                                        const std::string &boot, bool with_tpms = false) {
+                                        const std::string &boot,
+                                        PassionMcuSchema schema = PassionMcuSchema::charge) {
     try {
-        const auto input = passion_mcu_projection(state, boot, with_tpms);
+        const auto input = passion_mcu_projection(state, boot, schema);
 
-        return passion_mcu_status(receipt, boot, with_tpms) &&
+        return passion_mcu_status(receipt, boot, schema) &&
                receipt.at("status") == "snapshot_published" &&
                receipt.at("sequence") == input.at("sequence") &&
                receipt.at("soc") == input.at("soc") &&
                receipt.at("source_sha256") == input.at("source_sha256") &&
-               (!with_tpms || receipt.at("tpms_status") != "available" ||
+               (schema < PassionMcuSchema::tyres || receipt.at("tpms_status") != "available" ||
                 receipt.at("tpms_readback") ==
-                        passion_mcu_tire_readback(input.at("tire_pressure")));
+                        passion_mcu_tire_readback(input.at("tire_pressure"))) &&
+               (schema != PassionMcuSchema::vehicle ||
+                receipt.at("usage_mode_status") != "available" ||
+                receipt.at("usage_mode_readback") == input.at("usage_mode"));
     } catch (...) {
         return false;
     }
 }
 
 inline std::vector<std::string> passion_mcu_call(const Json *input = nullptr,
-                                                 bool with_tpms = false) {
-    with_tpms = input ? input->at("schema") == 2 : with_tpms;
-    std::vector<std::string> args{"content",
-                                  "call",
-                                  "--uri",
-                                  "content://com.voyemu.passion.mcu",
-                                  "--method",
-                                  input ? (with_tpms ? "submit_tpms" : "submit")
-                                        : (with_tpms ? "status_tpms" : "status")};
+                                                 PassionMcuSchema schema = PassionMcuSchema::charge,
+                                                 const Json *receiver = nullptr) {
+    if (input) {
+        schema = passion_mcu_read_schema(input->at("schema"));
+    }
+
+    const auto suffix = schema == PassionMcuSchema::vehicle ? "_vehicle"
+                        : schema == PassionMcuSchema::tyres ? "_tpms"
+                                                            : "";
+    std::vector<std::string> args{"content",  "call",
+                                  "--uri",    "content://com.voyemu.passion.mcu",
+                                  "--method", std::string(input ? "submit" : "status") + suffix};
 
     if (input) {
-        passion_mcu_need(input->is_object() && input->size() == (with_tpms ? 6 : 5) &&
-                                 input->at("schema") == (with_tpms ? 2 : 1),
+        passion_mcu_need(input->is_object() &&
+                                 input->size() ==
+                                         (schema == PassionMcuSchema::vehicle
+                                                  ? 7
+                                                  : (schema == PassionMcuSchema::tyres ? 6 : 5)) &&
+                                 input->at("schema") == (static_cast<int>(schema)),
                          "exact projection required");
 
         for (const auto &value : std::vector<std::string>{
@@ -235,7 +345,7 @@ inline std::vector<std::string> passion_mcu_call(const Json *input = nullptr,
             args.push_back(value);
         }
 
-        if (with_tpms) {
+        if (schema >= PassionMcuSchema::tyres) {
             const auto &pressures = input->at("tire_pressure");
             passion_mcu_need(pressures.is_object() &&
                                      pressures.size() == passion_mcu_corners.size(),
@@ -250,6 +360,21 @@ inline std::vector<std::string> passion_mcu_call(const Json *input = nullptr,
                 args.push_back("--extra");
                 args.push_back(std::string(extras[i]) + pressure.dump());
             }
+        }
+
+        if (schema == PassionMcuSchema::vehicle) {
+            const auto &mode = input->at("usage_mode");
+            passion_mcu_need(passion_mcu_valid_usage_mode(mode), "invalid raw usage mode");
+            args.push_back("--extra");
+            args.push_back("usage_mode:i:" + mode.dump());
+            passion_mcu_need(receiver && passion_mcu_status(*receiver,
+                                                            input->at("boot").get<std::string>(),
+                                                            PassionMcuSchema::vehicle),
+                             "current process required for usage-mode submission");
+            args.push_back("--extra");
+            args.push_back("service_pid:i:" + receiver->at("service_pid").dump());
+            args.push_back("--extra");
+            args.push_back("service_started_ms:l:" + receiver->at("service_started_ms").dump());
         }
     }
 
@@ -278,18 +403,17 @@ inline bool passion_mcu_delivery_current(const Json &value, const std::string &b
 }
 
 inline void passion_mcu_expire(Json &android, const std::string &boot, std::uint32_t sequence,
-                               std::int64_t now, bool with_tpms = false) {
+                               std::int64_t now,
+                               PassionMcuSchema schema = PassionMcuSchema::charge) {
     if (passion_mcu_delivery_current(android.value("vehicle", Json::object()), boot, sequence,
                                      now)) {
         return;
     }
 
-    android["vehicle"] = {{"status", "publication_unverified"},
-                          {"supported_fields", passion_mcu_fields(with_tpms)},
-                          {"projection_acknowledged", false},
-                          {"guest_acknowledged", false},
-                          {"full_wire_verified", false},
-                          {"visible_effect_verified", false}};
+    android["vehicle"] = {
+            {"status", "publication_unverified"}, {"supported_fields", passion_mcu_fields(schema)},
+            {"projection_acknowledged", false},   {"guest_acknowledged", false},
+            {"full_wire_verified", false},        {"visible_effect_verified", false}};
 
     if (android.value("status", std::string{}) == "presentation_ready") {
         android["status"] = "awaiting_mcu_projection";
@@ -303,36 +427,36 @@ inline void passion_mcu_expire(Json &android, const std::string &boot, std::uint
 inline Json passion_mcu_deliver(const std::string &boot, const std::function<Json()> &current,
                                 const std::function<void(std::uint32_t)> &advance,
                                 const std::function<Json(const std::vector<std::string> &)> &call,
-                                bool with_tpms = false) {
-    auto receipt = call(passion_mcu_call(nullptr, with_tpms));
+                                PassionMcuSchema schema = PassionMcuSchema::charge) {
+    auto receipt = call(passion_mcu_call(nullptr, schema));
 
-    passion_mcu_need(passion_mcu_status(receipt, boot, with_tpms),
+    passion_mcu_need(passion_mcu_status(receipt, boot, schema),
                      "invalid retained partial publication");
     auto state = current();
 
-    if (!passion_mcu_receipt_matches(receipt, state, boot, with_tpms)) {
+    if (!passion_mcu_receipt_matches(receipt, state, boot, schema)) {
         if (receipt.at("status") == "snapshot_published" &&
             receipt.at("sequence") >= state.at("sequence")) {
             advance(receipt.at("sequence").get<std::uint32_t>());
             state = current();
         }
 
-        const auto input = passion_mcu_projection(state, boot, with_tpms);
+        const auto input = passion_mcu_projection(state, boot, schema);
         try {
-            receipt = call(passion_mcu_call(&input));
+            receipt = call(passion_mcu_call(&input, schema, &receipt));
         } catch (const std::exception &) {
-            receipt = call(passion_mcu_call(nullptr, with_tpms));
+            receipt = call(passion_mcu_call(nullptr, schema));
         }
     }
 
-    const auto input = passion_mcu_projection(state, boot, with_tpms);
-    passion_mcu_need(passion_mcu_receipt_matches(receipt, state, boot, with_tpms),
+    const auto input = passion_mcu_projection(state, boot, schema);
+    passion_mcu_need(passion_mcu_receipt_matches(receipt, state, boot, schema),
                      "exact partial snapshot readback required");
 
     Json delivery = {{"status", "partial_snapshot_published"},
                      {"sequence", state.at("sequence")},
                      {"source", "canonical manual MCU model"},
-                     {"supported_fields", passion_mcu_fields(with_tpms)},
+                     {"supported_fields", passion_mcu_fields(schema)},
                      {"soc", input.at("soc")},
                      {"source_sha256", input.at("source_sha256")},
                      {"boot", boot},
@@ -347,9 +471,19 @@ inline Json passion_mcu_deliver(const std::string &boot, const std::function<Jso
                      {"full_wire_verified", false},
                      {"transport", "original Monza IProperty with protected publication readback"}};
 
-    if (with_tpms) {
+    if (schema >= PassionMcuSchema::tyres) {
         delivery["tpms_status"] = receipt.at("tpms_status");
         delivery["tpms_readback"] = receipt.at("tpms_readback");
+    }
+
+    if (schema == PassionMcuSchema::vehicle) {
+        delivery["service_started_ms"] = receipt.at("service_started_ms");
+        delivery["wheel_sequence"] = receipt.at("wheel_sequence");
+        delivery["wheel_idle"] = receipt.at("wheel_idle");
+        delivery["usage_mode_status"] = receipt.at("usage_mode_status");
+        delivery["usage_mode_readback"] = receipt.at("usage_mode_readback");
+        delivery["usage_mode_callback_returned"] = receipt.at("usage_mode_callback_returned");
+        delivery["usage_mode_callback_status"] = receipt.at("usage_mode_callback_status");
     }
 
     return delivery;

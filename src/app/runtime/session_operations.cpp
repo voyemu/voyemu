@@ -352,6 +352,10 @@ Json Session::handle(const Json &operation) {
                 (void)passion_mcu_tire_pressures(candidate);
             }
 
+            if (passion_mcu_schema(android_spec_) == PassionMcuSchema::vehicle) {
+                (void)passion_mcu_usage_mode(candidate);
+            }
+
             auto reconciled = adas_.reconcile(candidate);
 
             // Explicit raw ADAS status injection remains available for firmware display tests.
@@ -381,24 +385,27 @@ Json Session::handle(const Json &operation) {
 
             reply = snapshot();
         } else if (op == "wheel" || op == "wheel_pair") {
+            const auto button = operation.at("id").get<std::string>();
+            const bool monza_wheel = passion_mcu_wheel_route(android_spec_, button);
+
             if ((passion_presentation(android_spec_) || nxp_presentation(android_spec_)) &&
-                !android_spec_.contains("wheel_adapter")) {
+                !android_spec_.contains("wheel_adapter") && !monza_wheel) {
                 throw VoyemuError("TEST_UNSUPPORTED",
                                   "selected presentation steering-wheel delivery is unavailable");
             }
 
             const bool unsupported = !passion_presentation(android_spec_) &&
                                      qinggan11_wheel_unsupported(android_spec_);
-            const auto button = operation.at("id").get<std::string>();
             const bool free_route = !unsupported && android_spec_.contains("wheel_adapter") &&
                                     android_spec_.at("wheel_adapter")
                                             .value("routes", Json::object())
                                             .contains(button);
 
-            if (android_spec_.contains("wheel_capability") && !free_route &&
-                !(cluster_requested_ &&
-                  (passion_presentation(android_spec_) ? passion_qnx_wheel_index(button)
-                                                       : route_index(button)))) {
+            if ((button == "passenger_home" && !monza_wheel) ||
+                (android_spec_.contains("wheel_capability") && !free_route && !monza_wheel &&
+                 !(cluster_requested_ &&
+                   (passion_presentation(android_spec_) ? passion_qnx_wheel_index(button)
+                                                        : route_index(button))))) {
                 throw VoyemuError("TEST_UNSUPPORTED",
                                   "steering-wheel button has no verified active route");
             }
@@ -463,18 +470,60 @@ Json Session::handle(const Json &operation) {
                                       "delivery queues await guest acknowledgement");
                 }
 
-                auto event = events_.submit(operation.at("id").get<std::string>(), phase,
-                                            operation.at("owner").get<std::string>());
+                std::optional<MonzaWheelTarget> target;
+
+                if (monza_wheel && phase == "down") {
+                    const auto vehicle = deliveries_["android"].value("vehicle", Json::object());
+
+                    if (!passion_mcu_delivery_current(
+                                vehicle, android_transport_boot_,
+                                model_.state()["sequence"].get<std::uint32_t>(),
+                                passion_mcu_now_ms()) ||
+                        !vehicle.contains("service_started_ms")) {
+                        throw VoyemuError("PASSION_MCU", "no current Monza wheel owner");
+                    }
+
+                    target = MonzaWheelTarget{android_transport_boot_,
+                                              vehicle.at("service_pid").get<int>(),
+                                              vehicle.at("service_started_ms").get<std::int64_t>()};
+                    const auto pending = android_monza_pressed_.find(button);
+
+                    if (pending != android_monza_pressed_.end() &&
+                        pending->second.target.same_receiver(*target)) {
+                        throw VoyemuError("WHEEL_HELD",
+                                          "cancel the previous Monza press before pressing again");
+                    }
+
+                    if (!android_monza_observed_ ||
+                        !android_monza_observed_->same_receiver(*target)) {
+                        if (!vehicle.at("wheel_idle").get<bool>()) {
+                            throw VoyemuError("PASSION_MCU",
+                                              "retained Monza owner has unresolved wheel inputs");
+                        }
+
+                        android_monza_observed_ = target;
+                    }
+                }
+
+                auto event = events_.submit(button, phase, operation.at("owner").get<std::string>(),
+                                            std::move(target));
+
+                if (phase == "down" && event.monza_target) {
+                    android_monza_pressed_[button] = {*event.monza_target};
+                    android_possible_pressed_[button] = event.owner;
+                }
+
                 tick_inputs();
                 std::string android_route = "not_started";
 
                 if (!android_spec_.empty()) {
                     android_route = "unmapped";
 
-                    if (android_spec_.contains("wheel_adapter") &&
-                        android_spec_["wheel_adapter"].contains("routes") &&
-                        android_spec_["wheel_adapter"]["routes"].contains(event.id) &&
-                        !android_spec_["wheel_adapter"]["routes"][event.id].is_null()) {
+                    if (event.monza_target ||
+                        (android_spec_.contains("wheel_adapter") &&
+                         android_spec_["wheel_adapter"].contains("routes") &&
+                         android_spec_["wheel_adapter"]["routes"].contains(event.id) &&
+                         !android_spec_["wheel_adapter"]["routes"][event.id].is_null())) {
                         android_route = "queued";
                     }
                 }
@@ -494,8 +543,26 @@ Json Session::handle(const Json &operation) {
                                     : "not_a_consumer"}}}};
             }
         } else if (op == "release_owner") {
-            events_.release(operation.at("owner").get<std::string>());
+            const auto owner = operation.at("owner").get<std::string>();
+            events_.release(owner);
             tick_inputs();
+
+            for (const auto &[button, pending] : android_monza_pressed_) {
+                const auto &target = pending.target;
+
+                if (android_possible_pressed_.at(button) != owner) {
+                    continue;
+                }
+
+                const auto releasing = [&](const WheelEvent &edge) {
+                    return edge.id == button && edge.monza_target == target && edge.phase != "down";
+                };
+
+                if (std::none_of(android_events_.begin(), android_events_.end(), releasing)) {
+                    android_events_.push_back(events_.force_release(button, owner, target));
+                }
+            }
+
             reply = snapshot();
         } else if (op == "close_cluster") {
             if (operation.contains("owner")) {

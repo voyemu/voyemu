@@ -82,9 +82,11 @@ int main() try {
                                                 {pressure_field + "FR", 27},
                                                 {pressure_field + "RL", 70},
                                                 {pressure_field + "RR", 255}});
-    assert(passion_mcu_projection(tpms_state, boot, true).at("tire_pressure") == pressures);
+    assert(passion_mcu_projection(tpms_state, boot, PassionMcuSchema::tyres).at("tire_pressure") ==
+           pressures);
     rejects([&] {
-        passion_mcu_projection(apply_patch(state, {{pressure_field + "FR", 71}}), boot, true);
+        passion_mcu_projection(apply_patch(state, {{pressure_field + "FR", 71}}), boot,
+                               PassionMcuSchema::tyres);
     });
     auto tpms_receipt = receipt(tpms_state);
     tpms_receipt["schema"] = 2;
@@ -92,16 +94,66 @@ int main() try {
     tpms_receipt["tpms_status"] = "available";
     tpms_receipt["tpms_readback"] = {
             {"TirePressure", {{"FL", 0.0}, {"FR", 2.7}, {"RL", 7.0}, {"RR", nullptr}}}};
-    assert(passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, true));
+    assert(passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, PassionMcuSchema::tyres));
     assert(!passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot));
     auto swapped = tpms_receipt;
     std::swap(swapped["tpms_readback"]["TirePressure"]["RL"],
               swapped["tpms_readback"]["TirePressure"]["RR"]);
-    assert(!passion_mcu_receipt_matches(swapped, tpms_state, boot, true));
+    assert(!passion_mcu_receipt_matches(swapped, tpms_state, boot, PassionMcuSchema::tyres));
     tpms_receipt["tpms_status"] = "missing_oem_config";
-    assert(!passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, true));
+    assert(!passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, PassionMcuSchema::tyres));
     tpms_receipt["tpms_readback"] = nullptr;
-    assert(passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, true));
+    assert(passion_mcu_receipt_matches(tpms_receipt, tpms_state, boot, PassionMcuSchema::tyres));
+    auto with_usage = extended;
+    with_usage["schema"] = 3;
+    with_usage["usage_mode"] = 4;
+    auto vehicle_ready = notready();
+    vehicle_ready["schema"] = 3;
+    vehicle_ready["supported_fields"] = Json::array({"soc", "tpms", "usage_mode"});
+    vehicle_ready["service_started_ms"] = 5123;
+    vehicle_ready["wheel_sequence"] = 24;
+    vehicle_ready["wheel_idle"] = true;
+    const auto usage_args = passion_mcu_call(&with_usage, PassionMcuSchema::vehicle,
+                                             &vehicle_ready);
+    assert(std::find(usage_args.begin(), usage_args.end(), "submit_vehicle") != usage_args.end());
+    assert(std::find(usage_args.begin(), usage_args.end(), "usage_mode:i:4") != usage_args.end());
+    assert(std::find(usage_args.begin(), usage_args.end(), "service_pid:i:123") !=
+           usage_args.end());
+    assert(std::find(usage_args.begin(), usage_args.end(), "service_started_ms:l:5123") !=
+           usage_args.end());
+    rejects([&] {
+        (void)passion_mcu_call(&with_usage);
+    });
+
+    constexpr auto usage_field =
+            "VI_MN_VehicleModeManager.NotifyCycle_f_usageMode_VMM.VI_enum_UsageModes";
+    const auto parked = apply_patch(tpms_state, {{usage_field, 4}});
+    assert(passion_mcu_projection(parked, boot, PassionMcuSchema::vehicle).at("usage_mode") == 4);
+    rejects([&] {
+        passion_mcu_projection(apply_patch(tpms_state, {{usage_field, 5}}), boot,
+                               PassionMcuSchema::vehicle);
+    });
+    auto usage_receipt = receipt(parked);
+    usage_receipt["schema"] = 3;
+    usage_receipt["service_started_ms"] = 1234;
+    usage_receipt["wheel_sequence"] = 24;
+    usage_receipt["wheel_idle"] = true;
+    usage_receipt["supported_fields"] = Json::array({"soc", "tpms", "usage_mode"});
+    usage_receipt["tpms_status"] = "missing_oem_config";
+    usage_receipt["tpms_readback"] = nullptr;
+    usage_receipt["usage_mode_status"] = "available";
+    usage_receipt["usage_mode_readback"] = 4;
+    usage_receipt["usage_mode_callback_returned"] = true;
+    usage_receipt["usage_mode_callback_status"] = "returned";
+    assert(passion_mcu_receipt_matches(usage_receipt, parked, boot, PassionMcuSchema::vehicle));
+    usage_receipt["usage_mode_readback"] = 0;
+    assert(!passion_mcu_receipt_matches(usage_receipt, parked, boot, PassionMcuSchema::vehicle));
+    usage_receipt["usage_mode_status"] = "missing_oem_config";
+    usage_receipt["usage_mode_readback"] = nullptr;
+    assert(!passion_mcu_receipt_matches(usage_receipt, parked, boot, PassionMcuSchema::vehicle));
+    usage_receipt["usage_mode_callback_returned"] = false;
+    usage_receipt["usage_mode_callback_status"] = "pending";
+    assert(passion_mcu_receipt_matches(usage_receipt, parked, boot, PassionMcuSchema::vehicle));
     auto missing = state;
     missing["raw_oem"].erase(soc);
     rejects([&] {

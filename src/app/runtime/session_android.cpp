@@ -1130,6 +1130,17 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
             // The checkpoint is an optimization. A failed save is recorded and the owned
             // shutdown below still proceeds, exactly as an ineligible checkpoint does.
             try {
+                if (passion_mcu_schema(android_spec_) == PassionMcuSchema::vehicle) {
+                    const auto mcu =
+                            call_passion_mcu(passion_mcu_call(nullptr, PassionMcuSchema::vehicle));
+
+                    if (!passion_mcu_status(mcu, android_transport_boot_,
+                                            PassionMcuSchema::vehicle) ||
+                        !mcu.at("wheel_idle").get<bool>()) {
+                        throw VoyemuError("PASSION_MCU", "Monza wheel release is unconfirmed");
+                    }
+                }
+
                 std::error_code space_error;
                 const auto space = std::filesystem::space(
                         android_spec_.at("machine").get<std::string>(), space_error);

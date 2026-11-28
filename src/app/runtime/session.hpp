@@ -103,19 +103,34 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+struct MonzaWheelTarget {
+    std::string boot;
+    int pid;
+    std::int64_t started_ms;
+    std::uint32_t press_sequence = 0;
+
+    bool same_receiver(const MonzaWheelTarget &other) const {
+        return boot == other.boot && pid == other.pid && started_ms == other.started_ms;
+    }
+
+    bool operator==(const MonzaWheelTarget &) const = default;
+};
 struct WheelEvent {
     std::uint32_t sequence;
     std::string id, phase, owner;
     int qnx_index;
     int value;
     std::chrono::steady_clock::time_point accepted_at = std::chrono::steady_clock::now();
+    std::optional<MonzaWheelTarget> monza_target = std::nullopt;
 };
 class EventQueue {
 public:
-    WheelEvent submit(const std::string &id, const std::string &phase, const std::string &owner);
+    WheelEvent submit(const std::string &id, const std::string &phase, const std::string &owner,
+                      std::optional<MonzaWheelTarget> monza_target = std::nullopt);
     void release(const std::string &owner);
     void release_all();
-    WheelEvent force_release(const std::string &id, const std::string &owner);
+    WheelEvent force_release(const std::string &id, const std::string &owner,
+                             std::optional<MonzaWheelTarget> monza_target = std::nullopt);
     void renew(const std::string &owner);
     void expire();
     std::optional<WheelEvent> pop();
@@ -130,6 +145,7 @@ private:
     struct Held {
         std::string owner;
         std::chrono::steady_clock::time_point renewed;
+        std::optional<MonzaWheelTarget> monza_target;
     };
     std::map<std::string, Held> held_;
     std::deque<WheelEvent> queue_;
@@ -385,6 +401,8 @@ private:
     void deliver_android_state();
     void schedule_android_state(std::uint32_t previous_revision);
     void deliver_android_event(const WheelEvent &event, bool retained_identity = false);
+    Json call_passion_mcu(const std::vector<std::string> &args);
+    void deliver_monza_wheel(const WheelEvent &event);
     void prepare_android_wheel();
     void deliver_android_short_pair(const WheelEvent &down, const WheelEvent &up, int hold_ms,
                                     bool &submitted);
@@ -670,6 +688,13 @@ private:
     std::deque<WheelEvent> qnx_events_;
     std::deque<WheelEvent> android_events_;
     std::map<std::string, std::string> android_possible_pressed_;
+    struct MonzaPendingPress {
+        MonzaWheelTarget target;
+        std::uint32_t wire_press = 0;
+    };
+    std::map<std::string, MonzaPendingPress> android_monza_pressed_;
+    std::optional<MonzaWheelTarget> android_monza_observed_;
+    std::uint32_t android_monza_sequence_ = 0;
     std::map<std::uint32_t, std::pair<int, bool>> android_short_pairs_;
     std::optional<WheelEvent> issued_;
     std::optional<ThemeState> theme_;

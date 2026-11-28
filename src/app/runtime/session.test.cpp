@@ -5904,6 +5904,24 @@ int main(int argc, char **argv) try {
 
     while (events.pop()) {}
 
+    const MonzaWheelTarget monza{"12345678-1234-1234-1234-123456789abc", 42, 512};
+    const MonzaWheelTarget replacement{monza.boot, 64, 968};
+    auto oem_down = events.submit("passenger_home", "down", "ui-a", monza);
+    assert(oem_down.monza_target && oem_down.monza_target->same_receiver(monza) &&
+           oem_down.monza_target->press_sequence == oem_down.sequence && oem_down.qnx_index == 0);
+    rejects([&] {
+        events.submit("passenger_home", "up", "ui-b", replacement);
+    });
+    const auto oem_up = events.submit("passenger_home", "up", "ui-a", replacement);
+    assert(oem_up.monza_target == oem_down.monza_target);
+    const auto oem_cancel = events.force_release("passenger_home", "ui-a", oem_down.monza_target);
+    assert(oem_cancel.phase == "cancel" && oem_cancel.monza_target == oem_down.monza_target);
+    rejects([&] {
+        events.submit("passenger_home", "down", "ui-a");
+    });
+
+    while (events.pop()) {}
+
     assert(EventQueue::routes().size() == 17);
     auto all_routes = EventQueue::routes();
 

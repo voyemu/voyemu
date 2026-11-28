@@ -304,7 +304,8 @@ void Session::advance_android(bool guest_possible, std::chrono::steady_clock::ti
             deliveries_["android"]["presentation_family"] =
                     media::presentation_family(android_spec_);
 
-            if (!android_spec_.contains("wheel_adapter")) {
+            if (!android_spec_.contains("wheel_adapter") &&
+                passion_mcu_schema(android_spec_) != PassionMcuSchema::vehicle) {
                 deliveries_["android"]["wheel"] = {{"status", "unsupported"}, {"supported", false}};
             }
         }

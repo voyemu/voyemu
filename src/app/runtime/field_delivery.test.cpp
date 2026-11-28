@@ -109,7 +109,7 @@ int main() try {
               "Passion with its MCU property receives the SOC signal");
         passion_mcu["presentation_adapter"] = passion_presentation_contract("test-passion", true,
                                                                             false, true);
-        passion_mcu["mcu_property_adapter"] = passion_mcu_capability(true);
+        passion_mcu["mcu_property_adapter"] = passion_mcu_capability(PassionMcuSchema::tyres);
         const auto tpms = multimedia(passion_mcu);
         check(tpms.size() == 5 &&
                       tpms.contains("PowerSysInfo.Notify_f_EnergyInform.EnergyInform.SOC") &&

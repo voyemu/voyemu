@@ -75,6 +75,21 @@ public final class PassionMcuProtocolTest {
             rejects(() -> PassionMcuProtocol.decode(bad, BOOT));
         }
 
+        var mode = new HashMap<>(pressures);
+        mode.put("schema", 3);
+        mode.put("usage_mode", 4);
+        assert PassionMcuProtocol.decode(mode, BOOT).soc == 55;
+        PassionMcuProtocol.requireOwner(42, 100L, 42, 100L);
+        rejects(() -> PassionMcuProtocol.requireOwner(42, 100L, 42, 101L));
+        rejects(() -> PassionMcuProtocol.requireOwner(42, 100L, 51, 100L));
+        rejects(() -> PassionMcuProtocol.requireOwner(42L, 100, 42, 100L));
+
+        for (Object value : new Object[] {-1, 5, 255, 4L, "4", null}) {
+            var bad = new HashMap<>(mode);
+            bad.put("usage_mode", value);
+            rejects(() -> PassionMcuProtocol.decode(bad, BOOT));
+        }
+
         var incomplete = new HashMap<>(pressures);
         incomplete.remove("pressure_rl");
         rejects(() -> PassionMcuProtocol.decode(incomplete, BOOT));

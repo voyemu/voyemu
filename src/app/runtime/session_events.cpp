@@ -16,15 +16,20 @@ Json EventQueue::routes() {
 }
 
 WheelEvent EventQueue::submit(const std::string &id, const std::string &phase,
-                              const std::string &owner) {
+                              const std::string &owner,
+                              std::optional<MonzaWheelTarget> monza_target) {
     owner_valid(owner);
-    auto index = route_index(id);
+    auto held = held_.find(id);
+
+    if (phase != "down" && held != held_.end()) {
+        monza_target = held->second.monza_target;
+    }
+
+    const auto index = monza_target && id == "passenger_home" ? 0 : route_index(id);
 
     if (phase != "down" && phase != "up" && phase != "cancel") {
         throw VoyemuError("WHEEL_PHASE", "down/up/cancel required");
     }
-
-    auto held = held_.find(id);
 
     if (phase == "down" && held != held_.end()) {
         throw VoyemuError("WHEEL_HELD", "button already held");
@@ -40,13 +45,20 @@ WheelEvent EventQueue::submit(const std::string &id, const std::string &phase,
         throw VoyemuError("WHEEL_QUEUE", "bounded queue full");
     }
 
+    const auto sequence = ++sequence_;
+
     if (phase == "down") {
-        held_[id] = {owner, std::chrono::steady_clock::now()};
+        if (monza_target) {
+            monza_target->press_sequence = sequence;
+        }
+
+        held_[id] = {owner, std::chrono::steady_clock::now(), monza_target};
     } else {
         held_.erase(id);
     }
 
-    WheelEvent event{++sequence_, id, phase, owner, index, phase == "down" ? 1 : 0};
+    WheelEvent event{sequence, id, phase, owner, index, phase == "down" ? 1 : 0};
+    event.monza_target = std::move(monza_target);
     queue_.push_back(event);
 
     return event;
@@ -79,9 +91,9 @@ void EventQueue::release_all() {
     }
 }
 
-WheelEvent EventQueue::force_release(const std::string &id, const std::string &owner) {
+WheelEvent EventQueue::force_release(const std::string &id, const std::string &owner,
+                                     std::optional<MonzaWheelTarget> monza_target) {
     owner_valid(owner);
-    auto index = route_index(id);
 
     if (sequence_ == UINT32_MAX) {
         throw VoyemuError("WHEEL_SEQUENCE", "shutdown release exhausted");
@@ -93,9 +105,16 @@ WheelEvent EventQueue::force_release(const std::string &id, const std::string &o
         throw VoyemuError("WHEEL_OWNER", "shutdown owner mismatch");
     }
 
-    held_.erase(id);
+    if (!monza_target && held != held_.end()) {
+        monza_target = held->second.monza_target;
+    }
 
-    return {++sequence_, id, "cancel", owner, index, 0};
+    const auto index = monza_target && id == "passenger_home" ? 0 : route_index(id);
+    held_.erase(id);
+    WheelEvent event{++sequence_, id, "cancel", owner, index, 0};
+    event.monza_target = std::move(monza_target);
+
+    return event;
 }
 
 void EventQueue::renew(const std::string &owner) {

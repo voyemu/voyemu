@@ -215,6 +215,9 @@ public final class PassionMcuPropertyTest {
         assert reentrant.status().generation == 2 && reentrant.status().soc == 62;
         assert reentrant.submit(BOOT, 2, 62, SHA).callbackReturned;
         checkTpms();
+        checkUsageMode();
+        checkUsageModeDrain();
+        checkWheel();
         System.out.println(
                 "PASS MCU generations, receiver retry, reentrant ownership and original TPMS"
                         + " configuration");
@@ -266,5 +269,294 @@ public final class PassionMcuPropertyTest {
         rejects(() -> tires.setProperty(new CarPropertyValue<String>(TPMS, 0, "arbitrary")));
         input.put("pressure_rr", 25);
         rejects(() -> tires.submit(PassionMcuProtocol.decode(input, BOOT)));
+    }
+
+    private static void subscribeOnChange(PassionMcuProperty bridge, int property) {
+        if (0.0f > bridge.getSampleRate(property)) {
+            bridge.subscribeProperty(property, 0.0f);
+        }
+    }
+
+    private static void checkUsageMode() {
+        final int mode = 0x0900003f;
+        Original original = new Original();
+
+        original.configs.put(SOC, new CarPropertyConfig<>(SOC, Float.class));
+        original.configs.put(mode, new CarPropertyConfig<>(mode, Integer.class));
+        PassionMcuProperty bridge = new PassionMcuProperty(original, BOOT);
+        assert bridge.getPropertyConfigMap() == original.configs;
+        assert bridge.getProperty(mode, 0) == null;
+        java.util.List<Integer> events = new java.util.ArrayList<>();
+        bridge.setListener(
+                new IProperty.Receiver() {
+                    @Override
+                    public void onPropertyChange(java.util.List<CarPropertyEvent> batch) {
+                        for (var event : batch) {
+                            onPropertyChange(event);
+                        }
+                    }
+
+                    @Override
+                    public void onPropertyChange(CarPropertyEvent event) {
+                        assert !Thread.holdsLock(bridge);
+                        var property = event.getCarPropertyValue();
+
+                        assert property.getPropertyId() == mode;
+                        assert property.getAreaId() == 0;
+                        assert property.getValue().equals(bridge.getProperty(mode, 0).getValue());
+                        events.add((Integer) property.getValue());
+                    }
+
+                    @Override
+                    public void onPropertySetError(int property, int area) {}
+                });
+        subscribeOnChange(bridge, mode);
+        assert original.subscriptions == 1;
+        var input = PassionMcuProtocolTest.valid();
+        input.putAll(
+                java.util.Map.of(
+                        "schema",
+                        3,
+                        "pressure_fl",
+                        21,
+                        "pressure_fr",
+                        22,
+                        "pressure_rl",
+                        23,
+                        "pressure_rr",
+                        24,
+                        "usage_mode",
+                        4));
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        assert bridge.getProperty(mode, 0).getValue().equals(4);
+        assert bridge.getProperty(mode, 1) == null;
+        assert events.equals(java.util.List.of(4));
+
+        input.put("sequence", 2L);
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        assert events.equals(java.util.List.of(4));
+        rejects(() -> bridge.setProperty(new CarPropertyValue<>(mode, 0, 0)));
+        original.receiver.onPropertyChange(
+                new CarPropertyEvent(0, new CarPropertyValue<>(mode, 0, 2)));
+        assert events.equals(java.util.List.of(4));
+
+        input.put("sequence", 3L);
+        input.put("usage_mode", 0);
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        assert events.equals(java.util.List.of(4, 0));
+    }
+
+    private static void checkUsageModeDrain() {
+        final int mode = 0x0900003f;
+        Original original = new Original();
+
+        original.configs.put(SOC, new CarPropertyConfig<>(SOC, Float.class));
+        original.configs.put(mode, new CarPropertyConfig<>(mode, Integer.class));
+        PassionMcuProperty bridge = new PassionMcuProperty(original, BOOT);
+        bridge.getPropertyConfigMap();
+        var updates = new java.util.ArrayList<Integer>();
+        var input = PassionMcuProtocolTest.valid();
+        input.putAll(
+                java.util.Map.of(
+                        "schema",
+                        3,
+                        "usage_mode",
+                        4,
+                        "pressure_fl",
+                        21,
+                        "pressure_fr",
+                        22,
+                        "pressure_rl",
+                        23,
+                        "pressure_rr",
+                        24));
+        bridge.setListener(
+                new IProperty.Receiver() {
+                    @Override
+                    public void onPropertyChange(java.util.List<CarPropertyEvent> batch) {
+                        for (var event : batch) {
+                            onPropertyChange(event);
+                        }
+                    }
+
+                    @Override
+                    public void onPropertyChange(CarPropertyEvent event) {
+                        int value = (Integer) event.getCarPropertyValue().getValue();
+
+                        updates.add(value);
+
+                        if (value == 4) {
+                            input.put("sequence", 2L);
+                            input.put("usage_mode", 0);
+                            bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+                            assert bridge.usageModeCallbackStatus().equals("pending");
+                        }
+
+                        if (value != 0) {
+                            throw new IllegalStateException(
+                                    "receiver threw after entering the transition");
+                        }
+                    }
+
+                    @Override
+                    public void onPropertySetError(int property, int area) {}
+                });
+        subscribeOnChange(bridge, mode);
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        assert updates.equals(java.util.List.of(4, 0));
+        assert bridge.usageModeCallbackStatus().equals("returned");
+
+        input.put("sequence", 3L);
+        input.put("usage_mode", 3);
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        assert bridge.usageModeCallbackStatus().equals("outcome_unknown");
+
+        input.put("sequence", 4L);
+        bridge.submit(PassionMcuProtocol.decode(input, BOOT));
+        assert updates.equals(java.util.List.of(4, 0, 3));
+        assert bridge.usageModeCallbackStatus().equals("outcome_unknown");
+    }
+
+    private static void checkWheel() {
+        var original = new Original();
+
+        original.configs.put(SOC, new CarPropertyConfig<>(SOC, Float.class));
+        original.configs.put(
+                0x17000001,
+                new CarPropertyConfig<>(0x17000001, mega.car.config.KeyInput.Entry.class));
+        original.configs.put(0x07000016, new CarPropertyConfig<>(0x07000016, Integer.class));
+        var bridge = new PassionMcuProperty(original, BOOT);
+        assert bridge.getPropertyConfigMap() == original.configs;
+        var projection = PassionMcuProtocolTest.valid();
+        projection.putAll(
+                java.util.Map.of(
+                        "schema",
+                        3,
+                        "usage_mode",
+                        0,
+                        "pressure_fl",
+                        21,
+                        "pressure_fr",
+                        22,
+                        "pressure_rl",
+                        23,
+                        "pressure_rr",
+                        24));
+        bridge.submit(PassionMcuProtocol.decode(projection, BOOT));
+
+        var phases = new java.util.ArrayList<String>();
+        final boolean[] failRelease = {false};
+        bridge.setListener(
+                new IProperty.Receiver() {
+                    @Override
+                    public void onPropertyChange(java.util.List<CarPropertyEvent> batch) {
+                        for (var event : batch) {
+                            onPropertyChange(event);
+                        }
+                    }
+
+                    @Override
+                    public void onPropertyChange(CarPropertyEvent event) {
+                        assert !Thread.holdsLock(bridge);
+                        var value = event.getCarPropertyValue();
+
+                        assert value.getAreaId() == 0;
+
+                        if (value.getValue() instanceof mega.car.config.KeyInput.Entry entry) {
+                            assert value.getPropertyId() == 0x17000001;
+                            assert entry.keyCode == 18;
+
+                            if (!entry.status && failRelease[0]) {
+                                throw new IllegalStateException("receiver failed before release");
+                            }
+
+                            phases.add("home:" + entry.status);
+                        } else {
+                            assert value.getPropertyId() == 0x07000016;
+                            phases.add("media:" + value.getValue());
+                        }
+                    }
+
+                    @Override
+                    public void onPropertySetError(int property, int area) {}
+                });
+        subscribeOnChange(bridge, 0x17000001);
+        subscribeOnChange(bridge, 0x07000016);
+
+        java.util.function.Function<java.util.Map<String, Object>, java.util.Map<String, Object>>
+                send = event -> bridge.submitWheel(event, 42, 100L);
+        java.util.Map<String, Object> edge =
+                new java.util.HashMap<>(
+                        java.util.Map.of(
+                                "boot",
+                                BOOT,
+                                "service_pid",
+                                42,
+                                "service_started_ms",
+                                100L,
+                                "press_sequence",
+                                1L,
+                                "event_sequence",
+                                1L,
+                                "button",
+                                "passenger_home",
+                                "phase",
+                                "down"));
+        assert send.apply(edge).get("status").equals("oem_callback_returned");
+        rejects(() -> send.apply(edge));
+        edge.put("event_sequence", 2L);
+        edge.put("phase", "up");
+        edge.put("service_started_ms", 101L);
+        rejects(() -> send.apply(edge));
+        edge.put("service_started_ms", 100L);
+        bridge.unsubscribeProperty(0x17000001);
+        assert send.apply(edge).get("status").equals("oem_unavailable");
+        subscribeOnChange(bridge, 0x17000001);
+
+        edge.put("event_sequence", 3L);
+        edge.put("press_sequence", 3L);
+        edge.put("phase", "down");
+        assert send.apply(edge).get("status").equals("phase_mismatch");
+        edge.put("event_sequence", 4L);
+        edge.put("phase", "up");
+        assert send.apply(edge).get("status").equals("phase_mismatch");
+        assert phases.equals(java.util.List.of("home:true"));
+
+        edge.put("event_sequence", 5L);
+        edge.put("press_sequence", 1L);
+        edge.put("phase", "cancel");
+        assert send.apply(edge).get("status").equals("oem_callback_returned");
+        edge.put("event_sequence", 6L);
+        assert send.apply(edge).get("status").equals("press_not_held");
+
+        edge.put("button", "ok");
+        edge.put("event_sequence", 7L);
+        edge.put("press_sequence", 7L);
+        edge.put("phase", "down");
+        assert send.apply(edge).get("status").equals("oem_callback_returned");
+        edge.put("event_sequence", 8L);
+        edge.put("phase", "cancel");
+        assert send.apply(edge).get("status").equals("oem_callback_returned");
+        assert phases.equals(java.util.List.of("home:true", "home:false", "media:1", "media:0"));
+        assert bridge.wheelIdle() && bridge.wheelSequence() == 8;
+
+        edge.put("event_sequence", 9L);
+        edge.put("press_sequence", 9L);
+        edge.put("button", "passenger_home");
+        edge.put("phase", "down");
+        assert send.apply(edge).get("status").equals("oem_callback_returned");
+        edge.put("event_sequence", 10L);
+        edge.put("phase", "up");
+        failRelease[0] = true;
+        rejects(() -> send.apply(edge));
+        failRelease[0] = false;
+        assert bridge.wheelStatus().get("status").equals("outcome_unknown");
+        edge.put("event_sequence", 11L);
+        edge.put("phase", "cancel");
+        assert send.apply(edge).get("status").equals("outcome_unknown");
+        assert !bridge.wheelIdle() && bridge.wheelSequence() == 11;
+        assert phases.equals(
+                java.util.List.of("home:true", "home:false", "media:1", "media:0", "home:true"));
     }
 }

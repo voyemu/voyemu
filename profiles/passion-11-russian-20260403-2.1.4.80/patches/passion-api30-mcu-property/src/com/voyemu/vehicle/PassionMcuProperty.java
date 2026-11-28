@@ -5,9 +5,18 @@ import android.util.SparseArray;
 import com.mega.car.hal.IProperty;
 import com.voyemu.vehicle.PassionMcuProtocol.TirePressure;
 
+import mega.car.config.KeyInput;
 import mega.car.hardware.CarPropertyConfig;
 import mega.car.hardware.CarPropertyValue;
 import mega.car.hardware.property.CarPropertyEvent;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Private source candidate: the original service retains Binder permissions and client delivery.
@@ -15,9 +24,34 @@ import mega.car.hardware.property.CarPropertyEvent;
 public final class PassionMcuProperty implements IProperty {
     public static final int SOC = 0x0500001d;
     static final int TPMS = 0x09000001;
+    static final int USAGE_MODE = 0x0900003f;
+    private static final int KEY_INPUT = 0x17000001;
+    private static final int KEY_PLAY = 0x07000016;
+    private static final Set<String> WHEEL_FIELDS =
+            Collections.unmodifiableSet(
+                    new HashSet<>(
+                            Arrays.asList(
+                                    "boot",
+                                    "service_pid",
+                                    "service_started_ms",
+                                    "event_sequence",
+                                    "press_sequence",
+                                    "button",
+                                    "phase")));
     private final IProperty original;
     private final String boot;
     private String tpmsConfig = "unobserved_oem_config";
+    private String usageModeConfig = "unobserved_oem_config";
+    private volatile boolean usageModeProjected;
+    private boolean usageModeSubscribed, notifyingUsageMode;
+    private Integer attemptedUsageMode;
+    private String usageModeOutcome = "pending";
+    private boolean wheelHomeConfigured, wheelPlayConfigured, wheelInFlight;
+    private final Set<Integer> wheelSubscriptions = new HashSet<>();
+    private final Map<String, Long> heldWheelButtons = new HashMap<>();
+    private final Set<String> uncertainWheelReleases = new HashSet<>();
+    private Map<String, Object> wheelReceipt = Collections.emptyMap();
+    private long wheelSequence;
     private Receiver listener;
     private boolean subscribed;
     private boolean notifying;
@@ -30,6 +64,7 @@ public final class PassionMcuProperty implements IProperty {
         public final int soc;
         public final boolean callbackReturned;
         final TirePressure tires;
+        final Integer usageMode;
 
         private Snapshot(
                 String boot,
@@ -37,12 +72,14 @@ public final class PassionMcuProperty implements IProperty {
                 int soc,
                 String sourceSha256,
                 TirePressure tires,
+                Integer usageMode,
                 boolean returned) {
             this.boot = boot;
             this.generation = generation;
             this.soc = soc;
             this.sourceSha256 = sourceSha256;
             this.tires = tires;
+            this.usageMode = usageMode;
             this.callbackReturned = returned;
         }
     }
@@ -62,15 +99,35 @@ public final class PassionMcuProperty implements IProperty {
     /** Only the protected in-process provider may call this after full host-state validation. */
     public synchronized Snapshot submit(
             String boot, long generation, int soc, String sourceSha256) {
-        return submit(boot, generation, soc, sourceSha256, null);
+        return submit(boot, generation, soc, sourceSha256, null, null);
     }
 
-    synchronized Snapshot submit(PassionMcuProtocol input) {
-        return submit(input.boot, input.generation, input.soc, input.sourceSha256, input.tires);
+    Snapshot submit(PassionMcuProtocol input) {
+        Snapshot submitted;
+
+        synchronized (this) {
+            submitted =
+                    submit(
+                            input.boot,
+                            input.generation,
+                            input.soc,
+                            input.sourceSha256,
+                            input.tires,
+                            input.usageMode);
+        }
+
+        notifyUsageMode();
+
+        return submitted;
     }
 
     private Snapshot submit(
-            String boot, long generation, int soc, String sourceSha256, TirePressure tires) {
+            String boot,
+            long generation,
+            int soc,
+            String sourceSha256,
+            TirePressure tires,
+            Integer usageMode) {
         if (closed
                 || !this.boot.equals(boot)
                 || generation < 1
@@ -87,22 +144,168 @@ public final class PassionMcuProperty implements IProperty {
                         || (generation == snapshot.generation
                                 && (soc != snapshot.soc
                                         || !TirePressure.same(tires, snapshot.tires)
+                                        || !Objects.equals(usageMode, snapshot.usageMode)
                                         || !sourceSha256.equals(snapshot.sourceSha256))))) {
             throw new IllegalArgumentException("PASSION_MCU: stale or conflicting generation");
         }
 
-        if (snapshot != null && generation == snapshot.generation && snapshot.callbackReturned) {
-            return snapshot;
+        if (snapshot == null || generation != snapshot.generation || !snapshot.callbackReturned) {
+            snapshot = new Snapshot(boot, generation, soc, sourceSha256, tires, usageMode, false);
+            refreshUsageProjection();
+            notifySoc();
         }
-
-        snapshot = new Snapshot(boot, generation, soc, sourceSha256, tires, false);
-        notifySoc();
 
         return snapshot;
     }
 
     public synchronized Snapshot status() {
         return snapshot;
+    }
+
+    Map<String, Object> submitWheel(Map<String, Object> input, int pid, long start) {
+        final Map<String, Object> receipt = new HashMap<>(input);
+        final boolean home = "passenger_home".equals(input.get("button"));
+        final int property = home ? KEY_INPUT : KEY_PLAY;
+        final boolean down = "down".equals(input.get("phase"));
+        final String button = (String) input.get("button");
+        final Receiver receiver;
+
+        synchronized (this) {
+            wheelSequence = validateWheel(input, pid, start);
+            receipt.put("service_uid", 1000);
+            receipt.put("property", property);
+            receipt.put("area", 0);
+
+            Long press = (Long) input.get("press_sequence");
+            Long held = heldWheelButtons.get(button);
+
+            if (!down && held == null) {
+                return recordWheel(receipt, "press_not_held");
+            }
+
+            if (!wheelReceiverReady(property, home)) {
+                return recordWheel(receipt, "oem_unavailable");
+            }
+
+            if (down ? held != null : !press.equals(held)) {
+                return recordWheel(receipt, "phase_mismatch");
+            }
+
+            if (down) {
+                heldWheelButtons.put(button, press);
+            } else if (!uncertainWheelReleases.add(button)) {
+                return recordWheel(receipt, "outcome_unknown");
+            }
+
+            receiver = listener;
+            wheelInFlight = true;
+            // Consume the edge before entering a callback that may throw after acting.
+            recordWheel(receipt, "outcome_unknown");
+        }
+
+        Map<String, Object> result;
+        boolean returned = false;
+
+        try {
+            receiver.onPropertyChange(
+                    new CarPropertyEvent(
+                            0, new CarPropertyValue<>(property, 0, wheelPayload(home, down))));
+            returned = true;
+        } finally {
+            result = finishWheel(receipt, returned, down ? null : button);
+        }
+
+        return result;
+    }
+
+    private boolean wheelReceiverReady(int property, boolean home) {
+        return listener != null
+                && wheelSubscriptions.contains(property)
+                && (home ? wheelHomeConfigured : wheelPlayConfigured);
+    }
+
+    private synchronized Map<String, Object> finishWheel(
+            Map<String, Object> receipt, boolean returned, String releasedButton) {
+        wheelInFlight = false;
+
+        if (!returned || closed) {
+            return wheelReceipt;
+        }
+
+        if (releasedButton != null) {
+            heldWheelButtons.remove(releasedButton);
+            uncertainWheelReleases.remove(releasedButton);
+        }
+
+        return recordWheel(receipt, "oem_callback_returned");
+    }
+
+    private static Object wheelPayload(boolean home, boolean down) {
+        if (!home) {
+            return Integer.valueOf(down ? 1 : 0);
+        }
+
+        KeyInput.Entry entry = new KeyInput.Entry();
+        entry.keyCode = 18;
+        entry.status = down;
+
+        return entry;
+    }
+
+    private long validateWheel(Map<String, Object> input, int pid, long start) {
+        if (closed
+                || wheelInFlight
+                || snapshot == null
+                || snapshot.usageMode == null
+                || !input.keySet().equals(WHEEL_FIELDS)
+                || !boot.equals(input.get("boot"))
+                || !(input.get("event_sequence") instanceof Long)) {
+            throw new IllegalArgumentException("PASSION_MCU: exact current wheel owner required");
+        }
+
+        PassionMcuProtocol.requireOwner(
+                input.get("service_pid"), input.get("service_started_ms"), pid, start);
+        long sequence = (Long) input.get("event_sequence");
+        Object button = input.get("button");
+        Object phase = input.get("phase");
+
+        if (sequence <= wheelSequence
+                || sequence > 0xffffffffL
+                || (!"ok".equals(button) && !"passenger_home".equals(button))
+                || (!"down".equals(phase) && !"up".equals(phase) && !"cancel".equals(phase))
+                || !wheelPressMatches(
+                        input.get("press_sequence"), sequence, "down".equals(phase))) {
+            throw new IllegalArgumentException("PASSION_MCU: invalid or stale wheel edge");
+        }
+
+        return sequence;
+    }
+
+    private static boolean wheelPressMatches(Object press, long sequence, boolean down) {
+        if (!(press instanceof Long) || (Long) press < 1) {
+            return false;
+        }
+
+        return down ? (Long) press == sequence : (Long) press < sequence;
+    }
+
+    private Map<String, Object> recordWheel(Map<String, Object> receipt, String status) {
+        receipt.put("status", status);
+        wheelReceipt = Collections.unmodifiableMap(new HashMap<>(receipt));
+
+        return wheelReceipt;
+    }
+
+    synchronized Map<String, Object> wheelStatus() {
+        return wheelReceipt;
+    }
+
+    synchronized long wheelSequence() {
+        return wheelSequence;
+    }
+
+    synchronized boolean wheelIdle() {
+        return heldWheelButtons.isEmpty() && !wheelInFlight;
     }
 
     private CarPropertyValue<Float> value() {
@@ -129,11 +332,78 @@ public final class PassionMcuProperty implements IProperty {
                                 pending.soc,
                                 pending.sourceSha256,
                                 pending.tires,
+                                pending.usageMode,
                                 true);
             }
         } finally {
             notifying = false;
         }
+    }
+
+    private void refreshUsageProjection() {
+        usageModeProjected =
+                snapshot != null
+                        && snapshot.usageMode != null
+                        && "available".equals(usageModeConfig);
+
+        if (!usageModeProjected) {
+            attemptedUsageMode = null;
+            usageModeOutcome = "pending";
+        }
+    }
+
+    private void notifyUsageMode() {
+        for (; ; ) {
+            final Receiver receiver;
+            final Integer mode;
+
+            synchronized (this) {
+                if (closed
+                        || !usageModeProjected
+                        || !usageModeSubscribed
+                        || listener == null
+                        || notifyingUsageMode
+                        || snapshot.usageMode.equals(attemptedUsageMode)) {
+                    return;
+                }
+
+                receiver = listener;
+                mode = snapshot.usageMode;
+                attemptedUsageMode = mode;
+                usageModeOutcome = "pending";
+                notifyingUsageMode = true;
+            }
+
+            String outcome = "outcome_unknown";
+
+            try {
+                // CarPropertyService also takes its registry lock before changing subscriptions.
+                receiver.onPropertyChange(
+                        new CarPropertyEvent(0, new CarPropertyValue<>(USAGE_MODE, 0, mode)));
+                outcome = "returned";
+            } catch (RuntimeException failure) {
+                // checkstyle-allow IllegalCatch: the OEM receiver may throw after acting.
+                outcome = "outcome_unknown";
+            } finally {
+                synchronized (this) {
+                    if (mode.equals(attemptedUsageMode)) {
+                        usageModeOutcome = outcome;
+                    }
+
+                    notifyingUsageMode = false;
+                }
+            }
+        }
+    }
+
+    synchronized String usageModeStatus() {
+        return usageModeConfig;
+    }
+
+    synchronized String usageModeCallbackStatus() {
+        return usageModeProjected && snapshot.usageMode.equals(attemptedUsageMode)
+                ? usageModeOutcome
+                : "pending";
     }
 
     @Override
@@ -144,6 +414,10 @@ public final class PassionMcuProperty implements IProperty {
 
         if (property == TPMS && area == 0 && tpmsPublished()) {
             return new CarPropertyValue<String>(TPMS, 0, snapshot.tires.payload());
+        }
+
+        if (property == USAGE_MODE && area == 0 && usageModeProjected) {
+            return new CarPropertyValue<>(USAGE_MODE, 0, snapshot.usageMode);
         }
 
         return original.getProperty(property, area);
@@ -165,60 +439,93 @@ public final class PassionMcuProperty implements IProperty {
             throw new IllegalStateException("PASSION_MCU: original SOC config missing");
         }
 
-        CarPropertyConfig<?> tpms = configs.get(TPMS);
-
-        if (tpms == null) {
-            tpmsConfig = "missing_oem_config";
-        } else if (tpms.getPropertyId() != TPMS || !String.class.equals(tpms.getPropertyType())) {
-            tpmsConfig = "unexpected_oem_config";
-        } else {
-            tpmsConfig = "available";
-        }
+        tpmsConfig = configStatus(configs, TPMS, String.class);
+        usageModeConfig = configStatus(configs, USAGE_MODE, Integer.class);
+        refreshUsageProjection();
+        wheelHomeConfigured =
+                "available".equals(configStatus(configs, KEY_INPUT, KeyInput.Entry.class));
+        wheelPlayConfigured = "available".equals(configStatus(configs, KEY_PLAY, Integer.class));
 
         return configs;
     }
 
-    @Override
-    public synchronized void setListener(final Receiver receiver) {
-        original.setListener(
-                receiver == null
-                        ? null
-                        : new Receiver() {
-                            @Override
-                            public void onPropertyChange(java.util.List<CarPropertyEvent> events) {
-                                for (CarPropertyEvent event : events) {
-                                    onPropertyChange(event);
-                                }
-                            }
+    private static String configStatus(
+            SparseArray<CarPropertyConfig<?>> configs, int property, Class<?> type) {
+        CarPropertyConfig<?> config = configs.get(property);
 
-                            @Override
-                            public void onPropertyChange(CarPropertyEvent event) {
-                                if (event.getCarPropertyValue().getPropertyId() != SOC) {
-                                    receiver.onPropertyChange(event);
-                                }
-                            }
+        if (config == null) {
+            return "missing_oem_config";
+        }
 
-                            @Override
-                            public void onPropertySetError(int property, int area) {
-                                if (property != SOC) {
-                                    receiver.onPropertySetError(property, area);
-                                }
-                            }
-                        });
-        listener = receiver;
-        notifySoc();
+        return config.getPropertyId() == property && type.equals(config.getPropertyType())
+                ? "available"
+                : "unexpected_oem_config";
     }
 
     @Override
-    public synchronized void subscribeProperty(int property, float rate) {
-        if (property != SOC) {
-            original.subscribeProperty(property, rate);
+    public void setListener(final Receiver receiver) {
+        synchronized (this) {
+            original.setListener(
+                    receiver == null
+                            ? null
+                            : new Receiver() {
+                                @Override
+                                public void onPropertyChange(
+                                        java.util.List<CarPropertyEvent> events) {
+                                    for (CarPropertyEvent event : events) {
+                                        onPropertyChange(event);
+                                    }
+                                }
 
-            return;
+                                @Override
+                                public void onPropertyChange(CarPropertyEvent event) {
+                                    CarPropertyValue<?> value = event.getCarPropertyValue();
+
+                                    if (value.getPropertyId() != SOC
+                                            && !(value.getPropertyId() == USAGE_MODE
+                                                    && value.getAreaId() == 0
+                                                    && usageModeProjected)) {
+                                        receiver.onPropertyChange(event);
+                                    }
+                                }
+
+                                @Override
+                                public void onPropertySetError(int property, int area) {
+                                    if (property != SOC) {
+                                        receiver.onPropertySetError(property, area);
+                                    }
+                                }
+                            });
+
+            listener = receiver;
+            notifySoc();
         }
 
-        subscribed = true;
-        notifySoc();
+        notifyUsageMode();
+    }
+
+    @Override
+    public void subscribeProperty(int property, float rate) {
+        synchronized (this) {
+            if (property == SOC) {
+                subscribed = true;
+                notifySoc();
+
+                return;
+            }
+
+            original.subscribeProperty(property, rate);
+
+            if (property == USAGE_MODE) {
+                usageModeSubscribed = true;
+            } else if (property == KEY_INPUT || property == KEY_PLAY) {
+                wheelSubscriptions.add(property);
+            }
+        }
+
+        if (property == USAGE_MODE) {
+            notifyUsageMode();
+        }
     }
 
     @Override
@@ -227,6 +534,12 @@ public final class PassionMcuProperty implements IProperty {
             subscribed = false;
         } else {
             original.unsubscribeProperty(property);
+
+            if (property == USAGE_MODE) {
+                usageModeSubscribed = false;
+            } else {
+                wheelSubscriptions.remove(property);
+            }
         }
     }
 
@@ -234,7 +547,10 @@ public final class PassionMcuProperty implements IProperty {
     public synchronized void setProperty(CarPropertyValue value) {
         if (value != null
                 && (value.getPropertyId() == SOC
-                        || (value.getPropertyId() == TPMS && tpmsPublished()))) {
+                        || (value.getPropertyId() == TPMS && tpmsPublished())
+                        || (value.getPropertyId() == USAGE_MODE
+                                && value.getAreaId() == 0
+                                && usageModeProjected))) {
             throw new UnsupportedOperationException("PASSION_MCU: projected input is read-only");
         }
 
@@ -267,6 +583,11 @@ public final class PassionMcuProperty implements IProperty {
         listener = null;
         subscribed = false;
         snapshot = null;
+        refreshUsageProjection();
+        wheelSubscriptions.clear();
+        heldWheelButtons.clear();
+        uncertainWheelReleases.clear();
+        wheelReceipt = Collections.emptyMap();
         original.release();
     }
 }

@@ -8,6 +8,10 @@ public class CarPropertyValue<T> implements android.os.Parcelable {
         return 0;
     }
 
+    public int getAreaId() {
+        return 0;
+    }
+
     public int getPropertyId() {
         return 0;
     }
