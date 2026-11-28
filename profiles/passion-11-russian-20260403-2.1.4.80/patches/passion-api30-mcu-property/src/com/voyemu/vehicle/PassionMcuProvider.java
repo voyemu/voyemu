@@ -34,7 +34,10 @@ public final class PassionMcuProvider extends ContentProvider {
                 Process.myUid(),
                 getContext().getPackageName());
 
-        if ("input_wheel".equals(method) || "status_wheel".equals(method)) {
+        if ("input_wheel".equals(method)
+                || "status_wheel".equals(method)
+                || "input_wheel_pair".equals(method)
+                || "status_wheel_pair".equals(method)) {
             return wheel(method, argument, extras);
         }
 
@@ -112,12 +115,13 @@ public final class PassionMcuProvider extends ContentProvider {
     }
 
     private static Bundle wheel(String method, String argument, Bundle extras) {
-        boolean submit = "input_wheel".equals(method);
+        boolean paired = method.endsWith("_pair");
+        boolean submit = method.startsWith("input_wheel");
 
         if (!x86Guest()
                 || argument != null
                 || (submit
-                        ? extras == null || extras.size() != 7
+                        ? extras == null || extras.size() != (paired ? 9 : 7)
                         : extras != null && !extras.isEmpty())) {
             throw new IllegalArgumentException("PASSION_MCU: exact wheel operation required");
         }
@@ -132,7 +136,17 @@ public final class PassionMcuProvider extends ContentProvider {
             }
 
             if (!submit) {
-                return encode(new JSONObject(bridge.wheelStatus()));
+                return encode(
+                        new JSONObject(paired ? bridge.wheelPairStatus() : bridge.wheelStatus()));
+            }
+
+            if (paired) {
+                return encode(
+                        new JSONObject(
+                                bridge.submitWheelPair(
+                                        extract(extras),
+                                        Process.myPid(),
+                                        Process.getStartElapsedRealtime())));
             }
 
             return encode(

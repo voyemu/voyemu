@@ -51,6 +51,8 @@ public final class PassionMcuProperty implements IProperty {
     private final Map<String, Long> heldWheelButtons = new HashMap<>();
     private final Set<String> uncertainWheelReleases = new HashSet<>();
     private Map<String, Object> wheelReceipt = Collections.emptyMap();
+    private Map<String, Object> wheelPairReceipt = Collections.emptyMap();
+    private boolean wheelPairInFlight;
     private long wheelSequence;
     private Receiver listener;
     private boolean subscribed;
@@ -163,6 +165,11 @@ public final class PassionMcuProperty implements IProperty {
     }
 
     Map<String, Object> submitWheel(Map<String, Object> input, int pid, long start) {
+        return submitWheel(input, pid, start, false);
+    }
+
+    private Map<String, Object> submitWheel(
+            Map<String, Object> input, int pid, long start, boolean paired) {
         final Map<String, Object> receipt = new HashMap<>(input);
         final boolean home = "passenger_home".equals(input.get("button"));
         final int property = home ? KEY_INPUT : KEY_PLAY;
@@ -171,6 +178,11 @@ public final class PassionMcuProperty implements IProperty {
         final Receiver receiver;
 
         synchronized (this) {
+            if (wheelPairInFlight != paired) {
+                throw new IllegalStateException(
+                        "PASSION_MCU: another wheel operation owns the pair");
+            }
+
             wheelSequence = validateWheel(input, pid, start);
             receipt.put("service_uid", 1000);
             receipt.put("property", property);
@@ -216,6 +228,126 @@ public final class PassionMcuProperty implements IProperty {
         }
 
         return result;
+    }
+
+    static class WheelTiming {
+        long now() {
+            return System.nanoTime();
+        }
+
+        void sleepNanos(long remaining) throws InterruptedException {
+            Thread.sleep(remaining / 1_000_000L, (int) (remaining % 1_000_000L));
+        }
+    }
+
+    Map<String, Object> submitWheelPair(Map<String, Object> input, int pid, long start) {
+        return submitWheelPair(input, pid, start, new WheelTiming());
+    }
+
+    Map<String, Object> submitWheelPair(
+            Map<String, Object> input, int pid, long start, WheelTiming timing) {
+        Map<String, Object> down = new HashMap<>(input);
+        Object upSequence = down.remove("up_sequence");
+        Object duration = down.remove("hold_ms");
+        final long holdNanos;
+
+        synchronized (this) {
+            long downSequence = validateWheel(down, pid, start);
+
+            if (wheelPairInFlight
+                    || !"down".equals(down.get("phase"))
+                    || !(upSequence instanceof Long)
+                    || (Long) upSequence != downSequence + 1
+                    || (Long) upSequence > 0xffffffffL
+                    || !(duration instanceof Integer)
+                    || (Integer) duration < 1
+                    || (Integer) duration > 2000) {
+                throw new IllegalArgumentException(
+                        "PASSION_MCU: exact bounded wheel pair required");
+            }
+
+            holdNanos = (Integer) duration * 1_000_000L;
+            wheelPairInFlight = true;
+            wheelPairReceipt = Collections.emptyMap();
+        }
+
+        Map<String, Object> up = new HashMap<>(down);
+        up.put("phase", "up");
+        up.put("event_sequence", upSequence);
+        boolean interrupted = false;
+
+        try {
+            long startNanos = timing.now();
+            Map<String, Object> downReceipt = pairEdge(down, pid, start);
+
+            if (mayHavePressed(downReceipt)) {
+                try {
+                    awaitHold(timing, startNanos, holdNanos);
+                } catch (InterruptedException failure) {
+                    // Pair ownership remains active until the matching UP has been attempted.
+                    interrupted = true;
+                }
+            }
+
+            long elapsedNanos = timing.now() - startNanos;
+            Map<String, Object> upReceipt = pairEdge(up, pid, start);
+
+            synchronized (this) {
+                Map<String, Object> receipt = new HashMap<>();
+                receipt.put("down", downReceipt);
+                receipt.put("up", upReceipt);
+                receipt.put("hold_ms", duration);
+                receipt.put("elapsed_ns", elapsedNanos);
+                receipt.put("interrupted", interrupted);
+                wheelPairReceipt = Collections.unmodifiableMap(receipt);
+
+                return wheelPairReceipt;
+            }
+        } finally {
+            synchronized (this) {
+                wheelPairInFlight = false;
+            }
+
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    synchronized Map<String, Object> wheelPairStatus() {
+        return wheelPairReceipt;
+    }
+
+    private static void awaitHold(WheelTiming timing, long startNanos, long holdNanos)
+            throws InterruptedException {
+        long remaining = holdNanos - (timing.now() - startNanos);
+
+        while (remaining > 0) {
+            timing.sleepNanos(remaining);
+            remaining = holdNanos - (timing.now() - startNanos);
+        }
+    }
+
+    private static boolean mayHavePressed(Map<String, Object> downReceipt) {
+        Object status = downReceipt.get("status");
+
+        return "oem_callback_returned".equals(status) || "outcome_unknown".equals(status);
+    }
+
+    private Map<String, Object> pairEdge(Map<String, Object> input, int pid, long start) {
+        try {
+            return submitWheel(input, pid, start, true);
+        } catch (RuntimeException failure) {
+            // checkstyle-allow IllegalCatch: a receiver may throw after consuming the edge.
+            synchronized (this) {
+                if (Objects.equals(
+                        input.get("event_sequence"), wheelReceipt.get("event_sequence"))) {
+                    return wheelReceipt;
+                }
+            }
+
+            throw failure;
+        }
     }
 
     private boolean wheelReceiverReady(int property, boolean home) {
@@ -305,7 +437,7 @@ public final class PassionMcuProperty implements IProperty {
     }
 
     synchronized boolean wheelIdle() {
-        return heldWheelButtons.isEmpty() && !wheelInFlight;
+        return heldWheelButtons.isEmpty() && !wheelInFlight && !wheelPairInFlight;
     }
 
     private CarPropertyValue<Float> value() {
@@ -588,6 +720,7 @@ public final class PassionMcuProperty implements IProperty {
         heldWheelButtons.clear();
         uncertainWheelReleases.clear();
         wheelReceipt = Collections.emptyMap();
+        wheelPairReceipt = Collections.emptyMap();
         original.release();
     }
 }

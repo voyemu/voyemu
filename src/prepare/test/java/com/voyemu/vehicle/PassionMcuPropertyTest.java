@@ -218,6 +218,7 @@ public final class PassionMcuPropertyTest {
         checkUsageMode();
         checkUsageModeDrain();
         checkWheel();
+        checkWheelPair();
         System.out.println(
                 "PASS MCU generations, receiver retry, reentrant ownership and original TPMS"
                         + " configuration");
@@ -558,5 +559,139 @@ public final class PassionMcuPropertyTest {
         assert !bridge.wheelIdle() && bridge.wheelSequence() == 11;
         assert phases.equals(
                 java.util.List.of("home:true", "home:false", "media:1", "media:0", "home:true"));
+    }
+
+    private static void checkWheelPair() {
+        Original original = new Original();
+
+        original.configs.put(SOC, new CarPropertyConfig<>(SOC, Float.class));
+        original.configs.put(
+                0x17000001,
+                new CarPropertyConfig<>(0x17000001, mega.car.config.KeyInput.Entry.class));
+        PassionMcuProperty bridge = new PassionMcuProperty(original, BOOT);
+        bridge.getPropertyConfigMap();
+        var projection = PassionMcuProtocolTest.valid();
+        projection.putAll(
+                java.util.Map.of(
+                        "schema",
+                        3,
+                        "usage_mode",
+                        0,
+                        "pressure_fl",
+                        21,
+                        "pressure_fr",
+                        22,
+                        "pressure_rl",
+                        23,
+                        "pressure_rr",
+                        24));
+        bridge.submit(PassionMcuProtocol.decode(projection, BOOT));
+
+        final long[] clock = {100_000_000L};
+        final int[] sleepCount = {0};
+        var timing =
+                new PassionMcuProperty.WheelTiming() {
+                    @Override
+                    long now() {
+                        return clock[0];
+                    }
+
+                    @Override
+                    void sleepNanos(long remaining) {
+                        assert remaining > 0;
+                        ++sleepCount[0];
+                        clock[0] += Math.min(remaining, 50_000_000L);
+                    }
+                };
+        var observed = new java.util.ArrayList<Long>();
+        final boolean[] failedRelease = {false};
+        bridge.setListener(
+                new IProperty.Receiver() {
+                    @Override
+                    public void onPropertyChange(java.util.List<CarPropertyEvent> batch) {
+                        for (var event : batch) {
+                            onPropertyChange(event);
+                        }
+                    }
+
+                    @Override
+                    public void onPropertyChange(CarPropertyEvent event) {
+                        var key =
+                                (mega.car.config.KeyInput.Entry)
+                                        event.getCarPropertyValue().getValue();
+
+                        assert key.keyCode == 18;
+                        observed.add(clock[0]);
+
+                        if (key.status) {
+                            clock[0] += 30_000_000L;
+                        } else if (failedRelease[0]) {
+                            throw new IllegalStateException("OEM release outcome unknown");
+                        }
+                    }
+
+                    @Override
+                    public void onPropertySetError(int property, int area) {}
+                });
+        subscribeOnChange(bridge, 0x17000001);
+
+        var pair =
+                new java.util.HashMap<String, Object>(
+                        java.util.Map.of(
+                                "boot",
+                                BOOT,
+                                "service_pid",
+                                42,
+                                "service_started_ms",
+                                100L,
+                                "press_sequence",
+                                1L,
+                                "event_sequence",
+                                1L,
+                                "up_sequence",
+                                2L,
+                                "button",
+                                "passenger_home",
+                                "phase",
+                                "down",
+                                "hold_ms",
+                                150));
+        var result = bridge.submitWheelPair(pair, 42, 100L, timing);
+        assert observed.equals(java.util.List.of(100_000_000L, 250_000_000L));
+        assert sleepCount[0] == 3;
+        assert Boolean.FALSE.equals(result.get("interrupted"));
+        assert Long.valueOf(150_000_000L).equals(result.get("elapsed_ns"));
+        assert bridge.wheelIdle();
+        assert bridge.wheelPairStatus().equals(result);
+        rejects(() -> bridge.submitWheelPair(pair, 42, 100L, timing));
+        assert observed.size() == 2;
+
+        pair.put("event_sequence", 3L);
+        pair.put("press_sequence", 3L);
+        pair.put("up_sequence", 4L);
+        pair.put("hold_ms", 2001);
+        rejects(() -> bridge.submitWheelPair(pair, 42, 100L, timing));
+        pair.put("hold_ms", 2000);
+        bridge.unsubscribeProperty(0x17000001);
+        result = bridge.submitWheelPair(pair, 42, 100L, timing);
+        assert ((java.util.Map<?, ?>) result.get("down")).get("status").equals("oem_unavailable");
+        assert ((java.util.Map<?, ?>) result.get("up")).get("status").equals("press_not_held");
+        assert observed.size() == 2 && sleepCount[0] == 3;
+
+        subscribeOnChange(bridge, 0x17000001);
+        failedRelease[0] = true;
+        pair.put("event_sequence", 5L);
+        pair.put("press_sequence", 5L);
+        pair.put("up_sequence", 6L);
+        pair.put("hold_ms", 50);
+        result = bridge.submitWheelPair(pair, 42, 100L, timing);
+        assert ((java.util.Map<?, ?>) result.get("down"))
+                .get("status")
+                .equals("oem_callback_returned");
+        assert ((java.util.Map<?, ?>) result.get("up")).get("status").equals("outcome_unknown");
+        assert !bridge.wheelIdle();
+        assert observed.size() == 4 && observed.get(3) - observed.get(2) == 50_000_000L;
+        rejects(() -> bridge.submitWheelPair(pair, 42, 100L, timing));
+        assert observed.size() == 4;
     }
 }

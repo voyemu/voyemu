@@ -32,7 +32,8 @@ inline Json passion_mcu_fields(PassionMcuSchema schema) {
     return fields;
 }
 
-inline Json passion_mcu_capability(PassionMcuSchema schema = PassionMcuSchema::charge) {
+inline Json passion_mcu_capability(PassionMcuSchema schema = PassionMcuSchema::charge,
+                                   bool wheel_pair = false) {
     Json capability = {
             {"schema", static_cast<int>(schema)},
             {"authority", "com.voyemu.passion.mcu"},
@@ -52,6 +53,10 @@ inline Json passion_mcu_capability(PassionMcuSchema schema = PassionMcuSchema::c
     if (schema == PassionMcuSchema::vehicle) {
         capability["usage_mode"] = {{"property", 0x0900003f}, {"area", 0}, {"type", "Integer"}};
         capability["wheel"] = {{"passenger_home", 0x17000001}, {"ok", 0x07000016}};
+
+        if (wheel_pair) {
+            capability["wheel_pair"] = true;
+        }
     }
 
     return capability;
@@ -87,7 +92,9 @@ inline bool passion_mcu_available(const Json &android, bool windows = os::host_w
 
     const auto &capability = android.at("mcu_property_adapter");
     passion_mcu_need(android.at("api") == 30 &&
-                             capability == passion_mcu_capability(passion_mcu_schema(android)),
+                             capability ==
+                                     passion_mcu_capability(passion_mcu_schema(android),
+                                                            capability.value("wheel_pair", false)),
                      "exact prepared partial vehicle capability required");
 
     return true;
@@ -108,6 +115,11 @@ inline int passion_mcu_wheel_property(std::string_view button) {
 inline bool passion_mcu_wheel_route(const Json &android, std::string_view button) {
     return passion_mcu_schema(android) == PassionMcuSchema::vehicle &&
            passion_mcu_wheel_property(button) != 0;
+}
+
+inline bool passion_mcu_wheel_pair(const Json &android, std::string_view button) {
+    return passion_mcu_wheel_route(android, button) &&
+           android.at("mcu_property_adapter").value("wheel_pair", false);
 }
 
 inline constexpr auto passion_mcu_usage_field =

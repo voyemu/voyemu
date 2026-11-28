@@ -222,7 +222,8 @@ final class PassionMcuPropertyGuard {
                                         "Lcom/voyemu/vehicle/PassionMcuProvider;",
                                         "Lcom/voyemu/vehicle/PassionMcuProperty;",
                                         "Lcom/voyemu/vehicle/PassionMcuProperty$1;",
-                                        "Lcom/voyemu/vehicle/PassionMcuProperty$Snapshot;")));
+                                        "Lcom/voyemu/vehicle/PassionMcuProperty$Snapshot;",
+                                        "Lcom/voyemu/vehicle/PassionMcuProperty$WheelTiming;")));
         int wraps = 0;
 
         for (var method : classes.get(BRIDGE).getMethods()) {

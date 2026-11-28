@@ -36,7 +36,8 @@ inline void passion_mcu_helper_receipt(const std::string &apk, const Json &helpe
     passion_mcu_need(helper.is_object() && helper.size() == 6 &&
                              (helper.at("contract") == "passion-mcu-property-helper-v1" ||
                               helper.at("contract") == "passion-mcu-property-helper-v2" ||
-                              helper.at("contract") == "passion-mcu-property-helper-v3") &&
+                              helper.at("contract") == "passion-mcu-property-helper-v3" ||
+                              helper.at("contract") == "passion-mcu-property-helper-v4") &&
                              helper.at("artifact") == "patched:MonzaCarService" &&
                              helper.at("archive_sha256") == apk &&
                              helper.at("entry") == "classes18.dex" &&
@@ -162,9 +163,11 @@ inline Json passion_mcu_contract(const Json &definition, const Json &candidate,
     passion_mcu_helper_receipt(apk, helper);
 
     auto projection = PassionMcuSchema::charge;
+    const bool wheel_pair = abi == "x86_64" &&
+                            helper.at("contract") == "passion-mcu-property-helper-v4";
 
     if (abi == "x86_64") {
-        if (helper.at("contract") == "passion-mcu-property-helper-v3") {
+        if (wheel_pair || helper.at("contract") == "passion-mcu-property-helper-v3") {
             projection = PassionMcuSchema::vehicle;
         } else if (helper.at("contract") == "passion-mcu-property-helper-v2") {
             projection = PassionMcuSchema::tyres;
@@ -172,7 +175,7 @@ inline Json passion_mcu_contract(const Json &definition, const Json &candidate,
     }
 
     return {{"schema", 1},
-            {"capability", passion_mcu_capability(projection)},
+            {"capability", passion_mcu_capability(projection, wheel_pair)},
             {"helper", helper},
             {"apk_sha256", apk},
             {"artifact_result_sha256", candidate.at("artifact_result_sha256")}};
