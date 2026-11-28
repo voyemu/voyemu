@@ -165,11 +165,11 @@ public final class PassionMcuProperty implements IProperty {
     }
 
     Map<String, Object> submitWheel(Map<String, Object> input, int pid, long start) {
-        return submitWheel(input, pid, start, false);
+        return submitWheel(input, pid, start, null);
     }
 
     private Map<String, Object> submitWheel(
-            Map<String, Object> input, int pid, long start, boolean paired) {
+            Map<String, Object> input, int pid, long start, WheelTiming timing) {
         final Map<String, Object> receipt = new HashMap<>(input);
         final boolean home = "passenger_home".equals(input.get("button"));
         final int property = home ? KEY_INPUT : KEY_PLAY;
@@ -178,7 +178,7 @@ public final class PassionMcuProperty implements IProperty {
         final Receiver receiver;
 
         synchronized (this) {
-            if (wheelPairInFlight != paired) {
+            if (wheelPairInFlight != (timing != null)) {
                 throw new IllegalStateException(
                         "PASSION_MCU: another wheel operation owns the pair");
             }
@@ -215,13 +215,30 @@ public final class PassionMcuProperty implements IProperty {
             recordWheel(receipt, "outcome_unknown");
         }
 
-        Map<String, Object> result;
+        return dispatchWheel(receiver, receipt, property, home, down, button, timing);
+    }
+
+    private Map<String, Object> dispatchWheel(
+            Receiver receiver,
+            Map<String, Object> receipt,
+            int property,
+            boolean home,
+            boolean down,
+            String button,
+            WheelTiming timing) {
         boolean returned = false;
+        Map<String, Object> result;
 
         try {
-            receiver.onPropertyChange(
+            CarPropertyEvent edge =
                     new CarPropertyEvent(
-                            0, new CarPropertyValue<>(property, 0, wheelPayload(home, down))));
+                            0, new CarPropertyValue<>(property, 0, wheelPayload(home, down)));
+
+            if (timing != null) {
+                receipt.put("receiver_started_ns", timing.now());
+            }
+
+            receiver.onPropertyChange(edge);
             returned = true;
         } finally {
             result = finishWheel(receipt, returned, down ? null : button);
@@ -277,20 +294,21 @@ public final class PassionMcuProperty implements IProperty {
         boolean interrupted = false;
 
         try {
-            long startNanos = timing.now();
-            Map<String, Object> downReceipt = pairEdge(down, pid, start);
+            Map<String, Object> downReceipt = pairEdge(down, pid, start, timing);
+            Long downNanos = (Long) downReceipt.get("receiver_started_ns");
 
-            if (mayHavePressed(downReceipt)) {
+            if (downNanos != null) {
                 try {
-                    awaitHold(timing, startNanos, holdNanos);
+                    awaitHold(timing, downNanos, holdNanos);
                 } catch (InterruptedException failure) {
                     // Pair ownership remains active until the matching UP has been attempted.
                     interrupted = true;
                 }
             }
 
-            long elapsedNanos = timing.now() - startNanos;
-            Map<String, Object> upReceipt = pairEdge(up, pid, start);
+            Map<String, Object> upReceipt = pairEdge(up, pid, start, timing);
+            Long upNanos = (Long) upReceipt.get("receiver_started_ns");
+            Long elapsedNanos = downNanos == null || upNanos == null ? null : upNanos - downNanos;
 
             synchronized (this) {
                 Map<String, Object> receipt = new HashMap<>();
@@ -328,15 +346,10 @@ public final class PassionMcuProperty implements IProperty {
         }
     }
 
-    private static boolean mayHavePressed(Map<String, Object> downReceipt) {
-        Object status = downReceipt.get("status");
-
-        return "oem_callback_returned".equals(status) || "outcome_unknown".equals(status);
-    }
-
-    private Map<String, Object> pairEdge(Map<String, Object> input, int pid, long start) {
+    private Map<String, Object> pairEdge(
+            Map<String, Object> input, int pid, long start, WheelTiming timing) {
         try {
-            return submitWheel(input, pid, start, true);
+            return submitWheel(input, pid, start, timing);
         } catch (RuntimeException failure) {
             // checkstyle-allow IllegalCatch: a receiver may throw after consuming the edge.
             synchronized (this) {
@@ -360,8 +373,12 @@ public final class PassionMcuProperty implements IProperty {
             Map<String, Object> receipt, boolean returned, String releasedButton) {
         wheelInFlight = false;
 
-        if (!returned || closed) {
+        if (closed) {
             return wheelReceipt;
+        }
+
+        if (!returned) {
+            return recordWheel(receipt, "outcome_unknown");
         }
 
         if (releasedButton != null) {

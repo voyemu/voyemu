@@ -661,6 +661,12 @@ public final class PassionMcuPropertyTest {
         assert sleepCount[0] == 3;
         assert Boolean.FALSE.equals(result.get("interrupted"));
         assert Long.valueOf(150_000_000L).equals(result.get("elapsed_ns"));
+        assert ((java.util.Map<?, ?>) result.get("down"))
+                .get("receiver_started_ns")
+                .equals(observed.get(0));
+        assert ((java.util.Map<?, ?>) result.get("up"))
+                .get("receiver_started_ns")
+                .equals(observed.get(1));
         assert bridge.wheelIdle();
         assert bridge.wheelPairStatus().equals(result);
         rejects(() -> bridge.submitWheelPair(pair, 42, 100L, timing));
@@ -677,6 +683,7 @@ public final class PassionMcuPropertyTest {
         assert ((java.util.Map<?, ?>) result.get("down")).get("status").equals("oem_unavailable");
         assert ((java.util.Map<?, ?>) result.get("up")).get("status").equals("press_not_held");
         assert observed.size() == 2 && sleepCount[0] == 3;
+        assert result.containsKey("elapsed_ns") && result.get("elapsed_ns") == null;
 
         subscribeOnChange(bridge, 0x17000001);
         failedRelease[0] = true;
