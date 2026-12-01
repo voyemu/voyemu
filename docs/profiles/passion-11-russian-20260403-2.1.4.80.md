@@ -15,7 +15,7 @@ Both targets use API 30 and the `passion-2024` steering wheel.
 
 ## x86 target
 
-The `x86` target runs the multimedia in an x86_64 guest with hardware acceleration on a host with an x86_64 processor; the pinned Android Emulator boots it on no other host, see [guests](../how/guests.md). It uses the x86_64 image of the `passion` [development kernel](../how/components.md#development-kernels), `kernel-passion-x86_64`. Preparation checks the two OEM home screens and their Android Binder services. This target includes the Voyemu MCU adapter for the battery state of charge and separate power control for each multimedia display.
+The `x86` target runs the multimedia in an x86_64 guest with hardware acceleration on a host with an x86_64 processor; the pinned Android Emulator boots it on no other host, see [guests](../how/guests.md). It uses the x86_64 image of the `passion` [development kernel](../how/components.md#development-kernels), `kernel-passion-x86_64`. Preparation checks the two OEM home screens and their Android Binder services. This target includes the [Voyemu MCU adapter](../how/vehicle.md#passion-multimedia-vehicle-input) for the battery state of charge and other vehicle inputs, and separate power control for each multimedia display.
 
 Android plays sound through the host audio output, see [audio](../how/launch.md#audio). The firmware sets playback volume to its minimum at cold boot, and the normal volume controls raise it.
 

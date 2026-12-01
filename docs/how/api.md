@@ -179,7 +179,7 @@ A selector-based tap requires `selector: {resource_id, package?}` and `expected:
 
 `input.key.press` does not guarantee focus. `Power` toggles the OEM Android power, `WakeUp` requests wake-up and `Standby` requests sleep. SDK command completion does not confirm a display or ACC change: a client checks power and CAN separately. There is no automatic substitution of `Power` for `WakeUp` and no repeated input.
 
-A steering-wheel hold expires after 5 seconds without renewal. `input.voice.trigger` does not submit recognized speech. There is no text entry, clipboard access or arbitrary guest shell.
+A steering-wheel hold expires after 5 seconds without renewal. See [Passion multimedia vehicle input](vehicle.md#passion-multimedia-vehicle-input) for the Monza button routes. `input.voice.trigger` does not submit recognized speech. There is no text entry, clipboard access or arbitrary guest shell.
 
 ### Input admission rejection
 
