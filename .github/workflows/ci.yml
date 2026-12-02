@@ -210,7 +210,9 @@ jobs:
             - name: Prepare private fixture location
               run: |
                   $fixtures = Join-Path $env:USERPROFILE 'voyemu-native-test'
-                  New-Item -ItemType Directory -Force $fixtures | Out-Null
+                  New-Item -ItemType Directory -Force (Join-Path $fixtures 'tmp') | Out-Null
+                  $drive = [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($fixtures))
+                  Write-Host "Native fixture volume: $($drive.Name) $($drive.DriveFormat)"
                   "VOYEMU_NATIVE_FIXTURE_BASE=$fixtures" >> $env:GITHUB_ENV
             - uses: ./.github/actions/toolchains
               with:
@@ -223,13 +225,6 @@ jobs:
             - name: Run native Windows host tests
               id: host-tests
               run: |
-                  # The mapped Screen handoff needs to replace an open file. Hosted D: can be ReFS.
-                  $testTemp = Join-Path $env:VOYEMU_NATIVE_FIXTURE_BASE 'tmp'
-                  New-Item -ItemType Directory -Force $testTemp | Out-Null
-                  $env:TEMP = $testTemp
-                  $env:TMP = $testTemp
-                  $drive = [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($testTemp))
-                  Write-Host "Native fixture volume: $($drive.Name) $($drive.DriveFormat)"
                   ctest --test-dir .local/build/windows-native --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
                   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                   cmake -DHOST=windows-x64 "-DRESULT=$PWD/.local/build/windows-native/host-tests.xml" -P src/dev/ci/test-result.cmake

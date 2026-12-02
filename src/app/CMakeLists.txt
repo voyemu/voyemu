@@ -426,6 +426,13 @@ if(BUILD_TESTING)
         target_link_libraries(${name}_test PRIVATE voyemu_core)
         voyemu_add_test(${name} LABELS host TIMEOUT 180 COMMAND ${name}_test)
     endforeach()
+    if(WIN32 AND CMAKE_HOST_WIN32 AND DEFINED ENV{VOYEMU_NATIVE_FIXTURE_BASE})
+        # Screen handoff replaces a mapped file, and the ADB fixture observes an open capture file.
+        # Use the runner's private system-volume scratch for these two filesystem fixtures.
+        file(TO_CMAKE_PATH "$ENV{VOYEMU_NATIVE_FIXTURE_BASE}/tmp" voyemu_windows_fixture_tmp)
+        set_property(TEST android_adb session APPEND PROPERTY ENVIRONMENT
+            "TMP=${voyemu_windows_fixture_tmp}" "TEMP=${voyemu_windows_fixture_tmp}")
+    endif()
     if(VOYEMU_LINUX)
         # The startup fences run under the KornShell pinned under developerTools.linuxBuild.ksh, which
         # src/dev/toolchains/install.cmake installs with the test tools.
