@@ -5,7 +5,7 @@
     {
       "name": "imgui",
       "version": "1.92.9b",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/21d8a0a565e85dce943e375db00812c2f3f0ab21f3f0f7964e364a63422d7f99-v1.92.9b.tar.gz",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/21d8a0a565e85dce943e375db00812c2f3f0ab21f3f0f7964e364a63422d7f99-v1.92.9b.tar.gz",
       "sha512": "1a8fc7e4d7fe8926289ed9598f39dd5b601baffa3b2a7a0889ed0f9a8f252c85710f4ba65b2a6801bb5b46a17d1fd30b5542e11f67b8989c6640b498ef68bb2d",
       "archive_sha256": "21d8a0a565e85dce943e375db00812c2f3f0ab21f3f0f7964e364a63422d7f99",
       "files": [
@@ -91,7 +91,7 @@
     {
       "name": "json",
       "version": "3.12.0",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187-v3.12.0.tar.gz",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187-v3.12.0.tar.gz",
       "sha512": "6cc1e86261f8fac21cc17a33da3b6b3c3cd5c116755651642af3c9e99bb3538fd42c1bd50397a77c8fb6821bc62d90e6b91bcdde77a78f58f2416c62fc53b97d",
       "archive_sha256": "4b92eb0c06d10683f7447ce9406cb97cd4b453be18d7279320f7b2f025c10187",
       "files": [
@@ -112,7 +112,7 @@
     {
       "name": "miniz",
       "version": "3.1.2",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a-miniz-3.1.2.zip",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a-miniz-3.1.2.zip",
       "sha512": "15261f4dfa69851df2d87ea544248b2f8737a50123852071677238004b37b0dd844632e4221624742c7d68a3f4699d7ed51e844e6da0c0cac423ce4d8d70738b",
       "archive_sha256": "f0446d863f9c19926ad9483c523fdc42e42b8d4a6a431d27e09d49c79a140d9a",
       "files": [
@@ -138,7 +138,7 @@
     {
       "name": "lzokay",
       "version": "db2df1fcbebc2ed06c10f727f72567d40f06a2be",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/e5314402b590e656474c0087af1f9d6fac727cb7718011791cdab8a61245a066-db2df1fcbebc2ed06c10f727f72567d40f06a2be.tar.gz",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/e5314402b590e656474c0087af1f9d6fac727cb7718011791cdab8a61245a066-db2df1fcbebc2ed06c10f727f72567d40f06a2be.tar.gz",
       "archive_sha256": "e5314402b590e656474c0087af1f9d6fac727cb7718011791cdab8a61245a066",
       "license": "MIT",
       "provenance": "Upstream has no releases or tags; the commit is the latest of master, dated 2023-10-22",

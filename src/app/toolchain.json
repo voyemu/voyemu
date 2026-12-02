@@ -2,7 +2,7 @@
     "schema": 1,
     "e2fsprogs": {
         "version": "1.47.4",
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da-e2fsprogs-1.47.4.tar.gz",
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da-e2fsprogs-1.47.4.tar.gz",
         "sha256": "2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da",
         "helpers": {
             "darwin-arm64": {
@@ -321,15 +321,15 @@
         ],
         "jmods": {
             "darwin-arm64": {
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/7a6f29625e7df123f33ad8b0d2253fc2d786bad74fe34c1f36346ee676abed53-OpenJDK25U-jmods_aarch64_mac_hotspot_25.0.5_8.tar.gz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/7a6f29625e7df123f33ad8b0d2253fc2d786bad74fe34c1f36346ee676abed53-OpenJDK25U-jmods_aarch64_mac_hotspot_25.0.5_8.tar.gz",
                 "sha256": "7a6f29625e7df123f33ad8b0d2253fc2d786bad74fe34c1f36346ee676abed53"
             },
             "linux-x64": {
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/7f29246c5da4e4b0b0737f22001c6369dfb6913630bea2c3f49127ce53c98a0c-OpenJDK25U-jmods_x64_linux_hotspot_25.0.5_8.tar.gz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/7f29246c5da4e4b0b0737f22001c6369dfb6913630bea2c3f49127ce53c98a0c-OpenJDK25U-jmods_x64_linux_hotspot_25.0.5_8.tar.gz",
                 "sha256": "7f29246c5da4e4b0b0737f22001c6369dfb6913630bea2c3f49127ce53c98a0c"
             },
             "win32-x64": {
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/09a8df20d57da0f4807e219798f0e76c0a24c70dc23595115f8cf26c53fd2727-OpenJDK25U-jmods_x64_windows_hotspot_25.0.5_8.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/09a8df20d57da0f4807e219798f0e76c0a24c70dc23595115f8cf26c53fd2727-OpenJDK25U-jmods_x64_windows_hotspot_25.0.5_8.zip",
                 "sha256": "09a8df20d57da0f4807e219798f0e76c0a24c70dc23595115f8cf26c53fd2727"
             }
         },
@@ -530,17 +530,17 @@
             "apktool": {
                 "version": "2.12.1",
                 "sha256": "66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa-apktool_2.12.1.jar"
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/66cf4524a4a45a7f56567d08b2c9b6ec237bcdd78cee69fd4a59c8a0243aeafa-apktool_2.12.1.jar"
             },
             "smali": {
                 "version": "2.5.2",
                 "sha256": "9544299578b16f771d8aa8eaefe0d3718ca03478c16f3c356f2fcf1366bfb116",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/9544299578b16f771d8aa8eaefe0d3718ca03478c16f3c356f2fcf1366bfb116-smali-2.5.2.jar"
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/9544299578b16f771d8aa8eaefe0d3718ca03478c16f3c356f2fcf1366bfb116-smali-2.5.2.jar"
             },
             "baksmali": {
                 "version": "2.5.2",
                 "sha256": "d3116248cce4f82ec5a31eb7f95ee75daff42ddf6eed0ab573973dc53fbad2e5",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/d3116248cce4f82ec5a31eb7f95ee75daff42ddf6eed0ab573973dc53fbad2e5-baksmali-2.5.2.jar"
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/d3116248cce4f82ec5a31eb7f95ee75daff42ddf6eed0ab573973dc53fbad2e5-baksmali-2.5.2.jar"
             }
         },
         "clangFormat": {
@@ -549,15 +549,15 @@
             "binary": "clang_format/data/bin/clang-format",
             "archives": {
                 "darwin-arm64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/79f53ac55434af6dda88eb90eeb65d903ff920c910f78041de41e3ca666dfba5-clang_format-23.1.3-py2.py3-none-macosx_11_0_arm64.whl",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/79f53ac55434af6dda88eb90eeb65d903ff920c910f78041de41e3ca666dfba5-clang_format-23.1.3-py2.py3-none-macosx_11_0_arm64.whl",
                     "sha256": "79f53ac55434af6dda88eb90eeb65d903ff920c910f78041de41e3ca666dfba5"
                 },
                 "win32-x64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/6c2b74c3a3e942ec172d768e7b945f8e136db05a7b735d49ecfc69bda97643ad-clang_format-23.1.3-py2.py3-none-win_amd64.whl",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6c2b74c3a3e942ec172d768e7b945f8e136db05a7b735d49ecfc69bda97643ad-clang_format-23.1.3-py2.py3-none-win_amd64.whl",
                     "sha256": "6c2b74c3a3e942ec172d768e7b945f8e136db05a7b735d49ecfc69bda97643ad"
                 },
                 "linux-x64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/58bf1804216501669832a39f2415e14284337438a062ff564729792adec664ac-clang_format-23.1.3-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/58bf1804216501669832a39f2415e14284337438a062ff564729792adec664ac-clang_format-23.1.3-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
                     "sha256": "58bf1804216501669832a39f2415e14284337438a062ff564729792adec664ac"
                 }
             }
@@ -568,22 +568,22 @@
             "binary": "clang_tidy/data/bin/clang-tidy",
             "archives": {
                 "darwin-arm64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/cbd31dea271cee7ed5b5048847e73b8208c8dde90e321e09c20d9146011f8ff2-clang_tidy-23.1.3-py2.py3-none-macosx_11_0_arm64.whl",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/cbd31dea271cee7ed5b5048847e73b8208c8dde90e321e09c20d9146011f8ff2-clang_tidy-23.1.3-py2.py3-none-macosx_11_0_arm64.whl",
                     "sha256": "cbd31dea271cee7ed5b5048847e73b8208c8dde90e321e09c20d9146011f8ff2"
                 },
                 "win32-x64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/cf0d0e671f707b5a668c035382b964056067076445e87b736b19ff482229010a-clang_tidy-23.1.3-py2.py3-none-win_amd64.whl",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/cf0d0e671f707b5a668c035382b964056067076445e87b736b19ff482229010a-clang_tidy-23.1.3-py2.py3-none-win_amd64.whl",
                     "sha256": "cf0d0e671f707b5a668c035382b964056067076445e87b736b19ff482229010a"
                 },
                 "linux-x64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/6b2558bc396a6e792190700134609e041f657d7f8d15385e8b0aa66f5ffe21b5-clang_tidy-23.1.3-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6b2558bc396a6e792190700134609e041f657d7f8d15385e8b0aa66f5ffe21b5-clang_tidy-23.1.3-py2.py3-none-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
                     "sha256": "6b2558bc396a6e792190700134609e041f657d7f8d15385e8b0aa66f5ffe21b5"
                 }
             }
         },
         "uncrustify": {
             "version": "0.83.0",
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/0aed2c5df101d5108b9cc8d6da0dddfad1286a66b49c794e38b2a6d0d868393e-uncrustify-0.83.0.tar.gz",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/0aed2c5df101d5108b9cc8d6da0dddfad1286a66b49c794e38b2a6d0d868393e-uncrustify-0.83.0.tar.gz",
             "sha256": "0aed2c5df101d5108b9cc8d6da0dddfad1286a66b49c794e38b2a6d0d868393e",
             "directory": ".local/toolchains/uncrustify-0.83.0",
             "binary": "bin/uncrustify",
@@ -608,15 +608,15 @@
             "binary": "google-java-format",
             "binaries": {
                 "darwin-arm64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/04b13ad486bcc29ef64f7168c2d3eb330e73ae458610ba5bcf44f6018b655dc4-google-java-format_darwin-arm64",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/04b13ad486bcc29ef64f7168c2d3eb330e73ae458610ba5bcf44f6018b655dc4-google-java-format_darwin-arm64",
                     "sha256": "04b13ad486bcc29ef64f7168c2d3eb330e73ae458610ba5bcf44f6018b655dc4"
                 },
                 "win32-x64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/6e757021d3b5a8133ca3b5b1915c4cf38dc46ad0886bc9059fcc2ccb7b6036e5-google-java-format_windows-x86-64.exe",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6e757021d3b5a8133ca3b5b1915c4cf38dc46ad0886bc9059fcc2ccb7b6036e5-google-java-format_windows-x86-64.exe",
                     "sha256": "6e757021d3b5a8133ca3b5b1915c4cf38dc46ad0886bc9059fcc2ccb7b6036e5"
                 },
                 "linux-x64": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9-google-java-format_linux-x86-64",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9-google-java-format_linux-x86-64",
                     "sha256": "c351f587e6dd1f11836be7296894ea2ab3bd91847dbd14101f4f04d390380fe9"
                 }
             }
@@ -625,7 +625,7 @@
             "version": "12.3.1",
             "directory": ".local/toolchains/checkstyle-12.3.1",
             "jar": "checkstyle-12.3.1-all.jar",
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/4ecdfa8504452e1557d2e2c364085f0ae5703b67ec9c759976ca378d41cb8f7a-checkstyle-12.3.1-all.jar",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/4ecdfa8504452e1557d2e2c364085f0ae5703b67ec9c759976ca378d41cb8f7a-checkstyle-12.3.1-all.jar",
             "sha256": "4ecdfa8504452e1557d2e2c364085f0ae5703b67ec9c759976ca378d41cb8f7a"
         },
         "errorProne": {
@@ -634,12 +634,12 @@
             "jars": {
                 "core": {
                     "jar": "error_prone_core-2.52.0-with-dependencies.jar",
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/3efb5a1d65ebcb68dd8dfb228f0c05943a551b5d740455bf166df6e0e302b6bb-error_prone_core-2.52.0-with-dependencies.jar",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/3efb5a1d65ebcb68dd8dfb228f0c05943a551b5d740455bf166df6e0e302b6bb-error_prone_core-2.52.0-with-dependencies.jar",
                     "sha256": "3efb5a1d65ebcb68dd8dfb228f0c05943a551b5d740455bf166df6e0e302b6bb"
                 },
                 "dataflow": {
                     "jar": "dataflow-errorprone-3.41.0-eisop1.jar",
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/10434fba4e53f55fa9c76904cde414b918932548c9dfc4e2d634ac05ff7a7d10-dataflow-errorprone-3.41.0-eisop1.jar",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/10434fba4e53f55fa9c76904cde414b918932548c9dfc4e2d634ac05ff7a7d10-dataflow-errorprone-3.41.0-eisop1.jar",
                     "sha256": "10434fba4e53f55fa9c76904cde414b918932548c9dfc4e2d634ac05ff7a7d10"
                 }
             }
@@ -648,19 +648,19 @@
             "zig": {
                 "version": "0.15.2",
                 "directory": ".local/toolchains/zig-0.15.2",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239-zig-x86_64-linux-0.15.2.tar.xz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239-zig-x86_64-linux-0.15.2.tar.xz",
                 "sha256": "02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
             },
             "cmake": {
                 "version": "3.31.10",
                 "directory": ".local/toolchains/cmake-3.31.10",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7-cmake-3.31.10-linux-x86_64.tar.gz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7-cmake-3.31.10-linux-x86_64.tar.gz",
                 "sha256": "3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7"
             },
             "ninja": {
                 "version": "1.13.1",
                 "directory": ".local/toolchains/ninja-1.13.1",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/0830252db77884957a1a4b87b05a1e2d9b5f658b8367f82999a941884cbe0238-ninja-linux.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/0830252db77884957a1a4b87b05a1e2d9b5f658b8367f82999a941884cbe0238-ninja-linux.zip",
                 "sha256": "0830252db77884957a1a4b87b05a1e2d9b5f658b8367f82999a941884cbe0238"
             },
             "wine": {
@@ -669,17 +669,17 @@
                 "packages": [
                     {
                         "name": "wine",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/5606f0f5677ac0fb882e3fdc8ce03a60232cdf2930e912ed3e42db2b9e0d5f7f-wine_9.0_repack-4build3_all.deb",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/5606f0f5677ac0fb882e3fdc8ce03a60232cdf2930e912ed3e42db2b9e0d5f7f-wine_9.0_repack-4build3_all.deb",
                         "sha256": "5606f0f5677ac0fb882e3fdc8ce03a60232cdf2930e912ed3e42db2b9e0d5f7f"
                     },
                     {
                         "name": "wine64",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/7f4f912b21917f28c281c99e3244ee801be2e20f0a23cd9f6d37acc97f5041ff-wine64_9.0_repack-4build3_amd64.deb",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/7f4f912b21917f28c281c99e3244ee801be2e20f0a23cd9f6d37acc97f5041ff-wine64_9.0_repack-4build3_amd64.deb",
                         "sha256": "7f4f912b21917f28c281c99e3244ee801be2e20f0a23cd9f6d37acc97f5041ff"
                     },
                     {
                         "name": "libwine",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/eb421a3660bfdc090d70ce16b06aadfde1c2bce2593292023e520988f45d009e-libwine_9.0_repack-4build3_amd64.deb",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/eb421a3660bfdc090d70ce16b06aadfde1c2bce2593292023e520988f45d009e-libwine_9.0_repack-4build3_amd64.deb",
                         "sha256": "eb421a3660bfdc090d70ce16b06aadfde1c2bce2593292023e520988f45d009e"
                     }
                 ]
@@ -687,20 +687,20 @@
             "ksh": {
                 "version": "1.0.8-1",
                 "directory": ".local/toolchains/ksh93u+m-1.0.8-1",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/5795a5e3b8f9ef7bf69c06bb0413ef19aabeaf98cf6e8c58975b86057ec1af2e-ksh93u_m_1.0.8-1_amd64.deb",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/5795a5e3b8f9ef7bf69c06bb0413ef19aabeaf98cf6e8c58975b86057ec1af2e-ksh93u_m_1.0.8-1_amd64.deb",
                 "sha256": "5795a5e3b8f9ef7bf69c06bb0413ef19aabeaf98cf6e8c58975b86057ec1af2e"
             },
             "jdk": {
                 "version": "25.0.5+8",
                 "directory": ".local/toolchains/jdk-25.0.5+8",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb-OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb-OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz",
                 "sha256": "68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb"
             },
             "sevenZip": {
                 "version": "26.06",
                 "directory": ".local/toolchains/7zip-26.06",
                 "binary": "7zz",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e-7z2606-linux-x64.tar.xz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e-7z2606-linux-x64.tar.xz",
                 "sha256": "2b539cf067b2ad48e1baa5093dbaa8818b73542d1222a0ffde9dc5f2922ea62e"
             }
         },
@@ -708,25 +708,25 @@
             "zig": {
                 "version": "0.15.2",
                 "directory": ".local/toolchains/zig-0.15.2",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c-zig-x86_64-windows-0.15.2.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c-zig-x86_64-windows-0.15.2.zip",
                 "sha256": "3a0ed1e8799a2f8ce2a6e6290a9ff22e6906f8227865911fb7ddedc3cc14cb0c"
             },
             "cmake": {
                 "version": "3.31.10",
                 "directory": ".local/toolchains/cmake-3.31.10",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/13d1a463d7130df5339baedd63d8ae990aaf385062b2f42f372796143ae94086-cmake-3.31.10-windows-x86_64.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/13d1a463d7130df5339baedd63d8ae990aaf385062b2f42f372796143ae94086-cmake-3.31.10-windows-x86_64.zip",
                 "sha256": "13d1a463d7130df5339baedd63d8ae990aaf385062b2f42f372796143ae94086"
             },
             "ninja": {
                 "version": "1.13.1",
                 "directory": ".local/toolchains/ninja-1.13.1",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf-ninja-win.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf-ninja-win.zip",
                 "sha256": "26a40fa8595694dec2fad4911e62d29e10525d2133c9a4230b66397774ae25bf"
             },
             "jdk": {
                 "version": "25.0.5+8",
                 "directory": ".local/toolchains/jdk-25.0.5+8",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42-OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_8.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42-OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_8.zip",
                 "sha256": "636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42"
             }
         },
@@ -734,25 +734,25 @@
             "zig": {
                 "version": "0.15.2",
                 "directory": ".local/toolchains/zig-0.15.2",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b-zig-aarch64-macos-0.15.2.tar.xz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b-zig-aarch64-macos-0.15.2.tar.xz",
                 "sha256": "3cc2bab367e185cdfb27501c4b30b1b0653c28d9f73df8dc91488e66ece5fa6b"
             },
             "cmake": {
                 "version": "3.31.10",
                 "directory": ".local/toolchains/cmake-3.31.10",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/be9f3faeeaf7921cc2d77cea711dd5e6f72c63af2810cacd9205b3ce8d1593c9-cmake-3.31.10-macos-universal.tar.gz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/be9f3faeeaf7921cc2d77cea711dd5e6f72c63af2810cacd9205b3ce8d1593c9-cmake-3.31.10-macos-universal.tar.gz",
                 "sha256": "be9f3faeeaf7921cc2d77cea711dd5e6f72c63af2810cacd9205b3ce8d1593c9"
             },
             "ninja": {
                 "version": "1.13.1",
                 "directory": ".local/toolchains/ninja-1.13.1",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9-ninja-mac.zip",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9-ninja-mac.zip",
                 "sha256": "da7797794153629aca5570ef7c813342d0be214ba84632af886856e8f0063dd9"
             },
             "jdk": {
                 "version": "25.0.5+8",
                 "directory": ".local/toolchains/jdk-25.0.5+8",
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857-OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857-OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz",
                 "sha256": "36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857"
             }
         },
@@ -762,19 +762,19 @@
                 "sed": {
                     "version": "4.10",
                     "directory": ".local/toolchains/kernel-host/gnu-sed-4.10-b8e72182b2ec",
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7-sed-4.10.tar.xz",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7-sed-4.10.tar.xz",
                     "sha256": "b8e72182b2ec96a3574e2998c47b7aaa64cc20ce000d8e9ac313cc07cecf28c7"
                 },
                 "gzip": {
                     "version": "1.15",
                     "directory": ".local/toolchains/kernel-host/gnu-gzip-1.15-9aa0cc780dec",
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/9aa0cc780dec156b8282844833b342ab7cb08c25d2cd9a1869cdd0df31deff48-gzip-1.15.tar.xz",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/9aa0cc780dec156b8282844833b342ab7cb08c25d2cd9a1869cdd0df31deff48-gzip-1.15.tar.xz",
                     "sha256": "9aa0cc780dec156b8282844833b342ab7cb08c25d2cd9a1869cdd0df31deff48"
                 },
                 "openssl": {
                     "version": "3.6.5",
                     "directory": ".local/toolchains/kernel-host/openssl-3.6.5-a2157c2830ef",
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98-openssl-3.6.5.tar.gz",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98-openssl-3.6.5.tar.gz",
                     "sha256": "a2157c2830efdec3788939b00c9b0638306d3f0bbb76dc4832ee503bb397df98"
                 }
             },
@@ -793,56 +793,56 @@
                             "file": "lib64/libcrypto-host.dylib",
                             "git_blob": "1024245bfe7dd8a6e3a66257be76bbc65db91138",
                             "sha256": "702bcfb63f25011c08edfebe89c470d7c5097aa3a06418459331fe2de2fbb69b",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/702bcfb63f25011c08edfebe89c470d7c5097aa3a06418459331fe2de2fbb69b-libcrypto-host.dylib",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/702bcfb63f25011c08edfebe89c470d7c5097aa3a06418459331fe2de2fbb69b-libcrypto-host.dylib",
                             "mode": 33261
                         },
                         {
                             "file": "lib64/libz-host.dylib",
                             "git_blob": "11a294e1f3fee48b6fa4cb391fb3b8d0da81d7be",
                             "sha256": "f9882b534c94335c4c7f664edff52055aace7b7ea4be4fe16fce8f9b71ec4daa",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/f9882b534c94335c4c7f664edff52055aace7b7ea4be4fe16fce8f9b71ec4daa-libz-host.dylib",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/f9882b534c94335c4c7f664edff52055aace7b7ea4be4fe16fce8f9b71ec4daa-libz-host.dylib",
                             "mode": 33261
                         },
                         {
                             "file": "bin/toybox",
                             "git_blob": "b173f58e749593059ff65380e38db4d348958e41",
                             "sha256": "d1ba6bfc22ee30e271923f302c4edb636446ff8f71e94faf0d9eaaba8d4c028c",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/d1ba6bfc22ee30e271923f302c4edb636446ff8f71e94faf0d9eaaba8d4c028c-toybox",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/d1ba6bfc22ee30e271923f302c4edb636446ff8f71e94faf0d9eaaba8d4c028c-toybox",
                             "mode": 33261
                         },
                         {
                             "file": "lib64/libc++.dylib",
                             "git_blob": "3ad357677124e5566565989390fc3753fc7530b8",
                             "sha256": "1311a5156717b3aa750a1874055ed35fe8543b67bf3fc8e736a6efccd6ecea66",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/1311a5156717b3aa750a1874055ed35fe8543b67bf3fc8e736a6efccd6ecea66-libc__.dylib",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/1311a5156717b3aa750a1874055ed35fe8543b67bf3fc8e736a6efccd6ecea66-libc__.dylib",
                             "mode": 33261
                         },
                         {
                             "file": "bin/bison",
                             "git_blob": "634baa463389210d21fbaf7135e430eb3b72807d",
                             "sha256": "0370bcccf834c77c16f66bc8324ee2d8a8e428e486e535ef019122ee66c5bc06",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/0370bcccf834c77c16f66bc8324ee2d8a8e428e486e535ef019122ee66c5bc06-bison",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/0370bcccf834c77c16f66bc8324ee2d8a8e428e486e535ef019122ee66c5bc06-bison",
                             "mode": 33261
                         },
                         {
                             "file": "bin/flex",
                             "git_blob": "4521c74b606ab0b3a4982abad99d126866b4a8f4",
                             "sha256": "667602e3a6a45a25a554a2307b27f425b79d54a9a824efaa01883319a28166f7",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/667602e3a6a45a25a554a2307b27f425b79d54a9a824efaa01883319a28166f7-flex",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/667602e3a6a45a25a554a2307b27f425b79d54a9a824efaa01883319a28166f7-flex",
                             "mode": 33261
                         },
                         {
                             "file": "bin/m4",
                             "git_blob": "dc1fa272f61c426832cec2c7d6d396b9919ad527",
                             "sha256": "21fd9b2d33883df735a7b184b286df091676fc22a26ffcce36a33f3d7d1d9e12",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/21fd9b2d33883df735a7b184b286df091676fc22a26ffcce36a33f3d7d1d9e12-m4",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/21fd9b2d33883df735a7b184b286df091676fc22a26ffcce36a33f3d7d1d9e12-m4",
                             "mode": 33261
                         },
                         {
                             "file": "bin/xz",
                             "git_blob": "76698f9b56da2e009e252f7051f337d00c538665",
                             "sha256": "02592918335b2b2163c7e3c3f53f5821ce64db503024747a97e5d9b49267d6f8",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/02592918335b2b2163c7e3c3f53f5821ce64db503024747a97e5d9b49267d6f8-xz",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/02592918335b2b2163c7e3c3f53f5821ce64db503024747a97e5d9b49267d6f8-xz",
                             "mode": 33261
                         }
                     ],
@@ -851,56 +851,56 @@
                             "file": "lib64/libcrypto-host.so",
                             "git_blob": "51f4650c70bc73f398e688f1ac4d030e577dc4b1",
                             "sha256": "e68562cc96b3165e55951040985e905203fe30368d51eae3f3a6a65b46335ca5",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/e68562cc96b3165e55951040985e905203fe30368d51eae3f3a6a65b46335ca5-libcrypto-host.so",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/e68562cc96b3165e55951040985e905203fe30368d51eae3f3a6a65b46335ca5-libcrypto-host.so",
                             "mode": 33261
                         },
                         {
                             "file": "lib64/libz-host.so",
                             "git_blob": "e65351d18e261e5d5878831c64f148fa242b77e0",
                             "sha256": "cc86bec7ec4c4bd4e8169885ea278bcc9de90f9319b0d0c8f5e64c227c5e2f65",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/cc86bec7ec4c4bd4e8169885ea278bcc9de90f9319b0d0c8f5e64c227c5e2f65-libz-host.so",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/cc86bec7ec4c4bd4e8169885ea278bcc9de90f9319b0d0c8f5e64c227c5e2f65-libz-host.so",
                             "mode": 33261
                         },
                         {
                             "file": "bin/toybox",
                             "git_blob": "34e53baad0c9e50be6002842fdb7f875d15e962a",
                             "sha256": "050405ff2c3abd85109585996da6c6b4dd019085499be664c5f93cd088726513",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/050405ff2c3abd85109585996da6c6b4dd019085499be664c5f93cd088726513-toybox",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/050405ff2c3abd85109585996da6c6b4dd019085499be664c5f93cd088726513-toybox",
                             "mode": 33261
                         },
                         {
                             "file": "lib64/libc++.so",
                             "git_blob": "dcc6ea14e7134e101a3411e610619c777509c8dd",
                             "sha256": "b4bf6891d676b4679512db9b2a09a57b4a1579cf99e8c5f8edcf90e9e14b3489",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/b4bf6891d676b4679512db9b2a09a57b4a1579cf99e8c5f8edcf90e9e14b3489-libc__.so",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/b4bf6891d676b4679512db9b2a09a57b4a1579cf99e8c5f8edcf90e9e14b3489-libc__.so",
                             "mode": 33261
                         },
                         {
                             "file": "bin/bison",
                             "git_blob": "be5dcef65ac9d20bb0f5a9461f0e0f1a04607b8d",
                             "sha256": "19af6850f2f8cd542153e93ebe8f8a96d99f23f38be2ea7b8f8e2f025e72cd57",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/19af6850f2f8cd542153e93ebe8f8a96d99f23f38be2ea7b8f8e2f025e72cd57-bison",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/19af6850f2f8cd542153e93ebe8f8a96d99f23f38be2ea7b8f8e2f025e72cd57-bison",
                             "mode": 33261
                         },
                         {
                             "file": "bin/flex",
                             "git_blob": "fac0e11787215fed47a639bc91e56a7ed152d1d9",
                             "sha256": "214f74c389893f02596c20e741d093efd90fe00acf1ca7a005218746e11b9165",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/214f74c389893f02596c20e741d093efd90fe00acf1ca7a005218746e11b9165-flex",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/214f74c389893f02596c20e741d093efd90fe00acf1ca7a005218746e11b9165-flex",
                             "mode": 33261
                         },
                         {
                             "file": "bin/m4",
                             "git_blob": "6939c8d845ef43c4f824432b3fd0f87d1dbd1058",
                             "sha256": "60bbcc7a238600080de82b2fe8f05532fa10221b3c06237839c837b8a98dfa3c",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/60bbcc7a238600080de82b2fe8f05532fa10221b3c06237839c837b8a98dfa3c-m4",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/60bbcc7a238600080de82b2fe8f05532fa10221b3c06237839c837b8a98dfa3c-m4",
                             "mode": 33261
                         },
                         {
                             "file": "bin/xz",
                             "git_blob": "a54a5b479056a0e1550af6c0be44e91514b85b0a",
                             "sha256": "6150921a4fcf0677cbe271e63538344a78fdc66bfd4ec55182ef611193cee6f8",
-                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/6150921a4fcf0677cbe271e63538344a78fdc66bfd4ec55182ef611193cee6f8-xz",
+                            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6150921a4fcf0677cbe271e63538344a78fdc66bfd4ec55182ef611193cee6f8-xz",
                             "mode": 33261
                         }
                     ]
@@ -910,210 +910,210 @@
                         "file": "common/bison/NOTICE",
                         "git_blob": "94a9ed024d3859793618152ea559a168bbcbb5e2",
                         "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903-NOTICE",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903-NOTICE",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/README.md",
                         "git_blob": "94e9891b3ed59341c78710941f931064d4197e82",
                         "sha256": "7f00d9b4706b2b7be8dd7a5d376df80d33cf28244a5108afa1d992b5b65464f3",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/7f00d9b4706b2b7be8dd7a5d376df80d33cf28244a5108afa1d992b5b65464f3-README.md",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/7f00d9b4706b2b7be8dd7a5d376df80d33cf28244a5108afa1d992b5b65464f3-README.md",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/bison-default.css",
                         "git_blob": "68df166ae514fed0bc45da870c8efb4d3fc49d2d",
                         "sha256": "56cd0516c1707ad687867fab3ed26241b17bcbb8b48d4e59f329f692e9fcfe87",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/56cd0516c1707ad687867fab3ed26241b17bcbb8b48d4e59f329f692e9fcfe87-bison-default.css",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/56cd0516c1707ad687867fab3ed26241b17bcbb8b48d4e59f329f692e9fcfe87-bison-default.css",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/local.mk",
                         "git_blob": "f82aee7ef55e65561d14a488a6dd59ccd0a59698",
                         "sha256": "8b3e38992c6bf1c30ced52679f70f32fe24d614dd8908ba0c18643f97c5f88e5",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/8b3e38992c6bf1c30ced52679f70f32fe24d614dd8908ba0c18643f97c5f88e5-local.mk",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/8b3e38992c6bf1c30ced52679f70f32fe24d614dd8908ba0c18643f97c5f88e5-local.mk",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/m4sugar/foreach.m4",
                         "git_blob": "7093d0fcc4e858a997be57094ddf5df7d4103713",
                         "sha256": "3f8db35b5c9b463eed07f1934691ffcee641820daf9127315a2349f8e276f32c",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/3f8db35b5c9b463eed07f1934691ffcee641820daf9127315a2349f8e276f32c-foreach.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/3f8db35b5c9b463eed07f1934691ffcee641820daf9127315a2349f8e276f32c-foreach.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/m4sugar/m4sugar.m4",
                         "git_blob": "bbd695836a27d9ab0598c34c6473955ee69f9084",
                         "sha256": "7b08f9324e913b0e9b0fbde86ce107ff1025488b6654d36c826ca4c0e559a50c",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/7b08f9324e913b0e9b0fbde86ce107ff1025488b6654d36c826ca4c0e559a50c-m4sugar.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/7b08f9324e913b0e9b0fbde86ce107ff1025488b6654d36c826ca4c0e559a50c-m4sugar.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/README-D.txt",
                         "git_blob": "214e309923b632c4d82561231775e1008de7728e",
                         "sha256": "b4528f36efcb183c3eb4df1934828a6f35acc058514ebbc5c006761ced79411c",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/b4528f36efcb183c3eb4df1934828a6f35acc058514ebbc5c006761ced79411c-README-D.txt",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/b4528f36efcb183c3eb4df1934828a6f35acc058514ebbc5c006761ced79411c-README-D.txt",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/bison.m4",
                         "git_blob": "7ca8497b357b6460a7cf64181603fd953d812860",
                         "sha256": "44fe5512af4d8c933da7b85389d3a3f1154d31bef6f2b0e7c06542152f04fd9f",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/44fe5512af4d8c933da7b85389d3a3f1154d31bef6f2b0e7c06542152f04fd9f-bison.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/44fe5512af4d8c933da7b85389d3a3f1154d31bef6f2b0e7c06542152f04fd9f-bison.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/c++-skel.m4",
                         "git_blob": "1c3721cdbbb9cf8fe6ff9764d6f816b7a7f31d34",
                         "sha256": "55121cc394d6a9198a7d103b789fbce4f70dd1077b33350eb518a46a2ed256d8",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/55121cc394d6a9198a7d103b789fbce4f70dd1077b33350eb518a46a2ed256d8-c__-skel.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/55121cc394d6a9198a7d103b789fbce4f70dd1077b33350eb518a46a2ed256d8-c__-skel.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/c++.m4",
                         "git_blob": "3e2e4df425c7eaeda186e472dff78621f82b92ba",
                         "sha256": "f2df6fe5bc5fabfbb28b1ccd5aed0d9c74f741afde1ebe721264094d7e29015a",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/f2df6fe5bc5fabfbb28b1ccd5aed0d9c74f741afde1ebe721264094d7e29015a-c__.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/f2df6fe5bc5fabfbb28b1ccd5aed0d9c74f741afde1ebe721264094d7e29015a-c__.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/c-like.m4",
                         "git_blob": "8d891b67ef97b09a121f0487f00c7a25c3578317",
                         "sha256": "3a8bdf30d0fa40d276f7445d0285f7fb6fd616cba868f70b06403ad15f1273fd",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/3a8bdf30d0fa40d276f7445d0285f7fb6fd616cba868f70b06403ad15f1273fd-c-like.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/3a8bdf30d0fa40d276f7445d0285f7fb6fd616cba868f70b06403ad15f1273fd-c-like.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/c-skel.m4",
                         "git_blob": "2a21cfc7d0d596387c5821c450dd6abdf661ae09",
                         "sha256": "d4fa8967c89298645ba73ae54dcbe8b4ef3da9cb9d5a1c5f64e27286d8a1d57e",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/d4fa8967c89298645ba73ae54dcbe8b4ef3da9cb9d5a1c5f64e27286d8a1d57e-c-skel.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/d4fa8967c89298645ba73ae54dcbe8b4ef3da9cb9d5a1c5f64e27286d8a1d57e-c-skel.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/c.m4",
                         "git_blob": "4b2c094620044964c997b41631a098f5ba8fbe26",
                         "sha256": "40615712683b7b3931f6f2e90bf992a20899206587a8a6c4b106d4fc51f6d020",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/40615712683b7b3931f6f2e90bf992a20899206587a8a6c4b106d4fc51f6d020-c.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/40615712683b7b3931f6f2e90bf992a20899206587a8a6c4b106d4fc51f6d020-c.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/d-skel.m4",
                         "git_blob": "1705d84dac9c72abd9d3d16221f40e5bf8c69aa5",
                         "sha256": "87a3d749b5286f61c1fce6bd1d6e59d3707de0527e035ae06f07c29b2d587418",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/87a3d749b5286f61c1fce6bd1d6e59d3707de0527e035ae06f07c29b2d587418-d-skel.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/87a3d749b5286f61c1fce6bd1d6e59d3707de0527e035ae06f07c29b2d587418-d-skel.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/d.m4",
                         "git_blob": "2d29127c2d5f79fdf53319a17e42b1e5e8df40b7",
                         "sha256": "5428cd41f38f4b949abeae6e11b370105b88a7cb3311b178bf8cb308afe5a75d",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/5428cd41f38f4b949abeae6e11b370105b88a7cb3311b178bf8cb308afe5a75d-d.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/5428cd41f38f4b949abeae6e11b370105b88a7cb3311b178bf8cb308afe5a75d-d.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/glr.c",
                         "git_blob": "945ff0ac8330394f3219691d4d5416cfffa149d7",
                         "sha256": "2d592e1c476c872ea6eac17a90e00247d55f605d4b11602077514aa9d3ff8402",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/2d592e1c476c872ea6eac17a90e00247d55f605d4b11602077514aa9d3ff8402-glr.c",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/2d592e1c476c872ea6eac17a90e00247d55f605d4b11602077514aa9d3ff8402-glr.c",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/glr.cc",
                         "git_blob": "343b52efd02d523444b510ba4c09640dd9a46e92",
                         "sha256": "1ee5cc5bf8b01e8bb2ee5f109856026dfbcf86e04894163050af389a8bba0c6d",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/1ee5cc5bf8b01e8bb2ee5f109856026dfbcf86e04894163050af389a8bba0c6d-glr.cc",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/1ee5cc5bf8b01e8bb2ee5f109856026dfbcf86e04894163050af389a8bba0c6d-glr.cc",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/java-skel.m4",
                         "git_blob": "922f1a81217fb05b940535ff85d0ac3a778fe650",
                         "sha256": "089a35ea585d1e2080b1c39c7880e7c877fda7f12e19b4a0c87f9e705f25b406",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/089a35ea585d1e2080b1c39c7880e7c877fda7f12e19b4a0c87f9e705f25b406-java-skel.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/089a35ea585d1e2080b1c39c7880e7c877fda7f12e19b4a0c87f9e705f25b406-java-skel.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/java.m4",
                         "git_blob": "edf23a92d3bde7734b41b8d2ae2832bb887bdca6",
                         "sha256": "22023f9cba0866bfa55024cdb12d691197566dffe8d5f30a6c36d0aed5a93b3f",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/22023f9cba0866bfa55024cdb12d691197566dffe8d5f30a6c36d0aed5a93b3f-java.m4",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/22023f9cba0866bfa55024cdb12d691197566dffe8d5f30a6c36d0aed5a93b3f-java.m4",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/lalr1.cc",
                         "git_blob": "d245796b3afdeae1e38f681cb6806efdd501a85d",
                         "sha256": "6b0537c0b043545ec720d7e2ab64b93443456da6a29c8f4da3e7bdc0a7db70bf",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/6b0537c0b043545ec720d7e2ab64b93443456da6a29c8f4da3e7bdc0a7db70bf-lalr1.cc",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6b0537c0b043545ec720d7e2ab64b93443456da6a29c8f4da3e7bdc0a7db70bf-lalr1.cc",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/lalr1.d",
                         "git_blob": "5aa2fb6e7d3d09c3c672440f0ccb74bd644cd3cb",
                         "sha256": "6f3087037595210c94451e020013ba8c1f1d7e990b583d6e3f9c541144ecce9d",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/6f3087037595210c94451e020013ba8c1f1d7e990b583d6e3f9c541144ecce9d-lalr1.d",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6f3087037595210c94451e020013ba8c1f1d7e990b583d6e3f9c541144ecce9d-lalr1.d",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/lalr1.java",
                         "git_blob": "9ec0806b875a5b792c8d8a33ab1c9d5a3573bace",
                         "sha256": "bc9f229ac7edb6d0c8c3b4786a2264a099711e8f2142612a7ac4a17c56ff7e52",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/bc9f229ac7edb6d0c8c3b4786a2264a099711e8f2142612a7ac4a17c56ff7e52-lalr1.java",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/bc9f229ac7edb6d0c8c3b4786a2264a099711e8f2142612a7ac4a17c56ff7e52-lalr1.java",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/location.cc",
                         "git_blob": "02583798f61e2f167dbefaeb71f485dc06671dfb",
                         "sha256": "aa3ac829d14d0afc2f550a7ecf4d8cf2d0fff7ec06b744a93b4c4f6c0be92f18",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/aa3ac829d14d0afc2f550a7ecf4d8cf2d0fff7ec06b744a93b4c4f6c0be92f18-location.cc",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/aa3ac829d14d0afc2f550a7ecf4d8cf2d0fff7ec06b744a93b4c4f6c0be92f18-location.cc",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/stack.hh",
                         "git_blob": "cb52bcc271316158b16947b3c827de937bd69186",
                         "sha256": "a273068143adb62b21a11c599ea59f0af3cdf97a412ac46c583f19fff4dd00ce",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/a273068143adb62b21a11c599ea59f0af3cdf97a412ac46c583f19fff4dd00ce-stack.hh",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/a273068143adb62b21a11c599ea59f0af3cdf97a412ac46c583f19fff4dd00ce-stack.hh",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/variant.hh",
                         "git_blob": "be4a3ce7f88edf26834a9a1868041628519017eb",
                         "sha256": "55616d214dfe120f77e8f8082900301301072086a4ed5be6d12e11f931477045",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/55616d214dfe120f77e8f8082900301301072086a4ed5be6d12e11f931477045-variant.hh",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/55616d214dfe120f77e8f8082900301301072086a4ed5be6d12e11f931477045-variant.hh",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/skeletons/yacc.c",
                         "git_blob": "2830c1dec6c5f46bd3debf4fe3c61a6bb0c267bd",
                         "sha256": "94d8d8c703df26b452f5019a05755f73b49dbb877ae627d25ec7dbd801ca5421",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/94d8d8c703df26b452f5019a05755f73b49dbb877ae627d25ec7dbd801ca5421-yacc.c",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/94d8d8c703df26b452f5019a05755f73b49dbb877ae627d25ec7dbd801ca5421-yacc.c",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/xslt/bison.xsl",
                         "git_blob": "5c1a358fa987d3241b9c3f16a20ff0fb11172f5b",
                         "sha256": "99e5f9947ea79985fa77e70dd96be55dd0f967a26205d868d7ee4b956efad87d",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/99e5f9947ea79985fa77e70dd96be55dd0f967a26205d868d7ee4b956efad87d-bison.xsl",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/99e5f9947ea79985fa77e70dd96be55dd0f967a26205d868d7ee4b956efad87d-bison.xsl",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/xslt/xml2dot.xsl",
                         "git_blob": "0a7419f588d778291da6d63a1aa560368ddf00e3",
                         "sha256": "4ef2eb2a51444a4e8d9978cabb145860b661b4b29225e54ededa32b003cb40e9",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/4ef2eb2a51444a4e8d9978cabb145860b661b4b29225e54ededa32b003cb40e9-xml2dot.xsl",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/4ef2eb2a51444a4e8d9978cabb145860b661b4b29225e54ededa32b003cb40e9-xml2dot.xsl",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/xslt/xml2text.xsl",
                         "git_blob": "72b56e719429f5c2b927ab4602fc55c7e6a6493d",
                         "sha256": "60847776fad596876896539b030fd3303299b0d340d76a78a5d42baea1ee9b18",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/60847776fad596876896539b030fd3303299b0d340d76a78a5d42baea1ee9b18-xml2text.xsl",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/60847776fad596876896539b030fd3303299b0d340d76a78a5d42baea1ee9b18-xml2text.xsl",
                         "mode": 33188
                     },
                     {
                         "file": "common/bison/xslt/xml2xhtml.xsl",
                         "git_blob": "087b0358ccbca848ad7317a43331c800cce31c91",
                         "sha256": "64115213f4fd59598727809463f61fa67c5d802a6c5892aae76221b373a1c957",
-                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/64115213f4fd59598727809463f61fa67c5d802a6c5892aae76221b373a1c957-xml2xhtml.xsl",
+                        "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/64115213f4fd59598727809463f61fa67c5d802a6c5892aae76221b373a1c957-xml2xhtml.xsl",
                         "mode": 33188
                     }
                 ]

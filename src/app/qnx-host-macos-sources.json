@@ -3,32 +3,32 @@
   "sources": [
     {
       "name": "glib-formula",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/b1e77191c8a81816e4451be8159f571d744b0380318fc57c32f675e14796578f-glib.rb",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/b1e77191c8a81816e4451be8159f571d744b0380318fc57c32f675e14796578f-glib.rb",
       "sha256": "b1e77191c8a81816e4451be8159f571d744b0380318fc57c32f675e14796578f"
     },
     {
       "name": "dtc-formula",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/0996948d0919552f834245870a8fba81871c583becd2c3c16a15544927fc9060-dtc.rb",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/0996948d0919552f834245870a8fba81871c583becd2c3c16a15544927fc9060-dtc.rb",
       "sha256": "0996948d0919552f834245870a8fba81871c583becd2c3c16a15544927fc9060"
     },
     {
       "name": "pcre2-formula",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/2dcb74b4bc19dc81ace51feac7bb626b679c7b730eca1d3492d73fe822134fb8-pcre2.rb",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/2dcb74b4bc19dc81ace51feac7bb626b679c7b730eca1d3492d73fe822134fb8-pcre2.rb",
       "sha256": "2dcb74b4bc19dc81ace51feac7bb626b679c7b730eca1d3492d73fe822134fb8"
     },
     {
       "name": "gettext-formula",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/9c90f7cf5a45c828e2a66d9339b25b781302cf49316e939d029e6079e1b9d916-gettext.rb",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/9c90f7cf5a45c828e2a66d9339b25b781302cf49316e939d029e6079e1b9d916-gettext.rb",
       "sha256": "9c90f7cf5a45c828e2a66d9339b25b781302cf49316e939d029e6079e1b9d916"
     },
     {
       "name": "glib-homebrew-patch",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/d846efd0bf62918350da94f850db33b0f8727fece9bfaf8164566e3094e80c97-hardcoded-paths.diff",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/d846efd0bf62918350da94f850db33b0f8727fece9bfaf8164566e3094e80c97-hardcoded-paths.diff",
       "sha256": "d846efd0bf62918350da94f850db33b0f8727fece9bfaf8164566e3094e80c97"
     },
     {
       "name": "gobject-introspection",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-4b1818db/920d1a3fcedeadc32acff95c2e203b319039dd4b4a08dd1a2dfd283d19c0b9ae-gobject-introspection-1.86.0.tar.xz",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/920d1a3fcedeadc32acff95c2e203b319039dd4b4a08dd1a2dfd283d19c0b9ae-gobject-introspection-1.86.0.tar.xz",
       "sha256": "920d1a3fcedeadc32acff95c2e203b319039dd4b4a08dd1a2dfd283d19c0b9ae"
     }
   ],
