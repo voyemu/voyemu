@@ -4941,9 +4941,16 @@ int main(int argc, char **argv) try {
             // POSIX: outer identity + two boot-observation identities + two already-root bootstrap
             // fences + four clock fences; Windows counts the identities of its framed startup.
             constexpr int expected_bootstrap_identity_pairs = os::host_windows ? 9 : 1 + 2 + 2 + 4;
-            require(bootstrap_probes.value("token", 0) == expected_bootstrap_identity_pairs &&
-                            bootstrap_probes.value("name", 0) == expected_bootstrap_identity_pairs,
-                    "API2 bootstrap ownership/boot fences exceeded the bounded observation count");
+            const auto token_probes = bootstrap_probes.value("token", 0);
+            const auto name_probes = bootstrap_probes.value("name", 0);
+            // A Windows frame already in flight can count its preflight AVD name before the
+            // fixture clears the counters, then count its guest token after the reset.
+            const bool name_count_bounded = name_probes == expected_bootstrap_identity_pairs ||
+                                            (os::host_windows &&
+                                             name_probes == expected_bootstrap_identity_pairs - 1);
+            require(token_probes == expected_bootstrap_identity_pairs && name_count_bounded,
+                    "API2 bootstrap ownership/boot probe count out of bounds: token=" +
+                            std::to_string(token_probes) + ", name=" + std::to_string(name_probes));
             auto state_probes = read_private_json(root / "state-probes.json");
             require(state_probes.value("boot", 0) == 0 &&
                             read_private_json(root / "readiness-probes.json").value("boot", 0) ==
@@ -5290,7 +5297,10 @@ int main(int argc, char **argv) try {
             auto fourth = json({"restart"});
             auto fourth_id = fourth.at("session_id").get<std::string>();
             require(fourth_id != third_id, "restart command reused control epoch");
-            auto restart_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+            // The Windows owner check can retry framed startup after a slow runner tick.
+            // Keep the earlier latency budgets separate from this restored readiness wait.
+            constexpr auto restart_budget = std::chrono::seconds(os::host_windows ? 20 : 10);
+            auto restart_deadline = std::chrono::steady_clock::now() + restart_budget;
             bool restart_ready = false;
             std::string restart_status;
 
