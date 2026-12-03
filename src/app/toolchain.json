@@ -192,8 +192,8 @@
         }
     },
     "androidJava": {
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-6e0713df/android-java.zip",
-        "sha256": "4f0dfd6235ab8387dcdc2a9ab4b210be8fd16d7273b330ffc671a55b7f5a5c50"
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-7d887287/android-java.zip",
+        "sha256": "0a9a59a22448fef52b252e37c855a51bfe6ac637734c3d4e7a469f1b6d96d701"
     },
     "androidNativeComponents": {
         "free-09-chinese-20221230-nxp-rc45/qg-runtime": {
@@ -366,8 +366,8 @@
         "release": 8
     },
     "javaHelper": {
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/java-helper-2fe9af1c/java-helper.zip",
-        "sha256": "6f9d90a1a4ed89f4b3347a2a24971287821038d202f057e189cc50e46e2e246c",
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/java-helper-1463fe0e/java-helper.zip",
+        "sha256": "0d99403c286f6a9da866ffe4cb017410753a9fa666d0f371ba2823ac8b587f46",
         "profileTargetSchema": 1,
         "signingIdentitySchema": 1,
         "legacyActivityResume": true
