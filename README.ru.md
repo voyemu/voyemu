@@ -25,7 +25,7 @@ Voyemu работает на macOS 15+ с Apple Silicon, на Windows x64 и н�
 
 ## Установка
 
-[Voyemu 1.0.0-beta5](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta5) — предварительный релиз с архивами для macOS arm64 и Linux x64 (`.tar.xz`), а также Windows x64 (`.zip`). В [руководстве по релизам](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md) описаны контрольные суммы архивов и установка стабильных релизов через Homebrew.
+[Voyemu 1.0.0-beta6](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta6) — предварительный релиз с архивами для macOS arm64 и Linux x64 (`.tar.xz`), а также Windows x64 (`.zip`). В [руководстве по релизам](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md) описаны контрольные суммы архивов и установка стабильных релизов через Homebrew.
 
 ## Быстрый старт
 
