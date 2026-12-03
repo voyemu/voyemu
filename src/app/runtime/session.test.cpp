@@ -428,9 +428,18 @@ struct SessionPersistenceFixture {
         ensure_private_directory(root);
         {
             Session session(root, random_token());
-            session.android_spec_ = {{"api", 30},
-                                     {"mcu_property_adapter",
-                                      passion_mcu_capability(PassionMcuSchema::vehicle, true)}};
+            constexpr auto profile = "synthetic-passion";
+            session.android_spec_ = {
+                    {"api", 30},
+                    {"home",
+                     {{"package", "com.voyah.os.carlauncher"}, {"component", passion_home}}},
+                    {"reference_profile", profile},
+                    {"platform", "passion"},
+                    {"board", "8155"},
+                    {"presentation_adapter",
+                     passion_presentation_contract(profile, true, false, true)},
+                    {"mcu_property_adapter",
+                     passion_mcu_capability(PassionMcuSchema::vehicle, true)}};
             session.android_transport_boot_ = "12345678-1234-1234-1234-123456789abc";
             session.deliveries_["android"]["vehicle"] = {
                     {"status", "partial_snapshot_published"},
@@ -441,6 +450,11 @@ struct SessionPersistenceFixture {
                     {"service_started_ms", 50},
                     {"wheel_idle", true},
                     {"verified_steady_ms", passion_mcu_now_ms()}};
+            const auto routes = session.handle({{"op", "status"}}).at("wheel_routes");
+            assert(routes.at("passenger_home").at("qnx_index").is_null());
+            assert(routes.at("passenger_home").at("android").at("paired_hold") == true);
+            assert(routes.at("ok").value("qnx_index", 0) == 324);
+            assert(routes.at("ok").at("android").at("paired_hold") == true);
             Json press = {{"op", "wheel_pair"},
                           {"id", "passenger_home"},
                           {"owner", "test"},
@@ -461,12 +475,7 @@ struct SessionPersistenceFixture {
 
             assert(down.monza_target->press_sequence == down.sequence &&
                    down.monza_target->pid == 42 && down.monza_target->started_ms == 50);
-            assert(session.android_short_pairs_.at(down.sequence).first == 150 &&
-                   session.handle({{"op", "status"}})
-                                   .at("wheel_routes")
-                                   .at("passenger_home")
-                                   .at("android")
-                                   .at("paired_hold") == true);
+            assert(session.android_short_pairs_.at(down.sequence).first == 150);
             assert(session.handle(press).at("ok") == false && session.android_events_.size() == 2);
 
             session.flush_android_releases(false);

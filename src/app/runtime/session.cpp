@@ -170,14 +170,15 @@ Json Session::snapshot() const {
     }
 
     if (passion_mcu_schema(android_spec_) == PassionMcuSchema::vehicle) {
-        wheel_routes["passenger_home"]["qnx_index"] = nullptr;
-
         for (const auto button : {"passenger_home", "ok"}) {
-            wheel_routes[button]["android"] = {{"property", passion_mcu_wheel_property(button)},
-                                               {"transport", "original Monza IProperty"}};
+            auto &route = wheel_routes[button];
+            const auto qnx_index = passion_qnx_wheel_index(button);
+            route["qnx_index"] = qnx_index ? Json(qnx_index) : Json(nullptr);
+            route["android"] = {{"property", passion_mcu_wheel_property(button)},
+                                {"transport", "original Monza IProperty"}};
 
             if (passion_mcu_wheel_pair(android_spec_, button)) {
-                wheel_routes[button]["android"]["paired_hold"] = true;
+                route["android"]["paired_hold"] = true;
             }
         }
     }
