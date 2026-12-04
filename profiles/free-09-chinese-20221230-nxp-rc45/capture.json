@@ -248,6 +248,82 @@
    "source": {
     "path": "/system/fonts/DFPKingGothicGB-Semibold-Regular.ttf"
    }
+  },
+  {
+   "name": "IpkUpdateService",
+   "file": "ipkupdateservice.apk",
+   "source": {
+    "path": "/system/priv-app/IpkUpdateService-release/IpkUpdateService-release.apk"
+   }
+  },
+  {
+   "name": "InstrumentCard",
+   "file": "instrumentcard.apk",
+   "source": {
+    "path": "/system/priv-app/InstrumentCard-release-signed/InstrumentCard-release-signed.apk"
+   }
   }
- ]
+ ],
+ "survey": {
+  "commands": [
+   "properties",
+   "processes",
+   "services",
+   "ip-address",
+   "ip-rule",
+   "ip-route",
+   "ip-neighbour",
+   "kernel-log"
+  ],
+  "files": [
+   "/proc/version",
+   "/proc/cmdline",
+   "/proc/partitions",
+   "/proc/mounts",
+   "/proc/net/dev",
+   "/proc/net/arp",
+   "/proc/net/route",
+   "/proc/net/tcp",
+   "/proc/net/tcp6",
+   "/proc/net/udp",
+   "/proc/net/udp6",
+   "/sys/devices/soc0/machine",
+   "/sys/devices/soc0/soc_id",
+   "/sys/devices/soc0/revision"
+  ],
+  "listings": [
+   "/dev",
+   "/dev/block",
+   "/dev/block/platform/5b010000.usdhc/by-name",
+   "/sys/class/net",
+   "/sys/class/misc",
+   "/sys/bus/platform/drivers/imx-shmem-net",
+   "/vendor/firmware",
+   "/private/log",
+   "/storage/emulated/0/update",
+   "/storage"
+  ],
+  "trees": [
+   "/sys/firmware/devicetree/base"
+  ],
+  "netcat": "/system/bin/busybox",
+  "endpoints": [
+   {
+    "host": "172.16.103.25",
+    "ports": [
+     21,
+     22,
+     23,
+     5555,
+     8000
+    ]
+   }
+  ],
+  "packages": [
+   {
+    "directory": "/storage/emulated/0/update",
+    "prefix": "h97-cluster-"
+   }
+  ]
+ }
 }

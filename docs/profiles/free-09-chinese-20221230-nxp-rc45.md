@@ -26,6 +26,8 @@ Import the pinned firmware archive `update.zip` from a local path; `fetch` extra
 
 The machine has no cluster, so `start` runs only the multimedia, see [launch and sessions](../how/launch.md).
 
+In the car the cluster runs on the same i.MX 8QuadMax in its own hardware partition: a separate operating system on the Cortex-A72 cores with its own storage, which the Android system cannot read, so the firmware archive holds no cluster images. The multimedia reaches the cluster at `172.16.103.25` over a network interface on shared memory. `fetch` with `--source=adb --serial SERIAL` reads the Android files of the profile from the car and records the [vehicle survey](../how/preparation.md#vehicle-survey) of `capture.json`: the network setup, the device tree, the cluster ports that answer and any cluster update package `h97-cluster-*` that the car keeps in `/storage/emulated/0/update`. The survey prepares a cluster adapter; it does not add the cluster to the machine.
+
 The tiles HiCar, Bill and FreeBaike open the OEM applications of the firmware unchanged; without the cloud services, the phone or the network of the vehicle they show their own login, connection or error screens. What each of them cannot do without the cloud is listed in [OEM cloud services](../how/cloud.md).
 
 The UserCenter tile and the DrivingInfo tile of the second screen open the OEM account application `com.qinggan.app.login` and the OEM driving information application `com.qinggan.app.driving`; the account application sees the network of the machine as the vehicle network, as in Free 6.0.3.
