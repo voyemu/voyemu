@@ -1494,6 +1494,21 @@ int main(int argc, char **argv) try {
                                 machine("restore", "missing").exit_code != 0 &&
                                 machine("restore", "../baseline").exit_code != 0,
                         "duplicate, missing or unsafe snapshot name was accepted");
+                const auto logged = [&](std::string_view command) {
+                    for (const auto &entry :
+                         std::filesystem::directory_iterator(root / ".local/build/logs")) {
+                        const auto name = entry.path().filename().string();
+
+                        if (name.starts_with(std::string(command) + "-") &&
+                            name.ends_with(".log")) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                };
+                require(logged("snapshot") && logged("restore"),
+                        "machine snapshot and restore kept no command log");
                 boot_pair(false, true);
 
                 const auto android_user = data / "userdata-qemu.img";

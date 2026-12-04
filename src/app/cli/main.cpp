@@ -89,7 +89,7 @@ int main(int argc, char **argv) {
         if (!args.private_start && !args.root.empty() &&
             (args.command == "deps" || args.command == "fetch" || args.command == "build" ||
              args.command == "start" || args.command == "restart" || args.command == "stop" ||
-             args.command == "patch")) {
+             args.command == "patch" || args.command == "snapshot" || args.command == "restore")) {
             log_file = voyemu::logging::open_file(args.root / ".local/build/logs", args.command);
             voyemu::logging::write(voyemu::logging::Level::info, "cli", "command.started",
                                    {{"command", args.command}, {"version", voyemu::version()}});
