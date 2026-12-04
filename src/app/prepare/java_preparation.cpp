@@ -18,6 +18,7 @@
 #include "quickboot.hpp"
 #include "selinux_patch.hpp"
 #include "zip_archive.hpp"
+#include <algorithm>
 #include <fstream>
 #include <regex>
 #include <set>
@@ -399,9 +400,16 @@ Json java_preparation_native_files(const std::filesystem::path &root,
                    patch.output_sha256, 4ULL << 20);
         }
 
-        need(b.android_inputs.at("/system/etc/selinux/mapping/30.0.cil").receipt_sha256 ==
-                     extraction.receipt_sha256,
-             "native mapping extraction differs");
+        // Only a node that rewrites the policy hash reads the mapping.
+        if (std::ranges::any_of(recipes, [](const auto &recipe) {
+                return recipe.target == "/system/etc/selinux/plat_sepolicy_and_mapping.sha256";
+            })) {
+            need(b.android_inputs.contains("/system/etc/selinux/mapping/30.0.cil") &&
+                         b.android_inputs.at("/system/etc/selinux/mapping/30.0.cil")
+                                         .receipt_sha256 == extraction.receipt_sha256,
+                 "native mapping extraction differs");
+        }
+
         expected.revalidate();
         result = {{"receipt", b.native_files_receipt.string()},
                   {"receipt_sha256", b.native_files_receipt_sha256}};

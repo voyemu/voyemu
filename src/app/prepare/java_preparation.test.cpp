@@ -277,10 +277,15 @@ int main(int argc, char **argv) {
                         512 * 1024);
                 const auto image_pin =
                         base.at("files").at("system.img").at("sha256").get<std::string>();
-                std::vector<std::string> selected{"/system/etc/selinux/mapping/30.0.cil"};
+                // Preparation extracts the mapping only for a node that rewrites the policy hash.
+                std::vector<std::string> selected;
 
                 for (const auto &recipe : api30_file_recipes_for_profile(definition)) {
                     selected.emplace_back(recipe.target);
+
+                    if (recipe.target == "/system/etc/selinux/plat_sepolicy_and_mapping.sha256") {
+                        selected.emplace_back("/system/etc/selinux/mapping/30.0.cil");
+                    }
                 }
 
                 std::ranges::sort(selected);
