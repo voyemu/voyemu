@@ -2,7 +2,6 @@
 # checked by src/dev/checks/CheckProfileDuplicates.java: "path reason", one line each; a directory
 # path ends with /. The list only shrinks: remove a line when its copies move to profiles/common*,
 # and the lines of a branch when that branch lands.
-profiles/free-09-chinese-20221230-nxp-rc45/components/audiopolicy/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
 profiles/free-09-chinese-20221230-nxp-rc45/components/base-am/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.hidl.base-v1.0-java/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.hidl.manager-v1.0-java/ after task/spike-base-603: base system swap

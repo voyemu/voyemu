@@ -19,7 +19,12 @@
   "sourceFiles": {
     "AndroidManifest.xml": "voyemu/profiles/common/components/audiopolicy-disabled/AndroidManifest.xml",
     "src/com/qinggan/audiopolicy/AudioPolicyStubService.java": "voyemu/profiles/common/components/audiopolicy-disabled/src/com/qinggan/audiopolicy/AudioPolicyStubService.java",
-    "src/com/qinggan/util/Log.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/com/qinggan/util/Log.java"
+    "src/com/qinggan/util/Log.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/com/qinggan/util/Log.java",
+    "src/compile-only/com/qinggan/audiopolicy/AudioEQMode.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/compile-only/com/qinggan/audiopolicy/AudioEQMode.java",
+    "src/compile-only/com/qinggan/audiopolicy/AudioPolicyInfo.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/compile-only/com/qinggan/audiopolicy/AudioPolicyInfo.java",
+    "src/compile-only/com/qinggan/audiopolicy/IAudioExceptionCallback.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/compile-only/com/qinggan/audiopolicy/IAudioExceptionCallback.java",
+    "src/compile-only/com/qinggan/audiopolicy/IAudioFadeCallback.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/compile-only/com/qinggan/audiopolicy/IAudioFadeCallback.java",
+    "src/compile-only/com/qinggan/audiopolicy/IAudioPolicyCallback.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/compile-only/com/qinggan/audiopolicy/IAudioPolicyCallback.java"
   },
   "upstreamEdits": "upstream.edits.json"
 }
