@@ -3,6 +3,7 @@
 #include "machine_preparation_internal.hpp"
 #include "profile_catalog.hpp"
 #include "qinggan11_startup.hpp"
+#include "system_base.hpp"
 
 // Builds an Android candidate machine from its base image, packages and install plan.
 namespace voyemu {
@@ -971,11 +972,16 @@ Json build_android_candidate(const std::filesystem::path &root,
     Candidate candidate(root, destination, request.sdk, adb,
                         android_sdk_program(request.sdk, !exe.empty(), abi), qemu_img, request.port,
                         request.overall_timeout_ms, request.cancelled, request.capture_frames);
+    // A profile that declares its machine system partition as the base uses the image fetch
+    // published for it in place of the stock system role.
+    const auto system_base = resolve_android_system_base(root, request.profile, profile);
     std::uint64_t base_bytes_total = 0;
 
     for (auto it = clean.at("files").begin(); it != clean.at("files").end(); ++it) {
-        base_bytes_total = checked_add(
-                base_bytes_total, clean.at("files").at(it.key()).at("bytes").get<std::uint64_t>());
+        base_bytes_total = checked_add(base_bytes_total,
+                                       system_base && it.key() == "system.img"
+                                               ? std::filesystem::file_size(system_base->image)
+                                               : it.value().at("bytes").get<std::uint64_t>());
     }
 
     std::uint64_t system_payload = 0;
@@ -1023,9 +1029,13 @@ Json build_android_candidate(const std::filesystem::path &root,
                                           : portable_development_kernel_file(root, development);
     const auto development_sha =
             development.is_null() ? std::string{} : development.at("sha256").get<std::string>();
-    prepare_android_candidate_base(request.clean_base, clean.at("files"), destination, reserve,
-                                   peak_extra, {}, development_file, development_sha);
     const auto clean_base = native_clean_base(profile.at("android"));
+    need(!system_base || clean_base.vbmeta_digest.empty(),
+         "machine system base requires a base without a vbmeta chain");
+    prepare_android_candidate_base(request.clean_base, clean.at("files"), destination, reserve,
+                                   peak_extra, {}, development_file, development_sha,
+                                   system_base ? system_base->image : std::filesystem::path{},
+                                   system_base ? system_base->image_sha256 : std::string{});
 
     // The stock system image and boot parameters must declare the same vbmeta chain.
     if (!clean_base.vbmeta_digest.empty()) {
