@@ -3,10 +3,10 @@
 - Keep AGENTS.md short and precise; include only mandatory project rules
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md) when preparing a PR
 - Use English for commit messages, code comments, review comments, and pull request descriptions
-- Keep each commit atomic by including all code, tests, and documentation needed for one logical change
+- Make each commit one logical change with its code, tests, and documentation
 - Review the final diff and keep it scoped to the change
 - Preserve existing user changes and edit generated artifacts through their sources
-- Keep OEM files out of the repository, CI, and releases, and prepared machine disks and secrets out of the repository
+- Keep OEM files out of the repository, CI, and releases; keep machine disks and secrets out of the repository
 
 # Documentation
 
@@ -23,12 +23,11 @@
 # Implementation
 
 - Run exactly what the car runs; add only the minimum the emulator needs, with a stated reason
-- Use one profile per firmware across supported host platforms and architectures
-- Provide every feature on all supported hosts and guest architectures through one recipe
+- Use one profile and recipe per firmware, with every feature on all supported hosts and guest architectures
 - Run prepared machines on compatible hosts without rebuilding or relying on the original checkout or build inputs
 - Read authoring profiles directly from `profiles/`; embed the launch profile and resources in each prepared machine
 - Follow the [local directory layout](docs/how/local-roots.md) and share one canonical copy of pinned host tools
-- Keep `voyemu check` read-only, including no installation, downloads, or guest startup
+- Keep `voyemu check` read-only: no installation, downloads, or guest startup
 - Make a live vehicle and its update archive equivalent, self-sufficient fetch sources
 - Before 1.0.0 keep no legacy readers, migrations, or fallbacks, and keep schema versions at 1
 - Share feature logic across hosts and isolate host differences in [thin backends](docs/why/single-implementation.md)
@@ -40,10 +39,9 @@
 - Use the latest release of a new dependency unless a reason is documented
 - Build in Release without debug symbols
 - Use concept-first type names and configure tools explicitly through `config/config-*`
-- Use CMake for build logic, [Java](docs/why/java-preparation.md) for APK, JAR, and DEX preparation and input acquisition, C++ for the machine lifecycle and the rest of the launcher, Java, CMake, or C++ for checks and generators, and shell for short glue scripts
+- Use CMake for build logic, [Java](docs/why/java-preparation.md) for APK, JAR, and DEX preparation and input acquisition, C++ for the rest of the launcher, Java, CMake, or C++ for checks and generators, and shell only for short glue
 - Report failures with [VoyemuError codes](docs/why/error-codes.md) and use `_UNKNOWN` only for an unknown outcome
-- Avoid unrelated refactors, cleanup, and formatting
-- Add abstractions, settings, and error handling only when needed for the requested change
+- Add no unrelated refactors, cleanup, or formatting, and no abstractions, settings, or error handling the change does not need
 - Define observable behavior, failure handling, and regression tests before changing persistent state, recovery, protocols, or trust boundaries
 
 # Verification
@@ -55,10 +53,8 @@
 - Build affected targets and run relevant tests; report skipped checks and why
 - Verify changed guest behavior on a running machine and report untested scenarios and hosts
 - Test machine portability in CI by starting a copied, stopped machine in a clean compatible installation with only destination host dependencies; verify every enabled guest reaches readiness
-- Enable the [pre-commit hook](CONTRIBUTING.md#checks-before-commit)
-- Run the [pre-commit lint checks](docs/dev/checks.md); fix findings or document a specific reason for suppression
+- Enable the [pre-commit hook](CONTRIBUTING.md#checks-before-commit); fix its [lint findings](docs/dev/checks.md) or document a specific reason for suppression
 - Serialize builds that share a build directory
-- Verify the result before reporting completion
 
 # Releases
 
