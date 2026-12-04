@@ -2,6 +2,22 @@
 
 English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
+## 1.0.0-beta7
+
+### API
+
+- In a parallel `session.ui` read, a screen whose tree the Android UI observer rejects names the reason in `error_code`, and with explicitly selected screens also in `error`, as a rejected read of one screen does. The complete tree of the other screen is kept and the result stays `partial`.
+
+### Known limitations
+
+- Android UI observations can be incomplete.
+- Voyemu does not emulate the cloud of the vehicle maker and provides no account; what the OEM applications show without the cloud is listed in `docs/how/cloud.md`.
+- Free 6.0.3 and Free NXP RC45 have no `x86` build target.
+
+### Known issues
+
+- On Free 7.3.1, `session.ui` can return `TREE_REJECTED` instead of the current UI tree.
+
 ## 1.0.0-beta6
 
 **The QNX instrument cluster of the Passion profile is experimental and is prepared only into machines that are built anew. Passion machines prepared with beta5 keep starting as in beta5; they do not need a rebuild.**

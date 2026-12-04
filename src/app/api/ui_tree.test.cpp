@@ -503,6 +503,73 @@ int main(int argc, char **argv) try {
         primary = saved;
     }
     {
+        // A parallel read keeps the complete current tree of one screen when the guest rejects the
+        // other: the rejected slot stays unavailable and names the guest reason as its error, and
+        // the aggregate stays partial, so a rejected tree is neither returned nor called complete.
+        const auto saved = secondary;
+        auto rejected = Json{{"surface", "media_secondary"},
+                             {"screen", "secondary"},
+                             {"sdk_display_id", 1},
+                             {"display_id", 1},
+                             {"status", "unavailable"},
+                             {"reason", "observer_unavailable"},
+                             {"complete", false},
+                             {"enumeration_complete", false},
+                             {"nodes", Json::array()},
+                             {"windows", Json::array()}};
+        secondary = rejected;
+        const auto both = api.call(request).at("result");
+        assert(both.at("status") == "partial" && both.at("complete") == false &&
+               last_ui.at("parallel_surfaces") == true);
+        assert(both.at("multimedia")[0].at("status") == "ok" &&
+               both.at("multimedia")[0].at("complete") == true &&
+               !both.at("multimedia")[0].contains("error") &&
+               !both.at("multimedia")[0].contains("error_code"));
+        const auto &failed = both.at("multimedia")[1];
+        assert(failed.at("status") == "unavailable" && failed.at("complete") == false &&
+               failed.at("nodes").empty() && failed.at("windows").empty() &&
+               failed.at("reason") == "observer_unavailable");
+        assert(failed.at("error_code") == "TREE_REJECTED" &&
+               failed.at("error").at("code") == "TREE_REJECTED" &&
+               failed.at("error").at("retryable") == false &&
+               failed.at("error").at("outcome") == "not_started" &&
+               failed.at("error").at("message").get<std::string>().find(
+                       "reason=observer_unavailable") != std::string::npos);
+        // A guest deadline of one screen is a retryable unknown outcome, and no other guest text
+        // reaches the error.
+        rejected["reason"] = "deadline";
+        secondary = rejected;
+        const auto deadline = api.call(request).at("result").at("multimedia")[1];
+        assert(deadline.at("status") == "unavailable" &&
+               deadline.at("error_code") == "TREE_TIMEOUT_UNKNOWN" &&
+               deadline.at("error").at("retryable") == true &&
+               deadline.at("error").at("outcome") == "unknown");
+        rejected["reason"] = "private guest text";
+        rejected["error_type"] = "token_abc123";
+        secondary = rejected;
+        const auto sanitized = api.call(request).at("result").at("multimedia")[1];
+        assert(sanitized.at("error_code") == "TREE_REJECTED" && !sanitized.contains("reason") &&
+               !sanitized.contains("error_type") &&
+               sanitized.at("error").at("message").get<std::string>().find("reason=") ==
+                       std::string::npos &&
+               sanitized.dump().find("private guest text") == std::string::npos &&
+               sanitized.dump().find("token_abc123") == std::string::npos);
+        rejected["reason"] = Json::array({"private"});
+        rejected["cause_type"] = nullptr;
+        secondary = rejected;
+        const auto malformed = api.call(request).at("result").at("multimedia")[1];
+        assert(malformed.at("error_code") == "TREE_REJECTED" && !malformed.contains("reason") &&
+               !malformed.contains("cause_type") &&
+               malformed.dump().find("private") == std::string::npos);
+        // Without explicit screens a rejected screen keeps its error_code and has no error object.
+        auto implicit = request;
+        implicit.erase("screens");
+        const auto brief = api.call(implicit).at("result").at("multimedia")[1];
+        assert(brief.at("status") == "unavailable" && brief.at("error_code") == "TREE_REJECTED" &&
+               !brief.contains("error"));
+        secondary = saved;
+    }
+    {
         auto read = request;
         read["screens"] = {"primary"};
         const auto saved = primary;

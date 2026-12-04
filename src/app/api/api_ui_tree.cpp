@@ -1,8 +1,124 @@
 #include "api_internal.hpp"
 #include "error.hpp"
+#include <algorithm>
+#include <array>
+#include <span>
+#include <string_view>
 
 namespace voyemu::api {
 using namespace detail;
+
+namespace {
+// The closed guest vocabulary of a rejected read: a reason names the check that rejected the
+// tree, a type the exception class. No other guest text reaches a response.
+constexpr auto guest_rejection_reasons =
+        std::to_array<std::string_view>({"accessibility_service",
+                                         "boot_changed",
+                                         "boot_identity",
+                                         "cursor_bounds",
+                                         "deadline",
+                                         "display_changed",
+                                         "display_unavailable",
+                                         "dump_limit",
+                                         "duplicate_surface",
+                                         "event_reader_limit",
+                                         "incomplete_request",
+                                         "node_limit",
+                                         "observer_unavailable",
+                                         "output_limit",
+                                         "owned_api28_observer_required",
+                                         "parallel_surfaces_unsupported",
+                                         "peer_owner",
+                                         "request_limit",
+                                         "request_owner",
+                                         "secondary_display_ambiguous",
+                                         "selector_key",
+                                         "selector_package",
+                                         "selector_resource",
+                                         "snapshot_busy",
+                                         "source_restart",
+                                         "subscription_cancelled",
+                                         "subscription_expired",
+                                         "subscription_limit",
+                                         "surface_count",
+                                         "timeout_bounds",
+                                         "unsupported_operation",
+                                         "unsupported_scope",
+                                         "unsupported_surface",
+                                         "viewserver_closed",
+                                         "viewserver_debug_gate",
+                                         "viewserver_owner_conflict",
+                                         "viewserver_start_failed",
+                                         "window_changed",
+                                         "window_duplicate",
+                                         "window_identity",
+                                         "window_limit",
+                                         "window_list_format",
+                                         "window_list_incomplete",
+                                         "wm_display_conflict",
+                                         "wm_dump_failed",
+                                         "wm_dump_limit"});
+constexpr auto guest_rejection_types = std::to_array<std::string_view>(
+        {"ClassNotFoundException", "IOException", "IllegalArgumentException",
+         "IllegalStateException", "IndexOutOfBoundsException", "InvocationTargetException",
+         "JSONException", "NoSuchMethodException", "NullPointerException", "RemoteException",
+         "RuntimeException", "SecurityException", "UnsupportedOperationException"});
+
+// Whether a word is one of a fixed list.
+bool listed(std::span<const std::string_view> words, std::string_view word) {
+    return std::ranges::find(words, word) != std::end(words);
+}
+
+// A guest value passes only as one of the fixed words of its field.
+bool guest_rejection_value(const char *field, const std::string &value) {
+    return !value.empty() && value.size() <= 160 &&
+           value.find_first_not_of(
+                   "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-$") ==
+                   std::string::npos &&
+           (std::string_view(field) == "reason" ? listed(guest_rejection_reasons, value)
+                                                : listed(guest_rejection_types, value));
+}
+
+// A rejected guest read as the public error of the tree or of one screen: a code, and a message
+// that names only the fixed guest reasons and exception types.
+struct GuestRejection {
+    std::string code, message;
+};
+
+GuestRejection guest_rejection(const Json &guest) {
+    const auto field = [&](const char *name) {
+        return guest.contains(name) && guest.at(name).is_string()
+                       ? guest.at(name).get<std::string>()
+                       : std::string{};
+    };
+    const auto reason = field("reason");
+
+    if (reason == "deadline") {
+        return {"TREE_TIMEOUT_UNKNOWN", "guest observation deadline elapsed"};
+    }
+
+    std::string diagnostic = "TREE_REJECTED: guest could not verify current UI tree";
+
+    for (const auto *name : {"reason", "error_type", "cause_type"}) {
+        const auto value = field(name);
+
+        if (guest_rejection_value(name, value)) {
+            diagnostic += std::string("; ") + name + "=" + value;
+        }
+    }
+
+    return {"TREE_REJECTED", diagnostic};
+}
+
+// The error object of api::error for a guest rejection: a guest deadline is retryable and of an
+// unknown outcome, a rejected tree is final.
+Json guest_rejection_error(const GuestRejection &rejection) {
+    return {{"code", rejection.code},
+            {"message", rejection.message},
+            {"retryable", rejection.code == "TREE_TIMEOUT_UNKNOWN"},
+            {"outcome", rejection.code.ends_with("_UNKNOWN") ? "unknown" : "not_started"}};
+}
+} // namespace
 
 Json Api::cluster_tree(const Json &request, Clock::time_point deadline) {
     const auto host_started = monotonic_us();
@@ -390,9 +506,10 @@ Json Api::tree(const Json &request, Clock::time_point deadline, bool parallel) {
             }
 
             if (!result.value("ok", false)) {
-                if (result.contains("reason") && result.at("reason").is_string() &&
-                    result.at("reason") == "deadline") {
-                    throw VoyemuError("TREE_TIMEOUT_UNKNOWN", "guest observation deadline elapsed");
+                const auto rejection = guest_rejection(result);
+
+                if (rejection.code == "TREE_TIMEOUT_UNKNOWN") {
+                    throw VoyemuError(rejection.code.c_str(), rejection.message);
                 }
 
                 const auto reason = result.contains("reason") && result.at("reason").is_string()
@@ -420,90 +537,7 @@ Json Api::tree(const Json &request, Clock::time_point deadline, bool parallel) {
                     continue;
                 }
 
-                std::string diagnostic = "TREE_REJECTED: guest could not verify current UI tree";
-
-                for (const auto *field : {"reason", "error_type", "cause_type"}) {
-                    if (!result.contains(field) || !result.at(field).is_string()) {
-                        continue;
-                    }
-
-                    const auto value = result.at(field).get<std::string>();
-
-                    if (value.empty() || value.size() > 160 ||
-                        value.find_first_not_of(
-                                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-$") !=
-                                std::string::npos) {
-                        continue;
-                    }
-
-                    const std::set<std::string> reasons = {"accessibility_service",
-                                                           "boot_changed",
-                                                           "boot_identity",
-                                                           "cursor_bounds",
-                                                           "deadline",
-                                                           "display_changed",
-                                                           "display_unavailable",
-                                                           "dump_limit",
-                                                           "duplicate_surface",
-                                                           "event_reader_limit",
-                                                           "incomplete_request",
-                                                           "node_limit",
-                                                           "observer_unavailable",
-                                                           "output_limit",
-                                                           "owned_api28_observer_required",
-                                                           "parallel_surfaces_unsupported",
-                                                           "peer_owner",
-                                                           "request_limit",
-                                                           "request_owner",
-                                                           "secondary_display_ambiguous",
-                                                           "selector_key",
-                                                           "selector_package",
-                                                           "selector_resource",
-                                                           "snapshot_busy",
-                                                           "source_restart",
-                                                           "subscription_cancelled",
-                                                           "subscription_expired",
-                                                           "subscription_limit",
-                                                           "surface_count",
-                                                           "timeout_bounds",
-                                                           "unsupported_operation",
-                                                           "unsupported_scope",
-                                                           "unsupported_surface",
-                                                           "viewserver_closed",
-                                                           "viewserver_debug_gate",
-                                                           "viewserver_owner_conflict",
-                                                           "viewserver_start_failed",
-                                                           "window_changed",
-                                                           "window_duplicate",
-                                                           "window_identity",
-                                                           "window_limit",
-                                                           "window_list_format",
-                                                           "window_list_incomplete",
-                                                           "wm_display_conflict",
-                                                           "wm_dump_failed",
-                                                           "wm_dump_limit"};
-                    const std::set<std::string> types = {"ClassNotFoundException",
-                                                         "IOException",
-                                                         "IllegalArgumentException",
-                                                         "IllegalStateException",
-                                                         "IndexOutOfBoundsException",
-                                                         "InvocationTargetException",
-                                                         "JSONException",
-                                                         "NoSuchMethodException",
-                                                         "NullPointerException",
-                                                         "RemoteException",
-                                                         "RuntimeException",
-                                                         "SecurityException",
-                                                         "UnsupportedOperationException"};
-
-                    if (!(std::string_view(field) == "reason" ? reasons : types).contains(value)) {
-                        continue;
-                    }
-
-                    diagnostic += std::string("; ") + field + "=" + value;
-                }
-
-                throw std::runtime_error(diagnostic);
+                throw std::runtime_error(rejection.code + ": " + rejection.message);
             }
 
             if (parallel && result.value("parallel_surfaces", Json(false)) != true) {
@@ -636,6 +670,23 @@ Json Api::tree(const Json &request, Clock::time_point deadline, bool parallel) {
 
                 if (display.is_null()) {
                     surface.erase("display_id");
+                }
+
+                // A screen the guest could not read keeps the complete current tree of its sibling
+                // and names the guest reason as its own error, as a rejected sequential read does.
+                // Only a fixed guest reason stays on the screen; other guest text is dropped.
+                if (status == "unavailable") {
+                    const auto rejection = guest_rejection(surface);
+
+                    surface["error_code"] = rejection.code;
+                    surface["error"] = guest_rejection_error(rejection);
+                    surface.erase("error_type");
+                    surface.erase("cause_type");
+
+                    if (!surface.contains("reason") || !surface.at("reason").is_string() ||
+                        !guest_rejection_value("reason", surface.at("reason").get<std::string>())) {
+                        surface.erase("reason");
+                    }
                 }
             }
 
@@ -1030,6 +1081,12 @@ Json Api::session_ui(const Json &request, Clock::time_point deadline) {
                 slot["complete"] = false;
                 slot["nodes"] = Json::array();
                 slot["windows"] = Json::array();
+            }
+
+            // Like a host-side source failure, the error object of a screen comes with explicit
+            // screens only; its error_code is always there.
+            if (!explicit_screens) {
+                slot.erase("error");
             }
 
             (rear_slot ? rear : media[index]) = std::move(slot);
