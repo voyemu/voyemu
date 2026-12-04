@@ -33,7 +33,7 @@ public final class ObserverMain {
     // Room for the window and screen fields that cutting nodes adds to the response.
     private static final int OUTPUT_SLACK = 64 * 1024;
     private static final ThreadLocal<Long> DEADLINES = new ThreadLocal<>();
-    private static final DisplayFence DISPLAYS = new DisplayFence();
+    private static final DisplayFence DISPLAYS = new DisplayFence(ObserverMain::displayGeometry);
     private static final String EPOCH = UUID.randomUUID().toString();
     private static final EventJournal JOURNAL = new EventJournal(2048, 1024 * 1024);
     private static final ViewServer VIEW_SERVER = new ViewServer();
@@ -324,7 +324,7 @@ public final class ObserverMain {
         }
 
         // The read displays fence the read; the other displays show nothing that it reports.
-        java.util.Map<Integer, Long> displayBefore = DISPLAYS.sample(displays);
+        DisplayFence.Sample displayBefore = DISPLAYS.sample(displays);
         java.util.Map<String, ViewServer.Window> windows = VIEW_SERVER.list(DEADLINES.get());
         ViewServer.assignDisplays(windows, ViewServer.metadata(DEADLINES.get()));
         String before = ViewServer.identities(windows, displays);
@@ -364,6 +364,47 @@ public final class ObserverMain {
         }
 
         return result;
+    }
+
+    /**
+     * The geometry that a read reports for one display: its real size, rotation, density, name and
+     * unique ID; null when the display is gone or cannot be read.
+     */
+    private static String displayGeometry(int id) {
+        try {
+            Object displays =
+                    Class.forName("android.hardware.display.DisplayManagerGlobal")
+                            .getMethod("getInstance")
+                            .invoke(null);
+            android.view.Display display =
+                    (android.view.Display)
+                            displays.getClass()
+                                    .getMethod("getRealDisplay", int.class)
+                                    .invoke(displays, id);
+
+            if (display == null) {
+                return null;
+            }
+
+            android.graphics.Point size = new android.graphics.Point();
+            display.getRealSize(size);
+            android.util.DisplayMetrics metrics = new android.util.DisplayMetrics();
+            display.getRealMetrics(metrics);
+
+            return size.x
+                    + "x"
+                    + size.y
+                    + ":"
+                    + display.getRotation()
+                    + ":"
+                    + metrics.density
+                    + ":"
+                    + display.getName()
+                    + ":"
+                    + uniqueId(display);
+        } catch (ReflectiveOperationException error) {
+            return null;
+        }
     }
 
     // Display.getUniqueId is hidden; null where the platform does not expose it.
@@ -532,7 +573,7 @@ public final class ObserverMain {
         final Map<String, ViewServer.Window> windows;
         final List<OwnedWindowProof.ProcessOwner> processesBefore;
         final String beforeBoot;
-        final Map<Integer, Long> displayBefore;
+        final DisplayFence.Sample displayBefore;
         final boolean parallel;
 
         AttachedScope(
@@ -540,7 +581,7 @@ public final class ObserverMain {
                 Map<String, ViewServer.Window> windows,
                 List<OwnedWindowProof.ProcessOwner> processesBefore,
                 String beforeBoot,
-                Map<Integer, Long> displayBefore,
+                DisplayFence.Sample displayBefore,
                 boolean parallel) {
             this.selector = selector;
             this.windows = windows;
@@ -579,10 +620,10 @@ public final class ObserverMain {
         }
 
         /** The observer, the display generation of this read and the display of this surface. */
-        String displayEpoch(Map<Integer, Long> displayBefore) {
+        String displayEpoch(DisplayFence.Sample displayBefore) {
             return EPOCH
                     + ":"
-                    + displayBefore.getOrDefault(display.getDisplayId(), 0L)
+                    + displayBefore.generation(display.getDisplayId())
                     + ":"
                     + display.getDisplayId()
                     + ":"
@@ -1429,8 +1470,10 @@ public final class ObserverMain {
         android.hardware.display.DisplayManager.DisplayListener displayListener =
                 new android.hardware.display.DisplayManager.DisplayListener() {
                     private void changed(int id, String type) {
-                        long generation = DISPLAYS.changed(id);
+                        journal(id, type, DISPLAYS.changed(id));
+                    }
 
+                    private void journal(int id, String type, long generation) {
                         try {
                             JOURNAL.append(
                                     SystemClock.uptimeMillis(),
@@ -1457,7 +1500,7 @@ public final class ObserverMain {
 
                     @Override
                     public void onDisplayChanged(int id) {
-                        changed(id, "display_changed");
+                        journal(id, "display_changed", DISPLAYS.updated(id));
                     }
                 };
         displayManager
@@ -1470,6 +1513,14 @@ public final class ObserverMain {
                         displayManager,
                         displayListener,
                         new android.os.Handler(callbacks.getLooper()));
+
+        int[] present =
+                (int[]) displayManager.getClass().getMethod("getDisplayIds").invoke(displayManager);
+
+        for (int id : present) {
+            DISPLAYS.known(id);
+        }
+
         startSourceWatchdog();
         java.util.concurrent.ThreadPoolExecutor workers =
                 new java.util.concurrent.ThreadPoolExecutor(
