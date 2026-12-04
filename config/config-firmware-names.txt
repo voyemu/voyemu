@@ -26,8 +26,6 @@ src/app/android/android_owned_package.hpp beta7-dedup: firmware words in comment
 src/app/android/qinggan09_owned_packages.hpp beta7-dedup: firmware words in comments and messages
 src/app/android/windows_startup.hpp beta7-dedup: firmware words in comments and messages
 src/app/api/api_test_host.hpp beta7-dedup: firmware words in comments and messages
-src/app/cli/fetch_segmented.cpp after task/beta7-a11: file in its diff
-src/app/cli/vehicle_capture.cpp after task/beta7-a11: file in its diff
 src/app/errorprone.cmake after task/beta7-a11: file in its diff
 src/app/graphics/graphics.cpp after task/beta7-a11: file in its diff
 src/app/prepare/a9_offline_labels_helper.c after task/beta7-selinux: offline SELinux labels and step suffixes
@@ -63,18 +61,13 @@ src/app/project_files.cmake beta7-dedup: firmware words in comments and messages
 src/app/qnx/qnx6_file.hpp beta7-dedup: firmware words in comments and messages
 src/app/qnx/qnx_acceptance.cpp beta7-dedup: firmware words in comments and messages
 src/app/qnx/qnx_acceptance.hpp beta7-dedup: firmware words in comments and messages
-src/app/qnx/qnx_adapter.cpp after task/beta7-a11: file in its diff
-src/app/qnx/qnx_adapter.hpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_guest_build.cpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_guest_build.hpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_host_adapt.cpp beta7-dedup: firmware words in comments and messages
-src/app/qnx/qnx_passion.cpp after task/beta7-a11: file in its diff
-src/app/qnx/qnx_prepare.cpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_qinggan11.cpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_qinggan11.hpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_qinggan11_mcu_layout.hpp after task/beta7-a11: file in its diff
 src/app/runtime/interguest_link.cpp beta7-dedup: firmware words in comments and messages
-src/app/runtime/qnx_interguest_binding.hpp after task/beta7-a11: file in its diff
 src/app/runtime/session_cluster.cpp after task/beta7-a11: file in its diff
 src/app/runtime/session_events.cpp after task/beta7-a11: file in its diff
 src/app/runtime/session_posix.cpp beta7-dedup: firmware words in comments and messages
