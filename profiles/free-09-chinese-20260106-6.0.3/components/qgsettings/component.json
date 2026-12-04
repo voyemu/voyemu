@@ -2,5 +2,8 @@
   "type": "apk",
   "minSdk": 28,
   "targetSdk": 28,
-  "sign": "platform"
+  "sign": "platform",
+  "sourceFiles": {
+    "AndroidManifest.xml": "voyemu/profiles/common/components/qgsettings-api28-baseline/AndroidManifest.xml"
+  }
 }

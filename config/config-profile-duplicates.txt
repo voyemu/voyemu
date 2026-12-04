@@ -88,7 +88,6 @@ profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-shim/ after task
 profiles/free-09-chinese-20260106-6.0.3/components/qgime-handwrite/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/qgime-pinyin/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/qg-runtime/ after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/components/qgsettings/ beta7-dedup: shared sources of qinggan09 components
 profiles/free-09-chinese-20260106-6.0.3/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/systemserver-com.android.location.provider/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
