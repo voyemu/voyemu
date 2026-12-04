@@ -434,6 +434,16 @@ void save_set(const fs::path &set, const Disks &disks, const Json &files, const 
     }
 }
 
+// The snapshot name that a journal records, when it is a valid name, for the messages that ask
+// to recover with it.
+std::string journal_name(const Json &journal) {
+    const auto name = journal.is_object() ? journal.value("name", Json()) : Json();
+
+    return name.is_string() && valid_machine_snapshot_name(name.get<std::string>())
+                   ? name.get<std::string>()
+                   : std::string{};
+}
+
 // A snapshot that died before publication left its owned staging beside the snapshots of the
 // machine. The configuration lock of the machine serializes every snapshot of it.
 void remove_stale_snapshot_staging(const fs::path &directory) {
@@ -463,11 +473,23 @@ void remove_stale_snapshot_staging(const fs::path &directory) {
 } // namespace
 
 void require_machine_restore_complete(const fs::path &seed) {
-    if (present(journal_path(seed))) {
-        throw VoyemuError(
-                "MACHINE_RESTORE_UNKNOWN",
-                "unfinished transaction; use machine restore with the original name to recover");
+    if (!present(journal_path(seed))) {
+        return;
     }
+
+    std::string name;
+    try {
+        ordinary(journal_path(seed));
+        name = journal_name(read_private_json(journal_path(seed), max_record));
+    } catch (const std::exception &) { /* Ignored: an unreadable journal names no snapshot. */
+    }
+
+    throw VoyemuError("MACHINE_RESTORE_UNKNOWN",
+                      name.empty()
+                              ? "unfinished transaction; use machine restore with the original "
+                                "name to recover"
+                              : "unfinished transaction; run machine restore --name " + name +
+                                        " to recover");
 }
 
 bool machine_restore_cold(const fs::path &seed, MachineGuest guest) {
@@ -527,9 +549,17 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
         }
 
         try {
-            valid(journal.at("schema") == 1 && (staging || journal.at("name") == name) &&
-                          journal.at("runtime_sha256") == identity,
-                  "journal does not match this machine preparation and snapshot name");
+            if (journal.at("schema") != 1 || (!staging && journal.at("name") != name) ||
+                journal.at("runtime_sha256") != identity) {
+                const auto recorded = journal_name(journal);
+
+                throw VoyemuError("MACHINE_SNAPSHOT",
+                                  "journal does not match this machine preparation and snapshot "
+                                  "name" + (recorded.empty() ? std::string{}
+                                                             : "; run machine restore --name " +
+                                                                       recorded + " to recover"));
+            }
+
             const auto token = journal.at("token").get<std::string>();
             valid(hex_text(token, 32), "unknown restore journal state");
             // The token names the staging directory that the restore made beside the installation

@@ -1605,8 +1605,19 @@ int main(int argc, char **argv) try {
                     fenced = error.what();
                 }
 
-                require(interrupted && fenced.starts_with("MACHINE_RESTORE_UNKNOWN"),
-                        "an interrupted restore did not fence the machine: " + fenced);
+                std::string mismatch;
+                try {
+                    (void)machine_snapshot(root, identity, selected_machine, "other", true);
+                } catch (const std::exception &error) {
+                    mismatch = error.what();
+                }
+
+                require(interrupted && fenced.starts_with("MACHINE_RESTORE_UNKNOWN") &&
+                                fenced.find("--name baseline") != std::string::npos &&
+                                mismatch.starts_with("MACHINE_RESTORE_UNKNOWN") &&
+                                mismatch.find("baseline") != std::string::npos,
+                        "an interrupted restore did not fence the machine by name: " + fenced +
+                                "; " + mismatch);
                 const auto relocated_root = root / "relocated";
                 const auto relocated = relocated_root / "machines" / identity.name;
                 ensure_local_roots(relocated_root);
