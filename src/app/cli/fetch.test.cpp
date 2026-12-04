@@ -794,13 +794,20 @@ int main(int argc, char **argv) {
                 }
             }
 
-            check(vendor == 2,
-                  "NXP vendor SELinux policy and HiCar acquired from the vendor image");
+            const auto &selinux = profile.at("original").at("VendorSelinux");
+            check(vendor == selinux.at("sha256").size() + 1,
+                  "NXP vendor SELinux tree members and HiCar acquired from the vendor image");
+            const auto member = std::find_if(
+                    plan.at("originals").begin(), plan.at("originals").end(), [&](const Json &row) {
+                        return row.at("file") == "selinux/vendor/vendor_sepolicy.cil";
+                    });
+            check(member != plan.at("originals").end() &&
+                          member->at("path") == "/vendor/etc/selinux/vendor_sepolicy.cil" &&
+                          member->at("bytes") == selinux.at("bytes").at("vendor_sepolicy.cil"),
+                  "NXP tree member planned at its image path with its pinned extent");
             auto outside = profile;
-            outside["original"]["VendorSepolicy"]["acquisition"]["path"] =
-                    "/system/etc/selinux/vendor_sepolicy.cil";
-            outside["original"]["VendorSepolicy"]["source"]["path"] =
-                    "/system/etc/selinux/vendor_sepolicy.cil";
+            outside["original"]["VendorSelinux"]["acquisition"]["path"] = "/system/etc/selinux";
+            outside["original"]["VendorSelinux"]["source"]["path"] = "/system/etc/selinux";
             bool rejected = false;
             try {
                 (void)nxp_acquisition_plan(outside);
@@ -1094,8 +1101,8 @@ int main(int argc, char **argv) {
                 embedded_profile_names(ProfilePlatform::qinggan09, ProfileBoard::sa8155).at(0);
         const auto qinggan09_inputs =
                 original_input_plan(embedded_profile(qinggan09).at("definition"));
-        check(qinggan09_inputs.size() == 117,
-              "first vehicle declares 117 exact Android inputs with the stock launcher apps and CAN service");
+        check(qinggan09_inputs.size() == 138,
+              "first vehicle declares 138 exact Android inputs with the stock launcher apps and CAN service");
         check(std::count_if(qinggan09_inputs.begin(), qinggan09_inputs.end(),
                             [](const auto &input) {
                                 return input.name == "CanBusService" &&

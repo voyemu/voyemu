@@ -1,5 +1,4 @@
 #pragma once
-#include "a9_precompiled_policy.hpp"
 #include "android_audio.hpp"
 #include "android_engine.hpp"
 #include "android_owned_package.hpp"
@@ -828,12 +827,10 @@ std::string guest_file_metadata(Candidate &c, const std::string &path);
 std::string
 guest_file_metadata(const std::string &path,
                     const std::function<std::string(const std::vector<std::string> &)> &shell);
-void prepare_a9_precompiled_policy(Candidate &c, const Json &profile,
-                                   std::vector<Installed> &installed);
-void verify_a9_precompiled_policy(Candidate &c, const Json &profile);
-// The ODM SELinux layer of an API30 profile with android.selinux_layer: captures the emulator files
-// before the machine files replace them, builds and compiles the layer after the system installs,
-// relabels the partitions in the first boot of the machine policy and checks it in the cold boot.
+// The ODM SELinux layer of an API28 or API30 profile with android.selinux_layer: captures the
+// emulator files before the machine files replace them, builds and compiles the layer after the
+// system installs, relabels the partitions in the first boot of the machine policy and checks it in
+// the cold boot.
 void capture_emulator_selinux(Candidate &c, const Json &profile);
 void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
                                std::vector<Installed> &installed);
@@ -867,7 +864,5 @@ Json capture_candidate_frames(Candidate &c, const Json &profile);
 // The helper is needed only while producing the explicitly opted-in A9 candidate.
 void prepare_api30_root_layout(Candidate &c, const CleanBasePartition &system,
                                const std::string &image_pin, std::uint64_t reserve, int timeout_ms);
-void repair_a9_offline_labels(Candidate &c, const Json &profile, const Json &artifacts,
-                              const std::vector<Installed> &installed, std::uint64_t reserve);
 Json export_images(Candidate &c, const std::filesystem::path &destination, std::uint64_t reserve);
 } // namespace voyemu::machine_preparation_detail

@@ -9,7 +9,6 @@
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "profile_identity.hpp"
-#include "profile_originals.hpp"
 #include "quickboot.hpp"
 #include "selinux_patch.hpp"
 #include <fstream>
@@ -34,34 +33,18 @@ const std::map<std::string, std::string> &input_paths() {
             {"disable-mediametrics-a9", "/system/etc/init/mediametrics.rc"},
             {"disable-perfprofd-a9", "/system/etc/init/perfprofd.rc"},
             {"disable-rild-a9", "/vendor/etc/init/rild.rc"},
-            {"disable-statsd-a9", "/system/etc/init/statsd.rc"},
-            {"selinux-canbus-a9", "/system/etc/selinux/plat_sepolicy.cil"},
-            {"selinux-hash-a9", "/system/etc/selinux/plat_and_mapping_sepolicy.cil.sha256"},
-            {"selinux-property-contexts-a9", "/system/etc/selinux/plat_property_contexts"},
-            {"selinux-service-contexts-a9", "/system/etc/selinux/plat_service_contexts"}};
+            {"disable-statsd-a9", "/system/etc/init/statsd.rc"}};
 
     return value;
 }
 } // namespace
 
 const std::set<std::string> &file_steps() {
-    static const std::set<std::string> value = {"can-early-policy-a9.json",
-                                                "can-early-file-contexts-a9.json",
-                                                "can-early-property-contexts-a9.json",
-                                                "can-simulator-policy-a9.json",
-                                                "can-simulator-contexts-a9.json",
-                                                "ccodec-allocation-a9.json",
-                                                "disable-broadcastradio-a9.json",
-                                                "disable-incidentd-a9.json",
-                                                "disable-mediametrics-a9.json",
-                                                "disable-perfprofd-a9.json",
-                                                "disable-rild-a9.json",
-                                                "disable-statsd-a9.json",
-                                                "selinux-bounded-su-a9.json",
-                                                "selinux-canbus-a9.json",
-                                                "selinux-hash.json",
-                                                "selinux-property-contexts-a9.json",
-                                                "selinux-service-contexts-a9.json"};
+    static const std::set<std::string> value = {
+            "ccodec-allocation-a9.json", "disable-broadcastradio-a9.json",
+            "disable-incidentd-a9.json", "disable-mediametrics-a9.json",
+            "disable-perfprofd-a9.json", "disable-rild-a9.json",
+            "disable-statsd-a9.json"};
 
     return value;
 }
@@ -328,66 +311,8 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
     receipt(vendor_receipt, native_base_pin(definition.at("android"), "images", "vendor.img"));
     ProfileFileNodes result;
     Json inputs = Json::object();
-    std::map<std::string, std::string> candidates;
     std::size_t observed = 0;
-    auto selected_input_paths = input_paths();
-
-    if (definition.at("patches").contains("can-early-file-contexts-a9")) {
-        need(profile_scope(definition) == qinggan09_scope,
-             "early file contexts require A9 reference family");
-        need(!definition.at("patches").contains("can-simulator-contexts-a9"),
-             "early contexts replace existing context node");
-        selected_input_paths.emplace("can-early-file-contexts-a9",
-                                     "/system/etc/selinux/plat_file_contexts");
-    }
-
-    if (definition.at("patches").contains("can-simulator-contexts-a9")) {
-        need(profile_scope(definition) == qinggan09_scope,
-             "simulator contexts require A9 reference family");
-        selected_input_paths.emplace("can-simulator-contexts-a9",
-                                     "/system/etc/selinux/plat_file_contexts");
-    }
-
-    if (definition.at("patches").contains("can-early-property-contexts-a9")) {
-        need(profile_scope(definition) == qinggan09_scope,
-             "early property requires A9 reference family");
-        need(!definition.at("patches").contains("selinux-property-contexts-a9"),
-             "early property replaces stock property node");
-        selected_input_paths.erase("selinux-property-contexts-a9");
-        selected_input_paths.emplace("can-early-property-contexts-a9",
-                                     "/system/etc/selinux/plat_property_contexts");
-    }
-
-    if (definition.at("patches").contains("can-early-policy-a9")) {
-        need(profile_scope(definition) == qinggan09_scope,
-             "early policy requires A9 reference family");
-        need(!definition.at("patches").contains("selinux-canbus-a9") &&
-                     !definition.at("patches").contains("can-simulator-policy-a9"),
-             "early policy replaces existing policy node");
-        selected_input_paths.erase("selinux-canbus-a9");
-        selected_input_paths.emplace("can-early-policy-a9",
-                                     "/system/etc/selinux/plat_sepolicy.cil");
-    }
-
-    if (definition.at("patches").contains("can-simulator-policy-a9")) {
-        need(profile_scope(definition) == qinggan09_scope,
-             "simulator policy requires A9 reference family");
-        need(!definition.at("patches").contains("selinux-canbus-a9"),
-             "simulator policy replaces stock policy node");
-        selected_input_paths.erase("selinux-canbus-a9");
-        selected_input_paths.emplace("can-simulator-policy-a9",
-                                     "/system/etc/selinux/plat_sepolicy.cil");
-    }
-
-    std::vector<std::string> order;
-
-    for (const auto &[name, path] : selected_input_paths) {
-        if (name != "selinux-hash-a9") {
-            order.push_back(name);
-        }
-    }
-
-    order.push_back("selinux-hash-a9");
+    const auto &selected_input_paths = input_paths();
 
     for (auto it = definition.at("patches").begin(); it != definition.at("patches").end(); ++it) {
         if (it.value().at("type") == "file") {
@@ -398,27 +323,12 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
 
     need(observed == selected_input_paths.size(), "all registered non-APK nodes required");
 
-    for (const auto &name : order) {
+    for (const auto &[name, path] : selected_input_paths) {
         const auto &node = definition.at("patches").at(name);
-        const auto &path = selected_input_paths.at(name);
         const auto expected_steps = native_file_patch_steps(name);
         need(!expected_steps.empty(), "native recipe missing");
-        Json expected = {{"type", "file"}, {"input", "android:" + path}, {"steps", expected_steps}};
-
-        if (name == "selinux-canbus-a9" || name == "can-simulator-policy-a9" ||
-            name == "can-early-policy-a9") {
-            expected["uses"] = Json::array({"original:PlatSepolicy", "original:VendorSepolicy"});
-        }
-
-        if (name == "selinux-hash-a9") {
-            expected["uses"] =
-                    Json::array({selected_input_paths.contains("can-early-policy-a9")
-                                         ? "patched:can-early-policy-a9"
-                                 : selected_input_paths.contains("can-simulator-policy-a9")
-                                         ? "patched:can-simulator-policy-a9"
-                                         : "patched:selinux-canbus-a9"});
-        }
-
+        const Json expected = {
+                {"type", "file"}, {"input", "android:" + path}, {"steps", expected_steps}};
         need(node == expected, "file node declaration differs from native recipe");
 
         for (const auto &step : expected_steps) {
@@ -439,68 +349,16 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
         PinnedFilePatch patch{name, 28, extraction / relative, hash, {}};
         std::string output;
 
-        if (name == "can-early-file-contexts-a9") {
-            patch.profile = runtime_profile_reference(definition, profile);
-            patch.scope = profile_scope(definition);
-            output = apply_can_early_file_context_patch(
-                    *patch.scope, 28, apply_can_simulator_context_patch(*patch.scope, 28, bytes));
-        } else if (name == "can-early-property-contexts-a9") {
-            patch.profile = runtime_profile_reference(definition, profile);
-            patch.scope = profile_scope(definition);
-            output = apply_can_early_property_patch(
-                    *patch.scope, 28,
-                    apply_selinux_context_patch("selinux-property-contexts-a9", 28, bytes));
-        } else if (name == "can-simulator-contexts-a9") {
-            patch.profile = runtime_profile_reference(definition, profile);
-            patch.scope = profile_scope(definition);
-            output = apply_can_simulator_context_patch(*patch.scope, 28, bytes);
-        } else if (name == "ccodec-allocation-a9") {
+        if (name == "ccodec-allocation-a9") {
             patch.profile = runtime_profile_reference(definition, profile);
             patch.scope = profile_scope(definition);
             need(profile_scope(definition) == qinggan09_scope, "exact A9 codec profile required");
             output = android_codec_timing_patch(bytes).bytes;
-        } else if (name == "selinux-canbus-a9" || name == "can-simulator-policy-a9" ||
-                   name == "can-early-policy-a9") {
-            auto donor = [&](const char *role, const char *file) {
-                const auto &original = definition.at("original").at(role);
-                need(original.at("file") == file, "OEM policy path");
-                const auto path = profile_originals_directory(root, profile) / file;
-                auto content = read(path, 32ULL << 20);
-                const auto hash = sha256_bytes(content);
-                need(original.at("sha256") == hash, "OEM policy pin mismatch");
-
-                return std::pair{PinnedFileDependency{path, hash}, std::move(content)};
-            };
-            auto [plat, plat_bytes] = donor("PlatSepolicy", "policy/plat_sepolicy.cil");
-            auto [oem_vendor, vendor_bytes] = donor("VendorSepolicy", "policy/vendor_sepolicy.cil");
-            patch.donor = std::move(plat);
-            patch.vendor_donor = std::move(oem_vendor);
-            output = apply_bounded_canbus_policy(28, bytes, plat_bytes, vendor_bytes).cil;
-
-            if (name != "selinux-canbus-a9") {
-                patch.profile = runtime_profile_reference(definition, profile);
-                patch.scope = profile_scope(definition);
-                output = apply_can_simulator_policy_patch(*patch.scope, 28, output);
-
-                if (name == "can-early-policy-a9") {
-                    output = apply_can_early_policy_patch(*patch.scope, 28, output);
-                }
-            }
-        } else if (name == "selinux-hash-a9") {
-            patch.patched_dependency = selected_input_paths.contains("can-early-policy-a9")
-                                               ? "can-early-policy-a9"
-                                       : selected_input_paths.contains("can-simulator-policy-a9")
-                                               ? "can-simulator-policy-a9"
-                                               : "selinux-canbus-a9";
-            patch.dependency_sha256 = sha256_bytes(candidates.at(patch.patched_dependency));
-            output = apply_selinux_context_patch(name, 28, candidates.at(patch.patched_dependency));
         } else {
-            output = name.starts_with("disable-") ? apply_init_patch(name, 28, bytes)
-                                                  : apply_selinux_context_patch(name, 28, bytes);
+            output = apply_init_patch(name, 28, bytes);
         }
 
         patch.output_sha256 = sha256_bytes(output);
-        candidates[name] = std::move(output);
         inputs[name] = {
                 {"input_sha256", hash}, {"output_sha256", patch.output_sha256}, {"target", path}};
         result.patches.push_back(std::move(patch));

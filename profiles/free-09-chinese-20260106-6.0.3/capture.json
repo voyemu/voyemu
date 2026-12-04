@@ -174,17 +174,26 @@
       }
     },
     {
-      "name": "PlatSepolicy",
-      "file": "policy/plat_sepolicy.cil",
+      "name": "PlatSelinux",
+      "file": "selinux/system",
+      "type": "tree",
       "source": {
-        "path": "/system/etc/selinux/plat_sepolicy.cil"
+        "path": "/system/etc/selinux"
       }
     },
     {
-      "name": "VendorSepolicy",
-      "file": "policy/vendor_sepolicy.cil",
+      "name": "Busybox",
+      "file": "bin/busybox",
       "source": {
-        "path": "/vendor/etc/selinux/vendor_sepolicy.cil"
+        "path": "/system/bin/busybox"
+      }
+    },
+    {
+      "name": "VendorSelinux",
+      "file": "selinux/vendor",
+      "type": "tree",
+      "source": {
+        "path": "/vendor/etc/selinux"
       }
     },
     {

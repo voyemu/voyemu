@@ -63,13 +63,6 @@ std::vector<std::string> android_guest_native_abis(std::string_view guest_abi);
 std::string android_candidate_cpu_config(const Json &profile);
 // Actual finite Passion system payload plus directory headroom and F2FS reserve.
 void android_candidate_require_unused_root_image(const std::filesystem::path &image);
-// Stopped unpublished candidate only; failure aborts preparation before reboot/export.
-void android_candidate_promote_labelled_system(const std::filesystem::path &machine,
-                                               const std::filesystem::path &raw,
-                                               const std::string &raw_sha,
-                                               const std::string &base_sha,
-                                               const std::string &overlay_sha,
-                                               std::uint64_t reserve_bytes);
 // The pinned system extent for the Qinggan API30 root-layout helper.
 std::optional<CleanBasePartition> android_candidate_api30_root_layout(const Json &profile);
 inline constexpr int android_candidate_x86_root_layout_timeout_ms = 600000;
@@ -95,11 +88,6 @@ void android_candidate_home_reboot_checkpoints(unsigned api, bool has_home,
                                                const std::function<void()> &establish,
                                                const std::function<void()> &verify,
                                                const std::function<void()> &cold_boot);
-// Cold SELinux label contract for offline_selinux_labels: file labels plus
-// option-specific device labels; throws on an unknown label request.
-void android_candidate_cold_label_plan(
-        const std::string &option, std::vector<std::pair<std::string, std::string>> &file_labels,
-        std::vector<std::pair<std::string, std::string>> &device_labels);
 // Installed metadata of a file entry with a context as `stat -c '%a %u:%g'` and `ls -Zd` report
 // it, for example "660 1000:1000 u:object_r:system_app_data_file:s0".
 std::string android_candidate_file_metadata(const Json &entry);
@@ -108,9 +96,6 @@ std::string android_candidate_file_metadata(const Json &entry);
 std::string android_candidate_write_failure(const std::string &target, const std::string &error,
                                             const std::string &shell_identity,
                                             const std::string &parent);
-// Require the same real ext4 root mount before and after the A9 read-only transition.
-// The offline A9 label pass accepts only the pinned early policy and file contexts.
-void android_candidate_offline_policy_pin(const std::string &artifact, const std::string &expected);
 void android_candidate_first_oem_boot(
         const Json &profile,
         const std::function<std::string(const std::vector<std::string> &)> &shell,

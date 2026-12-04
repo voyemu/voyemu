@@ -840,41 +840,6 @@ void android_candidate_require_unused_root_image(const std::filesystem::path &im
     need(use == os::FileUse::unused, "root layout image has live holder");
 }
 
-void android_candidate_promote_labelled_system(const std::filesystem::path &machine,
-                                               const std::filesystem::path &raw,
-                                               const std::string &raw_sha,
-                                               const std::string &base_sha,
-                                               const std::string &overlay_sha,
-                                               std::uint64_t reserve) {
-    ordinary(machine);
-    ordinary(raw);
-    need(machine.filename() == "machine" &&
-                 raw == machine.parent_path() / "offline-selinux-labels/android/system.img",
-         "exact private offline image roles required");
-    const auto base = machine / "base/system.img", overlay = machine / "system.img.qcow2";
-    check_file(raw, raw_sha, 4ULL << 30);
-    check_file(base, base_sha, 4ULL << 30);
-    check_file(overlay, overlay_sha, 8ULL << 30);
-    need(std::filesystem::file_size(raw) > 0 &&
-                 std::filesystem::file_size(raw) == std::filesystem::file_size(base),
-         "labelled base extent differs");
-
-    for (const auto &file : {raw, base, overlay}) {
-        android_candidate_require_unused_root_image(file);
-    }
-
-    require_disk_space("MACHINE_PREPARATION", machine, 0, reserve);
-    // Both paths are in the unpublished owned candidate. A failure after rename
-    // aborts that candidate; no running or published machine can observe it.
-    std::filesystem::rename(raw, base);
-    check_file(base, raw_sha, 4ULL << 30);
-    check_file(overlay, overlay_sha, 8ULL << 30);
-    android_candidate_require_unused_root_image(overlay);
-    need(std::filesystem::remove(overlay), "old offline overlay removal failed");
-    need(!std::filesystem::exists(overlay) && std::filesystem::space(machine).available >= reserve,
-         "labelled base promotion incomplete");
-}
-
 std::optional<CleanBasePartition> android_candidate_api30_root_layout(const Json &profile) {
     if (!qinggan11_platform(profile)) {
         return std::nullopt;
@@ -1454,19 +1419,6 @@ void android_candidate_home_reboot_checkpoints(unsigned api, bool has_home,
 
     if (api == 28) {
         verify();
-    }
-}
-
-void android_candidate_offline_policy_pin(const std::string &artifact,
-                                          const std::string &expected) {
-    if (artifact == "patched:can-early-policy-a9") {
-        need(expected == "2879712e7a6a12f262ab346fbe61b7f5b992e652e10d93edf8eb44a6c7b84a77",
-             "offline policy output pin differs");
-    } else if (artifact == "patched:can-early-file-contexts-a9") {
-        need(expected == "8bd8062c3b8108bdc34573f78d403691e747298a986a3464ace94721b02ad1d7",
-             "offline contexts output pin differs");
-    } else {
-        need(false, "unknown offline policy artifact");
     }
 }
 

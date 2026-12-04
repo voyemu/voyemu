@@ -32,16 +32,16 @@ execute_process(COMMAND "${JAVAC}" -J-Xmx512m --release 25 -cp "${JAVA_SOURCE_CL
     "${ROOT}/src/prepare/java/com/voyemu/prepare/Artifacts.java"
     "${ROOT}/src/prepare/test/java/com/voyemu/prepare/NxpNavigationTemperatureThreadTest.java"
     "${ROOT}/src/prepare/test/java/com/voyemu/prepare/NxpCanbusReadContractTest.java"
-    "${ROOT}/src/prepare/test/java/com/voyemu/prepare/NxpCanbusPolicyTest.java"
+    "${ROOT}/src/prepare/test/java/com/voyemu/prepare/NxpProfileDefinitionTest.java"
     TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
 if(NOT RESULT EQUAL 0)
     message(FATAL_ERROR "NXP production dispatcher compilation: ${RESULT} ${OUTPUT} ${ERROR}")
 endif()
 execute_process(COMMAND "${JAVA}" -Xmx256m -cp "${POLICY_WORK}/classes${CP_SEPARATOR}${JAVA_SOURCE_CLASSPATH}"
-    com.voyemu.prepare.NxpCanbusPolicyTest "${ROOT}" "${POLICY_WORK}/run"
+    com.voyemu.prepare.NxpProfileDefinitionTest "${ROOT}"
     TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
 if(NOT RESULT EQUAL 0)
-    message(FATAL_ERROR "NXP production policy/context/hash: ${RESULT} ${OUTPUT} ${ERROR}")
+    message(FATAL_ERROR "NXP profile definition: ${RESULT} ${OUTPUT} ${ERROR}")
 endif()
 message(STATUS "${OUTPUT}")
 execute_process(COMMAND "${JAVA}" -Xmx256m -cp "${POLICY_WORK}/classes${CP_SEPARATOR}${JAVA_SOURCE_CLASSPATH}"

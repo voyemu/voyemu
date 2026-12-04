@@ -369,6 +369,22 @@ void nxp_update_profile(const Json &definition) {
     }
 }
 
+// The image path and pinned extent of an original input; a tree contributes one input per member
+// below its acquisition path.
+std::pair<std::string, Json> original_input_extent(const Json &definition,
+                                                   const OriginalInput &input) {
+    const auto &item = definition.at("original").at(input.name);
+    const auto path = item.at("acquisition").at("path").get<std::string>();
+
+    if (item.value("type", std::string{}) != "tree") {
+        return {path, item.at("bytes")};
+    }
+
+    const auto member = input.file.substr(item.at("file").get<std::string>().size() + 1);
+
+    return {path + "/" + member, item.at("bytes").at(member)};
+}
+
 Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profile,
                       const std::filesystem::path &archive, std::uint64_t reserve) {
     const auto started = std::chrono::steady_clock::now();
@@ -453,9 +469,8 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
 
     for (const auto &input : inputs) {
         const auto &item = definition.at("original").at(input.name);
-        const auto &acquisition = item.at("acquisition");
-        const auto image = acquisition.at("image").get<std::string>();
-        const auto source_path = acquisition.at("path").get<std::string>();
+        const auto image = item.at("acquisition").at("image").get<std::string>();
+        const auto [source_path, extent] = original_input_extent(definition, input);
         (image == "resource" ? resource_paths
          : image == "vendor" ? vendor_paths
                              : paths)
@@ -463,8 +478,7 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
         const auto target = originals / input.file;
 
         if (std::filesystem::exists(target) || std::filesystem::is_symlink(target)) {
-            if (verify_file(target, input.sha256, 1ULL << 30) !=
-                item.at("bytes").get<std::uint64_t>()) {
+            if (verify_file(target, input.sha256, 1ULL << 30) != extent.get<std::uint64_t>()) {
                 throw VoyemuError("FETCH_NXP", "retained original extent differs");
             }
         } else {
@@ -583,20 +597,19 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
     }
 
     const auto extracted_input = [&](const OriginalInput &input) {
-        const auto &acquisition = definition.at("original").at(input.name).at("acquisition");
-        const auto image = acquisition.at("image");
+        const auto image = definition.at("original").at(input.name).at("acquisition").at("image");
 
         return (image == "resource" ? resource_extracted
                 : image == "vendor" ? vendor_extracted
                                     : extracted) /
-               acquisition.at("path").get<std::string>().substr(1);
+               original_input_extent(definition, input).first.substr(1);
     };
 
     for (const auto &input : inputs) {
         const auto file = extracted_input(input);
 
         if (verify_file(file, input.sha256, 1ULL << 30) !=
-            definition.at("original").at(input.name).at("bytes").get<std::uint64_t>()) {
+            original_input_extent(definition, input).second.get<std::uint64_t>()) {
             throw VoyemuError("FETCH_NXP", "extracted OEM original differs");
         }
     }
@@ -682,22 +695,6 @@ bool owner_source_matches(const Json &receipt, const Json &definition, const Jso
     return (container == "zip" || container == "inner-tgz") &&
            receipt.at("owner_archive").at("sha256") == pin.at("sha256") &&
            receipt.at("owner_archive").at("bytes") == pin.at("bytes");
-}
-
-// The image path and pinned extent of an original input; a tree contributes one input per member
-// below its acquisition path.
-std::pair<std::string, Json> original_input_extent(const Json &definition,
-                                                   const OriginalInput &input) {
-    const auto &item = definition.at("original").at(input.name);
-    const auto path = item.at("acquisition").at("path").get<std::string>();
-
-    if (item.value("type", std::string{}) != "tree") {
-        return {path, item.at("bytes")};
-    }
-
-    const auto member = input.file.substr(item.at("file").get<std::string>().size() + 1);
-
-    return {path + "/" + member, item.at("bytes").at(member)};
 }
 
 Json fetch_update(const std::filesystem::path &root, std::string_view profile,
@@ -1859,9 +1856,10 @@ Json nxp_acquisition_plan(const Json &definition) {
         const auto &acquisition = item.at("acquisition");
         const bool resource = acquisition.at("image") == "resource",
                    vendor = acquisition.at("image") == "vendor";
-        const auto path = acquisition.at("path").get<std::string>();
+        const auto [path, extent] = original_input_extent(definition, input);
+        const auto type = item.value("type", std::string("file"));
 
-        if (!input.package.empty() || item.value("type", std::string("file")) != "file" ||
+        if (!input.package.empty() || (type != "file" && (type != "tree" || resource)) ||
             (!resource && !vendor && acquisition.at("image") != "system") ||
             !remote_path(resource ? "/resc" + path : path) ||
             std::filesystem::path(path).lexically_normal().generic_string() != path ||
@@ -1869,7 +1867,7 @@ Json nxp_acquisition_plan(const Json &definition) {
                          input.remote != "/resc" + path)
                       : (path != input.remote ||
                          !path.starts_with(vendor ? "/vendor/" : "/system/"))) ||
-            !item.at("bytes").is_number_unsigned() || item.at("bytes").get<std::uint64_t>() == 0 ||
+            !extent.is_number_unsigned() || extent.get<std::uint64_t>() == 0 ||
             !paths.insert(acquisition.at("image").get<std::string>() + path).second) {
             throw VoyemuError(
                     "FETCH_NXP",
@@ -1880,7 +1878,7 @@ Json nxp_acquisition_plan(const Json &definition) {
                         {"image", acquisition.at("image")},
                         {"path", path},
                         {"sha256", input.sha256},
-                        {"bytes", item.at("bytes")}});
+                        {"bytes", extent}});
     }
 
     Json batches = Json::array(), batch = Json::array();

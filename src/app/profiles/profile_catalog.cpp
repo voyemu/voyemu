@@ -134,10 +134,6 @@ Json resolve_target(Json definition, std::string_view name,
             base["features"].update(features);
         }
 
-        if (android.contains("offline_selinux_labels")) {
-            base["offline_selinux_labels"] = android.at("offline_selinux_labels");
-        }
-
         const auto original = android_package_identity(android.value("package", std::string{}));
         const auto sdk = android_package_identity(base.value("package", std::string{}));
 

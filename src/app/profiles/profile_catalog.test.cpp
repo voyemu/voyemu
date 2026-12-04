@@ -514,9 +514,7 @@ static void verify_profile_target_hosts() {
     const Json definition = {
             {"schema", 1},
             {"id", "synthetic-targets"},
-            {"android",
-             {{"package", "system-images;android-30;default;arm64-v8a"},
-              {"offline_selinux_labels", "qinggan09-can-early-v1"}}},
+            {"android", {{"package", "system-images;android-30;default;arm64-v8a"}}},
             {"emulator", {{"memory", 2048}}},
             {"targets",
              {{"native", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}},
@@ -567,9 +565,6 @@ static void verify_profile_target_hosts() {
                   !resolved("intel-api28").at("target").contains("oemRecipeAbi") &&
                   !resolved("native").at("target").contains("oemRecipeAbi"),
           "only the translated target retains the original ABI for OEM recipes");
-    check(resolved("intel-api30").at("android").value("offline_selinux_labels", std::string{}) ==
-                  "qinggan09-can-early-v1",
-          "switching the Android base preserves the profile's offline SELinux verification");
 
     // A target emulator takes the renderers that start accepts, guest included, and no other.
     for (const auto &[mode, accepted] : std::array<std::pair<const char *, bool>, 3>{
@@ -1005,6 +1000,46 @@ int main(int argc, char **argv) {
                 check(!table.contains("ui_night_mode"),
                       "fresh Free machine keeps the OEM default night mode");
             }
+        }
+
+        // API28 Free machines install the car SELinux trees and busybox unchanged, and request
+        // the ODM layer instead of patched SELinux files.
+        for (const auto *api28_id :
+             {"free-09-chinese-20260106-6.0.3", "free-09-chinese-20221230-nxp-rc45"}) {
+            const auto &definition = embedded_profile(api28_id).at("definition");
+            const auto &install = definition.at("install");
+
+            for (const auto &[role, target] : std::array<std::pair<const char *, const char *>, 2>{
+                         {{"PlatSelinux", "/system/etc/selinux"},
+                          {"VendorSelinux", "/vendor/etc/selinux"}}}) {
+                check(definition.at("original").at(role).at("type") == "tree" &&
+                              std::count(install.begin(), install.end(),
+                                         Json{{"artifact", "original:" + std::string(role)},
+                                              {"type", "tree"},
+                                              {"target", target}}) == 1,
+                      "API28 Free installs each car SELinux tree unchanged");
+            }
+
+            for (const auto &entry : install) {
+                check(entry.at("type") != "file" || entry.at("target").get<std::string>().find(
+                                                            "/etc/selinux/") == std::string::npos,
+                      "API28 Free installs no patched SELinux file");
+            }
+
+            check(definition.at("android").at("selinux_layer").at("additions").is_array() &&
+                          !definition.at("android").contains("offline_selinux_labels"),
+                  "API28 Free declares the ODM SELinux layer");
+            check(std::count(install.begin(), install.end(),
+                             Json{{"artifact", "original:Busybox"},
+                                  {"type", "file"},
+                                  {"target", "/system/bin/busybox"},
+                                  {"mode", "0755"},
+                                  {"uid", 0},
+                                  {"gid", 2000},
+                                  {"context", "u:object_r:system_file:s0"}}) == 1 &&
+                          definition.at("original").at("Busybox").at("acquisition") ==
+                                  Json{{"image", "system"}, {"path", "/system/bin/busybox"}},
+                  "API28 Free installs the car busybox with the car metadata");
         }
 
         std::ifstream passion_source(std::filesystem::path(argv[1]) / passion_id / "profile.json");
@@ -2596,8 +2631,7 @@ int main(int argc, char **argv) {
         }
 
         check(a11.at("android").at("selinux_layer").at("exclude_file_contexts").is_array() &&
-                      !a11.at("android").at("selinux_layer").at("exclude_file_contexts").empty() &&
-                      !a11.at("android").contains("offline_selinux_labels"),
+                      !a11.at("android").at("selinux_layer").at("exclude_file_contexts").empty(),
               "Free A11 declares the ODM SELinux layer exclusions");
 
         for (int mode = 0; mode < 6; ++mode) {
@@ -2847,8 +2881,8 @@ int main(int argc, char **argv) {
             }
         }
 
-        check(native_recipes == 12,
-              "first vehicle exposes twelve native pinned-file recipes including guarded codec allocation");
+        check(native_recipes == 7,
+              "first vehicle exposes seven native pinned-file recipes including guarded codec allocation");
         auto android11 = embedded_profile(qinggan09).at("definition");
         android11["android"]["package"] = "system-images;android-30;default;arm64-v8a";
         const auto android11_plan = declared_patch_plan(android11);

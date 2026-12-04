@@ -196,13 +196,6 @@ int main(int argc, char **argv) {
 
         check(removed == 1, "one Java-owned shutdown install outside native fixture");
         definition["install"] = std::move(native_install);
-        const std::string plat = "(allow su present (file (read)))\n",
-                          vendor_policy = "(allow su_28_0 present_28_0 (dir (search)))\n";
-        definition["original"]["PlatSepolicy"]["sha256"] = sha256_bytes(plat);
-        definition["original"]["VendorSepolicy"]["sha256"] = sha256_bytes(vendor_policy);
-        put(root / ".local/profiles" / profile / "originals/policy/plat_sepolicy.cil", plat);
-        put(root / ".local/profiles" / profile / "originals/policy/vendor_sepolicy.cil",
-            vendor_policy);
         write_private_json(directory / "profile.json", definition);
         Json system_receipt = {{"schema", 1},
                                {"native", true},
@@ -243,14 +236,6 @@ int main(int argc, char **argv) {
                 check(sha256_bytes(bytes) ==
                               "2262964922a876a51c3b5186f094afb136ce9daae0678f9820f11e86e058e353",
                       "exact extracted codec fixture required");
-            }
-
-            if (name == "selinux-canbus-a9") {
-                bytes = "(type su)\n(type present)\n(typepermissive su)\n";
-            }
-
-            if (name == "selinux-hash-a9") {
-                bytes = std::string(64, '0') + "\n";
             }
 
             for (const auto &recipe : init_patch_recipes()) {
@@ -350,7 +335,7 @@ int main(int argc, char **argv) {
         }
 
         check(java_node_rejected,
-              "Java-owned shutdown route must not be promoted into the twelve-node native file planner");
+              "Java-owned shutdown route must not be promoted into the seven-node native file planner");
         auto missing_codec = definition;
         missing_codec["patches"].erase("ccodec-allocation-a9");
         write_private_json(directory / "profile.json", missing_codec);
@@ -369,10 +354,8 @@ int main(int argc, char **argv) {
             try {
                 plan_profile_file_nodes(root, profile, system, vendor);
             } catch (const std::exception &e) {
-                const auto reason = std::string(e.what());
-                invalid_codec_rejected = reason.find("ANDROID_CODEC_TIMING") != std::string::npos ||
-                                         (reason.find("SELINUX_PATCH_MISMATCH") == 0 &&
-                                          reason.find("contexts required") != std::string::npos);
+                invalid_codec_rejected = std::string(e.what()).find("ANDROID_CODEC_TIMING") !=
+                                         std::string::npos;
             }
 
             check(invalid_codec_rejected,
@@ -389,7 +372,7 @@ int main(int argc, char **argv) {
                       codec_only.provenance.at("nodes").size() == 1,
               "native handoff must contain only codec, not old eleven Java transforms");
         const auto nodes = plan_profile_file_nodes(root, profile, system, vendor);
-        check(nodes.patches.size() == 12 && nodes.patches.back().id == "selinux-hash-a9" &&
+        check(nodes.patches.size() == 7 && nodes.patches.back().id == "disable-statsd-a9" &&
                       nodes.provenance.at("machine_ready") == false,
               "all file nodes/order/scope mismatch");
         nodes.revalidate();

@@ -1,5 +1,4 @@
 #include "machine_preparation.hpp"
-#include "a9_precompiled_policy.hpp"
 #include "android_adb.hpp"
 #include "android_engine.hpp"
 #include "api30_framework_boot.hpp"
@@ -642,142 +641,12 @@ void verify_candidate_peak_formula() {
     }
 }
 
-void verify_offline_policy_pins() {
-    const std::string policy = "2879712e7a6a12f262ab346fbe61b7f5b992e652e10d93edf8eb44a6c7b84a77",
-                      contexts = "8bd8062c3b8108bdc34573f78d403691e747298a986a3464ace94721b02ad1d7";
-
-    android_candidate_offline_policy_pin("patched:can-early-policy-a9", policy);
-    android_candidate_offline_policy_pin("patched:can-early-file-contexts-a9", contexts);
-
-    for (const auto &[artifact, hash] : std::vector<std::pair<std::string, std::string>>{
-                 {"patched:can-early-policy-a9",
-                  "d49353119542aea94026886c0301806b73c42949f66cfd6124edb7952b1e34a1"},
-                 {"patched:can-early-policy-a9", contexts},
-                 {"patched:can-early-file-contexts-a9", policy},
-                 {"patched:can-early-policy-api30", policy},
-                 {"other", policy}}) {
-        bool refused = false;
-        try {
-            android_candidate_offline_policy_pin(artifact, hash);
-        } catch (const std::exception &) {
-            refused = true;
-        }
-
-        check(refused);
-    }
-}
-
-void verify_labelled_base_promotion() {
-#ifdef __APPLE__
-    const auto root =
-            std::filesystem::absolute(".local/build/tmp/label-promotion-" + random_token());
-    ensure_private_directory(root);
-    struct Cleanup {
-        std::filesystem::path path;
-
-        ~Cleanup() {
-            std::filesystem::remove_all(path);
-        }
-    } cleanup{root};
-
-    for (unsigned mode = 0; mode < 9; ++mode) {
-        const auto stage = root / std::to_string(mode), machine = stage / "machine",
-                   base = machine / "base/system.img", overlay = machine / "system.img.qcow2",
-                   raw = stage / "offline-selinux-labels/android/system.img";
-        ensure_private_directory(base.parent_path());
-        ensure_private_directory(raw.parent_path());
-        auto write = [](const auto &path, const std::string &value) {
-            std::ofstream out(path, std::ios::binary);
-            out << value;
-            check(bool(out));
-        };
-        write(base, "old base");
-        write(overlay, "old overlay");
-        write(raw, "new base");
-        const auto old_sha = sha256_file(base), overlay_sha = sha256_file(overlay),
-                   raw_sha = sha256_file(raw);
-        const auto external = root / ("shared-" + std::to_string(mode));
-        write(external, "shared input");
-        const auto external_sha = sha256_file(external);
-        auto input = raw;
-        int held = -1;
-
-        if (mode == 1) {
-            write(raw, "bad base");
-        }
-
-        if (mode == 2) {
-            std::filesystem::create_hard_link(raw, stage / "raw-alias");
-        }
-
-        if (mode == 3) {
-            input = stage / "foreign.img";
-            write(input, "new base");
-        }
-
-        if (mode == 4) {
-            held = ::open(overlay.c_str(), O_RDONLY);
-        }
-
-        if (mode == 5) {
-            std::filesystem::remove(base);
-            std::filesystem::create_symlink(external, base);
-        }
-
-        if (mode == 7) {
-            write(raw, "new extent");
-        }
-
-        if (mode == 8) {
-            std::filesystem::permissions(machine, std::filesystem::perms::owner_read |
-                                                          std::filesystem::perms::owner_exec);
-        }
-
-        bool refused = false;
-        try {
-            android_candidate_promote_labelled_system(
-                    machine, input, mode == 7 ? sha256_file(raw) : raw_sha, old_sha, overlay_sha,
-                    mode == 6 ? UINT64_MAX : 0);
-        } catch (...) {
-            refused = true;
-        }
-
-        if (mode == 8) {
-            std::filesystem::permissions(machine, std::filesystem::perms::owner_all);
-        }
-
-        if (held >= 0) {
-            ::close(held);
-        }
-
-        check(refused == (mode != 0));
-        check(sha256_file(external) == external_sha);
-
-        if (mode == 0) {
-            check(!std::filesystem::exists(raw) && !std::filesystem::exists(overlay));
-            check(sha256_file(base) == raw_sha && std::filesystem::hard_link_count(base) == 1);
-        } else {
-            check(std::filesystem::exists(overlay) && sha256_file(overlay) == overlay_sha);
-
-            if (mode != 5) {
-                check(sha256_file(base) == (mode == 8 ? raw_sha : old_sha));
-            }
-
-            if (mode == 8) {
-                check(!std::filesystem::exists(raw));
-            }
-        }
-    }
-#endif
-}
-
 void verify_candidate_storage() {
-    verify_offline_policy_pins();
-    verify_labelled_base_promotion();
     const auto source_root =
             std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
     const auto a9 = read_private_json(
             source_root / "profiles" / qinggan09_profile() / "profile.json", 1 << 20);
+
     check(!a9.contains("id"));
     const std::uint64_t qinggan09_base = 2810564557ULL, qinggan09_payload = 152342979ULL;
     const auto qinggan09_budget = android_candidate_build_budget(
@@ -796,7 +665,7 @@ void verify_candidate_storage() {
                   .reserve_bytes == 20ULL << 30);
     check(qinggan09_budget.reserve_bytes == 8ULL << 30);
     check(qinggan09_budget.peak_extra_bytes ==
-          qinggan09_base + (6ULL << 30) + 2 * qinggan09_payload + (2ULL << 30) + (4ULL << 30));
+          qinggan09_base + (6ULL << 30) + 2 * qinggan09_payload + (2ULL << 30));
     // The failed real build had 25GiB after copying the base: old 20+12 failed.
     check((25ULL << 30) < (20ULL << 30) + (12ULL << 30));
     check((25ULL << 30) >= qinggan09_budget.reserve_bytes + qinggan09_budget.peak_extra_bytes);
@@ -3158,56 +3027,6 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        check(a9_policy_identity("platform", "mapping") == sha256_bytes("platformmapping") + "\n");
-        check(a9_policy_identity("platform", "mapping") !=
-              a9_policy_identity("platform", "other mapping"));
-        {
-            std::string policy(32, char(0));
-            const auto word = [&](unsigned at, unsigned value) {
-                for (unsigned i = 0; i < 4; ++i) {
-                    policy[at + i] = static_cast<char>(value >> (i * 8));
-                }
-            };
-            word(0, 0xf97cff8c);
-            word(4, 8);
-            policy.replace(8, 8, "SE Linux");
-            word(16, 30);
-            a9_policy_binary(policy, 30);
-            bool symbols_rejected = false;
-            try {
-                a9_policy_required_names(policy);
-            } catch (...) {
-                symbols_rejected = true;
-            }
-
-            check(symbols_rejected);
-            bool rejected = false;
-            try {
-                a9_policy_binary(policy, 31);
-            } catch (...) {
-                rejected = true;
-            }
-
-            check(rejected);
-            rejected = false;
-            try {
-                a9_policy_binary(policy.substr(0, 16), 30);
-            } catch (...) {
-                rejected = true;
-            }
-
-            check(rejected);
-            word(0, 0);
-            rejected = false;
-            try {
-                a9_policy_binary(policy, 30);
-            } catch (...) {
-                rejected = true;
-            }
-
-            check(rejected);
-        }
-
         if (argc == 2 && std::string_view(argv[1]) == "--nvram-seed") {
             const auto source_root = std::filesystem::path(__FILE__)
                                              .parent_path()
@@ -3281,36 +3100,6 @@ int main(int argc, char **argv) {
                   "guest file write failed: /data/nvram: emulator exited; diagnostic "
                   "shell w; parent p");
             std::cout << "NVRAM seed metadata and failed write text passed\n";
-
-            return 0;
-        }
-
-        if (argc == 2 && std::string_view(argv[1]) == "--cold-label-plan") {
-            std::vector<std::pair<std::string, std::string>> files, devices;
-            android_candidate_cold_label_plan("qinggan09-can-early-v1", files, devices);
-            check(files.size() == 5 && files[0].first == "/system/bin/voyemu-early-inputs" &&
-                  files[1].first == "/system/bin/voyemu-can-model" &&
-                  files[2].first == "/system/etc/voyemu/can-model.fixture" &&
-                  files[3].first == "/system/etc/voyemu/qg-settings-guest.db" &&
-                  files[4].first == "/system/etc/voyemu/hybrid-nvram.img");
-            check(files[0].second == "u:object_r:can_early_inputs_exec:s0" &&
-                  files[1].second == "u:object_r:can_simulator_exec:s0" &&
-                  files[2].second == "u:object_r:can_simulator_fixture:s0" &&
-                  files[3].second == "u:object_r:can_early_input_file:s0" &&
-                  files[4].second == "u:object_r:can_early_input_file:s0");
-            check(devices.size() == 2 && devices[0].first == "/dev/cis_can" &&
-                  devices[0].second == "u:object_r:can_device:s0" &&
-                  devices[1].first == "/dev/block/vdh" &&
-                  devices[1].second == "u:object_r:vdh_device:s0");
-            bool refused = false;
-            try {
-                android_candidate_cold_label_plan("qinggan11-can-early-v1", files, devices);
-            } catch (...) {
-                refused = true;
-            }
-
-            check(refused);
-            std::cout << "a9 cold label plan and unknown-option rejection passed\n";
 
             return 0;
         }
@@ -4600,18 +4389,19 @@ int main(int argc, char **argv) {
             using namespace machine_preparation_detail;
             auto policy_profile = read_private_json(
                     root / "profiles/free-09-chinese-20221230-nxp-rc45/profile.json", 4 << 20);
-            const Installed policy{"patched:selinux-canbus-nxp",
+            const Installed policy{"patched:selinux-policy",
                                    "/system/etc/selinux/plat_sepolicy.cil",
                                    std::string(64, 'a'),
                                    {},
                                    "0644",
                                    false};
-
-            for (auto &entry : policy_profile["install"]) {
-                if (entry.value("target", std::string{}) == policy.target) {
-                    entry["context"] = "u:object_r:sepolicy_file:s0";
-                }
-            }
+            policy_profile["patches"]["selinux-policy"] = {{"type", "file"},
+                                                           {"input", "android:" + policy.target}};
+            policy_profile["install"].push_back({{"artifact", policy.artifact},
+                                                 {"type", "file"},
+                                                 {"target", policy.target},
+                                                 {"mode", "0644"},
+                                                 {"context", "u:object_r:sepolicy_file:s0"}});
 
             const Json partial_proof =
                     Json::array({{{"id", "artifact:" + policy.artifact + ":" + policy.target},
@@ -4752,9 +4542,9 @@ int main(int argc, char **argv) {
         }
 
         for (const auto &[name, expected_count] :
-             {std::pair{"free-09-chinese-20260106-6.0.3", 5U},
-              std::pair{"free-09-chinese-20221230-nxp-rc45", 3U},
-              // The car SELinux files of API30 machines are installed unchanged as trees.
+             {// The car SELinux files are installed unchanged as trees.
+              std::pair{"free-09-chinese-20260106-6.0.3", 0U},
+              std::pair{"free-09-chinese-20221230-nxp-rc45", 0U},
               std::pair{"free-11-chinese-20250710-6.11.1", 0U},
               std::pair{"free-11-chinese-20260731-7.3.1", 0U},
               std::pair{"passion-11-russian-20260403-2.1.4.80", 0U}}) {

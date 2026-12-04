@@ -28,6 +28,8 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
 
 - New Free 6.11.1, 7.3.1 and RC1 machines carry the OEM `busybox` at `/vendor/bin/busybox` with the mode, owner and SELinux label it has in the car.
+- New Free 6.0.3 and NXP RC45 machines carry the OEM `busybox` at `/system/bin/busybox` with the mode, owner and SELinux label it has in the car. The car also has a copy at `/sbin/busybox`, which the machines do not carry yet.
+- New Free 6.0.3 and NXP RC45 machines install the SELinux files of the car system and vendor partitions unchanged; the emulator and Voyemu policy is added in a separate ODM layer. Before, preparation patched the car policy files.
 - New Free 6.11.1, 7.3.1 and RC1 machines disable the Launcher3 and Quick Search Box apps of the Android base, as Free 6.0.3 machines already do; the car has neither app.
 
 ### Network

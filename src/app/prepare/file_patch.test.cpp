@@ -23,135 +23,6 @@ static void check(bool ok, const char *text) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc == 5 && std::string_view(argv[1]) == "--can-simulator-policy") {
-            const auto source = std::filesystem::canonical(argv[2]),
-                       plat = std::filesystem::canonical(argv[3]),
-                       vendor = std::filesystem::canonical(argv[4]);
-            const std::string
-                    input = "a735efbbf4f1aea52e43fb57c31974fe4a2deed52ef91e5da276f67c60d0a711",
-                    plat_pin = "0306472bcb8a95ffe97e52b83089056cf0b911541717ca1f47ff062eb7c93338",
-                    vendor_pin = "47ae473c9702ad2f64d156e98d8400f2328bcfba4a3a7f314e0c6bfdd379564c",
-                    output = "ea017c277007b5ba8401ab214b2d607d72ddd39b7a303db05eb5281cb405fd22";
-            PinnedFilePatch node{"can-simulator-policy-a9", 28, source, input, output};
-            node.scope = qinggan09_scope;
-            node.donor = PinnedFileDependency{plat, plat_pin};
-            node.vendor_donor = PinnedFileDependency{vendor, vendor_pin};
-            check(native_file_patch_steps(node.id).size() == 3 &&
-                          sha256_bytes(prepare_file_patches(
-                                  std::vector<PinnedFilePatch>{node})[0]) == output,
-                  "pinned simulator policy node");
-
-            for (int i = 0; i < 8; ++i) {
-                auto bad = node;
-
-                if (i == 0) {
-                    bad.scope = nxp_scope;
-                }
-
-                if (i == 1) {
-                    bad.api = 30;
-                }
-
-                if (i == 2) {
-                    bad.input_sha256 = std::string(64, '0');
-                }
-
-                if (i == 3) {
-                    bad.output_sha256 = std::string(64, '0');
-                }
-
-                if (i == 4) {
-                    bad.donor.reset();
-                }
-
-                if (i == 5) {
-                    bad.donor.value().sha256 = std::string(64, '0');
-                }
-
-                if (i == 6) {
-                    bad.vendor_donor.reset();
-                }
-
-                if (i == 7) {
-                    bad.vendor_donor.value().sha256 = std::string(64, '0');
-                }
-
-                bool denied = false;
-                try {
-                    prepare_file_patches(std::vector<PinnedFilePatch>{bad});
-                } catch (...) {
-                    denied = true;
-                }
-
-                check(denied, "simulator policy node scope");
-            }
-
-            std::cout << "simulator policy node guards passed\n";
-
-            return 0;
-        }
-
-        if (argc == 3 && std::string_view(argv[1]) == "--can-simulator-contexts") {
-            const auto source = std::filesystem::canonical(argv[2]);
-            const std::string
-                    input = "88e8b4bf854406de5a5464ea37f0996487ae60e7e12ae1302fc9119e9b46456c",
-                    output = "b140f7f850f0279e8935053b948784708c9c62de4aeb59019a7c07ef0d9f5813";
-            PinnedFilePatch node{"can-simulator-contexts-a9", 28, source, input, output};
-            node.scope = qinggan09_scope;
-            check(native_file_patch_steps(node.id) ==
-                          std::vector<std::string>{"can-simulator-contexts-a9.json"},
-                  "exact simulator step required");
-            check(sha256_bytes(prepare_file_patches(std::vector<PinnedFilePatch>{node})[0]) ==
-                          output,
-                  "native simulator output pin");
-
-            for (int i = 0; i < 7; ++i) {
-                auto bad = node;
-
-                if (i == 0) {
-                    bad.scope = nxp_scope;
-                }
-
-                if (i == 1) {
-                    bad.scope.reset();
-                }
-
-                if (i == 2) {
-                    bad.api = 30;
-                }
-
-                if (i == 3) {
-                    bad.input_sha256 = std::string(64, '0');
-                }
-
-                if (i == 4) {
-                    bad.output_sha256 = std::string(64, '0');
-                }
-
-                if (i == 5) {
-                    bad.donor = PinnedFileDependency{source, input};
-                }
-
-                if (i == 6) {
-                    bad.patched_dependency = "unexpected";
-                }
-
-                bool denied = false;
-                try {
-                    prepare_file_patches(std::vector<PinnedFilePatch>{bad});
-                } catch (...) {
-                    denied = true;
-                }
-
-                check(denied, "simulator node boundary");
-            }
-
-            check(sha256_file(source) == input, "simulator transform must not change input");
-            std::cout << "simulator file node guards passed\n";
-
-            return 0;
-        }
-
         if (argc == 3 && std::string_view(argv[1]) == "--codec-input") {
             const auto source = std::filesystem::canonical(argv[2]);
             const std::string
@@ -607,70 +478,25 @@ int main(int argc, char **argv) {
                            sha256_bytes(before), sha256_bytes(after)});
         }
 
-        for (const std::string id :
-             {"selinux-service-contexts-a9", "selinux-property-contexts-a9"}) {
-            const std::string before = "old\n\n";
-            const auto after = apply_selinux_context_patch(id, 28, before);
-            all.push_back({id, 28, store(id + ".input", before), sha256_bytes(before),
-                           sha256_bytes(after)});
-        }
-
-        const std::string
-                cil = "(type su)\n(type present)\n(typealias alias)\n(typeattribute service_manager_type)\n(typepermissive su)\n",
-                donor_bytes =
-                        "(allow su present (file (read)))\n(allow su absent_oem (file (write)))\n",
-                vendor_bytes = "(allow su_28_0 present_28_0 (dir (search)))\n";
-        const auto bounded = apply_bounded_canbus_policy(28, cil, donor_bytes, vendor_bytes).cil;
-        PinnedFilePatch policy{"selinux-canbus-a9", 28, store("policy.input", cil),
-                               sha256_bytes(cil), sha256_bytes(bounded)};
-        policy.donor = PinnedFileDependency{store("donor.input", donor_bytes),
-                                            sha256_bytes(donor_bytes)};
-        policy.vendor_donor = PinnedFileDependency{store("vendor-donor.input", vendor_bytes),
-                                                   sha256_bytes(vendor_bytes)};
-        all.push_back(policy);
-        const std::string old_hash = std::string(64, '0') + "\n",
-                          new_hash = sha256_bytes(bounded) + "\n";
-        PinnedFilePatch hash{"selinux-hash-a9", 28, store("hash.input", old_hash),
-                             sha256_bytes(old_hash), sha256_bytes(new_hash)};
-        hash.patched_dependency = policy.id;
-        hash.dependency_sha256 = policy.output_sha256;
-        all.insert(all.begin(), hash);
         const auto full = prepare_file_patches(all);
-        check(full.size() == 10 && full.front() == new_hash,
-              "all ten file artifacts prepared even when consumer precedes dependency");
+        check(full.size() == all.size() && full.size() == init_patch_recipes().size(),
+              "all init file artifacts prepared");
         const auto full_draft = directory / "all-files";
         publish_file_patches(all, full_draft);
         const auto full_receipt = read_private_json(full_draft / "receipt.json");
-        check(full_receipt.at("files").size() == 10 &&
-                      full_receipt.at("files")[0].at("patched_dependency").at("sha256") ==
-                              policy.output_sha256,
-              "published receipt binds patched dependency SHA");
-        check(full_receipt.at("files").back().at("donor").at("sha256") == policy.donor->sha256 &&
-                      full_receipt.at("files").back().at("vendor_donor").at("sha256") ==
-                              policy.vendor_donor->sha256,
-              "published receipt binds OEM plat and vendor donor SHA");
+        check(full_receipt.at("files").size() == all.size(),
+              "published receipt lists every file artifact");
 
-        for (unsigned scenario = 0; scenario < 7; ++scenario) {
+        for (unsigned scenario = 0; scenario < 4; ++scenario) {
             auto invalid_all = all;
 
             if (scenario == 0) {
-                invalid_all.back().donor.value().sha256 = std::string(64, '0');
-            }
-
-            if (scenario == 4) {
-                invalid_all.back().vendor_donor.value().sha256 = std::string(64, '0');
-            }
-
-            if (scenario == 5) {
-                invalid_all.back().vendor_donor.reset();
-            }
-
-            if (scenario == 6) {
-                invalid_all.front().vendor_donor = policy.vendor_donor;
+                invalid_all.back().donor = PinnedFileDependency{all.front().input,
+                                                                all.front().input_sha256};
             }
 
             if (scenario == 1) {
-                invalid_all.front().dependency_sha256 = std::string(64, '0');
+                invalid_all.front().dependency_sha256 = all.back().output_sha256;
             }
 
             if (scenario == 2) {
@@ -690,7 +516,7 @@ int main(int argc, char **argv) {
             }
 
             check(rejected && !std::filesystem::exists(target),
-                  "donor/dependency mismatch missing reference or cycle cannot publish partial batch");
+                  "unexpected donor or dependency cannot publish partial batch");
         }
 
         {

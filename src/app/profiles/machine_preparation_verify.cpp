@@ -359,11 +359,22 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
               cold_boot_id);
     }
 
-    if (profile.at("android").contains("offline_selinux_labels")) {
-        const auto cold_option =
-                profile.at("android").at("offline_selinux_labels").get<std::string>();
-        std::vector<std::pair<std::string, std::string>> cold_files, cold_devices;
-        android_candidate_cold_label_plan(cold_option, cold_files, cold_devices);
+    const auto additions = profile.at("android")
+                                   .value("selinux_layer", Json::object())
+                                   .value("additions", Json::array());
+
+    // The early inputs on the loop-backed vdh seed the guest settings and start the CAN model at
+    // boot, so their labels, readiness and CAN feedback hold after the cold boot.
+    if (std::find(additions.begin(), additions.end(), "can-early-loop") != additions.end()) {
+        const std::vector<std::pair<std::string, std::string>> cold_files = {
+                {"/system/bin/voyemu-early-inputs", "u:object_r:can_early_inputs_exec:s0"},
+                {"/system/bin/voyemu-can-model", "u:object_r:can_simulator_exec:s0"},
+                {"/system/etc/voyemu/can-model.fixture", "u:object_r:can_simulator_fixture:s0"},
+                {"/system/etc/voyemu/qg-settings-guest.db", "u:object_r:can_early_input_file:s0"},
+                {"/system/etc/voyemu/hybrid-nvram.img", "u:object_r:can_early_input_file:s0"}};
+        const std::vector<std::pair<std::string, std::string>> cold_devices = {
+                {"/dev/cis_can", "u:object_r:can_device:s0"},
+                {"/dev/block/vdh", "u:object_r:vdh_device:s0"}};
 
         for (const auto &[path, context] : cold_files) {
             const auto label = c.shell({"ls", "-Zd", path});
@@ -376,9 +387,7 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
         equal("early-ready", c.shell({"getprop", "sys.voyemu.early.ready"}), "1");
         equal("can-simulator", c.shell({"getprop", "init.svc.can-simulator"}), "running");
 
-        if (cold_option == "qinggan09-can-early-v1") {
-            verify_qinggan09_can_feedback(c, checks);
-        }
+        verify_qinggan09_can_feedback(c, checks);
 
         for (const auto &[path, context] : cold_devices) {
             const auto label = c.shell({"ls", "-Zd", path});
@@ -902,221 +911,6 @@ void prepare_api30_root_layout(Candidate &c, const CleanBasePartition &system,
                         {"source_image_sha256", image_pin},
                         {"image_sha256", after_pin},
                         {"outside_partition_unchanged", true}});
-}
-
-void repair_a9_offline_labels(Candidate &c, const Json &profile, const Json &artifacts,
-                              const std::vector<Installed> &installed, std::uint64_t reserve) {
-    const auto option = profile.at("android").value("offline_selinux_labels", std::string{});
-
-    need(option == "qinggan09-can-early-v1" && android_candidate_api(profile) == 28,
-         "unknown offline SELinux label request");
-#if (defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__))) || defined(_WIN32)
-    std::map<std::string, std::string> hashes;
-
-    for (const auto &[artifact, target, mode] :
-         std::array<std::tuple<std::string, std::string, std::string>, 5>{
-                 {{"component:early-inputs", "/system/bin/voyemu-early-inputs", "0755"},
-                  {"component:can-simulator", "/system/bin/voyemu-can-model", "0755"},
-                  {"files:can-simulator-fixture", "/system/etc/voyemu/can-model.fixture", "0644"},
-                  {"files:qg-settings-guest", "/system/etc/voyemu/qg-settings-guest.db", "0444"},
-                  {"files:hybrid-nvram", "/system/etc/voyemu/hybrid-nvram.img", "0444"}}}) {
-        unsigned declarations = 0, matches = 0;
-
-        for (const auto &entry : profile.at("install")) {
-            if (entry.value("artifact", std::string{}) == artifact) {
-                need(entry.value("type", std::string{}) == "file" &&
-                             entry.value("target", std::string{}) == target &&
-                             entry.value("mode", std::string{}) == mode &&
-                             entry.value("uid", 0U) == 0 && entry.value("gid", 0U) == 0 &&
-                             !entry.value("mutable", false),
-                     "offline label install declaration differs");
-                ++declarations;
-            }
-        }
-
-        for (const auto &item : installed) {
-            if (item.artifact == artifact) {
-                need(item.target == target && item.mode == mode && !item.mutable_seed &&
-                             sha256_text(item.sha256),
-                     "offline label installed artifact differs");
-                hashes[artifact] = item.sha256;
-                ++matches;
-            }
-        }
-
-        need(declarations == 1 && matches == 1, "exact offline label targets required");
-    }
-
-    for (const auto &[artifact, target] : std::array<std::pair<std::string, std::string>, 2>{
-                 {{"patched:can-early-policy-a9", "/system/etc/selinux/plat_sepolicy.cil"},
-                  {"patched:can-early-file-contexts-a9",
-                   "/system/etc/selinux/plat_file_contexts"}}}) {
-        unsigned declarations = 0, matches = 0;
-        const auto &descriptor = artifacts.at(artifact);
-        const auto expected = descriptor.at("sha256").get<std::string>();
-        const std::filesystem::path source_file = descriptor.at("file").get<std::string>();
-        check_file(source_file, expected, 4ULL << 20);
-
-        for (const auto &entry : profile.at("install")) {
-            if (entry.value("artifact", std::string{}) == artifact) {
-                need(entry.value("type", std::string{}) == "file" &&
-                             entry.value("target", std::string{}) == target &&
-                             entry.value("mode", std::string{}) == "0644",
-                     "offline policy declaration differs");
-                ++declarations;
-            }
-        }
-
-        for (const auto &item : installed) {
-            if (item.artifact == artifact) {
-                need(item.target == target && item.sha256 == expected && item.mode == "0644" &&
-                             !item.mutable_seed,
-                     "installed offline policy differs");
-                ++matches;
-            }
-        }
-
-        need(declarations == 1 && matches == 1, "exact installed policy and contexts required");
-        android_candidate_offline_policy_pin(artifact, expected);
-    }
-
-    const auto &helpers = embedded_toolchain_manifest().at("e2fsprogs").at("helpers");
-    const auto helper = install_e2fs_helper(c.root, helpers, "a9-offline-labels", false, reserve);
-    const auto helper_sha =
-            helpers.at(e2fs_helper_host()).at("a9-offline-labels").at("sha256").get<std::string>();
-    c.identity();
-    c.root_adbd();
-    c.shell({"sync"});
-    c.stop();
-    need(!c.process.alive() && !c.adb_server.alive(), "offline label candidate must be stopped");
-    const auto overlay = c.machine / "system.img.qcow2";
-    ordinary(overlay);
-    need(std::filesystem::is_regular_file(overlay) &&
-                 std::filesystem::hard_link_count(overlay) == 1,
-         "private system overlay required");
-    const auto overlay_epoch = cache_file_identity(overlay);
-    const auto overlay_sha = sha256_file(overlay);
-    const auto overlay_info =
-            Json::parse(c.host(c.qemu_img, {"info", "--output=json", overlay.string()}).output);
-    const auto virtual_bytes = overlay_info.at("virtual-size").get<std::uint64_t>();
-    need(overlay_info.at("format") == "qcow2" && virtual_bytes > 0 && virtual_bytes <= 4ULL << 30,
-         "bounded A9 overlay virtual size required");
-    const auto conversion_room = virtual_bytes + (512ULL << 20);
-    need(reserve <= std::numeric_limits<std::uint64_t>::max() - conversion_room &&
-                 std::filesystem::space(c.stage).available >= reserve + conversion_room,
-         "disk reserve for offline image conversion unavailable");
-    const auto scratch = c.stage / "offline-selinux-labels";
-    need(!std::filesystem::exists(scratch) && !std::filesystem::is_symlink(scratch),
-         "fresh offline label stage required");
-    need(std::filesystem::create_directory(scratch), "exclusive offline label stage required");
-    const auto stage_owner = random_token();
-    write_private_json(scratch / ".owner.json", {{"token", stage_owner}});
-    struct CleanupOfflineStage {
-        std::filesystem::path path;
-        std::string owner;
-
-        ~CleanupOfflineStage() {
-            try {
-                if (read_private_json(path / ".owner.json").at("token") == owner) {
-                    std::filesystem::remove_all(path);
-                }
-            } catch (...) { /* Ignored: owned scratch cleanup must not escape its destructor. */
-            }
-        }
-    } cleanup{scratch, stage_owner};
-    const auto exported = export_candidate_image(c, "system.img", scratch, reserve, true);
-    const auto raw = scratch / exported.at("file").get<std::string>();
-    const auto raw_sha = exported.at("sha256").get<std::string>();
-    check_file(raw, raw_sha);
-    check_file(helper, helper_sha, 32ULL << 20);
-    std::vector<std::string> label_args = {raw.string(),
-                                           raw_sha,
-                                           hashes.at("component:early-inputs"),
-                                           hashes.at("component:can-simulator"),
-                                           hashes.at("files:can-simulator-fixture"),
-                                           hashes.at("files:qg-settings-guest"),
-                                           hashes.at("files:hybrid-nvram")};
-    auto inspect_args = label_args;
-    inspect_args.push_back("--check-before-fsck");
-    const auto before_fsck = c.host(helper, inspect_args, 300000).output;
-    std::smatch geometry;
-    need(std::regex_match(
-                 before_fsck, geometry,
-                 std::regex("offset=([0-9]+) bytes=([0-9]+) outside_sha256=([0-9a-f]{64})\n")),
-         "validated offline filesystem geometry required");
-    // e2fsck of the pinned emulator archive of the host.
-#ifdef _WIN32
-    const std::string fsck_file = "emulator/bin64/e2fsck.exe", no_config = "NUL";
-#else
-    const std::string fsck_file = "emulator/bin64/e2fsck", no_config = "/dev/null";
-#endif
-    const auto fsck = c.sdk / fsck_file;
-    const auto fsck_sha = native_runtime_file_pin(native_dependency_host(), fsck_file);
-    check_file(fsck, fsck_sha, 32ULL << 20);
-    // The first Android install replaces mapped ART files. After stopping the VM,
-    // preen its private export to reclaim unlinked inodes before changing labels.
-    ProcessSpec fsck_command;
-    fsck_command.executable = fsck;
-    fsck_command.arguments = {"-f", "-p", raw.string() + "?offset=" + geometry[1].str()};
-    fsck_command.directory = c.stage;
-    fsck_command.environment = {
-            {"LC_ALL", "C"}, {"E2FSCK_CONFIG", no_config}, {"TMPDIR", c.stage.string()}};
-    const auto repaired = execute(fsck_command, c.remaining(300000), 1 << 20);
-    write(c.stage / "offline-fsck.log", repaired.output);
-    need(!repaired.timed_out && (repaired.exit_code == 0 || repaired.exit_code == 1),
-         "private system filesystem preen failed: " + repaired.output.substr(0, 4096));
-    check_file(fsck, fsck_sha, 32ULL << 20);
-    fsck_command.arguments[1] = "-n";
-    const auto verified = execute(fsck_command, c.remaining(300000), 1 << 20);
-    write(c.stage / "offline-fsck-verify.log", verified.output);
-    need(!verified.timed_out && verified.exit_code == 0,
-         "private system filesystem verification failed: " + verified.output.substr(0, 4096));
-    label_args[1] = sha256_file(raw);
-    inspect_args = label_args;
-    inspect_args.push_back("--check-before-fsck");
-    need(c.host(helper, inspect_args, 300000).output == before_fsck,
-         "offline filesystem bounds or GPT changed during preen");
-    c.host(helper, label_args, 300000, nullptr, "offline-labels.log");
-    check_file(fsck, fsck_sha, 32ULL << 20);
-    check_file(helper, helper_sha, 32ULL << 20);
-    ordinary(raw);
-    need(std::filesystem::is_regular_file(raw) && std::filesystem::hard_link_count(raw) == 1,
-         "offline label output must remain private");
-    const auto patched_sha = sha256_file(raw);
-    const auto patched_epoch = cache_file_identity(raw);
-    need(cache_file_identity(raw) == patched_epoch && sha256_file(raw) == patched_sha &&
-                 cache_file_identity(overlay) == overlay_epoch &&
-                 sha256_file(overlay) == overlay_sha,
-         "offline label images changed during verification");
-    const auto base = c.machine / "base/system.img";
-    ordinary(base);
-    const auto base_sha = sha256_file(base);
-    need(std::filesystem::file_size(base) == virtual_bytes &&
-                 std::filesystem::file_size(raw) == virtual_bytes,
-         "offline RAW/base virtual extent differs");
-    android_candidate_promote_labelled_system(c.machine, raw, patched_sha, base_sha, overlay_sha,
-                                              reserve);
-    need(read_private_json(scratch / ".owner.json").at("token") == stage_owner,
-         "offline stage owner changed");
-    std::filesystem::remove_all(scratch);
-    c.events.push_back({{"phase", "offline-selinux-labels"},
-                        {"profile_opt_in", option},
-                        {"source_image_sha256", raw_sha},
-                        {"patched_image_sha256", patched_sha},
-                        {"helper_sha256", helper_sha},
-                        {"fsck_sha256", fsck_sha},
-                        {"fsck_exit_code", repaired.exit_code},
-                        {"stopped", true},
-                        {"outside_partition_unchanged", true}});
-    c.boot(profile);
-#else
-    (void)c;
-    (void)artifacts;
-    (void)installed;
-    (void)reserve;
-    need(false,
-         "offline SELinux label preparation requires macOS arm64 or Windows x64; prepared machine launch is unaffected");
-#endif
 }
 
 Json export_images(Candidate &c, const std::filesystem::path &destination, std::uint64_t reserve) {

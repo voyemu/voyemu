@@ -18,35 +18,66 @@ const std::vector<std::pair<std::string, std::string>> emulator_inputs{
         {"file_contexts", "/vendor/etc/selinux/vendor_file_contexts"},
         {"property_contexts", "/vendor/etc/selinux/vendor_property_contexts"},
         {"signers", "/system/etc/selinux/plat_mac_permissions.xml"}};
-// The policy of every partition of the machine in the order init compiles it.
-const std::vector<std::string> machine_policies{
-        "/system/etc/selinux/plat_sepolicy.cil",
-        "/system/etc/selinux/mapping/30.0.cil",
-        "/system/system_ext/etc/selinux/system_ext_sepolicy.cil",
-        "/system/system_ext/etc/selinux/mapping/30.0.cil",
-        "/system/product/etc/selinux/product_sepolicy.cil",
-        "/system/product/etc/selinux/mapping/30.0.cil",
-        "/vendor/etc/selinux/plat_pub_versioned.cil",
-        "/vendor/etc/selinux/vendor_sepolicy.cil"};
-const std::vector<std::string> machine_file_contexts{
-        "/system/etc/selinux/plat_file_contexts",
-        "/system/system_ext/etc/selinux/system_ext_file_contexts",
-        "/system/product/etc/selinux/product_file_contexts"};
-const std::vector<std::string> machine_property_contexts{
-        "/system/etc/selinux/plat_property_contexts",
-        "/system/system_ext/etc/selinux/system_ext_property_contexts",
-        "/system/product/etc/selinux/product_property_contexts",
-        "/vendor/etc/selinux/vendor_property_contexts"};
-// The partition identities the precompiled policy must match, named as init reads them.
-const std::vector<std::pair<std::string, std::string>> identities{
-        {"/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
-         "precompiled_sepolicy.plat_sepolicy_and_mapping.sha256"},
-        {"/system/system_ext/etc/selinux/system_ext_sepolicy_and_mapping.sha256",
-         "precompiled_sepolicy.system_ext_sepolicy_and_mapping.sha256"},
-        {"/system/product/etc/selinux/product_sepolicy_and_mapping.sha256",
-         "precompiled_sepolicy.product_sepolicy_and_mapping.sha256"}};
 const std::string vendor_file_contexts = "/vendor/etc/selinux/vendor_file_contexts";
-const std::string odm = "/odm/etc/selinux/";
+
+// The SELinux files of one Android API as its init and libselinux read them.
+struct Layout {
+    // The mapping version of the vendor policy.
+    std::string version;
+    // The policy of every partition of the machine in the order init compiles it.
+    std::vector<std::string> policies;
+    std::vector<std::string> file_contexts, property_contexts;
+    // The partition identities the precompiled policy must match, named as init reads them.
+    std::vector<std::pair<std::string, std::string>> identities;
+    // The directory the layer is written to; init reads it as /odm/etc/selinux.
+    std::string odm;
+    // The partitions whose files take the labels of the machine contexts.
+    std::vector<std::string> relabel;
+    // Whether the system partitions mount read-only on each boot until adb remount.
+    bool remount;
+    // Base files that must keep their pinned bytes, since init compiles with this compiler.
+    std::vector<std::string> pinned;
+};
+
+const Layout api28{
+        "28.0",
+        {"/system/etc/selinux/plat_sepolicy.cil", "/system/etc/selinux/mapping/28.0.cil",
+         "/vendor/etc/selinux/plat_pub_versioned.cil", "/vendor/etc/selinux/vendor_sepolicy.cil"},
+        {"/system/etc/selinux/plat_file_contexts"},
+        {"/system/etc/selinux/plat_property_contexts",
+         "/vendor/etc/selinux/vendor_property_contexts"},
+        {{"/system/etc/selinux/plat_and_mapping_sepolicy.cil.sha256",
+          "precompiled_sepolicy.plat_and_mapping.sha256"}},
+        // The API 28 base links /odm/etc to /vendor/odm/etc, which its vendor image lacks.
+        "/vendor/odm/etc/selinux/",
+        {"/system", "/vendor"},
+        true,
+        {"/system/bin/secilc", "/init"}};
+const Layout api30{"30.0",
+                   {"/system/etc/selinux/plat_sepolicy.cil", "/system/etc/selinux/mapping/30.0.cil",
+                    "/system/system_ext/etc/selinux/system_ext_sepolicy.cil",
+                    "/system/system_ext/etc/selinux/mapping/30.0.cil",
+                    "/system/product/etc/selinux/product_sepolicy.cil",
+                    "/system/product/etc/selinux/mapping/30.0.cil",
+                    "/vendor/etc/selinux/plat_pub_versioned.cil",
+                    "/vendor/etc/selinux/vendor_sepolicy.cil"},
+                   {"/system/etc/selinux/plat_file_contexts",
+                    "/system/system_ext/etc/selinux/system_ext_file_contexts",
+                    "/system/product/etc/selinux/product_file_contexts"},
+                   {"/system/etc/selinux/plat_property_contexts",
+                    "/system/system_ext/etc/selinux/system_ext_property_contexts",
+                    "/system/product/etc/selinux/product_property_contexts",
+                    "/vendor/etc/selinux/vendor_property_contexts"},
+                   {{"/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
+                     "precompiled_sepolicy.plat_sepolicy_and_mapping.sha256"},
+                    {"/system/system_ext/etc/selinux/system_ext_sepolicy_and_mapping.sha256",
+                     "precompiled_sepolicy.system_ext_sepolicy_and_mapping.sha256"},
+                    {"/system/product/etc/selinux/product_sepolicy_and_mapping.sha256",
+                     "precompiled_sepolicy.product_sepolicy_and_mapping.sha256"}},
+                   "/odm/etc/selinux/",
+                   {"/system", "/system_ext", "/product", "/vendor", "/odm"},
+                   false,
+                   {}};
 
 const Json *layer_request(const Json &profile) {
     const auto &android = profile.at("android");
@@ -55,9 +86,14 @@ const Json *layer_request(const Json &profile) {
         return nullptr;
     }
 
-    need(android_candidate_api(profile) == 30, "ODM SELinux layer requires API30");
+    const auto api = android_candidate_api(profile);
+    need(api == 28 || api == 30, "ODM SELinux layer requires API28 or API30");
 
     return &android.at("selinux_layer");
+}
+
+const Layout &layout(const Json &profile) {
+    return android_candidate_api(profile) == 28 ? api28 : api30;
 }
 
 std::filesystem::path layer_folder(const Candidate &c) {
@@ -179,8 +215,17 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     const auto output = folder / "odm";
     ensure_private_directory(machine);
     ensure_private_directory(output);
-    need(c.shell({"cat", "/vendor/etc/selinux/plat_sepolicy_vers.txt"}) == "30.0",
-         "API30 machine policy version required");
+    const auto &api_files = layout(profile);
+    const auto &odm = api_files.odm;
+    need(c.shell({"cat", "/vendor/etc/selinux/plat_sepolicy_vers.txt"}) == api_files.version,
+         "machine policy version differs from the base API");
+
+    for (const auto &path : api_files.pinned) {
+        need(c.shell({"sha256sum", path}).substr(0, 64) ==
+                     native_base_pin(profile.at("android"), "files", path),
+             "pinned base compiler and init required: " + path);
+    }
+
     std::vector<std::string> texts;
     Json pins = Json::object();
     unsigned index = 0;
@@ -193,13 +238,13 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     };
     std::vector<std::string> policy_texts;
 
-    for (const auto &path : machine_policies) {
+    for (const auto &path : api_files.policies) {
         policy_texts.push_back(read_machine(path));
     }
 
     std::vector<std::string> file_texts, property_texts;
 
-    for (const auto &path : machine_file_contexts) {
+    for (const auto &path : api_files.file_contexts) {
         file_texts.push_back(read_machine(path));
     }
 
@@ -207,7 +252,7 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     const auto vendor_files = read_machine(vendor_file_contexts);
     pins.erase(vendor_file_contexts);
 
-    for (const auto &path : machine_property_contexts) {
+    for (const auto &path : api_files.property_contexts) {
         property_texts.push_back(read_machine(path));
     }
 
@@ -254,7 +299,7 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     const auto guest = "/data/local/tmp/voyemu-policy-" + c.token;
     c.shell({"mkdir", "-m", "0700", guest});
     std::vector<std::string> compile{"/system/bin/secilc",
-                                     machine_policies.front(),
+                                     api_files.policies.front(),
                                      "-m",
                                      "-M",
                                      "true",
@@ -262,7 +307,7 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
                                      "-N",
                                      "-c",
                                      version};
-    compile.insert(compile.end(), machine_policies.begin() + 1, machine_policies.end());
+    compile.insert(compile.end(), api_files.policies.begin() + 1, api_files.policies.end());
     compile.insert(compile.end(), {odm + "odm_sepolicy.cil", "-o", guest + "/policy", "-f",
                                    "/sys/fs/selinux/null"});
     c.shell(compile, 120000);
@@ -279,7 +324,7 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     publish(c, output / "precompiled_sepolicy", odm + "precompiled_sepolicy",
             "compiled-selinux-policy", installed);
 
-    for (const auto &[source, name] : identities) {
+    for (const auto &[source, name] : api_files.identities) {
         (void)pull(c, source, output / name);
         publish(c, output / name, odm + name, "compiled-selinux-identity", installed);
     }
@@ -309,14 +354,26 @@ void relabel_selinux_layer(Candidate &c, const Json &profile) {
     }
 
     c.phase("selinux-relabel");
+    const auto &api_files = layout(profile);
     c.root_adbd();
     need(c.shell({"getenforce"}) == "Enforcing", "machine policy boot must be enforcing");
+
+    if (api_files.remount) {
+        c.writable();
+    }
+
+    std::string partitions;
+
+    for (const auto &path : api_files.relabel) {
+        partitions += " " + path;
+    }
+
     // Only files whose label differs under the machine contexts change, which keeps the overlay
     // copies of unchanged system files out of the scratch partition.
     const auto changed = c.shell({"sh", "-c",
-                                  "setenforce 0 && for p in /system /system_ext /product /vendor "
-                                  "/odm; do restorecon -R -v \"$p\"; done | grep -c . ; "
-                                  "setenforce 1"},
+                                  "setenforce 0 && for p in" + partitions +
+                                          "; do restorecon -R -v \"$p\"; done | grep -c . ; "
+                                          "setenforce 1"},
                                  600000);
     need(c.shell({"getenforce"}) == "Enforcing", "relabel must restore enforcing mode");
     c.events.push_back({{"phase", "selinux-relabel"}, {"changed", trim(changed)}});
@@ -329,6 +386,7 @@ void verify_odm_selinux_layer(Candidate &c, const Json &profile) {
     }
 
     const auto receipt = read_private_json(layer_folder(c) / "receipt.json", 65536);
+    const auto &odm = layout(profile).odm;
     c.root_adbd();
     need(c.shell({"getenforce"}) == "Enforcing", "machine policy cold boot must remain enforcing");
 

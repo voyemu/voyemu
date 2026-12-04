@@ -7,18 +7,8 @@
 #include <string>
 #include <string_view>
 namespace voyemu {
-// Pure pinned Android context transforms scoped by the platform and board of the profile. API30
-// hash consumes patched CIL plus its mapping. Caller verifies whole-file input/output pins and
-// dependency provenance.
-std::string apply_can_early_policy_patch(ProfileScope scope, unsigned api, std::string_view input);
-std::string apply_can_early_file_context_patch(ProfileScope scope, unsigned api,
-                                               std::string_view input);
-std::string apply_can_early_property_patch(ProfileScope scope, unsigned api,
-                                           std::string_view input);
-std::string apply_can_simulator_policy_patch(ProfileScope scope, unsigned api,
-                                             std::string_view input);
-std::string apply_can_simulator_context_patch(ProfileScope scope, unsigned api,
-                                              std::string_view input);
+// Pure pinned API30 SELinux transforms; the hash consumes the patched CIL plus its mapping. Caller
+// verifies whole-file input/output pins and dependency provenance.
 std::string apply_selinux_context_patch(std::string_view id, unsigned api, std::string_view input);
 struct Api30FileRecipe {
     std::string_view id, target, input_sha256, output_sha256;
@@ -57,15 +47,4 @@ inline std::span<const Api30FileRecipe> api30_file_recipes_for_profile(const Jso
     return api30_file_recipes_for(profile.value("platform", std::string{}),
                                   profile_feature(profile, "original_navi"));
 }
-
-struct BoundedCanbusPolicy {
-    std::string cil;
-    std::size_t applied, skipped;
-};
-// Bounds su by the OEM platform su rules (plat for API 28, system_ext for API 30) and the OEM
-// vendor su_28_0 or su_30_0 rules whose target is self or a type the cil declares; API 28 also adds
-// the A9 canbus services.
-BoundedCanbusPolicy apply_bounded_canbus_policy(unsigned api, std::string_view cil,
-                                                std::string_view oem_plat,
-                                                std::string_view oem_vendor);
 } // namespace voyemu

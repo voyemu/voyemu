@@ -1,0 +1,20 @@
+; The early input service binds the read-only hybrid NVRAM image to a loop device, links it as the
+; /dev/block/vdh of the machine with an owner marker in /dev/block, and reads the account token
+; directory of the machine below the /private tmpfs. Requires the can-early-inputs part.
+(type can_early_marker_file)
+(roletype object_r can_early_marker_file)
+(typeattributeset file_type (can_early_marker_file))
+(allow can_early_inputs block_device (dir (open read getattr search write add_name remove_name)))
+(typetransition can_early_inputs block_device file "voyemu-early.owner" can_early_marker_file)
+(typetransition can_early_inputs block_device file "voyemu-early.owner.new" can_early_marker_file)
+(allow can_early_inputs can_early_marker_file (file (create open read write getattr setattr link unlink)))
+(allow can_early_inputs loop_control_device (chr_file (open read write getattr ioctl)))
+(allowx can_early_inputs loop_control_device (ioctl chr_file (0x4c82)))
+(allow can_early_inputs loop_device (blk_file (open read getattr ioctl link)))
+(allowx can_early_inputs loop_device (ioctl blk_file (0x125e 0x4c00 0x4c05)))
+(allow can_early_inputs vdh_device (blk_file (open read getattr ioctl link)))
+(allowx can_early_inputs vdh_device (ioctl blk_file (0x125e 0x4c00 0x4c05)))
+(allow can_early_inputs tmpfs (dir (search)))
+; init relabels the linked loop node with the vdh_device label of the machine.
+(allow init loop_device (blk_file (relabelfrom)))
+(allow init vdh_device (blk_file (relabelto)))

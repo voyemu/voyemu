@@ -1,0 +1,4 @@
+; Preparation rewrites the guest settings database and the wallpaper files as root, where the
+; machine policy lets su only read application data. Requires the root-shell part.
+(allow su system_app_data_file (file (open write append unlink)))
+(allow su wallpaper_file (file (append)))

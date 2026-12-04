@@ -1,8 +1,5 @@
 package com.voyemu.prepare;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -225,44 +222,6 @@ final class RecipesNxp {
                 NativeCore.pinned(Recipes.use(target, reference), target.originalPin(reference));
             }
         }
-    }
-
-    static void selinuxPolicy(String name, Map<String, Object> constants, Recipes.Target target)
-            throws Exception {
-        Path file = Recipes.output(target);
-
-        require(
-                FilesSupport.hash(file).equals(Json.str(constants, "INPUT_SHA256")),
-                "Exact clean API28 policy/context/hash input required");
-        String result;
-
-        if (name.equals("selinux-hash-nxp.json")) {
-            require(
-                    target.uses().keySet().equals(Set.of("patched:selinux-canbus-nxp")),
-                    "Only patched NXP canbus policy dependency required");
-            // API28 init compares this identity to the vendor precompiled policy; a changed
-            // CIL forces secilc.
-            result = FilesSupport.hash(Recipes.use(target, "patched:selinux-canbus-nxp")) + "\n";
-        } else {
-            // The OEM policies feed selinux-bounded-su-nxp, the step after the canbus append.
-            require(
-                    target.uses()
-                            .keySet()
-                            .equals(
-                                    name.equals("selinux-canbus-nxp.json")
-                                            ? Set.of(
-                                                    "original:PlatSepolicy",
-                                                    "original:VendorSepolicy")
-                                            : Set.of()),
-                    "NXP policy/context donor dependency differs");
-            result = Files.readString(file) + Json.str(constants, "APPEND");
-        }
-
-        require(
-                NativeCore.hash(result.getBytes(StandardCharsets.UTF_8))
-                        .equals(Json.str(constants, "OUTPUT_SHA256")),
-                "Exact NXP policy/context/hash output required");
-        Files.writeString(file, result);
     }
 
     private static void require(boolean condition, String message) {

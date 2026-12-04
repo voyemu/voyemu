@@ -435,26 +435,12 @@ std::uint64_t android_candidate_peak_extra_bytes(const Json &profile, std::uint6
         (void)android_candidate_reserve_bytes(profile, requested_profile);
         need(base_bytes > 0 && base_bytes <= 4ULL << 30 && payload_bytes <= 2ULL << 30,
              "bounded A9 base/payload extents required");
+
         // The A9 builder expands userdata to 6GiB. Both the system payload in
         // the writable overlay and its RAW export coexist, plus a 2GiB
         // working allowance for ART, qcow metadata, cache and diagnostics.
-        const auto normal =
-                checked_add(checked_add(base_bytes, 6ULL << 30),
-                            checked_add(checked_add(payload_bytes, payload_bytes), 2ULL << 30));
-
-        if (!profile.at("android").contains("offline_selinux_labels")) {
-            return normal;
-        }
-
-        // The labelled RAW replaces the private base. Account for a fully
-        // allocated 4GiB promoted base even when the initial base was a clone;
-        // it remains alive during final export. There is no standalone QCOW copy.
-        const auto final_peak = checked_add(normal, 4ULL << 30);
-        const auto label_peak =
-                checked_add(checked_add(6ULL << 30, checked_add(payload_bytes, payload_bytes)),
-                            (2ULL << 30) + (4ULL << 30) + (512ULL << 20));
-
-        return std::max(final_peak, label_peak);
+        return checked_add(checked_add(base_bytes, 6ULL << 30),
+                           checked_add(checked_add(payload_bytes, payload_bytes), 2ULL << 30));
     }
 
     // Measured Passion API30 guest growth across install/reboot/art/export: 2GiB.
@@ -1256,7 +1242,6 @@ Json build_android_candidate(const std::filesystem::path &root,
 
             candidate.events.push_back(
                     {{"phase", "system-installed"}, {"count", plan.at("system").size()}});
-            prepare_a9_precompiled_policy(candidate, profile, installed);
             prepare_odm_selinux_layer(candidate, profile, installed);
             android_candidate_first_oem_boot(
                     profile,
@@ -1264,19 +1249,8 @@ Json build_android_candidate(const std::filesystem::path &root,
                         return candidate.shell(command);
                     },
                     [&] {
-                        if (profile.at("android").contains("offline_selinux_labels")) {
-                            const auto option = profile.at("android")
-                                                        .at("offline_selinux_labels")
-                                                        .get<std::string>();
-
-                            need(option == "qinggan09-can-early-v1",
-                                 "unknown offline SELinux label request");
-                            repair_a9_offline_labels(candidate, profile, artifacts, installed,
-                                                     reserve);
-                        } else {
-                            candidate.reboot();
-                            relabel_selinux_layer(candidate, profile);
-                        }
+                        candidate.reboot();
+                        relabel_selinux_layer(candidate, profile);
                     },
                     [&] {
                         install_entries(candidate, early_data, artifacts, aapt2, installed);
@@ -1484,7 +1458,6 @@ Json build_android_candidate(const std::filesystem::path &root,
         verify_cold_policy_files(profile, installed, checks, [&](const auto &command) {
             return candidate.shell(command, android_candidate_cold_command_timeout(command));
         });
-        verify_a9_precompiled_policy(candidate, profile);
         verify_odm_selinux_layer(candidate, profile);
 
         candidate.root_adbd();

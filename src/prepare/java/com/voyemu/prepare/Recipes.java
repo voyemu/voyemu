@@ -1,12 +1,10 @@
 package com.voyemu.prepare;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 
 /** Registered own handlers plus build-exported immutable data; no script runtime. */
 final class Recipes {
@@ -18,15 +16,6 @@ final class Recipes {
                     "nxp-settings-voice-initialization.json",
                     "nxp-phone-connect-anr.json",
                     "nxp-phone-provider.json",
-                    "can-early-policy-a9.json",
-                    "can-early-file-contexts-a9.json",
-                    "can-early-property-contexts-a9.json",
-                    "can-simulator-policy-a9.json",
-                    "can-simulator-contexts-a9.json",
-                    "selinux-canbus-nxp.json",
-                    "selinux-bounded-su-nxp.json",
-                    "selinux-service-contexts-nxp.json",
-                    "selinux-hash-nxp.json",
                     "phone-provider.json",
                     "nxp-systemui-display-routing.json",
                     "nxp-systemui-media-library.json",
@@ -58,11 +47,6 @@ final class Recipes {
                     "navi-silent-foreground.json",
                     "network-ap-host-stub.json",
                     "qgime-arm64-natives.json",
-                    "selinux-bounded-su-a9.json",
-                    "selinux-canbus-a9.json",
-                    "selinux-hash.json",
-                    "selinux-property-contexts-a9.json",
-                    "selinux-service-contexts-a9.json",
                     "setting-display-tasks.json",
                     "setting-framework-gaps.json",
                     "settingnetwork-framework-gaps.json",
@@ -77,26 +61,12 @@ final class Recipes {
                     "nxp-phone-provider.json",
                     "nxp-phone-connect-anr.json",
                     "systempolicy-hardware.json",
-                    "can-early-policy-a9.json",
-                    "can-early-file-contexts-a9.json",
-                    "can-early-property-contexts-a9.json",
-                    "can-simulator-policy-a9.json",
-                    "can-simulator-contexts-a9.json",
-                    "selinux-canbus-nxp.json",
-                    "selinux-bounded-su-nxp.json",
-                    "selinux-service-contexts-nxp.json",
-                    "selinux-hash-nxp.json",
                     "phone-provider.json",
                     "add-qg-runtime.json",
                     "qgime-arm64-natives.json",
                     "launcher-display-routing/launcher-display-routing.json",
                     "media-card-music-fix.json",
                     "usercenter-network/usercenter-network.json",
-                    "selinux-hash.json",
-                    "selinux-bounded-su-a9.json",
-                    "selinux-canbus-a9.json",
-                    "selinux-property-contexts-a9.json",
-                    "selinux-service-contexts-a9.json",
                     "systemservice-framework.json",
                     "systemservice-network.json",
                     "systemui-display-routing.json",
@@ -585,17 +555,6 @@ final class Recipes {
     }
 
     static void apply(String name, Map<String, Object> metadata, Target target) throws Exception {
-        if (name.equals("selinux-canbus-nxp.json")
-                || name.equals("selinux-bounded-su-nxp.json")
-                || name.equals("selinux-service-contexts-nxp.json")
-                || name.equals("selinux-hash-nxp.json")) {
-            Failure.require(
-                    target.api() == 28,
-                    "PATCH_PROFILE",
-                    "Exact NXP API28 canbus policy profile required",
-                    5);
-        }
-
         if (target.api() == 30) {
             genericApi30(name, metadata, target, true);
 
@@ -650,26 +609,6 @@ final class Recipes {
             case "media-card-music-fix.json" -> RecipesQinggan09.mediaCardMusic(target);
             case "usercenter-network/usercenter-network.json" ->
                     RecipesQinggan09.usercenterNetwork(target);
-            case "selinux-canbus-nxp.json",
-                    "selinux-service-contexts-nxp.json",
-                    "selinux-hash-nxp.json" ->
-                    RecipesNxp.selinuxPolicy(name, constants, target);
-            case "selinux-hash.json" -> RecipesQinggan09.selinuxHash(target);
-            case "selinux-bounded-su-a9.json", "selinux-bounded-su-nxp.json" ->
-                    bounded(target, constants);
-            case "selinux-canbus-a9.json" -> RecipesQinggan09.selinuxCanbus(constants, target);
-            case "can-early-policy-a9.json" ->
-                    RecipesQinggan09.canEarlyPolicy(metadata, constants, target);
-            case "can-early-file-contexts-a9.json" ->
-                    RecipesQinggan09.canEarlyFileContexts(metadata, constants, target);
-            case "can-early-property-contexts-a9.json" ->
-                    RecipesQinggan09.canEarlyPropertyContexts(metadata, constants, target);
-            case "can-simulator-policy-a9.json" ->
-                    RecipesQinggan09.canSimulatorPolicy(metadata, constants, target);
-            case "can-simulator-contexts-a9.json" ->
-                    RecipesQinggan09.canSimulatorContexts(metadata, constants, target);
-            case "selinux-property-contexts-a9.json", "selinux-service-contexts-a9.json" ->
-                    contexts(target, constants, name.contains("property"));
             case "systemui-display-routing.json" -> systemUi(target);
             case "settingnetwork-framework-gaps.json" ->
                     RecipesQinggan09.settingNetworkGaps(name, metadata, target);
@@ -853,97 +792,6 @@ final class Recipes {
                                 5);
             }
         }
-    }
-
-    private static void bounded(Target target, Map<String, Object> constants) throws Exception {
-        Path file = output(target);
-        String text = Files.readString(file);
-        String marker = Json.str(constants, "MARKER"),
-                permissive = Json.str(constants, "PERMISSIVE");
-
-        require(
-                !text.contains(marker) && text.contains(permissive),
-                "Bounded policy source differs");
-        Set<String> known = new HashSet<>();
-        var matcher =
-                Pattern.compile("\\((?:type|typealias|typeattribute) ([\\w-]+)\\)").matcher(text);
-
-        while (matcher.find()) {
-            known.add(matcher.group(1));
-        }
-
-        List<String> applied = new java.util.ArrayList<>();
-
-        // The vendor policy names platform types through the 28.0 mapping, where X_28_0 is the
-        // attribute of X alone; unversioned names are platform attributes or vendor types.
-        for (String use : List.of("original:PlatSepolicy", "original:VendorSepolicy")) {
-            boolean mapped = use.equals("original:VendorSepolicy");
-            Pattern allow =
-                    Pattern.compile(
-                            mapped
-                                    ? "^\\(allow su_28_0 ([\\w-]+) (?=\\()"
-                                    : "^\\(allow su ([\\w-]+) (?=\\()");
-
-            for (String line : Files.readString(use(target, use)).split("\n", -1)) {
-                var rule = allow.matcher(line);
-
-                if (!rule.find()) {
-                    continue;
-                }
-
-                String type = rule.group(1);
-
-                if (mapped && type.endsWith("_28_0")) {
-                    type = type.substring(0, type.length() - 5);
-                }
-
-                // self names the subject itself, a valid target in every CIL policy.
-                if (type.equals("self") || known.contains(type)) {
-                    applied.add("(allow su " + type + " " + line.substring(rule.end()));
-                }
-            }
-        }
-
-        applied.addAll(
-                List.of(
-                        "(allow su system_data_file (file (relabelfrom)))",
-                        "(allow su system_app_data_file (file (relabelto setattr unlink open write"
-                                + " append)))",
-                        "(allow su wallpaper_file (file (relabelto setattr open write append)))",
-                        "(allow su system_server (binder (call)))",
-                        "(allow su traced_enabled_prop (property_service (set)))"));
-        Files.writeString(
-                file,
-                newline(text.replace(permissive, ""))
-                        + "\n"
-                        + marker
-                        + "\n"
-                        + String.join("\n", applied)
-                        + "\n");
-    }
-
-    private static void contexts(Target target, Map<String, Object> constants, boolean properties)
-            throws Exception {
-        Path file = output(target);
-        String text = Files.readString(file);
-        List<String> entries =
-                Json.list(constants.get("ENTRIES")).stream().map(value -> (String) value).toList();
-
-        for (String entry : entries) {
-            if (properties) {
-                String prefix = entry.split(" ", -1)[0];
-
-                for (String line : text.split("\n", -1)) {
-                    require(
-                            !line.trim().split("\\s+", -1)[0].equals(prefix),
-                            "Property context already applied");
-                }
-            } else {
-                require(!text.contains(entry), "Service context already applied");
-            }
-        }
-
-        Files.writeString(file, newline(text) + String.join("\n", entries) + "\n");
     }
 
     /** Replaces the OEM connectivity probe with the own one for mobile (1) or Wi-Fi (0) data. */

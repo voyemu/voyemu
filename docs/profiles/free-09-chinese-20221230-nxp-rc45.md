@@ -14,7 +14,7 @@ The Chinese Free firmware RC45 of 30 December 2022 for the multimedia board on N
 
 ## OEM inputs
 
-Import the pinned firmware archive `update.zip` from a local path; `fetch` extracts the Android files it needs, the SELinux policies of the system and vendor images among them. Preparation takes the `su` rules of the Android machine from both policies, so `su` is restricted as in the vehicle. Prepare the machine with the multimedia only.
+Import the pinned firmware archive `update.zip` from a local path; `fetch` extracts the Android files it needs, the SELinux files of the system and vendor images among them. The Android machine installs the SELinux files of the system and vendor partitions unchanged, so `su` is restricted as in the vehicle. Prepare the machine with the multimedia only.
 
 ```sh
 ./voyemu deps free-09-chinese-20221230-nxp-rc45

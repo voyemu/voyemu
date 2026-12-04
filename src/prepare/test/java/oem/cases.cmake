@@ -19,11 +19,7 @@ set(CASES_qinggan09
     "NxpLauncherSeatCardThreadTest ROOT NEW NEEDS:${NXP}"
     "NxpLauncherWindowThreadTest ROOT NEW NEEDS:${NXP}"
     "NxpStatusbarOverlayTest ROOT NEW NEEDS:${NXP}"
-    "SystemPolicyHardwareTest ORIGINAL:${A9}/SystemPolicy-release.apk ORIGINAL:${A9}/VehicleSetting.apk ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/MusicConcate.apk ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/MusicConcate.apk"
-    "CanEarlyPropertyTest ANDROID:${A9}/system/system/etc/selinux/plat_property_contexts"
-    "CanSimulatorContextsTest ANDROID:${A9}/system/system/etc/selinux/plat_file_contexts"
-    "CanSimulatorPolicyTest ANDROID:${A9}/system/system/etc/selinux/plat_sepolicy.cil ORIGINAL:${A9}/policy/plat_sepolicy.cil ORIGINAL:${A9}/policy/vendor_sepolicy.cil"
-    "NxpBoundedPolicyTest ANDROID:${NXP}/system/system/etc/selinux/plat_sepolicy.cil ANDROID:${NXP}/system/system/etc/selinux/plat_and_mapping_sepolicy.cil.sha256 ORIGINAL:${NXP}/policy/plat_sepolicy.cil ORIGINAL:${NXP}/policy/vendor_sepolicy.cil")
+    "SystemPolicyHardwareTest ORIGINAL:${A9}/SystemPolicy-release.apk ORIGINAL:${A9}/VehicleSetting.apk ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/MusicConcate.apk ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/MusicConcate.apk")
 set(CASES_qinggan11_611
     "Api30SystemPolicyPowerGuardTest ROOT NEEDS:${F611} NEEDS:${F731} NEEDS:${A9}"
     "AqyProviderGuardTest ROOT NEEDS:${F611} NEEDS:${F731}"

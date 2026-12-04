@@ -80,40 +80,6 @@ std::vector<std::string> native_file_patch_steps(std::string_view id) {
         return {std::string(id) + ".json"};
     }
 
-    if (id == "can-early-policy-a9") {
-        return {"selinux-canbus-a9.json", "selinux-bounded-su-a9.json",
-                "can-simulator-policy-a9.json", "can-early-policy-a9.json"};
-    }
-
-    if (id == "can-early-file-contexts-a9") {
-        return {"can-simulator-contexts-a9.json", "can-early-file-contexts-a9.json"};
-    }
-
-    if (id == "can-early-property-contexts-a9") {
-        return {"selinux-property-contexts-a9.json", "can-early-property-contexts-a9.json"};
-    }
-
-    if (id == "can-simulator-policy-a9") {
-        return {"selinux-canbus-a9.json", "selinux-bounded-su-a9.json",
-                "can-simulator-policy-a9.json"};
-    }
-
-    if (id == "can-simulator-contexts-a9") {
-        return {"can-simulator-contexts-a9.json"};
-    }
-
-    if (id == "selinux-canbus-a9") {
-        return {"selinux-canbus-a9.json", "selinux-bounded-su-a9.json"};
-    }
-
-    if (id == "selinux-hash-a9") {
-        return {"selinux-hash.json"};
-    }
-
-    if (id == "selinux-service-contexts-a9" || id == "selinux-property-contexts-a9") {
-        return {std::string(id) + ".json"};
-    }
-
     return {};
 }
 
@@ -151,22 +117,8 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
 
         const bool free_public = patch.id == "public-qg-runtime-api30";
         const bool codec = patch.id == "ccodec-allocation-a9";
-        const bool bounded = patch.id == "selinux-canbus-a9" ||
-                             patch.id == "can-simulator-policy-a9" ||
-                             patch.id == "can-early-policy-a9";
 
-        if (patch.vendor_donor && !bounded) {
-            throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                              "vendor donor is restricted to the bounded su policies");
-        }
-
-        if (patch.id == "can-simulator-contexts-a9" || patch.id == "can-simulator-policy-a9" ||
-            patch.id == "can-early-property-contexts-a9" ||
-            patch.id == "can-early-file-contexts-a9" || patch.id == "can-early-policy-a9") {
-            if (patch.scope != qinggan09_scope || patch.api != 28) {
-                throw VoyemuError("FILE_PATCH_PROFILE", "exact A9 API28 family required");
-            }
-        } else if (codec) {
+        if (codec) {
             if (patch.scope != qinggan09_scope || patch.api != 28) {
                 throw VoyemuError("FILE_PATCH_PROFILE", "exact A9 API28 codec profile required");
             }
@@ -184,34 +136,7 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                                        init ? 1024 * 1024 : 32 * 1024 * 1024);
         std::string output;
 
-        if (patch.id == "can-early-file-contexts-a9") {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "unexpected early file context dependency");
-            }
-
-            output = apply_can_early_file_context_patch(
-                    *patch.scope, patch.api,
-                    apply_can_simulator_context_patch(*patch.scope, patch.api, input));
-        } else if (patch.id == "can-early-property-contexts-a9") {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected early property dependency");
-            }
-
-            output = apply_can_early_property_patch(
-                    *patch.scope, patch.api,
-                    apply_selinux_context_patch("selinux-property-contexts-a9", patch.api, input));
-        } else if (patch.id == "can-simulator-contexts-a9") {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "unexpected simulator context dependency");
-            }
-
-            output = apply_can_simulator_context_patch(*patch.scope, patch.api, input);
-        } else if (codec) {
+        if (codec) {
             if (patch.donor || !patch.patched_dependency.empty() ||
                 !patch.dependency_sha256.empty()) {
                 throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected codec dependency");
@@ -240,26 +165,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             }
 
             output = input + "libqg_runtime.so 64\n";
-        } else if (bounded) {
-            if (!patch.donor || !patch.vendor_donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "bounded policy requires only pinned OEM plat and vendor donors");
-            }
-
-            const auto plat = read_pinned(patch.donor->input, patch.donor->sha256,
-                                          32 * 1024 * 1024),
-                       vendor = read_pinned(patch.vendor_donor->input, patch.vendor_donor->sha256,
-                                            32 * 1024 * 1024);
-            output = apply_bounded_canbus_policy(patch.api, input, plat, vendor).cil;
-
-            if (patch.id != "selinux-canbus-a9") {
-                output = apply_can_simulator_policy_patch(*patch.scope, patch.api, output);
-            }
-
-            if (patch.id == "can-early-policy-a9") {
-                output = apply_can_early_policy_patch(*patch.scope, patch.api, output);
-            }
         } else if (patch.id == "selinux-hash-api30") {
             if (patch.api != 30 || !patch.donor ||
                 patch.donor->sha256 !=
@@ -286,27 +191,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
 
             const auto mapping = read_pinned(patch.donor->input, patch.donor->sha256, 1024 * 1024);
             output = apply_selinux_context_patch(patch.id, patch.api, cil + mapping);
-        } else if (patch.id == "selinux-hash-a9") {
-            if (patch.donor || patch.patched_dependency.empty() ||
-                !valid_pin(patch.dependency_sha256)) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "policy hash requires pinned patched dependency");
-            }
-
-            const auto dependency = index.find(patch.patched_dependency);
-
-            if (dependency == index.end()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "unknown patched dependency");
-            }
-
-            visit(dependency->second);
-            const auto &bytes = candidates[dependency->second];
-
-            if (sha256_bytes(bytes) != patch.dependency_sha256) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY_SHA", "patched dependency mismatch");
-            }
-
-            output = apply_selinux_context_patch(patch.id, patch.api, bytes);
         } else {
             if (patch.donor || !patch.patched_dependency.empty() ||
                 !patch.dependency_sha256.empty()) {
@@ -346,11 +230,6 @@ Json file_patch_receipt_entry(const PinnedFilePatch &patch) {
 
     if (patch.donor) {
         item["donor"] = {{"input", patch.donor->input.string()}, {"sha256", patch.donor->sha256}};
-    }
-
-    if (patch.vendor_donor) {
-        item["vendor_donor"] = {{"input", patch.vendor_donor->input.string()},
-                                {"sha256", patch.vendor_donor->sha256}};
     }
 
     if (!patch.patched_dependency.empty()) {

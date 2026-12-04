@@ -69,7 +69,6 @@ public final class RecipesTest {
             Path output = root.resolve("output");
             Files.writeString(output, "existing\n");
             FileTarget target = new FileTarget(root, output, Map.of());
-            checkSelinuxRecipes(root, output);
             Map<String, Object> index =
                     ProfileRegistry.patchMetadata(
                             new ProfileRegistry(
@@ -101,45 +100,6 @@ public final class RecipesTest {
         }
 
         System.out.println("Static recipe data, exact newline semantics and policy guards passed");
-    }
-
-    static void checkSelinuxRecipes(Path root, Path output) throws Exception {
-        Files.writeString(output, "(type a)\n(type b)\n(typepermissive su)\n");
-        Path plat = root.resolve("own-plat-policy");
-        Files.writeString(plat, "(allow su a (file (read)))\n(allow su absent (file (read)))\n");
-        Path vendor = root.resolve("own-vendor-policy");
-        Files.writeString(
-                vendor,
-                """
-                (allow su_28_0 b_28_0 (dir (search)))
-                (allow su_28_0 self (process (execmem)))
-                (allow su_28_0 vendor_only (file (read)))
-                """);
-        FileTarget policy =
-                new FileTarget(
-                        root,
-                        output,
-                        Map.of("original:PlatSepolicy", plat, "original:VendorSepolicy", vendor));
-        Recipes.apply(
-                "selinux-bounded-su-a9.json",
-                Map.of(
-                        "constants",
-                        Map.of("MARKER", "; own bounded", "PERMISSIVE", "(typepermissive su)"),
-                        "calls",
-                        List.of()),
-                policy);
-        String bounded = Files.readString(output);
-        StorageJsonTest.check(
-                !bounded.contains("typepermissive")
-                        && bounded.contains(
-                                """
-                                (allow su a (file (read)))
-                                (allow su b (dir (search)))
-                                (allow su self (process (execmem)))
-                                """)
-                        && !bounded.contains("allow su absent")
-                        && !bounded.contains("vendor_only")
-                        && !bounded.contains("_28_0"));
     }
 
     static void checkLineEdits(Path output, FileTarget target, Map<String, Object> index)
