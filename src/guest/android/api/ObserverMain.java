@@ -33,8 +33,7 @@ public final class ObserverMain {
     // Room for the window and screen fields that cutting nodes adds to the response.
     private static final int OUTPUT_SLACK = 64 * 1024;
     private static final ThreadLocal<Long> DEADLINES = new ThreadLocal<>();
-    private static final java.util.concurrent.atomic.AtomicLong DISPLAY_GENERATION =
-            new java.util.concurrent.atomic.AtomicLong();
+    private static final DisplayFence DISPLAYS = new DisplayFence();
     private static final String EPOCH = UUID.randomUUID().toString();
     private static final EventJournal JOURNAL = new EventJournal(2048, 1024 * 1024);
     private static final ViewServer VIEW_SERVER = new ViewServer();
@@ -301,7 +300,6 @@ public final class ObserverMain {
     private static JSONObject attached(
             JSONObject selector, boolean[] wanted, long start, String beforeBoot, boolean parallel)
             throws Exception {
-        long displayBefore = DISPLAY_GENERATION.get();
         android.view.Display[] found = new android.view.Display[Surfaces.SCREENS.length];
         // An ambiguous secondary display rejects only a sequential read of that screen.
         boolean ambiguousSecondary = resolveDisplays(found, parallel || !wanted[1]);
@@ -325,6 +323,8 @@ public final class ObserverMain {
             }
         }
 
+        // The read displays fence the read; the other displays show nothing that it reports.
+        java.util.Map<Integer, Long> displayBefore = DISPLAYS.sample(displays);
         java.util.Map<String, ViewServer.Window> windows = VIEW_SERVER.list(DEADLINES.get());
         ViewServer.assignDisplays(windows, ViewServer.metadata(DEADLINES.get()));
         String before = ViewServer.identities(windows, displays);
@@ -342,7 +342,7 @@ public final class ObserverMain {
         check(before.equals(ViewServer.identities(after, displays)), "window_changed");
         dropUnverifiedBindings(surfaces, after, processOwners());
         phase(GuestPhase.Phase.IDENTITY_END);
-        check(displayBefore == DISPLAY_GENERATION.get(), "display_changed");
+        check(DISPLAYS.unchanged(displayBefore), "display_changed");
         check(beforeBoot.equals(boot()), "boot_changed");
         JSONObject result =
                 new JSONObject()
@@ -532,7 +532,7 @@ public final class ObserverMain {
         final Map<String, ViewServer.Window> windows;
         final List<OwnedWindowProof.ProcessOwner> processesBefore;
         final String beforeBoot;
-        final long displayBefore;
+        final Map<Integer, Long> displayBefore;
         final boolean parallel;
 
         AttachedScope(
@@ -540,7 +540,7 @@ public final class ObserverMain {
                 Map<String, ViewServer.Window> windows,
                 List<OwnedWindowProof.ProcessOwner> processesBefore,
                 String beforeBoot,
-                long displayBefore,
+                Map<Integer, Long> displayBefore,
                 boolean parallel) {
             this.selector = selector;
             this.windows = windows;
@@ -578,10 +578,11 @@ public final class ObserverMain {
             }
         }
 
-        String displayEpoch(long displayBefore) {
+        /** The observer, the display generation of this read and the display of this surface. */
+        String displayEpoch(Map<Integer, Long> displayBefore) {
             return EPOCH
                     + ":"
-                    + displayBefore
+                    + displayBefore.getOrDefault(display.getDisplayId(), 0L)
                     + ":"
                     + display.getDisplayId()
                     + ":"
@@ -1428,7 +1429,7 @@ public final class ObserverMain {
         android.hardware.display.DisplayManager.DisplayListener displayListener =
                 new android.hardware.display.DisplayManager.DisplayListener() {
                     private void changed(int id, String type) {
-                        long generation = DISPLAY_GENERATION.incrementAndGet();
+                        long generation = DISPLAYS.changed(id);
 
                         try {
                             JOURNAL.append(
