@@ -90,7 +90,6 @@ void cache_host_tools(const std::filesystem::path &root, const std::filesystem::
             {{"build-tools/source.properties", properties(tools["sdk"]["buildTools"])},
              {"build-tools/aapt2", binary},
              {"build-tools/zipalign", binary}});
-    write_private_json(root / "toolchain-catalog.json", tools, 1 << 20);
 
     const bool macos = os::platform_name == "macOS";
     const std::string section = macos ? "macos_arm64" : "linux_x64";
@@ -109,11 +108,10 @@ void cache_host_tools(const std::filesystem::path &root, const std::filesystem::
     write_qnx_host_asset(payload, asset, true, macos ? "macos-arm64" : "linux-x64");
     const auto sha = sha256_file(asset);
     std::filesystem::rename(asset, download / (sha + ".blob"));
-    write_private_json(
-            root / "qnx-catalog.json",
-            {{section, recipe},
-             {"prebuilt",
-              {{section, {{"url", "https://fixture.invalid/engine.zip"}, {"sha256", sha}}}}}});
+    tools["qnxEngines"] = {
+            {section, {{"url", "https://fixture.invalid/engine.zip"}, {"sha256", sha}}}};
+    write_private_json(root / "toolchain-catalog.json", tools, 1 << 20);
+    write_private_json(root / "qnx-catalog.json", {{section, recipe}});
 }
 
 void prepare_stopped_machine(const std::filesystem::path &source) {

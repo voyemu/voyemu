@@ -1,5 +1,6 @@
 #!/bin/bash
-# Selects the QNX engine of the qnx-host workflow and checks its prebuilt pin in src/app/qnx-host.json.
+# Selects the QNX engine of the qnx-host workflow and checks its pin qnxEngines.<section> in
+# src/app/toolchain.json.
 # A resource tag must match the published pin. A branch run needs explicit reproducibility
 # mode to build when a pin is pending. Run from the checkout root.
 set -euo pipefail
@@ -19,17 +20,17 @@ asset="qnx-host-$host.zip"
 reader="$(dirname "$0")/qnx-host-json.cmake"
 pin=$(cmake -DMODE=prebuilt "-DCOMPONENT=$section" -P "$reader")
 if [[ "$pin" == null ]]; then
-    [[ "$GITHUB_REF_TYPE" != tag ]] || { echo "The $section prebuilt pin is pending; pin the asset of a manual run first" >&2; exit 1; }
-    [[ "${REPRODUCIBLE:-false}" == true ]] || { echo "A pending prebuilt pin requires reproducible=true" >&2; exit 1; }
+    [[ "$GITHUB_REF_TYPE" != tag ]] || { echo "The $section engine pin is pending; pin the asset of a manual run first" >&2; exit 1; }
+    [[ "${REPRODUCIBLE:-false}" == true ]] || { echo "A pending engine pin requires reproducible=true" >&2; exit 1; }
     sha=
     tag="qnx-host-$host"
 else
     IFS=$'\t' read -r sha url <<< "$pin"
     tag="qnx-host-$host-${sha:0:8}"
     expected="https://github.com/voyemu/voyemu-deps/releases/download/$tag/$asset"
-    [[ "$url" == "$expected" ]] || { echo "The $section prebuilt URL $url does not name $expected" >&2; exit 1; }
+    [[ "$url" == "$expected" ]] || { echo "The $section engine URL $url does not name $expected" >&2; exit 1; }
     if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
-        echo "Tag $GITHUB_REF_NAME differs from the $section prebuilt pin $tag" >&2
+        echo "Tag $GITHUB_REF_NAME differs from the $section engine pin $tag" >&2
         exit 1
     fi
 fi
@@ -46,6 +47,7 @@ fi
     echo "reproducible=$reproducible"
     echo "verified_run=$verified_run"
     echo "host=$host"
+    echo "section=$section"
     echo "runner=$runner"
     echo "set=$set"
     echo "fixtures=$fixtures"

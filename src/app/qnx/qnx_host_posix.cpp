@@ -179,7 +179,7 @@ Json install_qnx_host_engine(const std::filesystem::path &root, bool offline,
          macos ? "pinned macOS engine requires Apple Silicon"
                : "pinned Linux engine requires Linux x64");
     const auto &component = qnx_host_catalog().at(std::string(factory_recipe));
-    const auto prebuilt = qnx_host_prebuilt_pin(qnx_host_catalog(), std::string(factory_recipe));
+    const auto prebuilt = qnx_host_prebuilt_pin(std::string(factory_recipe));
 
     if (prebuilt.is_null()) {
         throw VoyemuError("QNX_HOST_ASSET_MISSING", qnx_host_asset_missing_reason());
@@ -190,8 +190,7 @@ Json install_qnx_host_engine(const std::filesystem::path &root, bool offline,
 }
 
 std::string qnx_host_unavailable(const std::filesystem::path &) {
-    return qnx_host_asset_missing(
-            qnx_host_prebuilt_pin(qnx_host_catalog(), std::string(factory_recipe)));
+    return qnx_host_asset_missing(qnx_host_prebuilt_pin(std::string(factory_recipe)));
 }
 
 Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {

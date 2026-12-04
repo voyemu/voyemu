@@ -195,7 +195,7 @@ int main(int argc, char **argv) {
 
             // While the prebuilt pin is pending, deps reports the engine unavailable instead of
             // running the source recipe.
-            if (qnx_host_prebuilt_pin(qnx_host_catalog(), "windows_file_backend").is_null()) {
+            if (qnx_host_prebuilt_pin("windows_file_backend").is_null()) {
                 check(!qnx_host_unavailable(scratch).empty(), "pending Windows engine unavailable");
                 expect_throw(
                         [&] {
@@ -208,9 +208,8 @@ int main(int argc, char **argv) {
         } else {
             // A published POSIX engine is installable; a pending one is missing.
             check(qnx_host_unavailable(scratch).empty() ==
-                          !qnx_host_prebuilt_pin(qnx_host_catalog(), os::platform_name == "macOS"
-                                                                             ? "macos_arm64"
-                                                                             : "linux_x64")
+                          !qnx_host_prebuilt_pin(os::platform_name == "macOS" ? "macos_arm64"
+                                                                              : "linux_x64")
                                    .is_null(),
                   "POSIX engine installable only from its published asset");
         }

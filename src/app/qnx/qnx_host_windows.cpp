@@ -14,7 +14,7 @@ constexpr Check require{"QNX_HOST"};
 Json install_qnx_host_engine(const std::filesystem::path &root, bool offline,
                              std::uint64_t reserve) {
     const auto &file_backend = qnx_host_catalog().at("windows_file_backend");
-    const auto prebuilt = qnx_host_prebuilt_pin(qnx_host_catalog(), "windows_file_backend");
+    const auto prebuilt = qnx_host_prebuilt_pin("windows_file_backend");
 
     if (prebuilt.is_null()) {
         throw VoyemuError("QNX_HOST_ASSET_MISSING", qnx_host_asset_missing_reason());
@@ -32,8 +32,7 @@ Json qnx_host_binding_view(const std::filesystem::path &, const Json &shared) {
 }
 
 std::string qnx_host_unavailable(const std::filesystem::path &) {
-    return qnx_host_asset_missing(
-            qnx_host_prebuilt_pin(qnx_host_catalog(), "windows_file_backend"));
+    return qnx_host_asset_missing(qnx_host_prebuilt_pin("windows_file_backend"));
 }
 
 Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {

@@ -75,5 +75,14 @@ if key kernel-qinggan-11 > rejected-key 2> rejected-log; then
     exit 1
 fi
 test ! -s rejected-key
-test ! -e .local
 echo "PASS selected Android base URL and SHA determine only the affected cache suffix"
+
+# Named recipes select the same stock images without taking another ABI or another recipe's base.
+printf '{"platform":"qinggan11","android":{"url":"%s","sha256":"%s","package":"system-images;android-30;default;arm64-v8a","development_kernel":"qinggan-11"}}\n' \
+    "$url" "$sha" > profiles/synthetic-first/profile.json
+printf '{"platform":"qinggan11","android":{"development_kernel":"qinggan-11"},"targets":{"other":{"guestAbi":"x86_64","androidBase":"absent","developmentKernel":"passion"},"x86":{"guestAbi":"x86_64","androidBase":"synthetic-x86_64","developmentKernel":"qinggan-11"}}}\n' \
+    > profiles/synthetic-x86/profile.json
+test "$(key kernel-qinggan-11)" = "$baseline"
+test "$(key kernel-qinggan-11-x86_64)" = "$x86"
+test ! -e .local
+echo "PASS named recipes retain the distinct arm64-v8a and x86_64 Android base cache identities"

@@ -375,8 +375,8 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
         return engine;
     };
     const auto &current = catalog.at(section);
-    const auto selected = materialize(
-            current, qnx_host_prebuilt_pin(catalog, section).at("sha256").get<std::string>());
+    const auto selected =
+            materialize(current, qnx_host_prebuilt_pin(section).at("sha256").get<std::string>());
     const auto bindings = qnx_host_bindings_path(root);
     const auto current_binding = ensure_qnx_host_bindings(root, true);
     check(current_binding.at("qnx_qemu") == selected.string(), "fixture engine selection differs");
@@ -791,7 +791,7 @@ int main(int argc, char **argv) {
                        current = root / ".local/toolchains" /
                                  ("qnx-host-macos-11.1.2-" +
                                   qnx_host_cache_key(component_pin,
-                                                     qnx_host_prebuilt_pin(c, "macos_arm64")
+                                                     qnx_host_prebuilt_pin("macos_arm64")
                                                              .at("sha256")
                                                              .get<std::string>()));
             ensure_private_directory(legacy);
@@ -831,7 +831,7 @@ int main(int argc, char **argv) {
                     Json{{"component_sha256", component_pin},
                          {"executable_sha256", binary_pin},
                          {"recipe", mac},
-                         {"archive_sha256", qnx_host_prebuilt_pin(c, "macos_arm64").at("sha256")}});
+                         {"archive_sha256", qnx_host_prebuilt_pin("macos_arm64").at("sha256")}});
             const auto installed_fixture = install_qnx_host(root, true, 0);
             check(installed_fixture.at("cached") == true &&
                           installed_fixture.at("directory") == current.string() &&
@@ -1065,9 +1065,9 @@ int main(int argc, char **argv) {
             const auto engine_directory =
                     root / ".local/toolchains" /
                     ("qnx-host-linux-11.1.2-" +
-                     qnx_host_cache_key(linux_pin, qnx_host_prebuilt_pin(c, "linux_x64")
-                                                           .at("sha256")
-                                                           .get<std::string>()));
+                     qnx_host_cache_key(
+                             linux_pin,
+                             qnx_host_prebuilt_pin("linux_x64").at("sha256").get<std::string>()));
             ensure_private_directory(engine_directory);
             write_private_json(engine_directory / "qemu-system-aarch64", Json{{"engine", true}});
             const auto engine_pin = sha256_file(engine_directory / "qemu-system-aarch64");
@@ -1087,7 +1087,7 @@ int main(int argc, char **argv) {
                     Json{{"component_sha256", linux_pin},
                          {"executable_sha256", engine_pin},
                          {"recipe", linux_recipe},
-                         {"archive_sha256", qnx_host_prebuilt_pin(c, "linux_x64").at("sha256")}});
+                         {"archive_sha256", qnx_host_prebuilt_pin("linux_x64").at("sha256")}});
             const auto linux_installed = install_qnx_host(root, true, 0);
             check(linux_installed.at("cached") == true &&
                           linux_installed.at("executable") ==
@@ -1217,7 +1217,7 @@ int main(int argc, char **argv) {
 
         if (argc == 3 && std::string(argv[1]) == "--install-windows-cached") {
             const auto actual = std::filesystem::canonical(argv[2]);
-            const auto prebuilt = qnx_host_prebuilt_pin(c, "windows_file_backend");
+            const auto prebuilt = qnx_host_prebuilt_pin("windows_file_backend");
             const auto installed = install_cached_windows_qnx_host(actual, win, 0, prebuilt, false);
             check(installed.at("ready") == true &&
                           installed.at("qnx_file_backend") ==

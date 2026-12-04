@@ -9,6 +9,7 @@
 #include "qinggan11_startup.hpp"
 #include "qnx_interguest_contract.hpp"
 #include "selinux_patch.hpp"
+#include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -675,6 +676,39 @@ static void verify_profile_target_hosts() {
                       ""),
               "a target with a foreign ABI or unknown emulator setting is rejected");
     }
+
+    const auto &kernels = embedded_toolchain_manifest().at("developmentKernels");
+    const auto dual = std::find_if(kernels.begin(), kernels.end(), [](const Json &pins) {
+        return pins.contains("arm64-v8a") && pins.contains("x86_64");
+    });
+    check(dual != kernels.end(), "a recipe has both kernel ABIs");
+    auto named = definition;
+    named["android"]["development_kernel"] = dual.key();
+    named["targets"]["intel-api30"]["developmentKernel"] = dual.key();
+    named["targets"]["intel-api28"]["developmentKernel"] = nullptr;
+    const auto from_named = [&](std::string_view target) {
+        return Json::parse(authoring_profile_bytes(
+                root, "synthetic-targets",
+                [&](const std::filesystem::path &file) {
+                    return file == root / "profiles/synthetic-targets/profile.json" ? named.dump()
+                                                                                    : read(file);
+                },
+                target));
+    };
+    check(from_named("").at("android").at("development_kernel") == dual->at("arm64-v8a") &&
+                  from_named("native").at("android").at("development_kernel") ==
+                          dual->at("arm64-v8a") &&
+                  from_named("intel-api30").at("android").at("development_kernel") ==
+                          dual->at("x86_64") &&
+                  !from_named("intel-api28").at("android").contains("development_kernel"),
+          "named development kernels resolve by guest ABI; explicit null keeps the stock kernel");
+    named["targets"]["intel-api30"].erase("developmentKernel");
+    check(target_rejected(
+                  [&] {
+                      (void)from_named("intel-api30");
+                  },
+                  "requires developmentKernel"),
+          "a target never inherits a named kernel of another ABI");
 }
 
 static void verify_startup_volume_patch_plan() {
@@ -2537,7 +2571,9 @@ int main(int argc, char **argv) {
             check(denied, "foreign JAR route must fail closed");
         }
 
-        const auto qinggan11_recipes = api30_file_recipes_for_profile(a11);
+        const auto qinggan11_recipes =
+                api30_file_recipes_for_profile(Json::parse(authoring_profile_bytes(
+                        std::filesystem::absolute(argv[1]).parent_path(), qinggan11_id)));
 
         for (auto it = a11.at("patches").begin(); it != a11.at("patches").end(); ++it) {
             if (it.key() == "original-navi-framework" || it.key() == "original-navi-services" ||

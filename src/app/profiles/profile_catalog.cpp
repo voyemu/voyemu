@@ -9,6 +9,7 @@
 #include "process.hpp"
 #include "qinggan11_startup.hpp"
 #include "quickboot.hpp"
+#include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -42,6 +43,53 @@ bool only_fields(const Json &object, std::initializer_list<std::string_view> fie
     }
 
     return true;
+}
+
+// Resolve only authoring references, not inline pins or prepared machine snapshots.
+void resolve_named_kernel(Json &kernel, std::string_view abi) {
+    const auto name = kernel.get<std::string>();
+    const auto &manifest = embedded_toolchain_manifest();
+    const auto kernels = manifest.find("developmentKernels");
+    const Check need{"PROFILE_INVALID"};
+
+    need(kernels != manifest.end() && kernels->contains(name),
+         "unknown development kernel " + name);
+    const auto &recipe = kernels->at(name);
+    const auto pin = recipe.find(abi);
+    need(!abi.empty() && pin != recipe.end() && pin->is_object() && pin->contains("abi") &&
+                 pin->at("abi") == abi,
+         "development kernel " + name + " has no pin for ABI " + std::string(abi));
+    kernel = *pin;
+}
+
+bool resolve_development_kernels(Json &definition) {
+    bool resolved = false;
+    const auto android = definition.find("android");
+
+    if (android != definition.end() && android->contains("development_kernel") &&
+        android->at("development_kernel").is_string()) {
+        const auto package = android->value("package", std::string{});
+        resolve_named_kernel(android->at("development_kernel"),
+                             android_package_identity(package).abi);
+        resolved = true;
+    }
+
+    const auto targets = definition.find("targets");
+
+    if (targets != definition.end() && targets->is_object()) {
+        for (auto &entry : *targets) {
+            if (entry.contains("developmentKernel") && entry.at("developmentKernel").is_string()) {
+                const auto abi = entry.find("guestAbi");
+                const auto target_abi = abi != entry.end() && abi->is_string()
+                                                ? abi->get<std::string>()
+                                                : std::string{};
+                resolve_named_kernel(entry.at("developmentKernel"), target_abi);
+                resolved = true;
+            }
+        }
+    }
+
+    return resolved;
 }
 
 // Each build target declares its guest ABI and preparation; androidBase replaces the Android base
@@ -151,7 +199,8 @@ authoring_profile_bytes(const std::filesystem::path &root, std::string_view name
                         const std::function<std::string(const std::filesystem::path &)> &read,
                         std::string_view target) {
     const auto bytes = read(authoring_directory(root, name) / "profile.json");
-    const auto source = Json::parse(bytes);
+    auto source = Json::parse(bytes);
+    const bool resolved_kernels = resolve_development_kernels(source);
 
     if (!target.empty()) {
         if (!source.contains("targets") || source.value("id", std::string{}) != name) {
@@ -168,7 +217,7 @@ authoring_profile_bytes(const std::filesystem::path &root, std::string_view name
                "\n";
     }
 
-    return bytes;
+    return resolved_kernels ? source.dump(2) + "\n" : bytes;
 }
 
 Json authoring_profile(const std::filesystem::path &root, std::string_view name,
@@ -264,8 +313,13 @@ const Json &embedded_profile_catalog() {
         auto parsed =
                 Json::parse(inflate_embedded(embedded_catalog_json, embedded_catalog_json_size));
 
-        for (const auto &record : parsed) {
-            const auto &definition = record.at("definition");
+        for (auto &record : parsed) {
+            auto &definition = record.at("definition");
+
+            if (resolve_development_kernels(definition)) {
+                record["sha256"] = sha256_bytes(definition.dump(2) + "\n");
+            }
+
             (void)profile_platform(definition);
             (void)profile_board(definition);
             (void)profile_title(definition);

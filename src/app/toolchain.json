@@ -49,6 +49,130 @@
             }
         }
     },
+    "developmentKernels": {
+        "qinggan-09": {
+            "arm64-v8a": {
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-09-97375faf/Image",
+                "sha256": "97375faf94054d929b2e0da1d08e05e3816891ce3788e037b6b64c8e7501b3d2",
+                "abi": "arm64-v8a",
+                "provenance": {
+                    "source_revision": "cc24b0a8f68af21e7fc2a6480646866d3ccdf83e",
+                    "source_tree": "71a22489dcda7d1ab0921f809a1df5255c1b85a5",
+                    "source_content_sha256": "60cf6cd87848277407fb31ce1d6f3a15d525a735342c4cb8db435ebff18ba50d",
+                    "normalized_config_sha256": "6441b66f76b63ccd5740319fa6cdb1f32b45bf10896f9ba3f54560d088a779bd",
+                    "boundary_control_bytes": 176,
+                    "kernel_release": "4.4.302",
+                    "toolchain": "NDK29.0.14206865 Android clang21.0.0 r563880c; not stock compiler",
+                    "configuration_deviations": [
+                        "CONFIG_CRYPTO_USER=n for development CAN netlink protocol21; unchanged from previously accepted custom A9 kernel",
+                        "CONFIG_SCSI=y, CONFIG_BLK_DEV_SD=y and CONFIG_USB_STORAGE=y for the USB drive on the PCI EHCI controller; olddefconfig adds CONFIG_SCSI_DMA, CONFIG_SCSI_LOWLEVEL and CONFIG_SCSI_PROC_FS"
+                    ]
+                }
+            }
+        },
+        "qinggan-11": {
+            "arm64-v8a": {
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-11-ee991bb5/Image",
+                "sha256": "ee991bb5f76239c072aea2ab721e2888d18af060d3d501d46532686ac5417087",
+                "abi": "arm64-v8a",
+                "provenance": {
+                    "source_revision": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",
+                    "source_tree": "3df236134d223718837ff13d6873598b433cea71",
+                    "source_content_sha256": "14b4eafe72bd82a94548b5cd1c659c9716ee54ad82892a715946f2a2192eba7a",
+                    "normalized_config_sha256": "1a5d4ca0b8f118adacc06053cbc0d9819760a7a4480afc4106314612bed0c464",
+                    "toolchain": "Android clang 12.0.5 r416183b build7284624; CFI/LTO retained",
+                    "configuration_deviations": [
+                        "CONFIG_CC_CAN_LINK unset: host has no Linux userland link sysroot; guest runtime unchanged by this capability probe",
+                        "CONFIG_UAPI_HEADER_TEST unset by CONFIG_CC_CAN_LINK; generated kernel UAPI headers still built",
+                        "CONFIG_UNUSED_KSYMS_WHITELIST rewritten to same 4 977 symbols from 18 pinned source KMI lists"
+                    ],
+                    "boundary_control_bytes": 176,
+                    "stock_module_count": 37,
+                    "stock_import_crc_count": 2594,
+                    "kernel_release": "5.4.86-android11-2-00006-gae78026f427c-ab7595864"
+                }
+            },
+            "x86_64": {
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-11-x86_64-489741ea/Image",
+                "sha256": "489741ea9680fee34ea42109f2148294367db5b557c5fcfe990a4705d416dbae",
+                "abi": "x86_64",
+                "provenance": {
+                    "source_revision": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",
+                    "source_tree": "3df236134d223718837ff13d6873598b433cea71",
+                    "source_content_sha256": "14b4eafe72bd82a94548b5cd1c659c9716ee54ad82892a715946f2a2192eba7a",
+                    "normalized_config_sha256": "2b90676ab1f66af14c753650d61d0bebb8c9a2b23c161246c8a54fc56d0d1487",
+                    "boundary_control_bytes": 176,
+                    "kernel_release": "5.4.86-android11-2-00006-gae78026f427c-ab7595864",
+                    "toolchain": "Android clang 12.0.5 r416183b build7284624; CFI/LTO retained",
+                    "configuration_deviations": [
+                        "CONFIG_CC_CAN_LINK unset: host has no Linux userland link sysroot; guest runtime unchanged by this capability probe",
+                        "CONFIG_UAPI_HEADER_TEST unset by CONFIG_CC_CAN_LINK; generated kernel UAPI headers still built"
+                    ],
+                    "stock_module_count": 40,
+                    "stock_import_crc_count": 2830
+                }
+            }
+        },
+        "passion": {
+            "arm64-v8a": {
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-passion-6fed3e55/Image",
+                "sha256": "6fed3e555842ff63097d9d54526d301e182e06d71d9243c5759440bb9bbc190a",
+                "abi": "arm64-v8a",
+                "provenance": {
+                    "source_revision": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",
+                    "source_tree": "3df236134d223718837ff13d6873598b433cea71",
+                    "source_content_sha256": "14b4eafe72bd82a94548b5cd1c659c9716ee54ad82892a715946f2a2192eba7a",
+                    "normalized_config_sha256": "9bf14d8da0e64ccdf29018e5f1637decc96b866d4799fef869f345ba2e4643e9",
+                    "boundary_control_bytes": 176,
+                    "kernel_release": "5.4.86-android11-2-00006-gae78026f427c-ab7595864",
+                    "toolchain": "Android clang 12.0.5 r416183b build7284624; CFI/LTO retained",
+                    "configuration_deviations": [
+                        "CONFIG_CC_CAN_LINK unset: host has no Linux userland link sysroot; guest runtime unchanged by this capability probe",
+                        "CONFIG_UAPI_HEADER_TEST unset by CONFIG_CC_CAN_LINK; generated kernel UAPI headers still built",
+                        "CONFIG_UNUSED_KSYMS_WHITELIST rewritten to same 4 977 symbols from 18 pinned source KMI lists",
+                        "CONFIG_VLAN_8021Q=y: OEM vendor config_vlan.sh creates the 802.1Q interfaces eth0.3/4/6/7/10..14 that someipd binds; net_device.vlan_info takes ANDROID_KABI reserved slot 1, so the frozen KMI layout and stock module CRCs stay"
+                    ],
+                    "stock_module_count": 37,
+                    "stock_import_crc_count": 2594
+                }
+            },
+            "x86_64": {
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-passion-x86_64-1de287fe/Image",
+                "sha256": "1de287fe29aaf02fee9d8b340c428e379f3aa055c1e22c118c8cc908caeb232c",
+                "abi": "x86_64",
+                "provenance": {
+                    "source_revision": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",
+                    "source_tree": "3df236134d223718837ff13d6873598b433cea71",
+                    "source_content_sha256": "14b4eafe72bd82a94548b5cd1c659c9716ee54ad82892a715946f2a2192eba7a",
+                    "normalized_config_sha256": "23698de670b4cd2ed8942430365ff18c5dbe438308ec39ffe92886ad066ae5df",
+                    "boundary_control_bytes": 176,
+                    "kernel_release": "5.4.86-android11-2-00006-gae78026f427c-ab7595864",
+                    "toolchain": "Android clang 12.0.5 r416183b build7284624; CFI/LTO retained",
+                    "configuration_deviations": [
+                        "CONFIG_CC_CAN_LINK unset: host has no Linux userland link sysroot; guest runtime unchanged by this capability probe",
+                        "CONFIG_UAPI_HEADER_TEST unset by CONFIG_CC_CAN_LINK; generated kernel UAPI headers still built",
+                        "CONFIG_VLAN_8021Q=y: OEM vendor config_vlan.sh creates the 802.1Q interfaces eth0.3/4/6/7/10..14 that someipd binds; net_device.vlan_info takes ANDROID_KABI reserved slot 1, so the frozen KMI layout and stock module CRCs stay"
+                    ],
+                    "stock_module_count": 40,
+                    "stock_import_crc_count": 2830
+                }
+            }
+        }
+    },
+    "qnxEngines": {
+        "macos_arm64": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-macos-arm64-2dddab62/qnx-host-macos-arm64.zip",
+            "sha256": "2dddab622e3a0de084434b23bf8216e7f79d354b7a6f168cbf934bb4ad26084c"
+        },
+        "linux_x64": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-linux-x64-0737c82f/qnx-host-linux-x64.zip",
+            "sha256": "0737c82f7f5d35588abd6b7e4e4edf9f5ff2e876935642fd8ebd34bcf52d2f19"
+        },
+        "windows_file_backend": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-windows-x64-797c40a1/qnx-host-windows-x64.zip",
+            "sha256": "797c40a10311d060d733d2eb58e404d3fbdfb5df0f35ed0efd57316158d10347"
+        }
+    },
     "qnxGuestModules": {
         "sa8155-qinggan09": {
             "initialNativeState": {},

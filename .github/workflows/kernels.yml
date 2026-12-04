@@ -1,6 +1,6 @@
 # Reproducible development kernels. A tag kernel-<name>-<sha8>, or kernel-<name>-<abi>-<sha8> for
 # another guest ABI than that of the base recipe, builds that kernel, checks the Image against the
-# profile pin and publishes it as the release asset the profiles download.
+# toolchain pin of its recipe and ABI and publishes it as the release asset the profiles download.
 name: kernels
 
 on:
@@ -59,12 +59,12 @@ jobs:
                   src/prepare/kernel/kernel-tool.sh "$recipe" prepare "$PWD" "$work" "${base[@]}"
                   src/prepare/kernel/kernel-tool.sh "$recipe" build "$PWD" "$work" 4
                   src/prepare/kernel/kernel-tool.sh "$recipe" publish "$PWD" "$work"
-            - name: Check the Image against the profile pin
+            - name: Check the Image against the toolchain pin
               run: |
                   sha="${{ steps.select.outputs.sha }}"
                   built=$(cmake -DPIN=kernel-build-sha256 -P src/dev/ci/workflow-pin.cmake)
-                  echo "Built Image $built; profile pin $sha"
-                  [[ "$built" == "$sha" ]] || { echo "Built Image differs from the profile pin" >&2; exit 1; }
+                  echo "Built Image $built; toolchain pin $sha"
+                  [[ "$built" == "$sha" ]] || { echo "Built Image differs from the toolchain pin" >&2; exit 1; }
                   image=".local/profiles/common/development-kernel/$sha/Image"
                   echo "$sha  $image" | sha256sum -c -
                   mkdir -p .local/build/kernel/asset

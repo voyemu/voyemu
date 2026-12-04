@@ -301,7 +301,7 @@ int main(int argc, char **argv) {
              std::map<std::string, std::string>{{"macos_arm64", "macos-arm64"},
                                                 {"linux_x64", "linux-x64"},
                                                 {"windows_file_backend", "windows-x64"}}) {
-            const auto pin = qnx_host_prebuilt_pin(qnx_host_catalog(), section);
+            const auto pin = qnx_host_prebuilt_pin(section);
 
             if (pin.is_null()) {
                 continue;
@@ -316,9 +316,8 @@ int main(int argc, char **argv) {
                   "release asset pin of " + section);
         }
 
-        check(qnx_host_prebuilt_pin(Json{{"schema", 1}}, "macos_arm64").is_null() &&
-                      qnx_host_prebuilt_pin(Json{{"prebuilt", Json::object()}}, "macos_arm64")
-                              .is_null(),
+        check(qnx_host_prebuilt_pin(Json(), "macos_arm64").is_null() &&
+                      qnx_host_prebuilt_pin(Json::object(), "macos_arm64").is_null(),
               "missing pin is pending");
         const Json published = {{"url", "https://example.invalid/qnx-host.zip"},
                                 {"sha256", std::string(64, 'a')}};
@@ -409,8 +408,7 @@ int main(int argc, char **argv) {
               "the tree holds the member bytes");
         const auto sha = sha256_bytes(asset);
         const Json pin{{"url", "https://example.invalid/qnx-host.zip"}, {"sha256", sha}};
-        check(qnx_host_prebuilt_pin(Json{{"prebuilt", {{"macos_arm64", pin}}}}, "macos_arm64") ==
-                      pin,
+        check(qnx_host_prebuilt_pin(Json{{"macos_arm64", pin}}, "macos_arm64") == pin,
               "published pin selected");
         check(failure([&] {
                   extract_prebuilt_qnx_host(scratch, pin, scratch / "missing", true, 0,

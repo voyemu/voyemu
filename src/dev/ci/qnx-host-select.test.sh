@@ -21,7 +21,7 @@ url="https://github.com/voyemu/voyemu-deps/releases/download/$tag/qnx-host-macos
 # Writes the manifest from the variables that each case changes after reset.
 write() {
     mkdir -p src/app
-    printf '{"schema":1,"prebuilt":{"macos_arm64":%s,"linux_x64":%s,"windows_file_backend":%s}}\n' "$mac" "$linux" "$windows" > src/app/qnx-host.json
+    printf '{"schema":1,"qnxEngines":{"macos_arm64":%s,"linux_x64":%s,"windows_file_backend":%s}}\n' "$mac" "$linux" "$windows" > src/app/toolchain.json
 }
 reset() {
     GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main GITHUB_REPOSITORY=voyemu/voyemu INPUT_HOST=macos-arm64
@@ -36,6 +36,9 @@ accept() {
     write
     run
     grep -qx "host=$2" "$GITHUB_OUTPUT"
+    section=${2//-/_}
+    [[ "$2" != windows-x64 ]] || section=windows_file_backend
+    grep -qx "section=$section" "$GITHUB_OUTPUT"
     grep -qx "sha=$3" "$GITHUB_OUTPUT"
     grep -qx "tag=$4" "$GITHUB_OUTPUT"
     grep -qx "asset=qnx-host-$2.zip" "$GITHUB_OUTPUT"
@@ -113,15 +116,15 @@ GITHUB_REF_TYPE=tag GITHUB_REF_NAME=$tag REPRODUCIBLE=true
 reject reproducibility-on-tag
 reset
 mac=false REPRODUCIBLE=true
-reject invalid-prebuilt-type
-for bad in '[{}]' '{"prebuilt":{},}' '{"prebuilt":"invalid"}'; do
+reject invalid-pin-type
+for bad in '[{}]' '{"qnxEngines":{},}' '{"qnxEngines":"invalid"}'; do
     reset
-    printf '%s\n' "$bad" > src/app/qnx-host.json
+    printf '%s\n' "$bad" > src/app/toolchain.json
     REPRODUCIBLE=true
     if run > rejected.log 2>&1; then
-        echo "FAIL accepted invalid catalog: $bad" >&2
+        echo "FAIL accepted invalid manifest: $bad" >&2
         exit 1
     fi
     test ! -s "$GITHUB_OUTPUT"
 done
-echo 'PASS reject invalid catalogs'
+echo 'PASS reject invalid manifests'

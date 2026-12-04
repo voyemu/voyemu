@@ -51,7 +51,7 @@ Third-party sources are downloaded at configure time into the build cache, never
 
 The build of Voyemu does not compile guest kernels. Development kernels are CI-built release assets that `fetch` downloads by their pins on every host; see [the kernels workflow](ci.md#the-kernels-workflow).
 
-The QNX engine, the e2fsprogs image helpers, the QNX guest binaries and the native Android components are CI-built release assets as well. `deps` downloads the engine by the `prebuilt` pin of `src/app/qnx-host.json` and never builds it; preparation downloads the helpers by the `e2fsprogs.helpers` pins, the guest binaries by the `qnxGuestModules` pins and the native components by the `androidNativeComponents` pins in `src/app/toolchain.json`. See [the qnx-host workflow](ci.md#the-qnx-host-workflow), [the e2fs-helpers workflow](ci.md#the-e2fs-helpers-workflow), [the qnx-guest workflow](ci.md#the-qnx-guest-workflow) and [the android-native workflow](ci.md#the-android-native-workflow).
+The QNX engine, the e2fsprogs image helpers, the QNX guest binaries and the native Android components are CI-built release assets as well. `deps` downloads the engine by the `qnxEngines` pin and never builds it; preparation downloads the helpers by the `e2fsprogs.helpers` pins, the guest binaries by the `qnxGuestModules` pins and the native components by the `androidNativeComponents` pins in `src/app/toolchain.json`. See [the qnx-host workflow](ci.md#the-qnx-host-workflow), [the e2fs-helpers workflow](ci.md#the-e2fs-helpers-workflow), [the qnx-guest workflow](ci.md#the-qnx-guest-workflow) and [the android-native workflow](ci.md#the-android-native-workflow).
 
 ## Windows cross-build
 

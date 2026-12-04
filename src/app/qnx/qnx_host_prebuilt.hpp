@@ -7,6 +7,7 @@
 #include "pinned_asset.hpp"
 #include "process.hpp"
 #include "progress.hpp"
+#include "toolchain_manifest.hpp"
 #include "zip_archive.hpp"
 #include <algorithm>
 #include <filesystem>
@@ -16,14 +17,21 @@
 #include <string>
 #include <vector>
 namespace voyemu {
-// Pin {url, sha256} of the engine that the qnx-host workflow built from the recipe section of
-// qnx-host.json and published, or null while that release is pending.
-inline Json qnx_host_prebuilt_pin(const Json &catalog, const std::string &section) {
-    if (!catalog.contains("prebuilt") || !catalog.at("prebuilt").contains(section)) {
+// Pin {url, sha256} in engines, the qnxEngines object of toolchain.json, of the engine that the
+// qnx-host workflow built from the recipe section of qnx-host.json and published, or null while
+// that release is pending.
+inline Json qnx_host_prebuilt_pin(const Json &engines, const std::string &section) {
+    if (!engines.is_object() || !engines.contains(section)) {
         return nullptr;
     }
 
-    return catalog.at("prebuilt").at(section);
+    return engines.at(section);
+}
+
+// The pin of section in the embedded toolchain.json.
+inline Json qnx_host_prebuilt_pin(const std::string &section) {
+    return qnx_host_prebuilt_pin(embedded_toolchain_manifest().value("qnxEngines", Json::object()),
+                                 section);
 }
 
 // The QNX_HOST_ASSET_MISSING reason of every host: the launcher installs only the CI-built engine,

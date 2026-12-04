@@ -27,13 +27,15 @@ if [[ -z "$name" ]]; then
     exit 0
 fi
 
-# Only the publication pin and Windows executable identity can be added after
-# the producer run. Require exactly the producer tree for all other inputs.
+# Only the engine pins of toolchain.json and the Windows executable identity of
+# qnx-host.json can be added after the producer run. Require exactly the producer tree for all other inputs.
 git fetch --no-tags --depth=1 "https://github.com/$repo.git" "$producer"
-git diff --exit-code "$producer" "$commit" -- . ':(exclude)src/app/qnx-host.json'
-git show "$producer:src/app/qnx-host.json" > "$work/producer.json"
-git show "$commit:src/app/qnx-host.json" > "$work/release.json"
-qnx_json -DMODE=recipe-match "-DBEFORE=$work/producer.json" "-DAFTER=$work/release.json"
+git diff --exit-code "$producer" "$commit" -- . ':(exclude)src/app/qnx-host.json' ':(exclude)src/app/toolchain.json'
+for manifest in qnx-host:recipe toolchain:toolchain; do
+    git show "$producer:src/app/${manifest%%:*}.json" > "$work/producer.json"
+    git show "$commit:src/app/${manifest%%:*}.json" > "$work/release.json"
+    qnx_json "-DMODE=${manifest#*:}-match" "-DBEFORE=$work/producer.json" "-DAFTER=$work/release.json"
+done
 
 gh run download "$run" --repo "$repo" --name "$name" --dir "$out"
 qnx_json -DMODE=build-receipt "-DFILE=$out/build.json" "-DCOMMIT=$producer" "-DASSET=$asset" "-DSHA256=$pin"

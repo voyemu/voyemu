@@ -10,9 +10,12 @@ git init -q
 git config user.name Fixture
 git config user.email fixture@example.invalid
 mkdir -p src/app mock artifact
+# Writes the engine pin of toolchain.json and the Windows runtime identity of qnx-host.json.
 write_catalog() {
-    printf '{"prebuilt":{"windows_file_backend":%s},"recipe":1,"windows_file_backend":{"verified_runtime":{"files":{"lib.dll":{"bytes":%s}%s},"qnx_file_backend":{%s}}}}\n' \
-        "$1" "$2" "$3" "$4" > src/app/qnx-host.json
+    printf '{"schema":1,"qnxEngines":{"windows_file_backend":%s},"tools":%s}\n' \
+        "$1" "${TOOLS:-1}" > src/app/toolchain.json
+    printf '{"recipe":1,"windows_file_backend":{"verified_runtime":{"files":{"lib.dll":{"bytes":%s}%s},"qnx_file_backend":{%s}}}}\n' \
+        "$2" "$3" "$4" > src/app/qnx-host.json
 }
 write_catalog null 42 '' ''
 echo recipe > src/app/build-cmd
@@ -106,6 +109,10 @@ RESULT=failure reject "$release"
 test ! -e out
 write_catalog "$build_pin" 43 "$engine_file" "$engine_pin"
 git commit -qam disallowed-catalog-drift
+reject HEAD
+test ! -e out
+TOOLS=2 write_catalog "$build_pin" 42 "$engine_file" "$engine_pin"
+git commit -qam disallowed-toolchain-drift
 reject HEAD
 test ! -e out
 write_build_receipt '"1"'

@@ -4,7 +4,8 @@
 #include <functional>
 namespace voyemu {
 // Exact profile bytes for preparation and publication. A selected build target resolves its
-// pinned Android base before any consumer computes the profile digest.
+// pinned Android base, and named development kernels resolve by guest ABI, before any consumer
+// computes the profile digest.
 std::string authoring_profile_bytes(const std::filesystem::path &root, std::string_view profile,
                                     std::string_view target = {});
 // Planners bind every physical input (recipe and SDK descriptor) to their existing guards.

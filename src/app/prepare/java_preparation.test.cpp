@@ -270,8 +270,7 @@ int main(int argc, char **argv) {
 
             for (const std::string profile :
                  {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
-                const auto definition =
-                        read_private_json(root / "profiles" / profile / "profile.json", 512 * 1024);
+                const auto definition = Json::parse(authoring_profile_bytes(root, profile));
                 const auto base = read_private_json(
                         root / ".local/profiles/common/android-base" /
                                 definition.at("android").at("sha256").get<std::string>() /
@@ -308,7 +307,7 @@ int main(int argc, char **argv) {
                 write_private_json(draft / "receipt.json", receipt);
                 JavaPreparationRequest request;
                 request.profile = profile;
-                request.profile_sha256 = sha256_file(root / "profiles" / profile / "profile.json");
+                request.profile_sha256 = sha256_bytes(authoring_profile_bytes(root, profile));
                 request.operation = JavaPreparationOperation::build_artifacts;
                 request.build = JavaPreparationBuildInputs{};
                 auto &b = *request.build;
@@ -686,8 +685,7 @@ int main(int argc, char **argv) {
             runtime.receipt_sha256 = argv[7];
             JavaPreparationRequest request;
             request.profile = argc == 10 ? argv[9] : qinggan09_profile();
-            request.profile_sha256 =
-                    sha256_file(root / "profiles" / request.profile / "profile.json");
+            request.profile_sha256 = sha256_bytes(authoring_profile_bytes(root, request.profile));
             const auto result = prepare_java_artifacts(root, runtime, request,
                                                        std::filesystem::absolute(argv[8]));
             std::cout << result.dump() << '\n';
@@ -737,7 +735,7 @@ int main(int argc, char **argv) {
                                   .parent_path();
         JavaPreparationRequest request;
         request.profile = qinggan09_profile();
-        request.profile_sha256 = sha256_file(root / "profiles" / request.profile / "profile.json");
+        request.profile_sha256 = sha256_bytes(authoring_profile_bytes(root, request.profile));
         const auto plan = java_preparation_request(root, request);
         check(plan.size() == 6 && plan.at("schema") == 1 && plan.at("operation") == "plan" &&
               plan.at("root") == root.string() && !plan.contains("tools") &&
@@ -811,8 +809,7 @@ int main(int argc, char **argv) {
                            overlay_profile);
         JavaPreparationRequest build = request;
         build.profile = "platform-overlay-fixture";
-        build.profile_sha256 =
-                sha256_file(overlay_root / "profiles" / build.profile / "profile.json");
+        build.profile_sha256 = sha256_bytes(authoring_profile_bytes(overlay_root, build.profile));
         build.operation = JavaPreparationOperation::build_artifacts;
         build.build = JavaPreparationBuildInputs{};
         auto &b = *build.build;
@@ -962,7 +959,8 @@ int main(int argc, char **argv) {
         write_private_json(profile_dir / "components/library/component.json",
                            {{"type", "native"}, {"minSdk", 28}, {"output", "libown.so"}});
         write_private_json(profile_dir / "profile.json", executable_profile);
-        executable_build.profile_sha256 = sha256_file(profile_dir / "profile.json");
+        executable_build.profile_sha256 =
+                sha256_bytes(authoring_profile_bytes(overlay_root, executable_build.profile));
         check(java_preparation_request(overlay_root, executable_build)
                       .at("native_components")
                       .size() == 3);
@@ -1139,7 +1137,8 @@ int main(int argc, char **argv) {
         write_private_json(response_root / "profile.json", response_profile);
         auto response_request = build;
         response_request.profile = "api30-fixture";
-        response_request.profile_sha256 = sha256_file(response_root / "profile.json");
+        response_request.profile_sha256 =
+                sha256_bytes(authoring_profile_bytes(receipt_root, response_request.profile));
         Json helper = {{"schema", 1},
                        {"operation", "build-artifacts"},
                        {"profile", "api30-fixture"},
@@ -1197,7 +1196,8 @@ int main(int argc, char **argv) {
         reject_response(changed);
         response_profile["files"]["declared"]["sha256"] = source_pin;
         write_private_json(response_root / "profile.json", response_profile);
-        response_request.profile_sha256 = sha256_file(response_root / "profile.json");
+        response_request.profile_sha256 =
+                sha256_bytes(authoring_profile_bytes(receipt_root, response_request.profile));
         helper["revision"] = current_profile_revision(receipt_root, "api30-fixture");
         validate_java_preparation_response(receipt_root, response_request, helper);
         changed = helper;
@@ -1207,7 +1207,7 @@ int main(int argc, char **argv) {
         auto a11build = build;
         a11build.profile = "api30-fixture";
         a11build.profile_sha256 =
-                sha256_file(receipt_root / "profiles" / a11build.profile / "profile.json");
+                sha256_bytes(authoring_profile_bytes(receipt_root, a11build.profile));
         a11build.build->sdk = receipt_root / ".local/sdk";
         a11build.build->work = receipt_root / ".local/work";
 
@@ -1272,8 +1272,7 @@ int main(int argc, char **argv) {
         bind(receipt);
         auto cross = a11build;
         cross.profile = request.profile;
-        cross.profile_sha256 =
-                sha256_file(receipt_root / "profiles" / request.profile / "profile.json");
+        cross.profile_sha256 = sha256_bytes(authoring_profile_bytes(receipt_root, request.profile));
         reject(receipt_root, cross);
         const auto ext_file = receipt_root / ".local/extracted-ext/priv-app/SystemUI/SystemUI.apk",
                    ext_receipt = receipt_root / ".local/extracted-ext/receipt.json";
@@ -1340,8 +1339,7 @@ int main(int argc, char **argv) {
 
         cross = a11build;
         cross.profile = request.profile;
-        cross.profile_sha256 =
-                sha256_file(receipt_root / "profiles" / request.profile / "profile.json");
+        cross.profile_sha256 = sha256_bytes(authoring_profile_bytes(receipt_root, request.profile));
         reject(receipt_root, cross);
         const auto destination = root / ".local/build/tmp" /
                                  ("java-preparation-preflight-" + random_token());
@@ -1414,7 +1412,8 @@ int main(int argc, char **argv) {
                                      "profile.json";
         write_private_json(passion_profile,
                            read_private_json(receipt_root / "profiles/api30-fixture/profile.json"));
-        passion_build.profile_sha256 = sha256_file(passion_profile);
+        passion_build.profile_sha256 =
+                sha256_bytes(authoring_profile_bytes(receipt_root, passion_build.profile));
         check(java_preparation_request(receipt_root, passion_build).at("operation") ==
               "build-artifacts");
         timeout_guard(receipt_root, passion_build, 3600000, true);

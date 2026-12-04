@@ -51,7 +51,7 @@ C++ и Objective-C++ компилируются без RTTI (`-fno-rtti`), вк�
 
 Сборка Voyemu не компилирует ядра гостей. Ядра разработки — ресурсы релизов, собранные в CI; `fetch` скачивает их по пинам на любом хосте, см. [рабочий процесс kernels](ci.ru.md#рабочий-процесс-kernels).
 
-Движок QNX, помощники e2fsprogs, гостевые двоичные файлы QNX и нативные компоненты Android — тоже ресурсы релизов, собранные в CI. `deps` скачивает движок по пину `prebuilt` из `src/app/qnx-host.json` и никогда его не собирает; подготовка скачивает помощников по пинам `e2fsprogs.helpers`, гостевые двоичные файлы — по пинам `qnxGuestModules`, а нативные компоненты — по пинам `androidNativeComponents` из `src/app/toolchain.json`. См. [рабочий процесс qnx-host](ci.ru.md#рабочий-процесс-qnx-host), [рабочий процесс e2fs-helpers](ci.ru.md#рабочий-процесс-e2fs-helpers), [рабочий процесс qnx-guest](ci.ru.md#рабочий-процесс-qnx-guest) и [рабочий процесс android-native](ci.ru.md#рабочий-процесс-android-native).
+Движок QNX, помощники e2fsprogs, гостевые двоичные файлы QNX и нативные компоненты Android — тоже ресурсы релизов, собранные в CI. `deps` скачивает движок по пину `qnxEngines` и никогда его не собирает; подготовка скачивает помощников по пинам `e2fsprogs.helpers`, гостевые двоичные файлы — по пинам `qnxGuestModules`, а нативные компоненты — по пинам `androidNativeComponents` из `src/app/toolchain.json`. См. [рабочий процесс qnx-host](ci.ru.md#рабочий-процесс-qnx-host), [рабочий процесс e2fs-helpers](ci.ru.md#рабочий-процесс-e2fs-helpers), [рабочий процесс qnx-guest](ci.ru.md#рабочий-процесс-qnx-guest) и [рабочий процесс android-native](ci.ru.md#рабочий-процесс-android-native).
 
 ## Сборка для Windows на Linux
 
