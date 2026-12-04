@@ -34,39 +34,47 @@ int main() try {
     check(field_delivery(Json::object(), Json::object()).cluster.empty() &&
                   field_delivery(Json::object(), Json::object()).multimedia.empty(),
           "a machine without guests delivers no field");
-    check(cluster({{"schema", 1}}) == names &&
-                  cluster({{"hardware_adapter", "sa8155-qinggan09"}}) == names,
+    check(cluster({{"hardware_adapter", "free-09-chinese-20260106-6.0.3"}}) == names,
           "the qinggan09 mcusimulator reads every field");
-    const auto qinggan11_731 = cluster(
-            {{"hardware_adapter", "sa8155-qinggan11-731"},
-             {"mcu_projection", qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731)}});
+    const auto qinggan11_731 =
+            cluster({{"hardware_adapter", "free-11-chinese-20260731-7.3.1"},
+                     {"mcu_projection",
+                      qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)}});
     check(qinggan11_731.size() ==
-                          qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_731).mcu_projected_fields &&
+                          qnx_adapter("free-11-chinese-20260731-7.3.1").mcu_projected_fields &&
                   qinggan11_731.contains("speed") && qinggan11_731.contains("epb_parking") &&
                   qinggan11_731.contains("acc_mode") && qinggan11_731.contains("vcu_ready") &&
                   qinggan11_731.contains("ADCU_TargetType_18") &&
                   !qinggan11_731.contains("set_byte0") && !qinggan11_731.contains("reserved_03") &&
                   !qinggan11_731.contains("eps_calibrationFlag"),
           "qinggan11 7.3.1 delivers the fields of its MCU layout");
-    const auto qinggan11_611 = cluster(
-            {{"hardware_adapter", "sa8155-qinggan11-611"},
-             {"mcu_projection", qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_611)}});
+    // An adapter id of beta6 or earlier names no adapter and delivers no field.
+    check(cluster({{"hardware_adapter", "sa8155-qinggan11-731"},
+                   {"mcu_projection",
+                    qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)}})
+                  .empty(),
+          "an outdated adapter id delivers fields");
+    const auto qinggan11_611 =
+            cluster({{"hardware_adapter", "free-11-chinese-20250710-6.11.1"},
+                     {"mcu_projection",
+                      qnx_mcu_projection(qnx_adapter("free-11-chinese-20250710-6.11.1").adapter)}});
     check(qinggan11_611.size() ==
-                          qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611).mcu_projected_fields &&
+                          qnx_adapter("free-11-chinese-20250710-6.11.1").mcu_projected_fields &&
                   qinggan11_611.contains("remain_mileage_e") &&
                   qinggan11_611.contains("mrr_fcwSts") && qinggan11_611.contains("acc_mode") &&
                   qinggan11_611.contains("ivi_languageSet") &&
                   qinggan11_611.contains("Driver_SeatBeltSts") &&
                   !qinggan11_611.contains("set_byte9"),
           "qinggan11 6.11.1 delivers the fields of its MCU layout");
-    auto earlier = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_611);
+    auto earlier = qnx_mcu_projection(qnx_adapter("free-11-chinese-20250710-6.11.1").adapter);
     earlier["projected_fields"] = 493;
-    check(cluster({{"hardware_adapter", "sa8155-qinggan11-611"}, {"mcu_projection", earlier}})
+    check(cluster({{"hardware_adapter", "free-11-chinese-20250710-6.11.1"},
+                   {"mcu_projection", earlier}})
                   .empty(),
           "an earlier scope without its own layout names no field");
-    check(cluster({{"hardware_adapter", "sa8155-qinggan11-731"}}).empty(),
+    check(cluster({{"hardware_adapter", "free-11-chinese-20260731-7.3.1"}}).empty(),
           "a qinggan11 launch without its projection names no field");
-    check(cluster({{"hardware_adapter", "sa8155-passion-21480"}}).empty(),
+    check(cluster({{"hardware_adapter", "passion-11-russian-20260403-2.1.4.80"}}).empty(),
           "the Passion cluster receives no field");
 
     const auto canbus = multimedia({{"api", 30}});

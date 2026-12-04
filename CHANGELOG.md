@@ -21,6 +21,10 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 - `build --force --cluster=off` of an existing machine refuses a profile without an Android 11 (API 30) system recipe before it inspects or changes the machine, even when the profile enables `system_upgrade`.
 
+### Profiles
+
+- QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
+
 ### Known limitations
 
 - Android UI observations can be incomplete.

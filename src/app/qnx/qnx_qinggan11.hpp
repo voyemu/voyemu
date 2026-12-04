@@ -29,7 +29,25 @@ inline constexpr std::array qnx_qinggan11_original_tables{
                            "fe181358fb9f827bc9df2d63e7ba0fad4f5fb0264b3bfa43f9fa6d0b47bc3ad7"},
                    QnxQinggan11Original{
                            "system_la.img", 1073741824,
-                           "f93893afd4dccea26099b11fa84a1c03684d9f4279eeca55d8852b71315837e1"}}};
+                           "f93893afd4dccea26099b11fa84a1c03684d9f4279eeca55d8852b71315837e1"}},
+        std::array{QnxQinggan11Original{
+                           "hyp_la.img", 7340032,
+                           "b37166b9757fe89eb3def6d7b07ddbb6e31ee4dfadb0c4958da74e2b0ed536df"},
+                   QnxQinggan11Original{
+                           "ifs2_la.img", 268435456,
+                           "07ac0aa43284ab9146ed28aca80fdeb342c37039756037c58549aed8f838ba1d"},
+                   QnxQinggan11Original{
+                           "system_la.img", 1073741824,
+                           "7bd1d70893b89c56304b3c646edd6f155f66c9353e75a46fff9292ef21f51054"}},
+        std::array{QnxQinggan11Original{
+                           "hyp_la.img", 7340032,
+                           "452d6e92823a2cb3de3eb9b0149f896ef8a30c5c10a12fd05fa08a272cbb7746"},
+                   QnxQinggan11Original{
+                           "ifs2_la.img", 268435456,
+                           "a8857ad6d97831598fb2cb505a9d966fe94be7c6b5aa85a0af716de09cf4da2d"},
+                   QnxQinggan11Original{
+                           "system_la.img", 1073741824,
+                           "4f875d1dab4794eb895f8e4460b969ee6ccefc16f779b7cf0868c90cab56c1eb"}}};
 
 // The pinned originals of a qinggan11 adapter: the table whose host image is the one of its
 // registry entry.

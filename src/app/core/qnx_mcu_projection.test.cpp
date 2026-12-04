@@ -7,9 +7,9 @@ using namespace voyemu;
 
 // The relay catalogue follows the adapter properties, and a Passion receipt names its scope.
 static void receipt_scope_test() {
-    const auto &passion = qnx_adapter(QnxGuestAdapter::sa8155_passion_21480);
-    const auto &qinggan09 = qnx_adapter(QnxGuestAdapter::sa8155_qinggan09);
-    const auto &qinggan11 = qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_731);
+    const auto &passion = qnx_adapter("passion-11-russian-20260403-2.1.4.80");
+    const auto &qinggan09 = qnx_adapter("free-09-chinese-20260106-6.0.3");
+    const auto &qinggan11 = qnx_adapter("free-11-chinese-20260731-7.3.1");
 
     assert(qnx_relay_catalog(passion.name, false) == VehicleCatalog::passion &&
            qnx_relay_catalog(qinggan11.name, true) == VehicleCatalog::qinggan11 &&
@@ -37,15 +37,15 @@ static void receipt_scope_test() {
 int main() try {
     receipt_scope_test();
     assert(qnx_mcu_request_projection(0, 0, 0).is_null());
-    const auto expected = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731);
-    const auto &qinggan11_731 = qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_731);
-    const auto &qinggan11_611 = qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611);
+    const auto expected = qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
+    const auto &qinggan11_731 = qnx_adapter("free-11-chinese-20260731-7.3.1");
+    const auto &qinggan11_611 = qnx_adapter("free-11-chinese-20250710-6.11.1");
     const auto projected = qinggan11_731.mcu_projected_fields;
     // The adapter of the worker selects the layout among adapters of one projected count.
     assert(qnx_mcu_request_projection(650, 736, projected, qinggan11_731.name) == expected);
     assert(qnx_mcu_request_projection(650, 736, qinggan11_611.mcu_projected_fields,
                                       qinggan11_611.name) ==
-           qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_611));
+           qnx_mcu_projection(qnx_adapter("free-11-chinese-20250710-6.11.1").adapter));
 
     for (const auto &args : {std::array<std::uint64_t, 3>{280, 579, 579},
                              {650, 736, 579},

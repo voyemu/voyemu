@@ -1,12 +1,15 @@
 {
   "schema": 1,
-  "hardware_adapter": "sa8155-qinggan11-611",
   "map_sha256": "1d29086a8bb11c1b7c3a1876c49339d769de3fbd76c08bb7ec04c7184cd61f54",
   "packet_bytes": 650,
   "wire_fields": 736,
   "projected_fields": 723,
-  "source_parser_sha256": "a830d876d9091190096025f4f4eb81294078b3002d955283b3a9dec296414f05",
-  "source_engine_sha256": "faeb580b46c5c92d7ecd5b707be15b85874c838471f5cb9ca010b9a90e9ae195",
+  "sources": [
+    {
+      "parser_sha256": "a830d876d9091190096025f4f4eb81294078b3002d955283b3a9dec296414f05",
+      "engine_sha256": "faeb580b46c5c92d7ecd5b707be15b85874c838471f5cb9ca010b9a90e9ae195"
+    }
+  ],
   "fields": [
     {
       "position": 0,

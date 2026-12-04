@@ -1,6 +1,6 @@
 /* NOLINTBEGIN(modernize-use-nullptr): C source without nullptr, also included by C++ tests. */
 #include "original_symbol.h"
-#ifdef QGFX_QINGGAN11_611
+#ifdef QGFX_THEME_ORIGINAL_SETTERS
 /* Exact611 uses the two original requests; their failure is not atomic. */
 static u64 qinggan11_theme_ack, qinggan11_theme_attempted;
 static unsigned qinggan11_theme_outcome, qinggan11_theme_after_mode, qinggan11_theme_after_skin;

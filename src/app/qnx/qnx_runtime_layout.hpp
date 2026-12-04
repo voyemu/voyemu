@@ -61,23 +61,21 @@ std::vector<std::string> qnx_ram_window_arguments(const QnxRuntimeLayout &layout
 }
 
 inline QnxRuntimeLayout qnx_runtime_layout(std::string_view adapter) {
-    const QnxAdapterSpec *spec = nullptr;
-
-    for (const auto &item : qnx_adapter_registry) {
-        if (item.name == adapter) {
-            spec = &item;
-        }
-    }
+    // A machine that names no adapter of this launcher, such as one prepared by beta6 or earlier,
+    // is prepared again; no id is translated.
+    const QnxAdapterSpec *spec = qnx_recorded_adapter(adapter);
 
     if (spec == nullptr) {
-        throw VoyemuError("QNX_LAYOUT", "unsupported hardware adapter");
+        throw VoyemuError("MACHINE_OUTDATED",
+                          "the cluster names no hardware adapter of this launcher; prepare the "
+                          "machine again");
     }
 
     if (spec->platform == QnxGuestPlatform::passion) {
         // The machine of the first guest build: fifteen images and no RAM window. The window
         // images of the later guest builds are roles of the machine that carries them, which the
         // metadata overload below adds.
-        QnxRuntimeLayout layout{std::string(adapter),
+        QnxRuntimeLayout layout{std::string(spec->name),
                                 {"mifs_hyp_la.img", "ifs2_la.img", "system_la.img",
                                  "mifs_recovery_hyp_la.img", "ifs2_recovery_la.img"},
                                 {"hyp-hvf.img", "ifs2-native.img", "host-native-lzo.bin",
@@ -111,7 +109,7 @@ inline QnxRuntimeLayout qnx_runtime_layout(std::string_view adapter) {
         return layout;
     }
 
-    QnxRuntimeLayout layout{std::string(adapter),
+    QnxRuntimeLayout layout{std::string(spec->name),
                             {"hyp_la.img", "ifs2_la.img", "system_la.img", "ifs2_recovery_la.img"},
                             {"hyp-hvf.img", "ifs2-native.img", "host-native-lzo.bin", "smem.bin",
                              "qnx-ifs2-restore.bin", "synthetic-gpt.bin",
@@ -143,8 +141,10 @@ inline QnxRuntimeLayout qnx_runtime_layout(std::string_view adapter) {
 // the profile locates the OSM plans of its TrustZone image, that image, which preparation turns
 // into the APSS_HM image role.
 inline std::vector<std::string> qnx_profile_originals(const Json &definition) {
-    auto originals =
-            qnx_runtime_layout(definition.at("hardware_adapter").get<std::string>()).originals;
+    // profile-qnx.json declares the current id of the adapter: it is authoring data, not a record
+    // of a prepared machine.
+    const auto &spec = qnx_adapter(definition.at("hardware_adapter").get<std::string>());
+    auto originals = qnx_runtime_layout(spec.name).originals;
 
     if (definition.contains("trustzone_osm")) {
         originals.push_back("tz.mbn");
@@ -155,11 +155,10 @@ inline std::vector<std::string> qnx_profile_originals(const Json &definition) {
 
 inline QnxRuntimeLayout qnx_runtime_layout(std::string_view profile, const Json &metadata) {
     // The hardware adapter of the metadata selects the layout; the profile id selects nothing.
-    const auto adapter = metadata.value("hardware_adapter", std::string("sa8155-qinggan09"));
-    auto layout = qnx_runtime_layout(adapter);
+    auto layout = qnx_runtime_layout(metadata.value("hardware_adapter", std::string{}));
 
     layout.profile = profile;
-    const auto &spec = qnx_adapter(adapter);
+    const auto &spec = qnx_adapter(layout.adapter);
     const bool free = spec.platform == QnxGuestPlatform::qinggan11;
 
     // The window images are roles of the machine that carries them. TrustZone publishes the SMEM
@@ -228,13 +227,13 @@ inline QnxRuntimeLayout qnx_runtime_layout(std::string_view profile, const Json 
         const auto expected = qnx_qinggan11_simulated_initial_state(
                 Json{{"eps_calibrationFlag",
                       native.at("fields").at("eps_calibrationFlag").at("value")}},
-                adapter);
+                spec.name);
 
         if (native != expected) {
             throw VoyemuError("QNX_LAYOUT", "simulated native initial state differs");
         }
 
-        layout.simulated_initial_native_state = native;
+        layout.simulated_initial_native_state = expected;
     }
 
     return layout;
@@ -243,9 +242,8 @@ inline QnxRuntimeLayout qnx_runtime_layout(std::string_view profile, const Json 
 // Normal start validates configuration metadata only; explicit check audits payload bytes.
 inline QnxRuntimeLayout qnx_portable_layout(std::string_view profile, const Json &metadata) {
     auto layout = qnx_runtime_layout(profile, metadata);
-    const auto base_fields = qnx_adapter(layout.adapter).platform == QnxGuestPlatform::passion
-                                     ? (layout.projection.is_null() ? 3U : 4U)
-                                     : (layout.projection.is_null() ? 2U : 4U);
+    // guest_arch, images and hardware_adapter, and the MCU projection when the layout has one.
+    const auto base_fields = layout.projection.is_null() ? 3U : 4U;
 
     // The layout names the required roles and the window roles that the metadata itself carries,
     // so the count matches only when the set is exact: a machine without the window images
@@ -295,12 +293,10 @@ inline void qnx_runtime_metadata(Json &target, const QnxRuntimeLayout &layout) {
         target["persistence"] = layout.persistence;
     }
 
-    if (qnx_adapter(layout.adapter).platform == QnxGuestPlatform::passion) {
-        target["hardware_adapter"] = layout.adapter;
-    }
+    // Every machine names its adapter; the reader translates and defaults no id.
+    target["hardware_adapter"] = layout.adapter;
 
     if (!layout.projection.is_null()) {
-        target["hardware_adapter"] = layout.adapter;
         target["mcu_projection"] = layout.projection;
 
         if (!layout.simulated_initial_native_state.is_null()) {

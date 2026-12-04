@@ -295,9 +295,11 @@ int main(int argc, char **argv) try {
             {"schema", 1}, {"kind", "portable-guest-runtime"}, {"profile", qinggan09_profile()}};
 
     if (control_latency || cluster_lifecycle) {
-        Json qnx = {{"guest_arch", "aarch64"}, {"images", Json::object()}};
+        Json qnx = {{"guest_arch", "aarch64"},
+                    {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                    {"images", Json::object()}};
 
-        for (const auto &name : qnx_runtime_layout("sa8155-qinggan09").images) {
+        for (const auto &name : qnx_runtime_layout("free-09-chinese-20260106-6.0.3").images) {
             qnx["images"][name] = {
                     {"file", "qnx/" + name}, {"bytes", 1}, {"sha256", std::string(64, '0')}};
         }

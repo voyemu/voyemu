@@ -942,9 +942,10 @@ int main(int argc, char **argv) {
                 auto bad = profile, badq = qnx;
 
                 if (fault == 0) {
-                    badq["hardware_adapter"] = qnx.at("hardware_adapter") == "sa8155-qinggan11-731"
-                                                       ? "sa8155-qinggan11-611"
-                                                       : "sa8155-qinggan11-731";
+                    badq["hardware_adapter"] = qnx.at("hardware_adapter") ==
+                                                               "free-11-chinese-20260731-7.3.1"
+                                                       ? "free-11-chinese-20250710-6.11.1"
+                                                       : "free-11-chinese-20260731-7.3.1";
                 }
 
                 if (fault == 1) {

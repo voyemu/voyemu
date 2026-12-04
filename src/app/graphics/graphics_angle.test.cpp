@@ -696,11 +696,11 @@ static void qinggan11_unprojected_fields(const std::filesystem::path &parent,
         assert(rejected);
     };
 
-    const auto &qinggan11_611 = qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611);
+    const auto &qinggan11_611 = qnx_adapter("free-11-chinese-20250710-6.11.1");
 
     run("qinggan11-611-language-en", qinggan11_611, 1);
     run("qinggan11-611-language-other", qinggan11_611, 2);
-    run("qinggan11-731-language", qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_731), 1);
+    run("qinggan11-731-language", qnx_adapter("free-11-chinese-20260731-7.3.1"), 1);
 }
 
 // The Passion relay receives each revision as a receipt: the SOME/IP gateway carries the values,
@@ -716,7 +716,7 @@ static void passion_receipt_relay(const std::filesystem::path &parent,
                         concept_patch(VehicleCatalog::passion, VehicleConcept::speed, 37));
     write_private_json(directory / "mcu-state.json", state);
     Options options{ram, directory, angle, {}, ram_base + 73728, true, false};
-    options.mcu_adapter = qnx_adapter(QnxGuestAdapter::sa8155_passion_21480).name;
+    options.mcu_adapter = qnx_adapter("passion-11-russian-20260403-2.1.4.80").name;
     Backend backend(options);
     const auto reply = backend.dispatch(364, {0}, {});
     std::array<unsigned, 2> words{};

@@ -45,6 +45,7 @@ A code that ends with `_UNKNOWN` means the effect of the operation is unknown: t
 | `TEST_OWNERSHIP` | The request changes a session without its ownership |
 | `REQUEST_CONFLICT` | The `request_id` was already used with different content |
 | `PROFILE_NOT_PREPARED` | The selected machine has no prepared launch configuration |
+| `MACHINE_OUTDATED` | The machine was prepared by an earlier launcher in a form this one does not read; prepare it again with `build` |
 | `FILESYSTEM` | A file operation failed; the message names the operation, the path and the reason given by the system |
 | `SYSTEM` | Another system call failed; the message gives its reason |
 | `INTERNAL_ERROR` | An unexpected failure without a code; the message keeps its text |

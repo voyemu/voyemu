@@ -64,6 +64,7 @@ option(VOYEMU_BUILD_GRAPHICS "Build the native QNX ANGLE worker" ON)
 include("${CMAKE_CURRENT_SOURCE_DIR}/profile_catalog.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/cli_messages.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/toolchain_catalog.cmake")
+include("${CMAKE_CURRENT_SOURCE_DIR}/qnx/qnx_adapter_registry.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/qnx_host_catalog.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/project_files.cmake")
 set(VOYEMU_APP_INCLUDE_DIRS "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -456,6 +457,10 @@ if(BUILD_TESTING)
     target_link_libraries(audio_test PRIVATE voyemu_core)
     voyemu_add_test(audio LABELS host TIMEOUT 60 COMMAND audio_test)
     target_sources(qnx_process_ram_test PRIVATE qnx/qnx_process_ram_${voyemu_host_backend}.test.cpp)
+    # Exercise the rc13.1 descriptor without OEM files.
+    voyemu_add_test(qnx_rc131_persistence LABELS host TIMEOUT 60 COMMAND qnx_prepare_test --rc131-persistence)
+    # Check the pending adapter's persistent layout without installing a profile or OEM originals.
+    voyemu_add_test(qnx_rc1_persistence LABELS host TIMEOUT 60 COMMAND qnx_prepare_test --rc1-persistence)
     # Adapts the shipped qnx-runtime.sh for both A11 profiles: utility counts and the ssplash slot.
     voyemu_add_test(qnx_qinggan11_runtime LABELS host TIMEOUT 60 COMMAND qnx_qinggan11_test --runtime "${voyemu_project_root}")
     # Without arguments the Passion platform test runs its synthetic part; the OEM part reads the

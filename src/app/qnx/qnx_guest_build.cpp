@@ -242,10 +242,6 @@ QnxElfSection oem_section(std::string_view front) {
     return section;
 }
 
-const Json &module_pins(QnxGuestAdapter adapter) {
-    return embedded_toolchain_manifest().at("qnxGuestModules").at(qnx_guest_adapter_name(adapter));
-}
-
 std::string module_digest(QnxGuestAdapter adapter, const Json &pins) {
     std::string lines;
 
@@ -259,6 +255,10 @@ std::string module_digest(QnxGuestAdapter adapter, const Json &pins) {
 
 std::string qnx_guest_adapter_name(QnxGuestAdapter adapter) {
     return std::string(qnx_adapter(adapter).name);
+}
+
+std::string qnx_guest_modules_name(QnxGuestAdapter adapter) {
+    return std::string(qnx_adapter(adapter).modules);
 }
 
 std::vector<std::string> qnx_guest_module_files(QnxGuestAdapter adapter) {
@@ -284,10 +284,19 @@ std::vector<std::string> qnx_guest_module_files(QnxGuestAdapter adapter) {
     throw VoyemuError("QNX_GUEST_ADAPTER", "unknown guest adapter");
 }
 
+const Json &qnx_guest_module_pins(QnxGuestAdapter adapter) {
+    const auto name = qnx_guest_modules_name(adapter);
+    const auto &sets = embedded_toolchain_manifest().at("qnxGuestModules");
+
+    need(sets.contains(name), "QNX_GUEST_MODULE_PINS");
+
+    return sets.at(name);
+}
+
 std::string qnx_guest_modules_digest(std::string_view hardware_adapter) {
     const auto adapter = qnx_adapter(hardware_adapter).adapter;
 
-    return module_digest(adapter, module_pins(adapter));
+    return module_digest(adapter, qnx_guest_module_pins(adapter));
 }
 
 Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesystem::path &zig,
@@ -372,9 +381,9 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
 
         const auto layout_file = std::string(spec.mcu_layout_file);
         copy_source(layout_file);
+        const auto layout = read_private_json(work / "src" / layout_file, 512 * 1024);
         write(work / "src/native_mcu_qinggan11_layout.inc",
-              qnx_qinggan11_mcu_layout(read_private_json(work / "src" / layout_file, 512 * 1024),
-                                       initial_native_state));
+              qnx_qinggan11_mcu_layout(spec, layout, initial_native_state));
     }
 
     ensure_private_directory(work / "include/WF");
@@ -600,8 +609,8 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
                 args.push_back("-DQGFX_KANZI_UI=1");
             }
 
-            if (!spec.guest_define.empty()) {
-                args.emplace_back(spec.guest_define);
+            if (spec.theme_original_setters) {
+                args.emplace_back("-DQGFX_THEME_ORIGINAL_SETTERS=1");
             }
         }
 
@@ -769,9 +778,9 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
                               : qnx_passion_source_reserve + qnx_passion_source_generated_cap),
          "QNX_GUEST_DISK_RESERVE");
     // The pinned modules carry the initial native state they were built with.
-    need(module_pins(adapter).at("initialNativeState") == initial_native_state,
-         "QNX_GUEST_INITIAL_STATE_PIN");
-    const auto installed = install_qnx_guest_modules(root, adapter, module_pins(adapter), offline);
+    const auto &expected = qnx_guest_module_pins(adapter);
+    need(expected.at("initialNativeState") == initial_native_state, "QNX_GUEST_INITIAL_STATE_PIN");
+    const auto installed = install_qnx_guest_modules(root, adapter, expected, offline);
     need(std::filesystem::create_directory(output), "QNX_GUEST_FRESH_OUTPUT");
     ensure_private_directory(output);
     std::map<std::string, std::string> modules;
@@ -779,7 +788,7 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
 
     for (const auto &module : qnx_guest_module_files(adapter)) {
         modules[module] = read(installed / module);
-        pins[module] = module_pins(adapter).at("files").at(module).at("sha256");
+        pins[module] = expected.at("files").at(module).at("sha256");
         need(sha256_bytes(modules.at(module)) == pins.at(module).get<std::string>(),
              "QNX_GUEST_MODULES");
     }
@@ -830,7 +839,7 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
             {"hardware_adapter", qnx_guest_adapter_name(adapter)},
             {"source_generated", true},
             {"modules", pins},
-            {"modules_digest", module_digest(adapter, module_pins(adapter))},
+            {"modules_digest", module_digest(adapter, expected)},
             {"simulated_initial_native_state",
              qinggan11 ? qnx_qinggan11_simulated_initial_state(initial_native_state,
                                                                qnx_guest_adapter_name(adapter))

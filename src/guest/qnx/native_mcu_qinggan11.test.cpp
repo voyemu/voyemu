@@ -406,11 +406,57 @@ int main(int argc, char **argv) {
     try {
         assert(argc == 2);
         qinggan11_projected_fields =
-                voyemu::qnx_adapter(voyemu::QnxGuestAdapter::sa8155_qinggan11_731)
-                        .mcu_projected_fields;
+                voyemu::qnx_adapter("free-11-chinese-20260731-7.3.1").mcu_projected_fields;
         const auto root = std::filesystem::canonical(argv[1]);
         const auto source = voyemu::read_private_json(
                 root / "src/guest/qnx/native_mcu_qinggan11.json", 512 * 1024);
+        const auto &original = voyemu::qnx_adapter("free-11-chinese-20260731-7.3.1");
+        const Json fixture = {{"eps_calibrationFlag", 1}};
+        // Builds with their own OEM parser and engine that emit the same field table share the
+        // layout, which lists every such parser and engine among its sources.
+        unsigned sharing = 0;
+
+        for (const auto &spec : voyemu::qnx_adapter_registry) {
+            if (spec.mcu_layout_file != original.mcu_layout_file) {
+                continue;
+            }
+
+            assert(voyemu::qnx_qinggan11_mcu_layout(spec, source, fixture) ==
+                   voyemu::qnx_qinggan11_mcu_layout(original, source, fixture));
+            ++sharing;
+            // Without its own parser and engine among the sources, the build has no layout.
+            auto foreign = source;
+            auto &sources = foreign.at("sources");
+
+            for (auto at = sources.begin(); at != sources.end();) {
+                at = at->at("parser_sha256") == spec.mcu_parser_sha256 ? sources.erase(at) : at + 1;
+            }
+
+            bool rejected = false;
+
+            try {
+                (void)voyemu::qnx_qinggan11_mcu_layout(spec, foreign, fixture);
+            } catch (const voyemu::VoyemuError &e) {
+                rejected = e.code() == "QNX_QINGGAN11_MCU_LAYOUT";
+            }
+
+            assert(rejected);
+            // A parser paired with the engine of another build is no source either.
+            auto mixed = foreign;
+            mixed.at("sources").push_back(Json{{"parser_sha256", spec.mcu_parser_sha256},
+                                               {"engine_sha256", std::string(64, '0')}});
+            rejected = false;
+
+            try {
+                (void)voyemu::qnx_qinggan11_mcu_layout(spec, mixed, fixture);
+            } catch (const voyemu::VoyemuError &e) {
+                rejected = e.code() == "QNX_QINGGAN11_MCU_LAYOUT";
+            }
+
+            assert(rejected);
+        }
+
+        assert(sharing == source.at("sources").size());
         unsigned adapter_profiles = 0;
 
         // Every profile of this hardware adapter starts fresh with AEB on.
@@ -419,7 +465,7 @@ int main(int argc, char **argv) {
 
             if (!std::filesystem::is_regular_file(definition) ||
                 voyemu::read_private_json(definition, 128 * 1024).at("hardware_adapter") !=
-                        "sa8155-qinggan11-731") {
+                        "free-11-chinese-20260731-7.3.1") {
                 continue;
             }
 
@@ -433,7 +479,7 @@ int main(int argc, char **argv) {
         }
 
         assert(adapter_profiles > 0);
-        const auto generated = voyemu::qnx_qinggan11_mcu_layout(source);
+        const auto generated = voyemu::qnx_qinggan11_mcu_layout(original, source);
         assert(generated.find("{1228,8,0U}") != std::string::npos &&
                generated.find("qinggan11_fields[736]") != std::string::npos);
         const auto initial = voyemu::initial_state(voyemu::VehicleCatalog::qinggan11).at("raw_oem");
@@ -698,7 +744,7 @@ int main(int argc, char **argv) {
 
             switch (mutation) {
             case 0:
-                invalid["source_parser_sha256"] = "bad";
+                invalid["sources"] = Json::array();
                 break;
             case 1:
                 invalid["fields"][0]["wire"]["order"] = 0;
@@ -727,7 +773,7 @@ int main(int argc, char **argv) {
 
             bool rejected = false;
             try {
-                voyemu::qnx_qinggan11_mcu_layout(invalid);
+                voyemu::qnx_qinggan11_mcu_layout(original, invalid);
             } catch (...) {
                 rejected = true;
             }
@@ -736,10 +782,10 @@ int main(int argc, char **argv) {
         }
 
         const Json simulated = {{"eps_calibrationFlag", 1}};
-        assert(voyemu::qnx_qinggan11_mcu_layout(source, simulated)
+        assert(voyemu::qnx_qinggan11_mcu_layout(original, source, simulated)
                        .find("qinggan11_calibration_fixture=1U") != std::string::npos);
-        assert(voyemu::qnx_qinggan11_mcu_layout(source).find("qinggan11_calibration_fixture=0U") !=
-               std::string::npos);
+        assert(voyemu::qnx_qinggan11_mcu_layout(original, source)
+                       .find("qinggan11_calibration_fixture=0U") != std::string::npos);
 
         for (const auto &invalid : Json::array({nullptr,
                                                 Json::array(),
@@ -751,7 +797,7 @@ int main(int argc, char **argv) {
                                                 {{"eps_calibrationFlag", 1}, {"extra", 1}}})) {
             bool rejected = false;
             try {
-                voyemu::qnx_qinggan11_mcu_layout(source, invalid);
+                voyemu::qnx_qinggan11_mcu_layout(original, source, invalid);
             } catch (...) {
                 rejected = true;
             }
@@ -779,7 +825,7 @@ int main(int argc, char **argv) {
             }
 
             if (mutation == 3) {
-                invalid["hardware_adapter"] = "sa8155-qinggan09";
+                invalid["sources"][0]["engine_sha256"] = std::string(64, '0');
             }
 
             if (mutation == 4) {
@@ -792,7 +838,7 @@ int main(int argc, char **argv) {
 
             bool rejected = false;
             try {
-                voyemu::qnx_qinggan11_mcu_layout(invalid, simulated);
+                voyemu::qnx_qinggan11_mcu_layout(original, invalid, simulated);
             } catch (...) {
                 rejected = true;
             }
@@ -801,7 +847,8 @@ int main(int argc, char **argv) {
         }
 
         for (unsigned value = 0; value < 4; ++value) {
-            assert(voyemu::qnx_qinggan11_mcu_layout(source, Json{{"eps_calibrationFlag", value}})
+            assert(voyemu::qnx_qinggan11_mcu_layout(original, source,
+                                                    Json{{"eps_calibrationFlag", value}})
                            .find("qinggan11_calibration_fixture=" + std::to_string(value) + "U") !=
                    std::string::npos);
         }

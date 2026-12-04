@@ -475,11 +475,11 @@ int main(int argc, char **argv) {
         Json qnx = {
                 {"update",
                  {{"sha256", "a1b0c8e26eec79dcd738c140070ec7f31792dbafd63006d8be113c2bbdec4220"}}},
-                {"hardware_adapter", "sa8155-qinggan11-731"},
+                {"hardware_adapter", "free-11-chinese-20260731-7.3.1"},
                 {"originals", Json::object()}};
 
-        for (const auto &pin :
-             qnx_qinggan11_adapter_originals(QnxGuestAdapter::sa8155_qinggan11_731)) {
+        for (const auto &pin : qnx_qinggan11_adapter_originals(
+                     qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)) {
             const auto base = std::string(pin.file).substr(0, std::string(pin.file).size() - 4);
             Json entries = Json::array(), sizes = Json::array();
 
@@ -561,7 +561,7 @@ int main(int argc, char **argv) {
             auto bad = definition, badq = qnx;
 
             if (fault == 0) {
-                badq["hardware_adapter"] = "sa8155-qinggan11-611";
+                badq["hardware_adapter"] = "free-11-chinese-20250710-6.11.1";
             }
 
             if (fault == 1) {
@@ -612,15 +612,15 @@ int main(int argc, char **argv) {
         }
 
         auto older = definition, older_qnx = qnx;
-        older_qnx["hardware_adapter"] = "sa8155-qinggan11-611";
+        older_qnx["hardware_adapter"] = "free-11-chinese-20250710-6.11.1";
         older["ownerUpdate"] = {
                 {"bytes", 4226266936ULL},
                 {"sha256", "ce6d1ffcd158c91383b61a44ea529bf54238512c520b436973fc0f6222047e42"}};
         older_qnx["update"]["sha256"] =
                 "ce6d1ffcd158c91383b61a44ea529bf54238512c520b436973fc0f6222047e42";
 
-        for (const auto &pin :
-             qnx_qinggan11_adapter_originals(QnxGuestAdapter::sa8155_qinggan11_611)) {
+        for (const auto &pin : qnx_qinggan11_adapter_originals(
+                     qnx_adapter("free-11-chinese-20250710-6.11.1").adapter)) {
             older_qnx["originals"][pin.file]["sha256"] = pin.sha256;
         }
 
@@ -637,7 +637,7 @@ int main(int argc, char **argv) {
             auto bad = older, badq = older_qnx;
 
             if (fault == 0) {
-                badq["hardware_adapter"] = "sa8155-qinggan11-731";
+                badq["hardware_adapter"] = "free-11-chinese-20260731-7.3.1";
             }
 
             if (fault == 1) {

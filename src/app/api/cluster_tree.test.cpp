@@ -177,10 +177,11 @@ void check_scalar_properties() {
                    .at("properties")
                    .at("visible") ==
            Json({{"status", "unavailable"}, {"reason", "value_unavailable"}}));
-    assert(qnx_kanzi_ui_adapter("sa8155-qinggan09") &&
-           qnx_kanzi_ui_adapter("sa8155-qinggan11-611") &&
-           qnx_kanzi_ui_adapter("sa8155-qinggan11-731") &&
-           !qnx_kanzi_ui_adapter("sa8155-passion-21480") && !qnx_kanzi_ui_adapter(""));
+    assert(qnx_kanzi_ui_adapter("free-09-chinese-20260106-6.0.3") &&
+           qnx_kanzi_ui_adapter("free-11-chinese-20250710-6.11.1") &&
+           qnx_kanzi_ui_adapter("free-11-chinese-20260731-7.3.1") &&
+           !qnx_kanzi_ui_adapter("passion-11-russian-20260403-2.1.4.80") &&
+           !qnx_kanzi_ui_adapter(""));
 }
 
 void check_decode() {
@@ -1276,7 +1277,7 @@ int main(int argc, char **argv) try {
     write_private_json(clone_seed / "profile.json", definition);
     Json images = Json::object();
 
-    for (const auto &image : qnx_runtime_layout("sa8155-qinggan09").images) {
+    for (const auto &image : qnx_runtime_layout("free-09-chinese-20260106-6.0.3").images) {
         images[image] = {{"file", "qnx/" + image}, {"bytes", 1u}, {"sha256", std::string(64, 'a')}};
     }
 
@@ -1285,7 +1286,10 @@ int main(int argc, char **argv) try {
                         {"kind", "portable-guest-runtime"},
                         {"profile", clone},
                         {"profile_sha256", sha256_file(clone_seed / "profile.json")},
-                        {"qnx", {{"guest_arch", "aarch64"}, {"images", images}}}});
+                        {"qnx",
+                         {{"guest_arch", "aarch64"},
+                          {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                          {"images", images}}}});
     write_private_json(clone_session / "machine-selection.json",
                        {{"machine", clone},
                         {"seed", clone_seed.string()},
@@ -1321,8 +1325,8 @@ int main(int argc, char **argv) try {
                             {"platform", passion ? "passion" : "qinggan11"},
                             {"board", "8155"},
                             {"capture", {{"profile", copy}, {"referenceProfile", reference}}}});
-        const auto layout = qnx_runtime_layout(passion ? "sa8155-passion-21480"
-                                                       : "sa8155-qinggan11-731");
+        const auto layout = qnx_runtime_layout(passion ? "passion-11-russian-20260403-2.1.4.80"
+                                                       : "free-11-chinese-20260731-7.3.1");
         Json copy_images = Json::object();
 
         for (const auto &image : layout.images) {

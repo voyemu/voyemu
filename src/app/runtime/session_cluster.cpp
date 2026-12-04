@@ -1232,7 +1232,7 @@ void Session::poll_qnx() {
         const bool skin_receipt =
                 std::any_of(qnx_adapter_registry.begin(), qnx_adapter_registry.end(),
                             [&](const QnxAdapterSpec &spec) {
-                                return spec.name == adapter && spec.theme_receipt_skin;
+                                return spec.name == adapter && spec.theme_original_setters;
                             });
 
         if (auto receipt = find_qnx_theme_receipt(

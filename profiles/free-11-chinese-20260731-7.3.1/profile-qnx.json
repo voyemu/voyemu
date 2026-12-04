@@ -1,6 +1,23 @@
 {
   "schema": 1,
-  "hardware_adapter": "sa8155-qinggan11-731",
+  "hardware_adapter": "free-11-chinese-20260731-7.3.1",
+  "guest_modules": "qinggan11",
+  "adapter": {
+    "platform": "qinggan11",
+    "host_stream_end": 2966952,
+    "startup_fdt_size": 0,
+    "imagefs_extent": 147839040,
+    "theme_scene_bytes": 207048,
+    "theme_manager_bytes": 116824,
+    "ram_driver_paddr": [0, 0],
+    "mcu_projected_fields": 723,
+    "mcu_settings_feedback": true,
+    "mcu_layout": "native_mcu_qinggan11.json",
+    "mcu_parser_sha256": "6c381808b343adba849fa22f1efd18547de90cba7f3f3b43e43970a7f7222f39",
+    "mcu_engine_sha256": "20a4ec0855a4e1955156dd13ec8e6731af0c28a0a5344db91be7d83e7a93d74a",
+    "theme_original_setters": false,
+    "theme_scene_offsets": [40420, 40660, 41676, 41908]
+  },
   "gauge_observer": "kanzi",
   "persistence": {
     "schema": 1,

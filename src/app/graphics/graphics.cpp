@@ -1133,7 +1133,7 @@ struct Backend::Impl {
         if (at == mcu_layouts.end()) {
             auto definition = embedded_project_file_json(
                     "src/guest/qnx/" + std::string(spec.mcu_layout_file), 512 * 1024);
-            qnx_qinggan11_mcu_layout(definition);
+            qnx_qinggan11_mcu_layout(spec, definition);
             at = mcu_layouts.emplace(spec.name, std::move(definition)).first;
         }
 

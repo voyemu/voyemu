@@ -1,12 +1,23 @@
 {
   "schema": 1,
-  "hardware_adapter": "sa8155-qinggan11-731",
   "map_sha256": "1d29086a8bb11c1b7c3a1876c49339d769de3fbd76c08bb7ec04c7184cd61f54",
   "packet_bytes": 650,
   "wire_fields": 736,
   "projected_fields": 723,
-  "source_parser_sha256": "6c381808b343adba849fa22f1efd18547de90cba7f3f3b43e43970a7f7222f39",
-  "source_engine_sha256": "20a4ec0855a4e1955156dd13ec8e6731af0c28a0a5344db91be7d83e7a93d74a",
+  "sources": [
+    {
+      "parser_sha256": "6c381808b343adba849fa22f1efd18547de90cba7f3f3b43e43970a7f7222f39",
+      "engine_sha256": "20a4ec0855a4e1955156dd13ec8e6731af0c28a0a5344db91be7d83e7a93d74a"
+    },
+    {
+      "parser_sha256": "9d5bbb3d9f3802dcf35da83b0a6377733e9fc8ee5478a4b0aa13893656ede771",
+      "engine_sha256": "d59a0b697c19c289b208bdeae6a6f3f31ef926980a37d7952aa98972bd816b3f"
+    },
+    {
+      "parser_sha256": "b111f2dacc8547439b0c3861486595d47d598b6f558b6de71510d1e58367c63c",
+      "engine_sha256": "1e16da904688b9cb3551dc2e36cd4e80db5d9c07ea949b33e1d782aa62e817d0"
+    }
+  ],
   "fields": [
     {
       "position": 0,

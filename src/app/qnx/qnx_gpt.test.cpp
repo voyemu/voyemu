@@ -160,9 +160,9 @@ template <class Function> void qinggan11_rejects(Function action) {
     }
 }
 
-// The golden fixture of the ifs2_la.img of the sa8155-qinggan11-731 adapter.
+// The golden fixture of the ifs2_la.img of the free-11-chinese-20260731-7.3.1 adapter.
 void qinggan11_gpt_fixture(const char *path) {
-    constexpr auto adapter = QnxGuestAdapter::sa8155_qinggan11_731;
+    const auto adapter = qnx_adapter("free-11-chinese-20260731-7.3.1").adapter;
     const auto image = qinggan11_read(path), pin = sha256_bytes(image);
     const auto images = qnx_qinggan11_gpt(adapter, image, pin);
 
@@ -290,7 +290,7 @@ int main(int argc, char **argv) {
         }
 
         qinggan11_rejects([] {
-            qnx_qinggan11_gpt(QnxGuestAdapter::sa8155_qinggan11_731, {}, {});
+            qnx_qinggan11_gpt(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, {}, {});
         });
 
         // --adapter ADAPTER IFS2: IFS2 is the ifs2_la.img of the hardware_adapter ADAPTER.
@@ -307,7 +307,8 @@ int main(int argc, char **argv) {
             }
 
             for (const auto &spec : qnx_adapter_registry) {
-                if (spec.adapter != adapter) {
+                // Derived IFS images have no OEM pin; equal extents have the same GPT geometry.
+                if (spec.imagefs_extent != extent) {
                     qinggan11_rejects([&] {
                         qnx_qinggan11_gpt(spec.adapter, image, pin);
                     });
@@ -335,6 +336,46 @@ int main(int argc, char **argv) {
         }
 
         loader_segments_fixture();
+        {
+            const auto rc1 = qnx_adapter("free-11-russian-20260318-rc1").adapter;
+            const auto rc131 = qnx_adapter("free-11-russian-20251113-rc13.1").adapter;
+            constexpr unsigned extent = 147830848;
+            std::string candidate;
+            candidate.resize(256U << 20, static_cast<char>(0xff));
+            candidate.replace(0, 8, "imagefs\x04");
+
+            for (unsigned i = 0; i < 4; ++i) {
+                candidate[8 + i] = static_cast<char>(extent >> (8 * i));
+            }
+
+            const auto pin = sha256_bytes(candidate);
+            const auto gpt = qnx_qinggan11_gpt(rc131, candidate, pin);
+            validate_qnx_qinggan11_gpt(rc131, gpt, candidate, pin);
+            auto rejects_code = [](auto action, std::string_view code) {
+                try {
+                    action();
+                } catch (const VoyemuError &error) {
+                    if (error.code() == code) {
+                        return;
+                    }
+
+                    throw;
+                }
+
+                throw std::runtime_error("foreign QNX IFS accepted");
+            };
+            rejects_code(
+                    [&] {
+                        qnx_qinggan11_gpt(rc1, candidate, pin);
+                    },
+                    "QNX_QINGGAN11_GPT_IMAGEFS_EXTENT");
+            candidate.back() = '\0';
+            rejects_code(
+                    [&] {
+                        qnx_qinggan11_loader_image(rc131, candidate, sha256_bytes(candidate));
+                    },
+                    "QNX_QINGGAN11_LOADER_PADDING");
+        }
         const auto passion = qnx_passion_gpt(200925932);
         validate_qnx_passion_gpt(passion, 200925932);
 

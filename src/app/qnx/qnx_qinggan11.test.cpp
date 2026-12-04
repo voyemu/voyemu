@@ -81,7 +81,7 @@ int main(int argc, char **argv) {
                 }
             }
 
-            for (const auto at : {0x9de4, 0x9ed4, 0xa2cc, 0xa3b4}) {
+            for (const auto at : spec.theme_scene_offsets) {
                 if (static_cast<unsigned char>(fixed_scene[at + 1]) != 0xcc) {
                     throw std::runtime_error("adapter scene comparator");
                 }
@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
         if (argc == 3 && std::string_view(argv[1]) == "--theme-scene") {
             const auto original = read(argv[2]);
             const auto fixed = prepare_qnx_qinggan11_theme_scene(
-                    QnxGuestAdapter::sa8155_qinggan11_731, original);
+                    qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, original);
             auto expected = original;
 
             for (const auto at : {0x9de4, 0x9ed4, 0xa2cc, 0xa3b4}) {
@@ -136,10 +136,12 @@ int main(int argc, char **argv) {
             }
 
             rejects([&] {
-                prepare_qnx_qinggan11_theme_scene(QnxGuestAdapter::sa8155_qinggan11_731, fixed);
+                prepare_qnx_qinggan11_theme_scene(
+                        qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, fixed);
             });
             rejects([] {
-                prepare_qnx_qinggan11_theme_scene(QnxGuestAdapter::sa8155_qinggan11_731, {});
+                prepare_qnx_qinggan11_theme_scene(
+                        qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, {});
             });
             std::cout << "A11 OEM HMI readiness regression passed\n";
 
@@ -149,7 +151,7 @@ int main(int argc, char **argv) {
         if (argc == 3 && std::string_view(argv[1]) == "--theme-manager") {
             const auto original = read(argv[2]);
             const auto fixed = prepare_qnx_qinggan11_theme_manager(
-                    QnxGuestAdapter::sa8155_qinggan11_731, original);
+                    qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, original);
 
             if (fixed.size() != original.size()) {
                 throw std::runtime_error("theme manager extent");
@@ -174,18 +176,71 @@ int main(int argc, char **argv) {
             }
 
             rejects([&] {
-                prepare_qnx_qinggan11_theme_manager(QnxGuestAdapter::sa8155_qinggan11_731, fixed);
+                prepare_qnx_qinggan11_theme_manager(
+                        qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, fixed);
             });
             std::cout << "A11 OEM theme consumer readiness regression passed\n";
 
             return 0;
         }
 
+        const auto rc1 = qnx_adapter("free-11-russian-20260318-rc1").adapter;
+        const auto rc131 = qnx_adapter("free-11-russian-20251113-rc13.1").adapter;
+        std::string old_scene(207048, '\0'), new_scene(207024, '\0'), new_manager(116560, '\0');
+        auto expected = old_scene;
+
+        for (const auto at : {0x9de4, 0x9ed4, 0xa2cc, 0xa3b4}) {
+            old_scene.replace(at, 4, "\x5f\x4c\x00\x71", 4);
+            expected.replace(at, 4, "\x5f\xcc\x00\x71", 4);
+            new_scene.replace(at, 4, "\x5f\x4c\x00\x71", 4);
+        }
+
+        if (prepare_qnx_qinggan11_theme_scene(rc1, old_scene) != expected) {
+            throw std::runtime_error("RC1 scene patch changed");
+        }
+
+        rejects_code(
+                [&] {
+                    prepare_qnx_qinggan11_theme_scene(rc131, old_scene);
+                },
+                "QNX_QINGGAN11_THEME_SCENE_SIZE");
+        rejects_code(
+                [&] {
+                    prepare_qnx_qinggan11_theme_scene(rc131, new_scene);
+                },
+                "QNX_QINGGAN11_THEME_SCENE_COMPARATOR");
+
+        for (const auto at : {0x9dd4, 0x9ec4, 0xa2bc, 0xa3a4}) {
+            new_scene.replace(at, 4, "\x5f\x4c\x00\x71", 4);
+        }
+
+        rejects_code(
+                [&] {
+                    prepare_qnx_qinggan11_theme_scene(rc131, new_scene);
+                },
+                "QNX_QINGGAN11_THEME_SCENE_SHA");
+        rejects_code(
+                [&] {
+                    prepare_qnx_qinggan11_theme_manager(rc131, new_manager);
+                },
+                "QNX_QINGGAN11_THEME_MANAGER_COMPARATOR");
+
+        for (const auto at : {0x5844, 0x587c, 0x58ec, 0x5924, 0x59b0}) {
+            new_manager.replace(at, 4, "\x1f\x4c\x00\x71", 4);
+        }
+
+        rejects_code(
+                [&] {
+                    prepare_qnx_qinggan11_theme_manager(rc131, new_manager);
+                },
+                "QNX_QINGGAN11_THEME_MANAGER_SHA");
         rejects([] {
-            prepare_qnx_qinggan11_theme_manager(QnxGuestAdapter::sa8155_qinggan11_731, {});
+            prepare_qnx_qinggan11_theme_manager(
+                    qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, {});
         });
         rejects([] {
-            prepare_qnx_qinggan11_theme_scene(QnxGuestAdapter::sa8155_qinggan11_731, {});
+            prepare_qnx_qinggan11_theme_scene(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              {});
         });
         rejects([] {
             prepare_qnx_qinggan11_display_config({}, {});

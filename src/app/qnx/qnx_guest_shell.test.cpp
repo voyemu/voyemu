@@ -296,9 +296,9 @@ echo end
                 read_private_json(definition, 128 * 1024).at("hardware_adapter").get<std::string>();
         const auto profile = entry.path().filename().string();
 
-        if (adapter == "sa8155-qinggan09") {
+        if (adapter == "free-09-chinese-20260106-6.0.3") {
             installs.push_back({profile, prepare_qnx_guest_shell(qinggan09), 24576, true});
-        } else if (adapter == "sa8155-passion-21480") {
+        } else if (adapter == "passion-11-russian-20260403-2.1.4.80") {
             installs.push_back(
                     {profile,
                      prepare_qnx_passion_11713_runtime(read(guest / "qnx-passion-runtime.sh")),

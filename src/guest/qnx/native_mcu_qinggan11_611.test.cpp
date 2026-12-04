@@ -122,13 +122,12 @@ static u64 call(u32 op, const u64 *args, unsigned count, const void *, unsigned)
 int main(int argc, char **argv) {
     try {
         assert(argc == 2);
-        qinggan11_projected_fields =
-                voyemu::qnx_adapter(voyemu::QnxGuestAdapter::sa8155_qinggan11_611)
-                        .mcu_projected_fields;
+        const auto &spec = voyemu::qnx_adapter("free-11-chinese-20250710-6.11.1");
+        qinggan11_projected_fields = spec.mcu_projected_fields;
         const auto root = std::filesystem::canonical(argv[1]);
         const auto source = voyemu::read_private_json(
                 root / "src/guest/qnx/native_mcu_qinggan11_611.json", 512 * 1024);
-        const auto generated = voyemu::qnx_qinggan11_mcu_layout(source,
+        const auto generated = voyemu::qnx_qinggan11_mcu_layout(spec, source,
                                                                 Json{{"eps_calibrationFlag", 1}});
         assert(generated.find(
                        "qinggan11_projected_fields=" + std::to_string(qinggan11_projected_fields) +
@@ -846,7 +845,7 @@ int main(int argc, char **argv) {
         auto reject = [&](Json definition) {
             bool rejected = false;
             try {
-                voyemu::qnx_qinggan11_mcu_layout(definition);
+                voyemu::qnx_qinggan11_mcu_layout(spec, definition);
             } catch (...) {
                 rejected = true;
             }
@@ -854,10 +853,10 @@ int main(int argc, char **argv) {
             assert(rejected);
         };
         auto wrong = source;
-        wrong["hardware_adapter"] = "sa8155-qinggan11-731";
+        wrong["sources"][0]["engine_sha256"] = std::string(64, '0');
         reject(wrong);
         wrong = source;
-        wrong["source_parser_sha256"] = std::string(64, '0');
+        wrong["sources"][0]["parser_sha256"] = std::string(64, '0');
         reject(wrong);
         wrong = source;
         wrong["fields"][pos("ready_lamp")]["wire"]["start_bit"] = 0;
@@ -897,19 +896,20 @@ int main(int argc, char **argv) {
             assert(earlier_rejected);
         }
 
-        const auto projection =
-                voyemu::qnx_mcu_projection(voyemu::QnxGuestAdapter::sa8155_qinggan11_611);
+        const auto projection = voyemu::qnx_mcu_projection(
+                voyemu::qnx_adapter("free-11-chinese-20250710-6.11.1").adapter);
         assert(voyemu::qnx_mcu_request_projection(650, 736, qinggan11_projected_fields,
-                                                  "sa8155-qinggan11-611") == projection);
+                                                  "free-11-chinese-20250710-6.11.1") == projection);
         assert(voyemu::qnx_mcu_delivery_scope(Json{{"mcu_projection", projection}}, projection));
         assert(!voyemu::qnx_mcu_delivery_scope(
                 Json{{"mcu_projection", projection}},
-                voyemu::qnx_mcu_projection(voyemu::QnxGuestAdapter::sa8155_qinggan11_731)));
-        const Json metadata = {{"hardware_adapter", "sa8155-qinggan11-611"},
+                voyemu::qnx_mcu_projection(
+                        voyemu::qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)));
+        const Json metadata = {{"hardware_adapter", "free-11-chinese-20250710-6.11.1"},
                                {"mcu_projection", projection}};
         assert(voyemu::qnx_runtime_layout("test-profile", metadata).projection == projection);
         auto foreign = metadata;
-        foreign["hardware_adapter"] = "sa8155-qinggan11-731";
+        foreign["hardware_adapter"] = "free-11-chinese-20260731-7.3.1";
         bool rejected = false;
         try {
             voyemu::qnx_runtime_layout("test-profile", foreign);
@@ -918,12 +918,12 @@ int main(int argc, char **argv) {
         }
 
         assert(rejected);
-        assert(projection.at("hardware_adapter") == "sa8155-qinggan11-611" &&
+        assert(projection.at("hardware_adapter") == "free-11-chinese-20250710-6.11.1" &&
                projection.at("catalog_fields") == QINGGAN11_FIELDS &&
                projection.at("unsupported_fields") ==
                        QINGGAN11_FIELDS - qinggan11_projected_fields);
         std::cout
-                << "sa8155-qinggan11-611 source layout, stock controls, range sentinels, settings feedback, scoped RPC and unchanged unsupported bits passed\n";
+                << "free-11-chinese-20250710-6.11.1 source layout, stock controls, range sentinels, settings feedback, scoped RPC and unchanged unsupported bits passed\n";
 
         return 0;
     } catch (const std::exception &e) {

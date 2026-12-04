@@ -26,7 +26,6 @@
 #include "qnx_sa8155_osm.hpp"
 #include "qnx_startup.hpp"
 #include "quickboot.hpp"
-#include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <array>
 #include <fstream>
@@ -345,10 +344,8 @@ Json prepare_qnx_images(const std::filesystem::path &root, std::string_view prof
     // known.
     for (const auto &spec : qnx_adapter_registry) {
         if (adapter == spec.name) {
-            install_qnx_guest_modules(
-                    root, spec.adapter,
-                    embedded_toolchain_manifest().at("qnxGuestModules").at(std::string(spec.name)),
-                    offline);
+            install_qnx_guest_modules(root, spec.adapter, qnx_guest_module_pins(spec.adapter),
+                                      offline);
         }
     }
 
@@ -741,10 +738,11 @@ Json prepare_qnx_qinggan11_images(const std::filesystem::path &root, std::string
     need(at != std::string::npos && runtime.find(marker, at + 1) == std::string::npos,
          "QNX_QINGGAN11_DEVELOPER_CAPTURE_MARKER");
 
-    if (spec->mcu_layout_embedded) {
+    if (!spec->mcu_layout_file.empty()) {
         need(!qnx_qinggan11_mcu_layout(
+                      *spec,
                       project_file_json(root, "src/guest/qnx/" + std::string(spec->mcu_layout_file),
-                                        256 * 1024),
+                                        512 * 1024),
                       config.value("initial_native_state", Json::object()))
                       .empty(),
              "QNX_QINGGAN11_MCU_LAYOUT_REQUIRED");
@@ -970,8 +968,8 @@ Json prepare_qnx_passion_developer_images(const std::filesystem::path &root,
                              entry.at("sha256").get<std::string>()});
     }
 
-    need(originals[0].sha == qnx_adapter(QnxGuestAdapter::sa8155_passion_21480).hyp_sha256 &&
-                 originals[0].bytes == qnx_adapter(QnxGuestAdapter::sa8155_passion_21480).hyp_bytes,
+    need(originals[0].sha == qnx_platform_adapter(QnxGuestPlatform::passion).hyp_sha256 &&
+                 originals[0].bytes == qnx_platform_adapter(QnxGuestPlatform::passion).hyp_bytes,
          "QNX_PASSION_DEVELOPER_ORIGINAL");
     // The OSM tables of the clock driver are OEM firmware data: a profile that locates the plans
     // in its TrustZone image imports that image as one more original, and the tables are derived

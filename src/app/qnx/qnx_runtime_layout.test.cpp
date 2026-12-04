@@ -25,13 +25,24 @@ template <class F> static void rejects(F f) {
     assert(rejected);
 }
 
+// The code of the error that refuses the metadata of a machine, or empty when it is accepted.
+static std::string layout_error(std::string_view profile, const Json &metadata) {
+    try {
+        qnx_portable_layout(profile, metadata);
+    } catch (const VoyemuError &error) {
+        return std::string(error.code());
+    }
+
+    return {};
+}
+
 int main() try {
     // Synthetic profile ids: the hardware adapter of the metadata selects every layout decision.
     constexpr std::string_view passion_profile = "test-passion",
                                qinggan09_profile = "test-qinggan09",
                                qinggan11_profile = "test-qinggan11",
                                scoped_profile = "test-qinggan11-scoped";
-    const auto passion = qnx_runtime_layout("sa8155-passion-21480");
+    const auto passion = qnx_runtime_layout("passion-11-russian-20260403-2.1.4.80");
 
     // The bare adapter layout is the machine of the first guest build: fifteen images and no RAM
     // window. The window images are roles of a machine that its own metadata selects below.
@@ -54,7 +65,7 @@ int main() try {
 
     // A machine that carries the WONCE image maps it where TrustZone publishes the SMEM target
     // info pointer in TCSR; the window is mapped, never loaded.
-    Json derived = {{"hardware_adapter", "sa8155-passion-21480"},
+    Json derived = {{"hardware_adapter", "passion-11-russian-20260403-2.1.4.80"},
                     {"images", {{"wonce.img", Json::object()}}}};
     const auto wonce = qnx_runtime_layout(passion_profile, derived);
     assert(wonce.images.size() == 16 && wonce.images.back() == "wonce.img" &&
@@ -92,8 +103,8 @@ int main() try {
     assert(tables.images.size() == 16 && tables.images.back() == "apss-hm.img" &&
            tables.originals.back() == "tz.mbn" &&
            tables.windows == std::vector<QnxRamWindow>({{"apss-hm.img", "0x17800000", 0xd00000}}));
-    assert(qnx_runtime_layout("sa8155-qinggan09").windows.empty());
-    derived["hardware_adapter"] = "sa8155-qinggan09";
+    assert(qnx_runtime_layout("free-09-chinese-20260106-6.0.3").windows.empty());
+    derived["hardware_adapter"] = "free-09-chinese-20260106-6.0.3";
     assert(qnx_runtime_layout(qinggan09_profile, derived).windows.empty());
     const auto profiles = std::filesystem::path(__FILE__)
                                   .parent_path()
@@ -221,14 +232,15 @@ int main() try {
         qnx_portable_layout(passion_profile, swapped);
     });
     assert(qnx_portable_layout(qinggan09_profile, passion_metadata).adapter == passion.adapter);
-    assert(qnx_runtime_layout(passion_profile, Json::object()).adapter == "sa8155-qinggan09");
+    assert(layout_error(passion_profile, Json::object()) == "MACHINE_OUTDATED");
     Json passion_launch;
     qnx_runtime_launch_metadata(passion_launch, passion_portable);
     assert(passion_launch.at("profile") == std::string(passion_profile) &&
            passion_launch.at("hardware_adapter") == passion.adapter);
     // The Passion cluster receives no vehicle fields, so its layout takes no MCU projection.
     auto topics = passion_metadata;
-    topics["mcu_projection"] = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731);
+    topics["mcu_projection"] =
+            qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
     rejects([&] {
         qnx_portable_layout(passion_profile, topics);
     });
@@ -280,7 +292,7 @@ int main() try {
     assert(passion.loaders[13].second == "0x27c000000" &&
            passion.loaders[14].second == "0x2bc000000" &&
            passion.loaders[15].second == "0x2fc000000");
-    const auto a9 = qnx_runtime_layout("legacy-fixture", Json::object());
+    const auto a9 = qnx_runtime_layout("free-09-chinese-20260106-6.0.3");
     assert(a9.memory_mib == 8192 && a9.originals.size() == 4 && a9.images.size() == 8 &&
            a9.loaders.size() == 7 && a9.projection.is_null());
     assert((a9.loaders == std::vector<std::pair<std::string, std::string>>{
@@ -293,8 +305,9 @@ int main() try {
                                   {"sysla-gpt-ramdisk-v3.img", "0xC0000000"}}));
     Json metadata = {{"guest_arch", "aarch64"}, {"images", Json::object()}}, old = metadata;
     qnx_runtime_metadata(metadata, a9);
-    assert(metadata == old);
-    auto network = old;
+    // Every machine names its adapter, qinggan09 included.
+    assert(metadata.size() == old.size() + 1 && metadata.at("hardware_adapter") == a9.adapter);
+    auto network = metadata;
     network["interguest_network"] = qnx_interguest_contract();
     const auto connected = qnx_runtime_layout(qinggan09_profile, network);
     assert(connected.interguest_network == qnx_interguest_contract());
@@ -352,11 +365,11 @@ int main() try {
         qnx_portable_layout(qinggan09_profile, fractional_network);
     });
     Json portable_scoped = {{"guest_arch", "aarch64"}, {"images", Json::object()}};
-    const auto layout_scoped = qnx_runtime_layout("sa8155-qinggan11-611");
+    const auto layout_scoped = qnx_runtime_layout("free-11-chinese-20250710-6.11.1");
     qnx_runtime_metadata(portable_scoped, layout_scoped);
     portable_scoped["interguest_network"] = qnx_interguest_contract();
     portable_scoped["simulated_initial_native_state"] = qnx_qinggan11_simulated_initial_state(
-            Json{{"eps_calibrationFlag", 1}}, "sa8155-qinggan11-611");
+            Json{{"eps_calibrationFlag", 1}}, "free-11-chinese-20250710-6.11.1");
 
     for (const auto &image : layout_scoped.images) {
         portable_scoped["images"][image] = {
@@ -366,9 +379,33 @@ int main() try {
     const auto accepted_scoped = qnx_portable_layout(scoped_profile, portable_scoped);
     assert(accepted_scoped.images.size() == 10 &&
            accepted_scoped.projection.at("projected_fields") ==
-                   qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611).mcu_projected_fields &&
+                   qnx_adapter("free-11-chinese-20250710-6.11.1").mcu_projected_fields &&
            accepted_scoped.projection.at("unsupported_fields") ==
-                   736 - qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611).mcu_projected_fields);
+                   736 - qnx_adapter("free-11-chinese-20250710-6.11.1").mcu_projected_fields);
+
+    // The nested state that names another qinggan11 adapter differs from the machine.
+    for (const auto &other : qnx_adapter_registry) {
+        if (other.name != accepted_scoped.adapter &&
+            other.platform == QnxGuestPlatform::qinggan11) {
+            auto mixed = portable_scoped;
+            mixed["simulated_initial_native_state"]["hardware_adapter"] = other.name;
+            assert(layout_error(scoped_profile, mixed) == "QNX_LAYOUT");
+        }
+    }
+
+    // A machine that names no adapter of this launcher is prepared again: an unknown id, an id that
+    // launchers up to beta6 recorded, a module set key and an absent id alike.
+    for (const auto *unknown : {"sa8155-unknown", "sa8155-qinggan09", "sa8155-qinggan11-731",
+                                "sa8155-passion-21480", "qinggan11", "free-11-chinese-20260731"}) {
+        auto foreign = portable_scoped;
+        foreign["hardware_adapter"] = unknown;
+        assert(layout_error(scoped_profile, foreign) == "MACHINE_OUTDATED");
+    }
+
+    auto absent = portable_scoped;
+    absent.erase("hardware_adapter");
+    assert(layout_error(scoped_profile, absent) == "MACHINE_OUTDATED");
+
     // A machine of an earlier guest build with a smaller projected field count is rebuilt.
     auto earlier_scope = portable_scoped;
     earlier_scope["mcu_projection"]["projected_fields"] = 493;
@@ -378,17 +415,19 @@ int main() try {
     });
     auto fractional_scoped = portable_scoped;
     fractional_scoped["mcu_projection"]["projected_fields"] =
-            double(qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611).mcu_projected_fields);
+            double(qnx_adapter("free-11-chinese-20250710-6.11.1").mcu_projected_fields);
     rejects([&] {
         qnx_portable_layout(scoped_profile, fractional_scoped);
     });
     auto wrong_scoped = portable_scoped;
-    wrong_scoped["mcu_projection"] = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731);
+    wrong_scoped["mcu_projection"] =
+            qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
     rejects([&] {
         qnx_portable_layout(scoped_profile, wrong_scoped);
     });
     wrong_scoped = portable_scoped;
-    wrong_scoped["simulated_initial_native_state"]["hardware_adapter"] = "sa8155-qinggan11-731";
+    wrong_scoped["simulated_initial_native_state"]["hardware_adapter"] =
+            "free-11-chinese-20260731-7.3.1";
     rejects([&] {
         qnx_portable_layout(scoped_profile, wrong_scoped);
     });
@@ -397,7 +436,7 @@ int main() try {
     rejects([&] {
         qnx_portable_layout(scoped_profile, wrong_scoped);
     });
-    auto free = qnx_runtime_layout("sa8155-qinggan11-731");
+    auto free = qnx_runtime_layout("free-11-chinese-20260731-7.3.1");
     qnx_runtime_metadata(metadata, free);
     const auto actual = qnx_runtime_layout(qinggan11_profile, metadata);
     auto free_network = metadata;
@@ -430,8 +469,8 @@ int main() try {
            std::make_pair(std::string("gpt-backup.bin"), std::string("0xbffbe000")));
     assert(actual.loaders.at(2).first == actual.loaders.at(3).first &&
            actual.loaders.at(2).second != actual.loaders.at(3).second);
-    // Metadata without a hardware adapter selects the qinggan09 layout under any profile id.
-    assert(qnx_runtime_layout(qinggan11_profile, old).adapter == "sa8155-qinggan09");
+    // Metadata without a hardware adapter is prepared again under any profile id.
+    assert(layout_error(qinggan11_profile, old) == "MACHINE_OUTDATED");
     // The Free A11 cluster keeps the same persistent system and userdata contract as A9.
     auto persistent_free = metadata;
     persistent_free["persistence"] = persisted.at("persistence");
@@ -472,8 +511,8 @@ int main() try {
 
     for (unsigned value = 0; value < 4; ++value) {
         auto native = metadata;
-        native["simulated_initial_native_state"] =
-                qnx_qinggan11_simulated_initial_state(Json{{"eps_calibrationFlag", value}});
+        native["simulated_initial_native_state"] = qnx_qinggan11_simulated_initial_state(
+                Json{{"eps_calibrationFlag", value}}, "free-11-chinese-20260731-7.3.1");
         const auto layout = qnx_runtime_layout(qinggan11_profile, native);
         Json launch;
         qnx_runtime_metadata(launch, layout);

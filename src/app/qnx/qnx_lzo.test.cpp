@@ -348,18 +348,20 @@ int main(int argc, char **argv) {
             const std::string hyp((std::istreambuf_iterator<char>(in)), {});
             const std::string input_pin =
                     "a476a1e3d3aaa51d855d2d91c412a962efb6ef1e3e63540ec739779d35ce3ce8";
-            const auto host = decode_qnx_qinggan11_host(QnxGuestAdapter::sa8155_qinggan11_731, hyp,
-                                                        input_pin);
+            const auto host = decode_qnx_qinggan11_host(
+                    qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, hyp, input_pin);
 
-            if (encode_qnx_qinggan11_host(QnxGuestAdapter::sa8155_qinggan11_731, hyp, input_pin,
+            if (encode_qnx_qinggan11_host(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                          hyp, input_pin,
                                           host) != hyp.substr(0x69108, 0x2d75a8 - 0x69108)) {
                 throw std::runtime_error("A11 identity repack");
             }
 
             auto changed_host = host;
             changed_host.at(changed_host.size() - 8) ^= 1;
-            const auto repacked = encode_qnx_qinggan11_host(QnxGuestAdapter::sa8155_qinggan11_731,
-                                                            hyp, input_pin, changed_host);
+            const auto repacked =
+                    encode_qnx_qinggan11_host(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              hyp, input_pin, changed_host);
 
             if (repacked.empty() || repacked == hyp.substr(0x69108, 0x2d75a8 - 0x69108)) {
                 throw std::runtime_error("A11 changed repack");
@@ -367,8 +369,8 @@ int main(int argc, char **argv) {
 
             bool extent_rejected = false;
             try {
-                encode_qnx_qinggan11_host(QnxGuestAdapter::sa8155_qinggan11_731, hyp, input_pin,
-                                          std::string_view(host).substr(1));
+                encode_qnx_qinggan11_host(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                          hyp, input_pin, std::string_view(host).substr(1));
             } catch (...) {
                 extent_rejected = true;
             }
@@ -387,8 +389,8 @@ int main(int argc, char **argv) {
                 changed[at] ^= 1;
                 bool rejected = false;
                 try {
-                    decode_qnx_qinggan11_host(QnxGuestAdapter::sa8155_qinggan11_731, changed,
-                                              sha256_bytes(changed));
+                    decode_qnx_qinggan11_host(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              changed, sha256_bytes(changed));
                 } catch (...) {
                     rejected = true;
                 }
@@ -400,8 +402,8 @@ int main(int argc, char **argv) {
 
             bool rejected = false;
             try {
-                decode_qnx_qinggan11_host(QnxGuestAdapter::sa8155_qinggan11_731, hyp,
-                                          std::string(64, '0'));
+                decode_qnx_qinggan11_host(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                          hyp, std::string(64, '0'));
             } catch (...) {
                 rejected = true;
             }

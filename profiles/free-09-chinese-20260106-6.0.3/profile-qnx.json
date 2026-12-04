@@ -1,6 +1,10 @@
 {
   "schema": 1,
-  "hardware_adapter": "sa8155-qinggan09",
+  "hardware_adapter": "free-09-chinese-20260106-6.0.3",
+  "guest_modules": "qinggan09",
+  "adapter": {
+    "platform": "qinggan09"
+  },
   "gauge_observer": "kanzi",
   "update": {
     "sha256": "651a673cd1f9d94986190117a276cf0e4f3e08d24e08947d3a460249a28d0be1",

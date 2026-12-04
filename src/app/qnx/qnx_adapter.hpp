@@ -1,18 +1,17 @@
 #pragma once
 #include "error.hpp"
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 
 namespace voyemu {
-// One element per hardware_adapter value of profile-qnx.json. Only the registry below binds an
-// element to its adapter string and to the exact facts of the pinned OEM build it adapts; code
-// takes the element as a parameter and reads those facts from the registry.
-enum class QnxGuestAdapter {
-    sa8155_qinggan09,
-    sa8155_qinggan11_731,
-    sa8155_passion_21480,
-    sa8155_qinggan11_611
+// Index of an adapter in the registry. The registry holds one element per profile-qnx.json that
+// declares a hardware_adapter; qnx_adapter_registry.cmake generates it from the adapter facts of
+// those profiles, so the launcher names no firmware. Code takes the element as a parameter and
+// reads the facts of the pinned OEM build from it.
+enum class QnxGuestAdapter : std::size_t {
 };
 
 enum class QnxGuestPlatform {
@@ -23,8 +22,12 @@ enum class QnxGuestPlatform {
 
 struct QnxAdapterSpec {
     QnxGuestAdapter adapter;
-    // hardware_adapter of profile-qnx.json and the key of qnxGuestModules in toolchain.json.
+    // hardware_adapter of profile-qnx.json and of the machine metadata this launcher writes.
     std::string_view name;
+    // Key of the module set of the adapter in qnxGuestModules of toolchain.json and prefix of its
+    // release assets. The set follows the guest recipe, not the adapter: adapters whose guests are
+    // built from the same sources and definitions share one published set.
+    std::string_view modules;
     QnxGuestPlatform platform;
     // Pinned OEM host image: hyp_la.img, or mifs_hyp_la.img on Passion.
     std::string_view hyp_sha256;
@@ -45,32 +48,55 @@ struct QnxAdapterSpec {
     unsigned mcu_projected_fields;
     // Whether the OEM MCU engine reports settings back to the guest.
     bool mcu_settings_feedback;
-    // Named MCU field layout in src/guest/qnx and the OEM parser and engine it was derived from.
+    // Named MCU field layout in src/guest/qnx, which the launcher embeds
+    // (src/app/project_files.cmake) so that preparation checks it against initial_native_state
+    // before the guest build and the MCU delivery of a session reads it, and the OEM parser and
+    // engine of the build that the layout lists among its sources. Empty for none.
     std::string_view mcu_layout_file, mcu_parser_sha256, mcu_engine_sha256;
-    // Extra compile definition of the guest modules; empty for none.
-    std::string_view guest_define;
-    // Whether the launcher embeds mcu_layout_file (src/app/project_files.cmake), so that
-    // preparation checks it against initial_native_state before the guest build and the MCU
-    // delivery of a session reads it.
-    bool mcu_layout_embedded;
-    // Whether the guest sets the theme skin through the OEM setters and its theme receipt reports
-    // the requested theme and skin getters.
-    bool theme_receipt_skin;
+    // Whether the guest relays a theme through the two original OEM setting requests, sets the
+    // skin through them and reports the requested theme and skin getters in its theme receipt.
+    bool theme_original_setters;
+    // Scene comparator sites; the manager sites are the same across the checked builds.
+    std::array<unsigned, 4> theme_scene_offsets;
+    // Optional exact ELF checks in addition to the original system image and comparator checks.
+    std::string_view theme_scene_sha256, theme_manager_sha256;
 };
 
-extern const std::array<QnxAdapterSpec, 4> qnx_adapter_registry;
+extern const std::span<const QnxAdapterSpec> qnx_adapter_registry;
 
 inline const QnxAdapterSpec &qnx_adapter(QnxGuestAdapter adapter) {
+    const auto index = static_cast<std::size_t>(adapter);
+
+    if (index >= qnx_adapter_registry.size()) {
+        throw VoyemuError("QNX_GUEST_ADAPTER", "unknown guest adapter");
+    }
+
+    return qnx_adapter_registry[index];
+}
+
+// The only adapter of a platform whose code serves a single OEM build, such as the Passion host
+// image adapter; QNX_GUEST_ADAPTER unless exactly one profile declares an adapter of the platform.
+inline const QnxAdapterSpec &qnx_platform_adapter(QnxGuestPlatform platform) {
+    const QnxAdapterSpec *found = nullptr;
+
     for (const auto &spec : qnx_adapter_registry) {
-        if (spec.adapter == adapter) {
-            return spec;
+        if (spec.platform == platform) {
+            if (found != nullptr) {
+                throw VoyemuError("QNX_GUEST_ADAPTER", "several adapters of one platform");
+            }
+
+            found = &spec;
         }
     }
 
-    throw VoyemuError("QNX_GUEST_ADAPTER", "unknown guest adapter");
+    if (found == nullptr) {
+        throw VoyemuError("QNX_GUEST_ADAPTER", "no adapter of the platform");
+    }
+
+    return *found;
 }
 
-// The registry entry of a hardware_adapter string of profile-qnx.json.
+// The registry entry of a current hardware_adapter string of profile-qnx.json.
 inline const QnxAdapterSpec &qnx_adapter(std::string_view name) {
     for (const auto &spec : qnx_adapter_registry) {
         if (spec.name == name) {
@@ -79,5 +105,18 @@ inline const QnxAdapterSpec &qnx_adapter(std::string_view name) {
     }
 
     throw VoyemuError("QNX_GUEST_ADAPTER", "unknown guest adapter");
+}
+
+// The registry entry that a hardware_adapter string of machine metadata names. Nullptr for any
+// other string, such as the ids that launchers up to beta6 recorded: the reader refuses the
+// metadata before any guest starts.
+inline const QnxAdapterSpec *qnx_recorded_adapter(std::string_view name) noexcept {
+    for (const auto &spec : qnx_adapter_registry) {
+        if (spec.name == name) {
+            return &spec;
+        }
+    }
+
+    return nullptr;
 }
 } // namespace voyemu

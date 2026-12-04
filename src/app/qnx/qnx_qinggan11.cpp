@@ -24,20 +24,26 @@ void validate_qnx_qinggan11_ram_driver(QnxGuestAdapter adapter, std::string_view
 }
 
 std::string prepare_qnx_qinggan11_theme_scene(QnxGuestAdapter adapter, std::string_view original) {
-    if (original.size() != qnx_adapter(adapter).theme_scene_bytes) {
+    const auto &spec = qnx_adapter(adapter);
+
+    if (original.size() != spec.theme_scene_bytes) {
         throw VoyemuError("QNX_QINGGAN11_THEME_SCENE_SIZE",
                           "OEM image differs from the expected layout");
     }
 
     std::string output(original);
 
-    for (const auto at : {0x9de4, 0x9ed4, 0xa2cc, 0xa3b4}) {
+    for (const auto at : spec.theme_scene_offsets) {
         if (original.substr(at, 4) != std::string_view("\x5f\x4c\x00\x71", 4)) {
             throw VoyemuError("QNX_QINGGAN11_THEME_SCENE_COMPARATOR",
                               "OEM image differs from the expected layout");
         }
 
         output[at + 1] = static_cast<char>(0xcc);
+    }
+
+    if (!spec.theme_scene_sha256.empty() && sha256_bytes(original) != spec.theme_scene_sha256) {
+        throw VoyemuError("QNX_QINGGAN11_THEME_SCENE_SHA", "unexpected OEM theme scene ELF");
     }
 
     return output;
@@ -47,7 +53,9 @@ std::string prepare_qnx_qinggan11_theme_manager(QnxGuestAdapter adapter,
                                                 std::string_view original) {
     // The pinned manager sends to MID 1/2/3/12; MID 12 sets bit 0x20.
     // Require its genuine response too, retaining the OEM transitions and timers.
-    if (original.size() != qnx_adapter(adapter).theme_manager_bytes) {
+    const auto &spec = qnx_adapter(adapter);
+
+    if (original.size() != spec.theme_manager_bytes) {
         throw VoyemuError("QNX_QINGGAN11_THEME_MANAGER_SIZE",
                           "OEM image differs from the expected layout");
     }
@@ -61,6 +69,10 @@ std::string prepare_qnx_qinggan11_theme_manager(QnxGuestAdapter adapter,
         }
 
         output[at + 1] = static_cast<char>(0xcc);
+    }
+
+    if (!spec.theme_manager_sha256.empty() && sha256_bytes(original) != spec.theme_manager_sha256) {
+        throw VoyemuError("QNX_QINGGAN11_THEME_MANAGER_SHA", "unexpected OEM theme manager ELF");
     }
 
     return output;

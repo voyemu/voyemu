@@ -18,12 +18,12 @@ expect_adapter() {
     asset_adapter=$1
     adapter=$asset_adapter
     printf '%s  %s\n' "$b" "$asset_adapter-readstub.bin" "$a" "$asset_adapter-front.so" \
-        "$c" sa8155-passion-21480-front.so > expected-sums
+        "$c" passion-front.so > expected-sums
     set_sha=$(sha256sum < expected-sums)
     tag="qnx-guest-${set_sha:0:8}"
     base="https://github.com/voyemu/voyemu-deps/releases/download/$tag/"
     front_url="\"url\":\"${base}$asset_adapter-front.so\","
-    passion_url="${base}sa8155-passion-21480-front.so"
+    passion_url="${base}passion-front.so"
 }
 # Writes the manifest from the variables that each case changes after reset.
 write() {
@@ -33,14 +33,14 @@ write() {
 "$adapter":{"initialNativeState":{"files":{"front.so":false}},"$files_key":{
 "readstub.bin":{"url":"${base}$asset_adapter-readstub.bin",$stub_sha},
 "$front_file":{$front_url"sha256":"$front_sha"}}},
-"sa8155-passion-21480":{"initialNativeState":{},"files":{
+"passion":{"initialNativeState":{},"files":{
 "front.so":{"url":"$passion_url","sha256":"$c"}}}$extra_adapter}}
 EOF2
 }
 reset() {
     GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main GITHUB_REPOSITORY=voyemu/voyemu
     section=qnxGuestModules
-    expect_adapter sa8155-qinggan09
+    expect_adapter qinggan09
     files_key=files
     front_file=front.so
     extra_adapter=
@@ -107,7 +107,7 @@ reset
 front_sha=$c
 reject sha-drift
 reset
-passion_url=https://example.invalid/sa8155-passion-21480-front.so
+passion_url=https://example.invalid/passion-front.so
 reject foreign-url
 reset
 passion_url="$passion_url\n"

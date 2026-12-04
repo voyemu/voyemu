@@ -1,7 +1,11 @@
 {
   "schema": 1,
   "status": "incomplete",
-  "hardware_adapter": "sa8155-passion-21480",
+  "hardware_adapter": "passion-11-russian-20260403-2.1.4.80",
+  "guest_modules": "passion",
+  "adapter": {
+    "platform": "passion"
+  },
   "donor_inputs": [
     {
       "profile": "free-09-chinese-20260106-6.0.3",

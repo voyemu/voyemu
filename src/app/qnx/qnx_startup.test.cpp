@@ -535,8 +535,8 @@ void qinggan11_elf_fixture(std::string_view raw, std::string_view packed) {
 
     check(sha256_bytes(packed) ==
           "21864b96671d2183b9e34a135ad0e4710fd3fe364597cf1d37355cdc27bb9519");
-    const auto changed = assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw,
-                                                       pin, packed);
+    const auto changed = assemble_qnx_qinggan11_kernel(
+            qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw, pin, packed);
     const auto declared = std::uint64_t(0x66108) + packed.size();
     check(get(changed, 0xd0) >= declared && get(changed, 0xd8) >= declared);
     check(get(changed, 0xd0) == declared && get(changed, 0xd8) == declared);
@@ -549,40 +549,43 @@ void qinggan11_elf_fixture(std::string_view raw, std::string_view packed) {
     check(0x3000 + get(raw, 0xd0) + 196 == 0x69108 + packed.size());
     const auto loaded = changed.substr(get(changed, 0xb8), get(changed, 0xd0));
     check(loaded.substr(0x66108) == packed);
-    const auto identity = assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw,
-                                                        pin,
-                                                        raw.substr(0x69108, 0x2d75a8 - 0x69108));
-    check(identity ==
-          prepare_qnx_qinggan11_startup(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin));
-    const auto short_image = assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731,
-                                                           raw, pin, std::string(4, 0));
+    const auto identity =
+            assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                          raw, pin, raw.substr(0x69108, 0x2d75a8 - 0x69108));
+    check(identity == prepare_qnx_qinggan11_startup(
+                              qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw, pin));
+    const auto short_image = assemble_qnx_qinggan11_kernel(
+            qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw, pin, std::string(4, 0));
     check(get(short_image, 0xd0) == get(raw, 0xd0) && get(short_image, 0xd8) == get(raw, 0xd8));
     // Checksum-valid synthetic streams test the exact geometry boundary, not codec validity.
     constexpr std::size_t capacity = 0x859d5000 - 0x85700200 - 0x66108;
-    const auto boundary = assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw,
-                                                        pin, std::string(capacity, 0));
+    const auto boundary =
+            assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                          raw, pin, std::string(capacity, 0));
     check(get(boundary, 0xc8) + get(boundary, 0xd8) == get(raw, 0x90));
 
     for (unsigned mode = 0; mode < 8; ++mode) {
         bool refused = false;
         try {
             if (mode == 0) {
-                assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin,
-                                              std::string(capacity + 4, 0));
+                assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              raw, pin, std::string(capacity + 4, 0));
             } else if (mode == 1) {
-                assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin,
-                                              std::string(3, 0));
+                assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              raw, pin, std::string(3, 0));
             } else if (mode == 2) {
-                assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin, "");
+                assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              raw, pin, "");
             } else if (mode == 3) {
                 auto bad = std::string(packed);
                 bad[4] ^= 1;
-                assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin, bad);
+                assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              raw, pin, bad);
             } else {
                 auto bad = std::string(raw);
                 bad[mode == 4 ? 0xd0 : mode == 5 ? 0xd8 : mode == 6 ? 0x90 : 0xb8] ^= 1;
-                assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, bad,
-                                              sha256_bytes(bad), packed);
+                assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              bad, sha256_bytes(bad), packed);
             }
         } catch (...) {
             refused = true;
@@ -708,14 +711,14 @@ int main(int argc, char **argv) {
             const std::string raw((std::istreambuf_iterator<char>(input)), {});
             constexpr std::string_view pin =
                     "a476a1e3d3aaa51d855d2d91c412a962efb6ef1e3e63540ec739779d35ce3ce8";
-            const auto changed =
-                    prepare_qnx_qinggan11_startup(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin);
+            const auto changed = prepare_qnx_qinggan11_startup(
+                    qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw, pin);
             gic_device_fixture(raw, changed);
             cpu_name_fixture(raw, changed);
             bool wrong_model = false;
             try {
                 prepare_qnx_qinggan11_startup(
-                        QnxGuestAdapter::sa8155_qinggan11_731, raw,
+                        qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw,
                         "1e7c487aae4f4353621f8d0301b352cc974e9037d114ff3ec2556d048512ad28");
             } catch (...) {
                 wrong_model = true;
@@ -770,8 +773,8 @@ int main(int argc, char **argv) {
 
             const auto packed = raw.substr(0x69108, 0x2d75a8 - 0x69108);
 
-            if (assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw, pin,
-                                              packed) != changed) {
+            if (assemble_qnx_qinggan11_kernel(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                              raw, pin, packed) != changed) {
                 throw std::runtime_error("A11 kernel identity stream parity");
             }
 
@@ -779,21 +782,25 @@ int main(int argc, char **argv) {
                 bool rejected = false;
                 try {
                     if (which == 0) {
-                        prepare_qnx_qinggan11_startup(QnxGuestAdapter::sa8155_qinggan11_731,
-                                                      changed, sha256_bytes(changed));
+                        prepare_qnx_qinggan11_startup(
+                                qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, changed,
+                                sha256_bytes(changed));
                     } else if (which == 1) {
                         auto bad = raw;
                         bad[0x322c] ^= 1;
-                        prepare_qnx_qinggan11_startup(QnxGuestAdapter::sa8155_qinggan11_731, bad,
-                                                      sha256_bytes(bad));
+                        prepare_qnx_qinggan11_startup(
+                                qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, bad,
+                                sha256_bytes(bad));
                     } else if (which == 2) {
-                        prepare_qnx_qinggan11_startup(QnxGuestAdapter::sa8155_qinggan11_731, raw,
-                                                      std::string(64, '0'));
+                        prepare_qnx_qinggan11_startup(
+                                qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw,
+                                std::string(64, '0'));
                     } else {
                         auto bad = packed;
                         bad[4] ^= 1;
-                        assemble_qnx_qinggan11_kernel(QnxGuestAdapter::sa8155_qinggan11_731, raw,
-                                                      pin, bad);
+                        assemble_qnx_qinggan11_kernel(
+                                qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, raw, pin,
+                                bad);
                     }
                 } catch (...) {
                     rejected = true;

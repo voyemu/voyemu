@@ -53,8 +53,7 @@ Json Session::cluster_ui_sample(bool diagnostics, std::chrono::steady_clock::tim
         return reply;
     }
 
-    if (!qnx_kanzi_ui_adapter(
-                cluster_boot_spec_.value("hardware_adapter", std::string("sa8155-qinggan09")))) {
+    if (!qnx_kanzi_ui_adapter(cluster_boot_spec_.value("hardware_adapter", std::string{}))) {
         if (diagnostics) {
             return unavailable("unsupported_cluster_adapter");
         }

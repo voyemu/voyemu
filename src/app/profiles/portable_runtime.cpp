@@ -999,9 +999,10 @@ Json portable_qnx_diagnostic_launch(Json launch, const Json &binding) {
         }
     }
 
+    // The Passion guest has its own memory extent.
+    const auto *adapter = qnx_recorded_adapter(launch.value("hardware_adapter", std::string{}));
     const unsigned memory_mib =
-            launch.value("hardware_adapter", std::string{}) == "sa8155-passion-21480" ? 11713
-                                                                                      : 8192;
+            adapter != nullptr && adapter->platform == QnxGuestPlatform::passion ? 11713 : 8192;
 
     if (memory_mib == 11713) {
         unsigned matches = 0;

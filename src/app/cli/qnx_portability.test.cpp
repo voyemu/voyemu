@@ -148,9 +148,11 @@ void prepare_stopped_machine(const std::filesystem::path &source) {
         android["images"][name] = image(std::string("android/") + name);
     }
 
-    Json cluster{{"guest_arch", "aarch64"}, {"images", Json::object()}};
+    Json cluster{{"guest_arch", "aarch64"},
+                 {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                 {"images", Json::object()}};
 
-    for (const auto &name : qnx_runtime_layout("sa8155-qinggan09").images) {
+    for (const auto &name : qnx_runtime_layout("free-09-chinese-20260106-6.0.3").images) {
         cluster["images"][name] = image("qnx/" + name);
     }
 

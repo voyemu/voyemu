@@ -6,6 +6,7 @@
 #include "qnx_guest_shell.hpp"
 #include "qnx_imagefs.hpp"
 #include "qnx_qinggan11.hpp"
+#include "qnx_runtime_layout.hpp"
 #include <array>
 #include <fstream>
 #include <functional>
@@ -13,8 +14,311 @@
 #include <tuple>
 using namespace voyemu;
 
+namespace {
+void requires_error(const auto &action, std::string_view expected) {
+    try {
+        action();
+    } catch (const VoyemuError &error) {
+        if (error.code() == expected) {
+            return;
+        }
+
+        throw;
+    }
+
+    throw std::runtime_error("expected rejection: " + std::string(expected));
+}
+
+void rc131_persistence(const std::filesystem::path &descriptor) {
+    const auto &spec = qnx_adapter("free-11-russian-20251113-rc13.1");
+    const auto &rc1 = qnx_adapter("free-11-russian-20260318-rc1");
+    const std::string system = "sysla-gpt-ramdisk-v3.img", userdata = "userdata-qnx6.img";
+    const Json persistence = {
+            {"schema", 1}, {"system_image", system}, {"userdata_image", userdata}};
+    const Json initial = {{"eps_calibrationFlag", 1}};
+    Json config = {{"schema", 1},
+                   {"status", "incomplete"},
+                   {"hardware_adapter", spec.name},
+                   {"persistence", persistence},
+                   {"initial_native_state", initial},
+                   {"originals", Json::object()}};
+
+    for (const auto &original : qnx_qinggan11_adapter_originals(spec.adapter)) {
+        config["originals"][original.file] = {
+                {"file", original.file}, {"bytes", original.bytes}, {"sha256", original.sha256}};
+    }
+
+    if (!descriptor.empty()) {
+        config = read_private_json(descriptor, 128 * 1024);
+    }
+
+    if (config.at("status") != "incomplete" || config.at("hardware_adapter") != spec.name ||
+        config.at("initial_native_state") != initial) {
+        throw std::runtime_error("rc13.1 pending adapter or simulated fixture differs");
+    }
+
+    const std::string profile = "test-rc131-persistence";
+    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                      (profile + "-" + random_token());
+    const auto directory = root / "profiles" / profile, output = root / ".local/build/output";
+    struct Cleanup {
+        std::filesystem::path root;
+
+        ~Cleanup() {
+            std::error_code error;
+            std::filesystem::remove_all(root, error);
+        }
+    } cleanup{root};
+    ensure_private_directory(directory);
+    ensure_private_directory(output.parent_path());
+    write_private_json(directory / "profile.json", {{"id", profile}});
+    const auto preflight = [&](const Json &input, std::string_view expected) {
+        write_private_json(directory / "profile-qnx.json", input);
+        requires_error(
+                [&] {
+                    prepare_qnx_qinggan11_images(root, profile, output);
+                },
+                expected);
+
+        if (std::filesystem::exists(output)) {
+            throw std::runtime_error("rc13.1 preparation created output on refusal");
+        }
+    };
+
+    // The correct contract reaches the original-file check without installing modules.
+    preflight(config, "QNX_QINGGAN11_DEVELOPER_ORIGINAL");
+    auto bad = config;
+    bad.erase("persistence");
+    preflight(bad, "QNX_PREPARE_PERSISTENCE_CONTRACT");
+
+    for (const auto &original : qnx_qinggan11_adapter_originals(rc1.adapter)) {
+        bad = config;
+        bad["originals"][original.file]["sha256"] = original.sha256;
+        preflight(bad, "QNX_QINGGAN11_DEVELOPER_ADAPTER");
+    }
+
+    const auto receipt = qnx_qinggan11_simulated_initial_state(config.at("initial_native_state"),
+                                                               spec.name);
+    Json runtime = {{"guest_arch", "aarch64"},
+                    {"persistence", config.at("persistence")},
+                    {"images", Json::object()},
+                    {"simulated_initial_native_state", receipt}};
+    qnx_runtime_metadata(runtime, qnx_runtime_layout(spec.name));
+
+    for (const auto &role : qnx_runtime_layout(profile, runtime).images) {
+        const auto bytes = role == system ? 1025ULL << 20 : role == userdata ? 32ULL << 20 : 1;
+        runtime["images"][role] = {
+                {"file", "qnx/" + role}, {"bytes", bytes}, {"sha256", std::string(64, 'a')}};
+    }
+
+    const auto layout = qnx_portable_layout(profile, runtime);
+    Json forwarded;
+    qnx_runtime_launch_metadata(forwarded, layout);
+    const auto roles = qnx_image_roles(layout);
+
+    if (layout.adapter != spec.name || roles.size() != 11 || !roles.contains(system) ||
+        !roles.contains(userdata) || forwarded.at("persistence") != persistence ||
+        forwarded.at("simulated_initial_native_state") != receipt ||
+        receipt.at("hardware_adapter") != spec.name || receipt.at("kind") != "simulated-fixture" ||
+        receipt.at("fields").at("eps_calibrationFlag") !=
+                Json{{"wire_index", 185}, {"start_bit", 465}, {"width", 2}, {"value", 1}}) {
+        throw std::runtime_error("rc13.1 portable launch lost a disk role or its simulated state");
+    }
+
+    const auto require_bad_layout = [&](const Json &input, std::string_view code = "QNX_LAYOUT") {
+        requires_error(
+                [&] {
+                    qnx_portable_layout(profile, input);
+                },
+                code);
+    };
+    auto swapped = persistence, aliased = persistence, extra = persistence, missing = persistence,
+         wrong_version = persistence;
+    swapped["system_image"] = userdata;
+    swapped["userdata_image"] = system;
+    aliased["userdata_image"] = system;
+    extra["third_image"] = "third.img";
+    missing.erase("userdata_image");
+    wrong_version["schema"] = 2;
+
+    for (const auto &invalid : {Json(), missing, swapped, aliased, extra, wrong_version}) {
+        bad = config;
+        bad["persistence"] = invalid;
+        preflight(bad, "QNX_PREPARE_PERSISTENCE_CONTRACT");
+        bad = runtime;
+        bad["persistence"] = invalid;
+        require_bad_layout(bad);
+    }
+
+    bad = runtime;
+    bad.erase("persistence");
+    require_bad_layout(bad);
+
+    for (const auto &role : {system, userdata}) {
+        bad = runtime;
+        bad["images"].erase(role);
+        require_bad_layout(bad);
+    }
+
+    bad = runtime;
+    bad["images"][userdata]["file"] = bad["images"][system]["file"];
+    require_bad_layout(bad);
+    bad = runtime;
+    bad["simulated_initial_native_state"] = qnx_qinggan11_simulated_initial_state(initial,
+                                                                                  rc1.name);
+    require_bad_layout(bad);
+    bad = runtime;
+    bad["simulated_initial_native_state"]["fields"]["eps_calibrationFlag"]["width"] = 1;
+    require_bad_layout(bad);
+    bad["simulated_initial_native_state"]["fields"]["eps_calibrationFlag"]["value"] = 4;
+    require_bad_layout(bad, "QNX_QINGGAN11_INITIAL_STATE");
+    std::cout << "rc13.1 source preflight, portable roles and simulated initial state passed\n";
+}
+
+void rc1_persistence(const std::filesystem::path &descriptor) {
+    const auto &adapter = qnx_adapter("free-11-russian-20260318-rc1");
+    const Json persistence = {{"schema", 1},
+                              {"system_image", "sysla-gpt-ramdisk-v3.img"},
+                              {"userdata_image", "userdata-qnx6.img"}};
+    Json config = {{"schema", 1},
+                   {"status", "incomplete"},
+                   {"hardware_adapter", adapter.name},
+                   {"persistence", persistence},
+                   {"originals", Json::object()}};
+
+    for (const auto &pin : qnx_qinggan11_adapter_originals(adapter.adapter)) {
+        config["originals"][pin.file] = {
+                {"file", pin.file}, {"bytes", pin.bytes}, {"sha256", pin.sha256}};
+    }
+
+    if (!descriptor.empty()) {
+        config = read_private_json(descriptor, 128 * 1024);
+    }
+
+    if (config.at("status") != "incomplete" || config.at("hardware_adapter") != adapter.name ||
+        config.at("persistence") != persistence) {
+        throw std::runtime_error("RC1 candidate identity or persistence differs");
+    }
+
+    const std::string profile = "test-rc1-persistence";
+    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                      (profile + "-" + random_token());
+    const auto directory = root / "profiles" / profile, destination = root / ".local/build/output";
+    struct Cleanup {
+        std::filesystem::path root;
+
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(root, ec);
+        }
+    } cleanup{root};
+    ensure_private_directory(directory);
+    ensure_private_directory(destination.parent_path());
+    write_private_json(directory / "profile.json", {{"id", profile}});
+    const auto preflight = [&](const Json &input, std::string_view expected) {
+        write_private_json(directory / "profile-qnx.json", input);
+        requires_error(
+                [&] {
+                    prepare_qnx_qinggan11_images(root, profile, destination);
+                },
+                expected);
+
+        if (std::filesystem::exists(destination)) {
+            throw std::runtime_error("QNX preflight created output on rejection");
+        }
+    };
+    // The correct descriptor passes adapter and persistence checks before looking for originals.
+    preflight(config, "QNX_QINGGAN11_DEVELOPER_ORIGINAL");
+    auto bad = config;
+    bad.erase("persistence");
+    preflight(bad, "QNX_PREPARE_PERSISTENCE_CONTRACT");
+
+    for (const auto &pin :
+         qnx_qinggan11_adapter_originals(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)) {
+        bad = config;
+        bad["originals"][pin.file]["sha256"] = pin.sha256;
+        preflight(bad, "QNX_QINGGAN11_DEVELOPER_ADAPTER");
+    }
+
+    Json runtime = {{"guest_arch", "aarch64"},
+                    {"persistence", config.at("persistence")},
+                    {"images", Json::object()}};
+    qnx_runtime_metadata(runtime, qnx_runtime_layout(adapter.name));
+    const auto system = persistence.at("system_image").get<std::string>();
+    const auto userdata = persistence.at("userdata_image").get<std::string>();
+
+    for (const auto &role : qnx_runtime_layout(profile, runtime).images) {
+        const auto bytes = role == system ? 1025ULL << 20 : role == userdata ? 32ULL << 20 : 1;
+        runtime["images"][role] = {
+                {"file", "qnx/" + role}, {"bytes", bytes}, {"sha256", std::string(64, 'a')}};
+    }
+
+    const auto layout = qnx_portable_layout(profile, runtime);
+    Json forwarded;
+    qnx_runtime_metadata(forwarded, layout);
+
+    if (layout.adapter != adapter.name || layout.images.size() != 11 ||
+        !qnx_image_roles(layout).contains(system) || !qnx_image_roles(layout).contains(userdata) ||
+        forwarded.at("persistence") != persistence) {
+        throw std::runtime_error("RC1 portable layout did not retain both persistent roles");
+    }
+
+    auto swapped = persistence, aliased = persistence, extra = persistence, missing = persistence,
+         wrong_version = persistence;
+    swapped["system_image"] = userdata;
+    swapped["userdata_image"] = system;
+    aliased["userdata_image"] = system;
+    extra["third_image"] = "other.img";
+    missing.erase("system_image");
+    wrong_version["schema"] = 2;
+
+    for (const auto &invalid : {Json(), missing, swapped, aliased, extra, wrong_version}) {
+        bad = config;
+        bad["persistence"] = invalid;
+        preflight(bad, "QNX_PREPARE_PERSISTENCE_CONTRACT");
+        bad = runtime;
+        bad["persistence"] = invalid;
+        requires_error(
+                [&] {
+                    qnx_portable_layout(profile, bad);
+                },
+                "QNX_LAYOUT");
+    }
+
+    for (const auto &role : {system, userdata}) {
+        bad = runtime;
+        bad["images"].erase(role);
+        requires_error(
+                [&] {
+                    qnx_portable_layout(profile, bad);
+                },
+                "QNX_LAYOUT");
+    }
+
+    std::cout << "RC1 persistence preparation and portable layout guards passed\n";
+}
+} // namespace
+
 int main(int argc, char **argv) {
     try {
+        if (argc == 2 || argc == 3) {
+            const std::string_view mode = argv[1];
+            const auto descriptor = argc == 3 ? std::filesystem::canonical(argv[2])
+                                              : std::filesystem::path{};
+
+            if (mode == "--rc131-persistence") {
+                rc131_persistence(descriptor);
+
+                return 0;
+            }
+
+            if (mode == "--rc1-persistence") {
+                rc1_persistence(descriptor);
+
+                return 0;
+            }
+        }
+
         const auto qinggan09_required = qnx_qinggan09_disk_floor + qnx_qinggan09_guest_workspace +
                                         qnx_qinggan09_image_budget;
 
@@ -41,11 +345,11 @@ int main(int argc, char **argv) {
             const std::string passion = "test-passion";
             const Json incomplete = {{"schema", 1},
                                      {"status", "incomplete"},
-                                     {"hardware_adapter", "sa8155-passion-21480"}};
+                                     {"hardware_adapter", "passion-11-russian-20260403-2.1.4.80"}};
 
-            if (qnx_profile_adapter(incomplete) != "sa8155-passion-21480" ||
-                qnx_profile_adapter(Json{{"hardware_adapter", "sa8155-qinggan09"}}) !=
-                        "sa8155-qinggan09") {
+            if (qnx_profile_adapter(incomplete) != "passion-11-russian-20260403-2.1.4.80" ||
+                qnx_profile_adapter(Json{{"hardware_adapter", "free-09-chinese-20260106-6.0.3"}}) !=
+                        "free-09-chinese-20260106-6.0.3") {
                 throw std::runtime_error("published QNX adapter differs");
             }
 
@@ -445,7 +749,7 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
 
                 if (!std::filesystem::is_regular_file(definition) ||
                     read_private_json(definition, 128 * 1024).value("hardware_adapter", "") !=
-                            "sa8155-qinggan09" ||
+                            "free-09-chinese-20260106-6.0.3" ||
                     !std::filesystem::is_regular_file(original_ifs)) {
                     continue;
                 }
@@ -522,14 +826,14 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
             ensure_private_directory(fixture_root / ".local/build");
             Json originals = Json::object();
 
-            for (const auto &pin :
-                 qnx_qinggan11_adapter_originals(QnxGuestAdapter::sa8155_qinggan11_731)) {
+            for (const auto &pin : qnx_qinggan11_adapter_originals(
+                         qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)) {
                 originals[pin.file] = {
                         {"file", pin.file}, {"bytes", pin.bytes}, {"sha256", pin.sha256}};
             }
 
             const Json config = {{"schema", 1},
-                                 {"hardware_adapter", "sa8155-qinggan11-731"},
+                                 {"hardware_adapter", "free-11-chinese-20260731-7.3.1"},
                                  {"gauge_observer", "kanzi"},
                                  {"persistence",
                                   {{"schema", 1},
@@ -538,8 +842,9 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                                  {"originals", originals}};
             write_private_json(fixture_root / "profiles" / base / "profile.json", {{"id", base}});
             write_private_json(fixture_root / "profiles" / other / "profile.json", {{"id", other}});
-            write_private_json(fixture_root / "profiles" / other / "profile-qnx.json",
-                               {{"schema", 1}, {"hardware_adapter", "sa8155-qinggan09"}});
+            write_private_json(
+                    fixture_root / "profiles" / other / "profile-qnx.json",
+                    {{"schema", 1}, {"hardware_adapter", "free-09-chinese-20260106-6.0.3"}});
             write_private_json(fixture_root / "profiles" / base / "profile-qnx.json", config);
             write_private_json(fixture_root / "profiles" / alias / "profile-qnx.json", config);
             const Json alias_definition = {

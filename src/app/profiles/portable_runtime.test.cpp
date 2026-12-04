@@ -931,8 +931,8 @@ void qnx_upgrade_checks(const std::filesystem::path &stage, bool firmware_611 = 
     ensure_private_directory(seed / "qnx");
     auto with_qnx = read_private_json(seed / "runtime.json");
     Json old_qnx = {{"guest_arch", "aarch64"}, {"images", Json::object()}}, new_qnx = old_qnx;
-    const auto qnx_layout = qnx_runtime_layout(firmware_611 ? "sa8155-qinggan11-611"
-                                                            : "sa8155-qinggan11-731");
+    const auto qnx_layout = qnx_runtime_layout(firmware_611 ? "free-11-chinese-20250710-6.11.1"
+                                                            : "free-11-chinese-20260731-7.3.1");
     qnx_runtime_metadata(old_qnx, qnx_layout);
     qnx_runtime_metadata(new_qnx, qnx_layout);
 
@@ -1068,7 +1068,7 @@ void qnx_persistent_upgrade_checks(const std::filesystem::path &stage, bool exte
     ensure_private_directory(seed / "qnx");
     auto with_qnx = read_private_json(seed / "runtime.json");
     Json old_qnx = {{"guest_arch", "aarch64"}, {"images", Json::object()}}, new_qnx = old_qnx;
-    auto qnx_layout = qnx_runtime_layout("sa8155-qinggan09");
+    auto qnx_layout = qnx_runtime_layout("free-09-chinese-20260106-6.0.3");
     qnx_layout.persistence = {{"schema", 1},
                               {"system_image", "sysla-gpt-ramdisk-v3.img"},
                               {"userdata_image", "userdata-qnx6.img"}};
@@ -2669,7 +2669,7 @@ int main(int argc, char **argv) {
                           std::count(args.begin(), args.end(), "-object") == 1,
                   "native diagnostic retained TCG clock or accelerator or duplicated RAM");
             auto passion_launch = launch;
-            passion_launch["hardware_adapter"] = "sa8155-passion-21480";
+            passion_launch["hardware_adapter"] = "passion-11-russian-20260403-2.1.4.80";
             passion_launch["qemu"]["args"] = windows_ram(11713);
             const auto passion_native = portable_qnx_diagnostic_launch(passion_launch, binding);
             const auto passion_args =
@@ -4031,7 +4031,9 @@ int main(int argc, char **argv) {
                         {"sha256", std::string(64, '0')}};
             }
 
-            canonical_manifest["qnx"] = {{"guest_arch", "aarch64"}, {"images", canonical_qnx}};
+            canonical_manifest["qnx"] = {{"guest_arch", "aarch64"},
+                                         {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                                         {"images", canonical_qnx}};
             canonical_manifest["resources"] = resource_fixture(canonical);
             std::filesystem::copy_file(external / "profile.json", canonical / "profile.json");
             write_private_json(canonical / "runtime.json", canonical_manifest);
@@ -5482,7 +5484,7 @@ int main(int argc, char **argv) {
             full30.erase("cluster_available");
             full30.erase("candidate_receipt_sha256");
             Json cluster30 = {{"guest_arch", "aarch64"}, {"images", Json::object()}};
-            const auto free_layout = qnx_runtime_layout("sa8155-qinggan11-731");
+            const auto free_layout = qnx_runtime_layout("free-11-chinese-20260731-7.3.1");
             qnx_runtime_metadata(cluster30, free_layout);
 
             for (const auto &name : free_layout.images) {
@@ -5536,8 +5538,8 @@ int main(int argc, char **argv) {
             check(primary == 1 && backup == 1 && ifs == 2,
                   "Free exact two GPT loaders and shared IFS A/B missing");
             auto calibration30 = full30;
-            const auto initial30 =
-                    qnx_qinggan11_simulated_initial_state(Json{{"eps_calibrationFlag", 1}});
+            const auto initial30 = qnx_qinggan11_simulated_initial_state(
+                    Json{{"eps_calibrationFlag", 1}}, "free-11-chinese-20260731-7.3.1");
             calibration30["qnx"]["simulated_initial_native_state"] = initial30;
             write_private_json(seed30 / "runtime.json", calibration30);
             check(bind_machine_configuration(app, free30, api30_qnx_machine, seed30, program, false,
@@ -5545,12 +5547,37 @@ int main(int argc, char **argv) {
                           read_private_json(qnx_bound / "cluster-launch.json")
                                           .at("simulated_initial_native_state") == initial30,
                   "cached Free cluster lost optional native fixture refresh");
+
+            // A machine that names no adapter of this launcher, such as one of beta6 or earlier,
+            // is prepared again: its cluster is refused before any guest starts and its record
+            // stays as written.
+            for (const auto *outdated : {"sa8155-unknown", "sa8155-qinggan11-731"}) {
+                auto unknown30 = calibration30;
+                unknown30["qnx"]["hardware_adapter"] = outdated;
+                write_private_json(seed30 / "runtime.json", unknown30);
+                const auto record = read_private_json_bytes(seed30 / "runtime.json");
+                bool unknown_refused = false;
+
+                try {
+                    bind_machine_configuration(app, free30, api30_qnx_machine, seed30, program,
+                                               false, true);
+                } catch (const std::runtime_error &error) {
+                    unknown_refused =
+                            std::string_view(error.what()).starts_with("MACHINE_OUTDATED:");
+                }
+
+                check(unknown_refused && read_private_json_bytes(seed30 / "runtime.json") == record,
+                      "a cluster of an unknown adapter id was bound");
+            }
+
+            write_private_json(seed30 / "runtime.json", calibration30);
             const auto both30 = bind_machine_configuration(app, free30, api30_rebuilt_machine,
                                                            seed30, program, true, true);
             std::filesystem::remove(seed30 / "android/machine.json");
             std::filesystem::remove(seed30 / "android/config.ini");
             calibration30["qnx"]["simulated_initial_native_state"] =
-                    qnx_qinggan11_simulated_initial_state(Json{{"eps_calibrationFlag", 2}});
+                    qnx_qinggan11_simulated_initial_state(Json{{"eps_calibrationFlag", 2}},
+                                                          "free-11-chinese-20260731-7.3.1");
             write_private_json(seed30 / "runtime.json", calibration30);
             check(bind_machine_configuration(app, free30, api30_rebuilt_machine, seed30, program,
                                              true, true) == both30 &&
@@ -6760,7 +6787,9 @@ int main(int argc, char **argv) {
                     {"file", relative}, {"bytes", bytes.size()}, {"sha256", sha256_bytes(bytes)}};
         }
 
-        full["qnx"] = {{"guest_arch", "aarch64"}, {"images", qnx_images}};
+        full["qnx"] = {{"guest_arch", "aarch64"},
+                       {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                       {"images", qnx_images}};
         write_private_json(seed / "runtime.json", full);
         {
             auto installed = full;

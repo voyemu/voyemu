@@ -1672,7 +1672,7 @@ int main(int argc, char **argv) {
         Json passion_qnx;
         passion_qnx_source >> passion_qnx;
         check(passion_qnx.at("status") == "incomplete" &&
-                      passion_qnx.at("hardware_adapter") == "sa8155-passion-21480",
+                      passion_qnx.at("hardware_adapter") == "passion-11-russian-20260403-2.1.4.80",
               "H53 QNX publishes its own adapter and stays incomplete");
         const std::string qinggan11_id = "free-11-chinese-20260731-7.3.1";
         check(std::find(names.begin(), names.end(), qinggan11_id) != names.end(),

@@ -135,7 +135,7 @@ static u64 call(unsigned op, const u64 *a, unsigned n, const void *, unsigned) {
     return offered;
 }
 
-#define QGFX_QINGGAN11_611 1
+#define QGFX_THEME_ORIGINAL_SETTERS 1
 #define getenv test_getenv
 #define getpid test_getpid
 #define dlopen test_dlopen
@@ -249,7 +249,7 @@ int main() try {
 
     assert(library_opens == opened && symbol_lookups == resolved);
     std::cout
-            << "QGFX_QINGGAN11_611 mode4 + skin13, pre-mutation contract, partial failures and no false ACK passed\n";
+            << "QGFX_THEME_ORIGINAL_SETTERS mode4 + skin13, pre-mutation contract, partial failures and no false ACK passed\n";
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
 

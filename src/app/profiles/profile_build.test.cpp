@@ -2202,10 +2202,10 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
     }
 
     write_private_json(definition, profile);
-    write_private_json(
-            definition.parent_path() / "profile-qnx.json",
-            {{"schema", 1},
-             {"hardware_adapter", older ? "sa8155-qinggan11-611" : "sa8155-qinggan11-731"}});
+    write_private_json(definition.parent_path() / "profile-qnx.json",
+                       {{"schema", 1},
+                        {"hardware_adapter", older ? "free-11-chinese-20250710-6.11.1"
+                                                   : "free-11-chinese-20260731-7.3.1"}});
     resource_source_fixture(root, read_private_json(definition));
     Json images = Json::object();
 
@@ -2460,8 +2460,9 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
     const auto qnx = candidate / "accepted-qnx";
     Json qnx_images = Json::object();
 
-    for (const auto &name :
-         qnx_runtime_layout(older ? "sa8155-qinggan11-611" : "sa8155-qinggan11-731").images) {
+    for (const auto &name : qnx_runtime_layout(older ? "free-11-chinese-20250710-6.11.1"
+                                                     : "free-11-chinese-20260731-7.3.1")
+                                    .images) {
         const auto path = qnx / "qnx" / name;
         ensure_private_directory(path.parent_path());
         std::ofstream(path) << "synthetic accepted QNX fixture " << name;
@@ -2485,8 +2486,9 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
                            {"images", qnx_images},
                            {"source_receipt", reference},
                            {"cold_boot_evidence", reference}};
-    qnx_runtime_metadata(qnx_acceptance, qnx_runtime_layout(older ? "sa8155-qinggan11-611"
-                                                                  : "sa8155-qinggan11-731"));
+    qnx_runtime_metadata(qnx_acceptance,
+                         qnx_runtime_layout(older ? "free-11-chinese-20250710-6.11.1"
+                                                  : "free-11-chinese-20260731-7.3.1"));
     write_private_json(qnx_receipt, qnx_acceptance);
     auto rejects_qnx = [&](Json value, const std::string &name) {
         write_private_json(qnx_receipt, value);
@@ -2505,8 +2507,9 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
 
     if (older) {
         auto foreign = qnx_acceptance;
-        foreign["hardware_adapter"] = "sa8155-qinggan11-731";
-        foreign["mcu_projection"] = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731);
+        foreign["hardware_adapter"] = "free-11-chinese-20260731-7.3.1";
+        foreign["mcu_projection"] =
+                qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
         rejects_qnx(foreign, "wrong-611-version");
     }
 
@@ -2546,8 +2549,9 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
 
     if (full.at("qnx").at("images").size() != 10 ||
         full.at("qnx").at("mcu_projection") !=
-                (older ? qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_611)
-                       : qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731)) ||
+                (older ? qnx_mcu_projection(qnx_adapter("free-11-chinese-20250710-6.11.1").adapter)
+                       : qnx_mcu_projection(
+                                 qnx_adapter("free-11-chinese-20260731-7.3.1").adapter)) ||
         combined.at("profile_ready") != true || full.at("android").at("api") != 30 ||
         full.at("android").at("base_archive_sha256") != archive ||
         read_private_json(definition).at("status") != "incomplete") {
@@ -2679,7 +2683,7 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     Json definition = {{"status", "incomplete"},
                        {"android_recipe_fixture", "changed after original acceptance"}};
     write_private_json(profile, definition);
-    const auto layout = qnx_runtime_layout("sa8155-qinggan11-731");
+    const auto layout = qnx_runtime_layout("free-11-chinese-20260731-7.3.1");
     Json originals = Json::object(), specs = Json::object();
 
     for (const auto &name : layout.originals) {
@@ -2845,7 +2849,8 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     validate_accepted_qnx_reuse(root, id, accepted_file, pin);
     // A source stage that staged another module set than the current pins is not reused.
     auto foreign = source;
-    foreign["guest_build"]["modules_digest"] = qnx_guest_modules_digest("sa8155-qinggan09");
+    foreign["guest_build"]["modules_digest"] =
+            qnx_guest_modules_digest("free-09-chinese-20260106-6.0.3");
     write_private_json(source_file, foreign);
     auto foreign_cold = cold;
     foreign_cold["source_receipt_sha256"] = sha256_file(source_file);
@@ -4072,6 +4077,7 @@ int main(int argc, char **argv) {
         write_private_json(acceptance, {{"schema", 1},
                                         {"kind", "accepted-qnx-portable-seed"},
                                         {"profile", qinggan09_profile()},
+                                        {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
                                         {"profile_sha256", profile_pin},
                                         {"source_built", false},
                                         {"cold_boot_verified", false}});
@@ -4111,7 +4117,7 @@ int main(int argc, char **argv) {
         captured_definition["components"]["can-model-observer"] = "components/can-model-observer";
         write_private_json(def, captured_definition);
         write_private_json(def.parent_path() / "profile-qnx.json",
-                           {{"schema", 1}, {"hardware_adapter", "sa8155-qinggan09"}});
+                           {{"schema", 1}, {"hardware_adapter", "free-09-chinese-20260106-6.0.3"}});
         auto accepted = read_private_json(candidate / "receipt.json");
         accepted["profile_sha256"] = sha256_file(def);
         accepted["clean_base_archive_sha256"] =
@@ -4426,6 +4432,7 @@ int main(int argc, char **argv) {
         write_private_json(qnx_receipt, {{"schema", 1},
                                          {"kind", "accepted-qnx-portable-seed"},
                                          {"profile", qinggan09_profile()},
+                                         {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
                                          {"profile_sha256", sha256_file(def)},
                                          {"source_built", true},
                                          {"cold_boot_verified", true},
@@ -4469,7 +4476,7 @@ int main(int argc, char **argv) {
         ensure_private_directory(clone_profile);
         write_private_json(clone_profile / "profile.json", clone_definition);
         write_private_json(clone_profile / "profile-qnx.json",
-                           {{"schema", 1}, {"hardware_adapter", "sa8155-qinggan09"}});
+                           {{"schema", 1}, {"hardware_adapter", "free-09-chinese-20260106-6.0.3"}});
         std::filesystem::copy(def.parent_path() / "components", clone_profile / "components",
                               std::filesystem::copy_options::recursive);
         resource_source_fixture(isolated, clone_definition);

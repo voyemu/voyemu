@@ -1,0 +1,99 @@
+{
+  "schema": 1,
+  "status": "incomplete",
+  "hardware_adapter": "free-11-russian-20260318-rc1",
+  "guest_modules": "qinggan11",
+  "adapter": {
+    "platform": "qinggan11",
+    "host_stream_end": 2967248,
+    "startup_fdt_size": 157143040,
+    "imagefs_extent": 147834944,
+    "theme_scene_bytes": 207048,
+    "theme_manager_bytes": 116896,
+    "ram_driver_paddr": [0, 0],
+    "mcu_projected_fields": 723,
+    "mcu_settings_feedback": true,
+    "mcu_layout": "native_mcu_qinggan11.json",
+    "mcu_parser_sha256": "9d5bbb3d9f3802dcf35da83b0a6377733e9fc8ee5478a4b0aa13893656ede771",
+    "mcu_engine_sha256": "d59a0b697c19c289b208bdeae6a6f3f31ef926980a37d7952aa98972bd816b3f",
+    "theme_original_setters": false,
+    "theme_scene_offsets": [40420, 40660, 41676, 41908]
+  },
+  "gauge_observer": "kanzi",
+  "update": {
+    "sha256": "f9ac452c7bcde9d2055b3b57c9d89ab07c5ee11bed8a1245b09f5d1e35abb8ea",
+    "source": "owner-update"
+  },
+  "originals": {
+    "hyp_la.img": {
+      "file": "hyp_la.img",
+      "bytes": 7340032,
+      "sha256": "b37166b9757fe89eb3def6d7b07ddbb6e31ee4dfadb0c4958da74e2b0ed536df",
+      "oem_md5": "88ce44c33fbf24a0ca4d5469795c908f",
+      "update": {
+        "kind": "zero-base-zstd-segments",
+        "entries": [
+          "qnx/hyp_la/hyp_la.patch0"
+        ],
+        "segment_bytes": [
+          7340032
+        ]
+      }
+    },
+    "ifs2_la.img": {
+      "file": "ifs2_la.img",
+      "bytes": 268435456,
+      "sha256": "07ac0aa43284ab9146ed28aca80fdeb342c37039756037c58549aed8f838ba1d",
+      "oem_md5": "0863030281b64aef1c1bf1531de2dae9",
+      "update": {
+        "kind": "zero-base-zstd-segments",
+        "entries": [
+          "qnx/ifs2_la/ifs2_la.patch0"
+        ],
+        "segment_bytes": [
+          268435456
+        ]
+      }
+    },
+    "system_la.img": {
+      "file": "system_la.img",
+      "bytes": 1073741824,
+      "sha256": "7bd1d70893b89c56304b3c646edd6f155f66c9353e75a46fff9292ef21f51054",
+      "oem_md5": "522b390de0bd3278794e0ab9191c1c01",
+      "update": {
+        "kind": "zero-base-zstd-segments",
+        "entries": [
+          "qnx/system_la/system_la.patch0",
+          "qnx/system_la/system_la.patch1"
+        ],
+        "segment_bytes": [
+          536870912,
+          536870912
+        ]
+      }
+    }
+  },
+  "ram_disk_driver": {
+    "image": "ifs2_la.img",
+    "imagefs": "ifs_disk.img",
+    "file": "bin/devb-ram",
+    "bytes": 22165,
+    "sha256": "90199579decd0d90a228bfa845c51d32ff94fc97a01d69292f0a29693f45629a"
+  },
+  "host_layout": {
+    "startup_offset": 12288,
+    "startup_bytes": 418056,
+    "stream_offset": 430344,
+    "stream_bytes": 2549192,
+    "imagefs_bytes": 6704052,
+    "lzo_blocks": 103
+  },
+  "persistence": {
+    "schema": 1,
+    "system_image": "sysla-gpt-ramdisk-v3.img",
+    "userdata_image": "userdata-qnx6.img"
+  },
+  "initial_native_state": {
+    "eps_calibrationFlag": 1
+  }
+}

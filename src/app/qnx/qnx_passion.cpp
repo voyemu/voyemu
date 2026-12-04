@@ -28,7 +28,7 @@ void put(std::string &bytes, std::size_t at, std::uint64_t value, unsigned width
 
 void original_layout(std::string_view bytes) {
     // The pinned OEM host image the Passion adapter is built for.
-    const auto &host = qnx_adapter(QnxGuestAdapter::sa8155_passion_21480);
+    const auto &host = qnx_platform_adapter(QnxGuestPlatform::passion);
 
     need(bytes.size() == host.hyp_bytes && sha256_bytes(bytes) == host.hyp_sha256,
          "QNX_PASSION_SOURCE_SHA");
@@ -531,7 +531,7 @@ std::string adapt_qnx_passion_startupmgr(std::string_view original, std::string_
 
 void validate_qnx_passion_ram_parent_source(std::string_view original) {
     // ABI preimages only; the caller authenticates the complete Passion original first.
-    need(original.size() == qnx_adapter(QnxGuestAdapter::sa8155_passion_21480).hyp_bytes,
+    need(original.size() == qnx_platform_adapter(QnxGuestPlatform::passion).hyp_bytes,
          "QNX_PASSION_RAM_PARENT_SIZE");
     need(field(original, 0xe06c, 4) == 0x9135e084 && field(original, 0xe080, 4) == 0x94000aa4,
          "QNX_PASSION_RAM_PARENT_INSTRUCTION");

@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "interguest_link.hpp"
 #include "process.hpp"
+#include "qnx_adapter.hpp"
 #include "qnx_interguest_contract.hpp"
 #include <optional>
 #include <string_view>
@@ -15,13 +16,21 @@ struct QnxInterguestBinding {
     }
 };
 
+// Whether the hardware_adapter of a recorded launch names the Passion adapter. An absent adapter
+// names nothing.
+inline bool qnx_passion_adapter_named(const Json &runtime) {
+    return qnx_platform_adapter(QnxGuestPlatform::passion).name ==
+           runtime.value("hardware_adapter", std::string{});
+}
+
 // Match launch semantics before opening RAM. Never infer geometry from a file's size. The hardware
 // adapter selects the Passion geometry; the profile id selects nothing.
 inline QnxInterguestBinding qnx_passion_ram_binding(const Json &runtime, bool production) {
     const auto adapter = runtime.value("hardware_adapter", std::string{});
-    constexpr std::string_view passion_adapter = "sa8155-passion-21480-developer",
-                               production_adapter = "sa8155-passion-21480";
-    const bool requested = adapter == passion_adapter || adapter == production_adapter ||
+    // The developer contract of the RAM window keeps its own marker; it is no adapter id.
+    constexpr std::string_view passion_adapter = "passion-developer";
+    const bool production_named = qnx_passion_adapter_named(runtime);
+    const bool requested = adapter == passion_adapter || production_named ||
                            runtime.contains("interguest_ram");
 
     if (!requested) {
@@ -34,7 +43,7 @@ inline QnxInterguestBinding qnx_passion_ram_binding(const Json &runtime, bool pr
                               "exact Passion adapter, geometry and launch required");
         }
     };
-    need(adapter == (production ? production_adapter : passion_adapter));
+    need(production ? production_named : adapter == passion_adapter);
 
     if (production) {
         need(!runtime.contains("interguest_ram"));
@@ -111,8 +120,7 @@ inline QnxInterguestBinding qnx_passion_ram_binding(const Json &runtime, bool pr
 inline QnxInterguestBinding qnx_interguest_binding(const Json &runtime) {
     validate_qnx_interguest_contract(runtime.at("interguest_network"));
 
-    return qnx_passion_ram_binding(runtime, runtime.value("hardware_adapter", std::string{}) ==
-                                                    "sa8155-passion-21480");
+    return qnx_passion_ram_binding(runtime, qnx_passion_adapter_named(runtime));
 }
 
 // The vehicle gateway contract a cluster launch pins (someip_gateway: file and sha256), or none.
@@ -141,7 +149,7 @@ inline std::optional<Json> qnx_someip_gateway(const Json &runtime) {
 }
 
 inline QnxInterguestBinding qnx_ram_binding(const Json &runtime) {
-    if (runtime.value("hardware_adapter", std::string{}) == "sa8155-passion-21480") {
+    if (qnx_passion_adapter_named(runtime)) {
         return qnx_passion_ram_binding(runtime, true);
     }
 

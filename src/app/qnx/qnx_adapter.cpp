@@ -1,82 +1,22 @@
 #include "qnx_adapter.hpp"
 
 namespace voyemu {
-// Keep a single strong definition for optimized lookups that address individual entries.
-constexpr std::array<QnxAdapterSpec, 4> qnx_adapter_registry{
-        QnxAdapterSpec{QnxGuestAdapter::sa8155_qinggan09,
-                       "sa8155-qinggan09",
-                       QnxGuestPlatform::qinggan09,
-                       "0af64f396f7de8dafe3488f21ec7e4cd989b3d02d3de0412aec020fdb1424b89",
-                       7340032,
-                       0,
-                       0,
-                       0,
-                       0,
-                       0,
-                       {0, 0},
-                       0,
-                       false,
-                       {},
-                       {},
-                       {},
-                       {},
-                       false,
-                       false},
-        QnxAdapterSpec{QnxGuestAdapter::sa8155_qinggan11_731,
-                       "sa8155-qinggan11-731",
-                       QnxGuestPlatform::qinggan11,
-                       "a476a1e3d3aaa51d855d2d91c412a962efb6ef1e3e63540ec739779d35ce3ce8",
-                       7340032,
-                       0x2d45a8,
-                       0,
-                       147839040,
-                       207048,
-                       116824,
-                       {0, 0},
-                       723,
-                       true,
-                       "native_mcu_qinggan11.json",
-                       "6c381808b343adba849fa22f1efd18547de90cba7f3f3b43e43970a7f7222f39",
-                       "20a4ec0855a4e1955156dd13ec8e6731af0c28a0a5344db91be7d83e7a93d74a",
-                       {},
-                       true,
-                       false},
-        QnxAdapterSpec{QnxGuestAdapter::sa8155_passion_21480,
-                       "sa8155-passion-21480",
-                       QnxGuestPlatform::passion,
-                       "1e7c487aae4f4353621f8d0301b352cc974e9037d114ff3ec2556d048512ad28",
-                       2254664,
-                       0,
-                       0,
-                       0,
-                       0,
-                       0,
-                       {0, 0},
-                       0,
-                       false,
-                       {},
-                       {},
-                       {},
-                       {},
-                       false,
-                       false},
-        QnxAdapterSpec{QnxGuestAdapter::sa8155_qinggan11_611,
-                       "sa8155-qinggan11-611",
-                       QnxGuestPlatform::qinggan11,
-                       "dbb3bc2c6f9b0308e38627cf6a3e3b6757ba98c4f5413334526c26d812ab08f0",
-                       7340032,
-                       0x2d46d0,
-                       0x095dc000,
-                       147830848,
-                       207032,
-                       116616,
-                       {0x50, 0x8b},
-                       723,
-                       true,
-                       "native_mcu_qinggan11_611.json",
-                       "a830d876d9091190096025f4f4eb81294078b3002d955283b3a9dec296414f05",
-                       "faeb580b46c5c92d7ecd5b707be15b85874c838471f5cb9ca010b9a90e9ae195",
-                       "-DQGFX_QINGGAN11_611=1",
-                       true,
-                       true}};
+namespace {
+#include "qnx_adapter_registry.inc"
+
+// Each element sits at the index that its adapter names.
+constexpr bool indexed() {
+    for (std::size_t index = 0; index < qnx_adapter_registry_data.size(); ++index) {
+        if (static_cast<std::size_t>(qnx_adapter_registry_data[index].adapter) != index) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static_assert(indexed());
+} // namespace
+
+const std::span<const QnxAdapterSpec> qnx_adapter_registry{qnx_adapter_registry_data};
 } // namespace voyemu

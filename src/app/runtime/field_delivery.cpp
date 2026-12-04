@@ -4,6 +4,7 @@
 #include "passion_presentation.hpp"
 #include "project_files.hpp"
 #include "qnx_mcu_projection.hpp"
+#include "qnx_qinggan11_mcu_layout.hpp"
 #include <algorithm>
 #include <map>
 
@@ -21,6 +22,7 @@ const std::set<std::string> &qinggan11_projected_fields(const QnxAdapterSpec &sp
 
             const auto layout = embedded_project_file_json(
                     "src/guest/qnx/" + std::string(adapter.mcu_layout_file), 512 * 1024);
+            validate_qnx_qinggan11_mcu_source(adapter, layout);
             auto &names = result[adapter.name];
 
             for (const auto &row : layout.at("fields")) {
@@ -46,7 +48,7 @@ std::set<std::string> cluster_fields(const Json &cluster) {
     }
 
     const auto projection = cluster.value("mcu_projection", Json());
-    const auto adapter = cluster.value("hardware_adapter", std::string("sa8155-qinggan09"));
+    const auto adapter = cluster.value("hardware_adapter", std::string{});
     const auto spec = std::find_if(qnx_adapter_registry.begin(), qnx_adapter_registry.end(),
                                    [&](const QnxAdapterSpec &item) {
                                        return item.name == adapter;

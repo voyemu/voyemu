@@ -293,7 +293,7 @@ struct SessionPersistenceFixture {
             constexpr std::uint64_t dead = 0x9de0f000, successor = 0x9de10000;
             session.cluster_requested_ = true;
             session.cluster_generation_ = 2;
-            session.cluster_boot_spec_ = {{"hardware_adapter", "sa8155-qinggan09"}};
+            session.cluster_boot_spec_ = {{"hardware_adapter", "free-09-chinese-20260106-6.0.3"}};
             session.deliveries_["qnx"] = {
                     {"status", "graphics_running"},
                     {"presentation", {{"status", "awaiting_vehicle_ack"}, {"generation", 2}}}};
@@ -645,7 +645,7 @@ struct SessionPersistenceFixture {
                 session.cluster_generation_ = 1;
                 session.cluster_spec_ = {
                         {"profile", "passion-11-russian-20260403-2.1.4.80"},
-                        {"hardware_adapter", "sa8155-passion-21480-developer"},
+                        {"hardware_adapter", "passion-developer"},
                         {"interguest_network", qnx_interguest_contract()},
                         {"interguest_ram", qnx_passion_interguest_ram_contract()},
                         {"ram_backend", "file"},
@@ -661,11 +661,11 @@ struct SessionPersistenceFixture {
                 session.cluster_spec_["qemu"]["arguments"] = session.cluster_spec_["qemu"]["args"];
 
                 if (!passion) {
-                    session.cluster_spec_["hardware_adapter"] = "sa8155-qinggan11-731";
+                    session.cluster_spec_["hardware_adapter"] = "free-11-chinese-20260731-7.3.1";
                     session.cluster_spec_.erase("profile");
                     session.cluster_spec_.erase("interguest_ram");
-                    session.cluster_spec_["mcu_projection"] =
-                            qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731);
+                    session.cluster_spec_["mcu_projection"] = qnx_mcu_projection(
+                            qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
                 }
 
                 session.cluster_boot_spec_ = session.cluster_spec_;
@@ -675,7 +675,7 @@ struct SessionPersistenceFixture {
                 child.arguments = {"30"};
                 child.output = root / "fixture.log";
                 session.qnx_ = ChildProcess::launch(child);
-                session.cluster_boot_spec_["hardware_adapter"] = "sa8155-qinggan11-731";
+                session.cluster_boot_spec_["hardware_adapter"] = "free-11-chinese-20260731-7.3.1";
                 session.cluster_boot_spec_.erase("mcu_projection");
                 rejects([&] {
                     session.poll_qnx();

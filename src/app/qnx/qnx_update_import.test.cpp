@@ -134,15 +134,43 @@ int main(int argc, char **argv) {
 
             return result;
         };
-        const auto second = metadata(QnxGuestAdapter::sa8155_qinggan11_611),
-                   first = metadata(QnxGuestAdapter::sa8155_qinggan11_731);
-        check(qnx_qinggan11_adapter_originals_match(QnxGuestAdapter::sa8155_qinggan11_611,
-                                                    second) &&
-                      !qnx_qinggan11_adapter_originals_match(QnxGuestAdapter::sa8155_qinggan11_731,
-                                                             second) &&
+        const auto second = metadata(qnx_adapter("free-11-chinese-20250710-6.11.1").adapter),
+                   first = metadata(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
+        check(qnx_qinggan11_adapter_originals_match(
+                      qnx_adapter("free-11-chinese-20250710-6.11.1").adapter, second) &&
+                      !qnx_qinggan11_adapter_originals_match(
+                              qnx_adapter("free-11-chinese-20260731-7.3.1").adapter, second) &&
                       qnx_qinggan11_pinned_originals(second) &&
                       qnx_qinggan11_pinned_originals(first),
               "exact pinned triple of each qinggan11 adapter required");
+        const auto rc1 = qnx_adapter("free-11-russian-20260318-rc1").adapter;
+        const auto rc131 = qnx_adapter("free-11-russian-20251113-rc13.1").adapter;
+        const auto rc1_originals = metadata(rc1), rc131_originals = metadata(rc131);
+        check(qnx_adapter(qnx_adapter(rc131).name).adapter == rc131 &&
+                      qnx_qinggan11_adapter_originals_match(rc131, rc131_originals) &&
+                      qnx_qinggan11_pinned_originals(rc131_originals) &&
+                      !qnx_qinggan11_adapter_originals_match(rc1, rc131_originals) &&
+                      !qnx_qinggan11_adapter_originals_match(rc131, rc1_originals),
+              "Russian recipes must select distinct originals");
+
+        for (const auto &[file, value] : rc1_originals.items()) {
+            auto mixed = rc131_originals;
+            mixed[file] = value;
+            check(!qnx_qinggan11_pinned_originals(mixed), "rc13.1 accepted a mixed original set");
+        }
+
+        check(qnx_qinggan11_adapter_originals_match(rc1, rc1_originals) &&
+                      !qnx_qinggan11_adapter_originals_match(rc1, first) &&
+                      !qnx_qinggan11_adapter_originals_match(rc1, second) &&
+                      qnx_qinggan11_pinned_originals(rc1_originals),
+              "RC1 requires its own original images");
+
+        for (const auto &[role, value] : first.items()) {
+            auto mixed = rc1_originals;
+            mixed[role] = value;
+            check(!qnx_qinggan11_pinned_originals(mixed), "mixed RC1 and 7.3.1 originals selected");
+        }
+
         auto cross = second;
         cross["ifs2_la.img"]["sha256"] = first.at("ifs2_la.img").at("sha256");
         check(!qnx_qinggan11_pinned_originals(cross), "mixed IFS of another adapter rejected");

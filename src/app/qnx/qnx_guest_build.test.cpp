@@ -75,9 +75,33 @@ std::filesystem::path pinned_zig(const std::filesystem::path &root) {
            binary;
 }
 
-constexpr std::array<QnxGuestAdapter, 4> adapters = {
-        QnxGuestAdapter::sa8155_qinggan09, QnxGuestAdapter::sa8155_qinggan11_731,
-        QnxGuestAdapter::sa8155_qinggan11_611, QnxGuestAdapter::sa8155_passion_21480};
+// Builds the recipe of the adapter into output as <modules>-<file>. An adapter that shares the
+// module set of an earlier one must build the same bytes.
+void emit_recipe(const std::filesystem::path &root, const std::filesystem::path &output,
+                 QnxGuestAdapter adapter, const Json &initial, bool offline) {
+    const auto name = qnx_guest_modules_name(adapter);
+    const auto modules = output / ("." + qnx_guest_adapter_name(adapter));
+    const auto receipt = build_qnx_guest_recipe(root, pinned_zig(root), modules, offline, adapter,
+                                                initial);
+
+    check(!receipt.contains("source_inputs"),
+          "guest recipe receipt must not pin repository sources");
+
+    for (const auto &file : qnx_guest_module_files(adapter)) {
+        const auto asset = output / (name + "-" + file);
+
+        if (std::filesystem::exists(asset)) {
+            check(sha256_file(modules / file) == sha256_file(asset),
+                  "adapters of one module set build different bytes");
+            std::filesystem::remove(modules / file);
+        } else {
+            std::filesystem::rename(modules / file, asset);
+        }
+    }
+
+    std::filesystem::remove(modules);
+    std::cout << receipt.dump() << '\n';
+}
 
 // Links an OEM-like library with a GNU hash table that exports names, with the pinned Zig.
 std::string library(const std::filesystem::path &zig, const std::filesystem::path &work,
@@ -155,30 +179,32 @@ int main(int argc, char **argv) {
             }
         }
 
-        // CI builds the four module sets into one flat release directory, <adapter>-<file>.
-        if (argc == 4 && std::string_view(argv[1]) == "--recipe") {
+        // CI builds the module set of every adapter into one flat release directory. The explicit
+        // offline recipe of one adapter builds candidates before they have pins.
+        const bool local_recipe = argc == 6 && std::string_view(argv[1]) == "--recipe-adapter";
+
+        if (local_recipe || (argc == 4 && std::string_view(argv[1]) == "--recipe")) {
             const auto root = std::filesystem::canonical(argv[2]),
                        output = std::filesystem::absolute(argv[3]);
-            ensure_private_directory(output);
 
-            for (const auto adapter : adapters) {
-                const auto name = qnx_guest_adapter_name(adapter);
-                const auto modules = output / ("." + name);
-                const auto receipt = build_qnx_guest_recipe(root, pinned_zig(root), modules, false,
-                                                            adapter,
-                                                            embedded_toolchain_manifest()
-                                                                    .at("qnxGuestModules")
-                                                                    .at(name)
-                                                                    .at("initialNativeState"));
-                check(!receipt.contains("source_inputs"),
-                      "guest recipe receipt must not pin repository sources");
+            if (local_recipe) {
+                const auto adapter = qnx_adapter(argv[4]).adapter;
+                const auto initial = Json::parse(argv[5]);
+                const auto build = root / ".local/build";
+                const auto relative = output.lexically_relative(build);
+                check(output.lexically_normal() == output && !relative.empty() && relative != "." &&
+                              *relative.begin() != "..",
+                      "local recipe output must be below the project's .local/build");
+                ensure_private_directory(output);
+                emit_recipe(root, output, adapter, initial, true);
+            } else {
+                ensure_private_directory(output);
 
-                for (const auto &file : qnx_guest_module_files(adapter)) {
-                    std::filesystem::rename(modules / file, output / (name + "-" + file));
+                for (const auto &spec : qnx_adapter_registry) {
+                    emit_recipe(root, output, spec.adapter,
+                                qnx_guest_module_pins(spec.adapter).at("initialNativeState"),
+                                false);
                 }
-
-                std::filesystem::remove(modules);
-                std::cout << receipt.dump() << '\n';
             }
 
             return 0;
@@ -237,9 +263,11 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        for (const auto adapter :
-             {QnxGuestAdapter::sa8155_qinggan11_731, QnxGuestAdapter::sa8155_qinggan11_611,
-              QnxGuestAdapter::sa8155_passion_21480, static_cast<QnxGuestAdapter>(99)}) {
+        for (const auto adapter : {qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                                   qnx_adapter("free-11-chinese-20250710-6.11.1").adapter,
+                                   qnx_adapter("free-11-russian-20260318-rc1").adapter,
+                                   qnx_adapter("passion-11-russian-20260403-2.1.4.80").adapter,
+                                   static_cast<QnxGuestAdapter>(99)}) {
             const auto error = failure_code([&] {
                 build_qnx_guest_modules("relative", "", "", {}, true, adapter);
             });
@@ -248,8 +276,8 @@ int main(int argc, char **argv) {
                   "adapter or path guard");
         }
 
-        for (const auto adapter :
-             {QnxGuestAdapter::sa8155_qinggan09, QnxGuestAdapter::sa8155_passion_21480}) {
+        for (const auto adapter : {qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
+                                   qnx_adapter("passion-11-russian-20260403-2.1.4.80").adapter}) {
             check(failure_code([&] {
                       build_qnx_guest_modules("relative", "", "", {}, true, adapter,
                                               Json{{"eps_calibrationFlag", 1}});
@@ -265,7 +293,7 @@ int main(int argc, char **argv) {
         for (const auto &value : Json::array({-1, 4, 1.0, "1"})) {
             check(failure_code([&] {
                       build_qnx_guest_modules("relative", "", "", {}, true,
-                                              QnxGuestAdapter::sa8155_qinggan11_731,
+                                              qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
                                               Json{{"eps_calibrationFlag", value}});
                   }) == "QNX_QINGGAN11_INITIAL_STATE",
                   "invalid native fixture reached preparation");
@@ -325,41 +353,54 @@ int main(int argc, char **argv) {
         }
 
         check(!failure([] {
-                   build_qnx_guest_modules("relative", "", "", {});
+                   build_qnx_guest_modules(
+                           "relative", "", "", {}, false,
+                           qnx_platform_adapter(QnxGuestPlatform::qinggan09).adapter);
                }).empty(),
               "relative root accepted");
 
         // A source receipt names the module set of its hardware adapter by the digest of its pins.
-        std::set<std::string> digests;
+        // Adapters that share a module set share its digest.
+        std::set<std::string> digests, sets;
 
-        for (const auto adapter : adapters) {
-            digests.insert(qnx_guest_modules_digest(qnx_guest_adapter_name(adapter)));
+        for (const auto &spec : qnx_adapter_registry) {
+            digests.insert(qnx_guest_modules_digest(spec.name));
+            sets.insert(std::string(spec.modules));
         }
 
-        check(digests.size() == adapters.size(), "module set digest per adapter");
+        check(digests.size() == sets.size(), "module set digest per module set");
         check(failure_code([] {
                   qnx_guest_modules_digest("sa8155-unknown");
               }) == "QNX_GUEST_ADAPTER",
               "module set digest of an unknown adapter");
 
-        // Every adapter has a complete pinned module set whose assets name their files.
-        for (const auto adapter : adapters) {
-            const auto &pins = embedded_toolchain_manifest()
-                                       .at("qnxGuestModules")
-                                       .at(qnx_guest_adapter_name(adapter));
+        // Every registered adapter has a complete pinned module set whose assets name their
+        // files, and every published set belongs to an adapter.
+        std::set<std::string> used;
+
+        for (const auto &spec : qnx_adapter_registry) {
+            const auto adapter = spec.adapter;
+            const auto &pins = qnx_guest_module_pins(adapter);
+            used.insert(qnx_guest_modules_name(adapter));
             check(pins.at("files").size() == qnx_guest_module_files(adapter).size(),
                   "module pin set");
 
             for (const auto &file : qnx_guest_module_files(adapter)) {
                 const auto url = pins.at("files").at(file).at("url").get<std::string>();
-                check(url.ends_with("/" + qnx_guest_adapter_name(adapter) + "-" + file),
+                check(url.ends_with("/" + qnx_guest_modules_name(adapter) + "-" + file),
                       "module asset name");
             }
         }
 
+        for (const auto &[name, pins] :
+             embedded_toolchain_manifest().at("qnxGuestModules").items()) {
+            check(used.contains(name), "published module set of no adapter");
+        }
+
         const auto scratch = project / ".local/build/tmp" / ("qnx-guest-test-" + random_token());
         ensure_private_directory(scratch);
-        const auto modules = qnx_guest_module_files(QnxGuestAdapter::sa8155_qinggan09);
+        const auto modules =
+                qnx_guest_module_files(qnx_adapter("free-09-chinese-20260106-6.0.3").adapter);
         Json fixture = {{"initialNativeState", Json::object()}, {"files", Json::object()}};
 
         for (const auto &file : modules) {
@@ -374,18 +415,21 @@ int main(int argc, char **argv) {
             throw os::HttpsFailure(os::HttpsFailure::Kind::unreachable, 0, "fixture");
         };
         check(failure([&] {
-                  install_qnx_guest_modules(scratch, QnxGuestAdapter::sa8155_qinggan09, fixture,
-                                            true);
+                  install_qnx_guest_modules(scratch,
+                                            qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
+                                            fixture, true);
               }).starts_with("DOWNLOAD_OFFLINE:"),
               "missing module download is reported offline");
         check(failure([&] {
-                  install_qnx_guest_modules(scratch, QnxGuestAdapter::sa8155_qinggan09, fixture,
-                                            false, missing);
+                  install_qnx_guest_modules(scratch,
+                                            qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
+                                            fixture, false, missing);
               }).starts_with("ASSET_MISSING:"),
               "unpublished module assets are missing; nothing is built");
         check(failure([&] {
-                  install_qnx_guest_modules(scratch, QnxGuestAdapter::sa8155_qinggan09, fixture,
-                                            false, unreachable);
+                  install_qnx_guest_modules(scratch,
+                                            qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
+                                            fixture, false, unreachable);
               }).starts_with("DOWNLOAD_HTTP: no connection"),
               "a network failure keeps its error");
         check(!std::filesystem::exists(scratch / ".local/toolchains/qnx-guest") ||
@@ -394,18 +438,21 @@ int main(int argc, char **argv) {
         const DownloadTransport serve = [&](const DownloadPin &pin, const DownloadSink &sink) {
             sink("module " + pin.url.substr(pin.url.rfind('/') + 1));
         };
-        const auto installed = install_qnx_guest_modules(scratch, QnxGuestAdapter::sa8155_qinggan09,
-                                                         fixture, false, serve);
+        const auto installed = install_qnx_guest_modules(
+                scratch, qnx_adapter("free-09-chinese-20260106-6.0.3").adapter, fixture, false,
+                serve);
         check(installed.parent_path() == scratch / ".local/toolchains/qnx-guest" &&
                       read(installed / "front.so") == "module front.so",
               "released module assets are installed by their pins");
-        check(install_qnx_guest_modules(scratch, QnxGuestAdapter::sa8155_qinggan09, fixture,
-                                        true) == installed,
+        check(install_qnx_guest_modules(scratch,
+                                        qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
+                                        fixture, true) == installed,
               "installed module set reused offline");
         write(installed / "observer.so", "changed");
         check(failure([&] {
-                  install_qnx_guest_modules(scratch, QnxGuestAdapter::sa8155_qinggan09, fixture,
-                                            true);
+                  install_qnx_guest_modules(scratch,
+                                            qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
+                                            fixture, true);
               }).starts_with("QNX_GUEST_MODULES:"),
               "changed installed module rejected");
         std::filesystem::remove_all(scratch);
@@ -421,13 +468,15 @@ int main(int argc, char **argv) {
         // The recipe reproduces the pinned Free A9 set without OEM input or NDK.
         const auto work = project / ".local/build" / ("qnx-guest-recipe-test-" + random_token());
         ensure_private_directory(work);
-        const auto receipt = build_qnx_guest_recipe(project, zig, work / "modules", true,
-                                                    QnxGuestAdapter::sa8155_qinggan09,
-                                                    Json::object());
+        const auto receipt = build_qnx_guest_recipe(
+                project, zig, work / "modules", true,
+                qnx_adapter("free-09-chinese-20260106-6.0.3").adapter, Json::object());
         check(!receipt.contains("source_inputs"),
               "guest recipe receipt must not pin repository sources");
         const auto &pins =
-                embedded_toolchain_manifest().at("qnxGuestModules").at("sa8155-qinggan09");
+                embedded_toolchain_manifest()
+                        .at("qnxGuestModules")
+                        .at(std::string(qnx_adapter("free-09-chinese-20260106-6.0.3").modules));
 
         for (const auto &file : modules) {
             check(receipt.at("files").at(file) == pins.at("files").at(file).at("sha256"),

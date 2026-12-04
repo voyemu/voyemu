@@ -29,10 +29,15 @@ inline constexpr bool qnx_qinggan11_source_space_available(std::uint64_t availab
 // The guest ldqnx preloader reads a full page per PT_GNU_RELRO segment; a file ending short of the
 // last relro page fails preload fatally.
 bool elf64_gnu_relro_covers_page_rounded_read(const std::filesystem::path &file);
-// Key of the adapter in qnxGuestModules of toolchain.json, its hardware_adapter.
+// The hardware_adapter of the adapter: the id that machine metadata and receipts record.
 std::string qnx_guest_adapter_name(QnxGuestAdapter adapter);
+// Key of the module set of the adapter in qnxGuestModules of toolchain.json and prefix of its
+// release assets; adapters whose guests share a recipe share the set.
+std::string qnx_guest_modules_name(QnxGuestAdapter adapter);
 // Files of the module set of the adapter, in release asset order.
 std::vector<std::string> qnx_guest_module_files(QnxGuestAdapter adapter);
+// The published module pins; a registered adapter with no pins cannot prepare a guest.
+const Json &qnx_guest_module_pins(QnxGuestAdapter adapter);
 // Digest of the current module pins of the adapter named hardware_adapter; a source build receipt
 // records the module set it staged as guest_build.modules_digest.
 std::string qnx_guest_modules_digest(std::string_view hardware_adapter);
@@ -59,8 +64,7 @@ std::string qnx_qinggan09_front_oem_data(std::string_view front, std::string_vie
 // libc.so.4 and libscreen.so.1 and fills the Free A9 OEM section.
 Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view libc,
                              std::string_view screen, const std::filesystem::path &fresh_directory,
-                             bool offline = false,
-                             QnxGuestAdapter adapter = QnxGuestAdapter::sa8155_qinggan09,
+                             bool offline, QnxGuestAdapter adapter,
                              const Json &initial_native_state = Json::object(),
                              std::string_view startup_baseline = {},
                              std::string_view sysmgrtool_original = {});

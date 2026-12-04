@@ -220,11 +220,13 @@ Json materialize_qnx_originals(const std::filesystem::path &root, std::string_vi
         }
 
         if (config.value("schema", 0) != 1 || config.value("status", Json{}) != "incomplete" ||
-            config.value("hardware_adapter", Json{}) != "sa8155-passion-21480" || !described ||
+            config.value("hardware_adapter", Json{}) !=
+                    std::string(qnx_platform_adapter(QnxGuestPlatform::passion).name) ||
+            !described ||
             originals.at("mifs_hyp_la.img").at("sha256") !=
-                    std::string(qnx_adapter(QnxGuestAdapter::sa8155_passion_21480).hyp_sha256) ||
+                    std::string(qnx_platform_adapter(QnxGuestPlatform::passion).hyp_sha256) ||
             originals.at("mifs_hyp_la.img").at("bytes") !=
-                    qnx_adapter(QnxGuestAdapter::sa8155_passion_21480).hyp_bytes ||
+                    qnx_platform_adapter(QnxGuestPlatform::passion).hyp_bytes ||
             !update.is_object() || update.value("source", Json{}) != "owner-update" ||
             !update.value("sha256", Json{}).is_string() ||
             !sha(update.at("sha256").get<std::string>())) {

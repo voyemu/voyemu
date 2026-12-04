@@ -217,7 +217,8 @@ int main() try {
                         {"source", "original-OEM-Screen-BMP"},
                         {"producer_address", 0x50010000},
                         {"screen_stream", true}};
-    const auto projection = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_731);
+    const auto projection =
+            qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
     Json delivery = {{"vehicle",
                       {{"status", "guest_acknowledged"},
                        {"fields", projection.at("projected_fields")},
@@ -226,10 +227,11 @@ int main() try {
                        {"mcu_projection", projection}}},
                      {"presentation", {{"after_timestamp_ns", 100}}}};
     assert(qnx_qinggan11_post_ack_frame(delivery, owner, owner, 101, 2, projection));
-    const auto projection_611 = qnx_mcu_projection(QnxGuestAdapter::sa8155_qinggan11_611);
+    const auto projection_611 =
+            qnx_mcu_projection(qnx_adapter("free-11-chinese-20250710-6.11.1").adapter);
     auto delivery_611 = delivery;
     delivery_611["vehicle"]["fields"] =
-            qnx_adapter(QnxGuestAdapter::sa8155_qinggan11_611).mcu_projected_fields;
+            qnx_adapter("free-11-chinese-20250710-6.11.1").mcu_projected_fields;
     delivery_611["vehicle"]["mcu_projection"] = projection_611;
     assert(qnx_qinggan11_post_ack_frame(delivery_611, owner, owner, 101, 2, projection_611));
     // Each adapter names itself, so the equal scopes of the two firmwares stay distinct.
@@ -243,9 +245,9 @@ int main() try {
     assert(!qnx_qinggan11_post_ack_frame(delivery_611, provisional, provisional, 101, 2,
                                          projection_611));
 
-    for (const auto adapter :
-         {QnxGuestAdapter::sa8155_qinggan11_611, QnxGuestAdapter::sa8155_qinggan11_731,
-          QnxGuestAdapter::sa8155_passion_21480}) {
+    for (const auto adapter : {qnx_adapter("free-11-chinese-20250710-6.11.1").adapter,
+                               qnx_adapter("free-11-chinese-20260731-7.3.1").adapter,
+                               qnx_adapter("passion-11-russian-20260403-2.1.4.80").adapter}) {
         const auto platform = qnx_adapter(adapter).platform;
         Json stable;
         assert(!qnx_acceptance_frame_owner(platform, provisional, stable) && stable.is_null());

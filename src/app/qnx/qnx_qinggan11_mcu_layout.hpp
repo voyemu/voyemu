@@ -16,9 +16,7 @@ inline void validate_qnx_qinggan11_initial_state(const Json &values) {
     }
 }
 
-inline Json
-qnx_qinggan11_simulated_initial_state(const Json &values,
-                                      std::string_view adapter = "sa8155-qinggan11-731") {
+inline Json qnx_qinggan11_simulated_initial_state(const Json &values, std::string_view adapter) {
     validate_qnx_qinggan11_initial_state(values);
 
     if (std::none_of(qnx_adapter_registry.begin(), qnx_adapter_registry.end(),
@@ -59,32 +57,40 @@ inline Json qnx_qinggan11_guest_state(const Json &definition, const Json &raw_oe
     return result;
 }
 
-// Versioned source data is tied to genuine parser and named engine DWARF. A row describes one
-// field of the qinggan11 catalogue at its position: its OEM descriptor in wire and, when the guest
-// does not write it, the owner of its bits in unprojected.
-inline std::string qnx_qinggan11_mcu_layout(const Json &definition,
+// The layout names the OEM parser and engine of every build whose fields it describes; the adapter
+// of a qinggan11 build must be among them.
+inline void validate_qnx_qinggan11_mcu_source(const QnxAdapterSpec &spec, const Json &definition) {
+    const auto sources = definition.find("sources");
+    const bool listed = sources != definition.end() && sources->is_array() &&
+                        std::any_of(sources->begin(), sources->end(), [&](const Json &source) {
+                            return source.is_object() && source.size() == 2 &&
+                                   source.value("parser_sha256", Json{}) ==
+                                           spec.mcu_parser_sha256 &&
+                                   source.value("engine_sha256", Json{}) == spec.mcu_engine_sha256;
+                        });
+
+    if (spec.platform != QnxGuestPlatform::qinggan11 || spec.mcu_parser_sha256.empty() || !listed) {
+        throw VoyemuError("QNX_QINGGAN11_MCU_LAYOUT", "MCU provenance differs from its adapter");
+    }
+}
+
+// A row describes one field of the qinggan11 catalogue at its position: its OEM descriptor in wire
+// and, when the guest does not write it, the owner of its bits in unprojected.
+inline std::string qnx_qinggan11_mcu_layout(const QnxAdapterSpec &spec, const Json &definition,
                                             const Json &initial_native = Json::object()) {
+    validate_qnx_qinggan11_mcu_source(spec, definition);
     validate_qnx_qinggan11_initial_state(initial_native);
     auto need = [](bool okay) {
         if (!okay) {
             throw VoyemuError("QNX_QINGGAN11_MCU_LAYOUT", "invalid MCU layout");
         }
     };
-    const auto adapter = definition.value("hardware_adapter", std::string{});
-    const auto spec = std::find_if(qnx_adapter_registry.begin(), qnx_adapter_registry.end(),
-                                   [&](const QnxAdapterSpec &item) {
-                                       return item.name == adapter &&
-                                              item.platform == QnxGuestPlatform::qinggan11;
-                                   });
-    need(spec != qnx_adapter_registry.end());
-    const unsigned projected_count = spec->mcu_projected_fields;
+    const unsigned projected_count = spec.mcu_projected_fields;
     const auto &model = catalog(VehicleCatalog::qinggan11);
     const auto count = static_cast<unsigned>(model.size());
     need(definition.at("schema") == 1 && definition.at("map_sha256") == qinggan11_map_sha256 &&
          definition.at("packet_bytes") == 650 && definition.at("wire_fields") == count &&
-         definition.at("projected_fields") == projected_count &&
-         definition.at("source_parser_sha256") == std::string(spec->mcu_parser_sha256) &&
-         definition.at("source_engine_sha256") == std::string(spec->mcu_engine_sha256));
+         definition.at("projected_fields") == projected_count);
     const auto &fields = definition.at("fields");
     const auto initial = initial_state(VehicleCatalog::qinggan11).at("raw_oem");
     need(fields.is_array() && fields.size() == count);
@@ -130,7 +136,7 @@ inline std::string qnx_qinggan11_mcu_layout(const Json &definition,
 
         if (row.contains("unprojected")) {
             const auto &owner = row.at("unprojected");
-            need((owner == "settings_feedback" && spec->mcu_settings_feedback && bit >= 2000 &&
+            need((owner == "settings_feedback" && spec.mcu_settings_feedback && bit >= 2000 &&
                   bit + field.width <= 2080) ||
                  (owner == "calibration_fixture" && field.name == "eps_calibrationFlag" &&
                   field.index == 185 && bit == 465 && field.width == 2) ||
@@ -138,7 +144,7 @@ inline std::string qnx_qinggan11_mcu_layout(const Json &definition,
             written = false;
         } else {
             need(field.width <= 32 &&
-                 (!spec->mcu_settings_feedback || bit + field.width <= 2000 || bit >= 2080));
+                 (!spec.mcu_settings_feedback || bit + field.width <= 2000 || bit >= 2080));
             projected++;
         }
 
@@ -177,7 +183,7 @@ inline std::string qnx_qinggan11_mcu_layout(const Json &definition,
            "U;\nstatic const unsigned qinggan11_projected_fields=" +
            std::to_string(projected_count) +
            "U;\nstatic const unsigned qinggan11_settings_feedback_enabled=" +
-           (spec->mcu_settings_feedback ? "1" : "0") +
+           (spec.mcu_settings_feedback ? "1" : "0") +
            "U;\nstatic const unsigned qinggan11_calibration_fixture_enabled=" +
            (initial_native.empty() ? "0" : "1") +
            "U;\nstatic const unsigned qinggan11_calibration_fixture=" +

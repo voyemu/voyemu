@@ -27,7 +27,7 @@ static void rejects(const std::function<void()> &f) {
 
 static Json passion() {
     return {{"profile", "test-passion-profile"},
-            {"hardware_adapter", "sa8155-passion-21480-developer"},
+            {"hardware_adapter", "passion-developer"},
             {"interguest_network", qnx_interguest_contract()},
             {"interguest_ram", qnx_passion_interguest_ram_contract()},
             {"ram_backend", "file"},
@@ -43,7 +43,8 @@ static Json passion() {
 }
 
 int main() try {
-    for (const auto *adapter : {"", "sa8155-qinggan09", "sa8155-qinggan11-731"}) {
+    for (const auto *adapter :
+         {"", "free-09-chinese-20260106-6.0.3", "free-11-chinese-20260731-7.3.1"}) {
         const Json legacy = {{"hardware_adapter", adapter},
                              {"interguest_network", qnx_interguest_contract()}};
         const auto binding = qnx_interguest_binding(legacy);
@@ -78,7 +79,7 @@ int main() try {
         });
     }
     {
-        const auto layout = qnx_runtime_layout("sa8155-passion-21480");
+        const auto layout = qnx_runtime_layout("passion-11-russian-20260403-2.1.4.80");
         const auto ram_launch = qnx_ram_launch(QnxEngine::hvf, layout.memory_mib);
         std::vector<std::string> args{"-machine", ram_launch.machine,
                                       "-m",       std::to_string(layout.memory_mib),
@@ -95,14 +96,14 @@ int main() try {
         Json seed;
         qnx_runtime_metadata(seed, layout);
         assert(!seed.contains("profile"));
-        const auto free = qnx_runtime_layout("sa8155-qinggan09");
+        const auto free = qnx_runtime_layout("free-09-chinese-20260106-6.0.3");
         Json legacy = Json::object();
         qnx_runtime_launch_metadata(legacy, free);
         assert(!legacy.contains("profile") && !qnx_ram_binding(legacy).passion);
     }
     {
         auto production = passion();
-        production["hardware_adapter"] = "sa8155-passion-21480";
+        production["hardware_adapter"] = "passion-11-russian-20260403-2.1.4.80";
         production.erase("interguest_network");
         production.erase("interguest_ram");
         const auto ram = qnx_ram_binding(production);
@@ -110,6 +111,11 @@ int main() try {
                qnx_owned_ram_geometry(ram) == "Passion11713MiB");
         assert(qnx_owned_ram_bytes(Json{{"ram_geometry", qnx_owned_ram_geometry(ram)}}) ==
                (11713ULL << 20));
+
+        // An adapter id of beta6 or earlier selects no Passion geometry.
+        auto outdated = production;
+        outdated["hardware_adapter"] = "sa8155-passion-21480";
+        assert(!qnx_ram_binding(outdated).passion);
 
         // Without its adapter the launch selects no Passion geometry, whatever else it carries.
         auto unadapted = production;
