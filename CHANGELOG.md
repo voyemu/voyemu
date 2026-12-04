@@ -4,6 +4,10 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ## 1.0.0-beta7
 
+### Fixes
+
+- Preparing a machine no longer fails the wallpaper step when the Android guest prints its own lines before the step's completion marker, such as the `SELinux: Loaded file_contexts` notice that `restorecon` emits on Free 6.0.3. The step now reads the marker as the last line of the guest output; a guest that does not reach the marker, or reports a failure, still repeats or fails as before.
+
 ### API
 
 - In a parallel `session.ui` read, a screen whose tree the Android UI observer rejects names the reason in `error_code`, and with explicitly selected screens also in `error`, as a rejected read of one screen does. The complete tree of the other screen is kept and the result stays `partial`.

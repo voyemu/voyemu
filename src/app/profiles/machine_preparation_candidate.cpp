@@ -1494,7 +1494,18 @@ void apply_wallpaper(Candidate &c, const std::filesystem::path &image,
                                       result.exit_code != wallpaper_failure_exit),
                  "wallpaper failed in the guest: " + output.substr(0, 4096));
 
-            if (!result.timed_out && result.exit_code == 0 && output == wallpaper_applied) {
+            // The script prints the marker as its last statement, after both identity probes and
+            // both files. A guest may precede it with its own lines, such as the "SELinux: Loaded
+            // file_contexts" that restorecon emits on Android 9, so the marker is the last
+            // non-empty line rather than the whole output.
+            const auto emitted = lines(output);
+            const auto last = std::ranges::find_if(emitted.rbegin(), emitted.rend(),
+                                                   [](const std::string &line) {
+                                                       return !line.empty();
+                                                   });
+            const bool applied = last != emitted.rend() && *last == wallpaper_applied;
+
+            if (!result.timed_out && result.exit_code == 0 && applied) {
                 c.events.push_back({{"phase", "wallpaper"}, {"attempts", attempt}});
 
                 return;

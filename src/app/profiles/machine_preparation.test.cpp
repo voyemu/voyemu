@@ -1501,7 +1501,11 @@ chmod() {
     if [ "$FIXTURE_DENY" = 1 ]; then echo 'chmod: Permission denied' >&2; return 1; fi
     printf '%s' "$1" > "$(g "$2").mode"
 }
-restorecon() { printf '%s\n' "$1" >> "$PWD/wallpaper-labels"; }
+restorecon() {
+    printf '%s\n' "$1" >> "$PWD/wallpaper-labels"
+    [ "$FIXTURE_NOISY" = 1 ] && echo 'SELinux: Loaded file_contexts' >&2
+    return 0
+}
 sha256sum() {
     if command -v shasum > /dev/null; then shasum -a 256 "$(g "$1")"
     else command sha256sum "$(g "$1")"; fi
@@ -1511,7 +1515,8 @@ sha256sum() {
                             {"FIXTURE_ADBD", adbd},
                             {"FIXTURE_TOKEN", nonce},
                             {"FIXTURE_UID", mode == "wallpaper-nonroot" ? "2000" : "0"},
-                            {"FIXTURE_DENY", mode == "wallpaper-permission" ? "1" : "0"}};
+                            {"FIXTURE_DENY", mode == "wallpaper-permission" ? "1" : "0"},
+                            {"FIXTURE_NOISY", mode == "wallpaper-noisy" ? "1" : "0"}};
         const auto result = execute(mock, 5000, 1 << 16);
         exit_code = result.timed_out ? 3 : result.exit_code;
 
@@ -2163,6 +2168,7 @@ static void wallpaper_transport_fixture(const std::filesystem::path &self,
     };
     const Case cases[] = {
             {"wallpaper-applied", Json::array(), false, false, 3, ""},
+            {"wallpaper-noisy", Json::array(), false, false, 3, ""},
             {"wallpaper-restart-during-script", Json::array({3}), true, false, 6, ""},
             {"wallpaper-offline-push", Json::array({1}), false, false, 4, ""},
             {"wallpaper-offline-twice", Json::array({2, 4}), false, false, 7, ""},
