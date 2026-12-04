@@ -293,8 +293,13 @@ echo end
         }
 
         const auto adapter =
-                read_private_json(definition, 128 * 1024).at("hardware_adapter").get<std::string>();
+                read_private_json(definition, 128 * 1024).value("hardware_adapter", std::string{});
         const auto profile = entry.path().filename().string();
+
+        // A draft that only pins the QNX originals installs no runtime.
+        if (adapter.empty()) {
+            continue;
+        }
 
         if (adapter == "free-09-chinese-20260106-6.0.3") {
             installs.push_back({profile, prepare_qnx_guest_shell(qinggan09), 24576, true});

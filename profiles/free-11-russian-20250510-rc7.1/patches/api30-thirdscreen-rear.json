@@ -1,0 +1,17 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "routeRearScreen"
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "1b3bd5348caf4fbbe2368d90ad5e558cfe274416bb988499652d4abbcbf4d0af"
+    ],
+    "thirdscreen_touch_address": 37
+  },
+  "helper": "api30-thirdscreen-rear/src/com/voyemu/output/RearScreen.java",
+  "schema": 1
+}

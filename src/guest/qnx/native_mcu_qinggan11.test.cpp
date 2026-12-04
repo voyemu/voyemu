@@ -464,7 +464,7 @@ int main(int argc, char **argv) {
             const auto definition = entry.path() / "profile-qnx.json";
 
             if (!std::filesystem::is_regular_file(definition) ||
-                voyemu::read_private_json(definition, 128 * 1024).at("hardware_adapter") !=
+                voyemu::read_private_json(definition, 128 * 1024).value("hardware_adapter", "") !=
                         "free-11-chinese-20260731-7.3.1") {
                 continue;
             }

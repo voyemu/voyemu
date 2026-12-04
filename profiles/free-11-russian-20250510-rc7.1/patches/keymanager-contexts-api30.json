@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "api": 30,
+  "native": true,
+  "input_sha256": "e4a9f3406dc9c3ff5a03c4b478941e02bede17ee95798bdbce1a31cc33f40959",
+  "output_sha256": "8ab6442c858f19120c1d2dfd8fc51c41bcf10ca517cc788c4682aa6c375cfe20",
+  "description": "Exact Free A11 7.3.1 API30 cockpit names including OEM KeyManager, screen PowerManager, cluster, car signal, AudioPolicy and TBox Binders; existing system_app add/find policy unchanged."
+}

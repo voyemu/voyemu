@@ -1,0 +1,9 @@
+{
+  "type": "jar",
+  "minSdk": 30,
+  "output": "framework.jar",
+  "api30ViewObservation": "profiles/common/components/view-observation/src",
+  "guestLibs": [
+    "/system/framework/framework.jar"
+  ]
+}

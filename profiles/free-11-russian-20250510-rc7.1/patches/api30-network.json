@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "guardNetwork",
+      "args": []
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "81c14282d3a699b318b35b35666f63a1b75a7dba7b84ab1912d66be969abc854"
+    ]
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardLauncherPower"
+    }
+  ],
+  "constants": {
+    "launcher_power_boundary": true,
+    "launcher_power_exit": 36,
+    "launcher_power_insertion": 10,
+    "launcher_power_map": false,
+    "launcher_power_owner": "Lcom/qinggan/launcher/base/manager/PowerStateManagerWrapper;",
+    "launcher_power_registers": 3,
+    "original_sha256_allowlist": [
+      "5ecbe34eca481dc10b890703013ea73bd6683f585760354b340fabaa5296bc0a"
+    ]
+  },
+  "schema": 1
+}

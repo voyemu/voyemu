@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "status": "incomplete",
+  "update": {
+    "sha256": "104a1e5c202069844cc9526ec97202981662505a0e8e3c2a2b48705bac814975",
+    "source": "owner-update"
+  },
+  "originals": {
+    "hyp_la.img": {
+      "file": "hyp_la.img",
+      "bytes": 7340032,
+      "sha256": "aec963811690bd609fc8168ccf328a8a77616df15c56580151ffb922809f5c3a",
+      "oem_md5": "ffd5cf4a8cb61d25c4e45dace726c4d3",
+      "update": {
+        "kind": "zero-base-zstd-segments",
+        "entries": [
+          "qnx/hyp_la/hyp_la.patch0"
+        ],
+        "segment_bytes": [
+          7340032
+        ]
+      }
+    },
+    "ifs2_la.img": {
+      "file": "ifs2_la.img",
+      "bytes": 268435456,
+      "sha256": "3e89fc8a7a93005ddfee2c72321d1a9d6c666c073ba5f396fe88dbb9c88cd31e",
+      "oem_md5": "7deb3cb0904c8ebae66d95759ca3dfb4",
+      "update": {
+        "kind": "zero-base-zstd-segments",
+        "entries": [
+          "qnx/ifs2_la/ifs2_la.patch0"
+        ],
+        "segment_bytes": [
+          268435456
+        ]
+      }
+    },
+    "system_la.img": {
+      "file": "system_la.img",
+      "bytes": 1073741824,
+      "sha256": "28c9c03d18596fd0e3c1d8ea8fad1629a6ac556a4e697b307642409cc69f4d67",
+      "oem_md5": "5e9dcddefa6b4206ed9a3e6f562e6b9e",
+      "update": {
+        "kind": "zero-base-zstd-segments",
+        "entries": [
+          "qnx/system_la/system_la.patch0",
+          "qnx/system_la/system_la.patch1"
+        ],
+        "segment_bytes": [
+          536870912,
+          536870912
+        ]
+      }
+    }
+  }
+}

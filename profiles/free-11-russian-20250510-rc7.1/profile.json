@@ -1,0 +1,1403 @@
+{
+  "schema": 1,
+  "id": "free-11-russian-20250510-rc7.1",
+  "title": "Free Sport+ 2025-05-10 RC7.1",
+  "platform": "qinggan11",
+  "board": "8155",
+  "features": {
+    "system_upgrade": true,
+    "ui_observer_required": true
+  },
+  "status": "incomplete",
+  "initial_state": {
+    "aeb_sts": 1
+  },
+  "referenceProfile": "free-09-chinese-20260106-6.0.3",
+  "android": {
+    "development_kernel": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-11-ee991bb5/Image",
+      "sha256": "ee991bb5f76239c072aea2ab721e2888d18af060d3d501d46532686ac5417087",
+      "abi": "arm64-v8a",
+      "provenance": {
+        "source_revision": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",
+        "source_tree": "3df236134d223718837ff13d6873598b433cea71",
+        "source_content_sha256": "14b4eafe72bd82a94548b5cd1c659c9716ee54ad82892a715946f2a2192eba7a",
+        "normalized_config_sha256": "1a5d4ca0b8f118adacc06053cbc0d9819760a7a4480afc4106314612bed0c464",
+        "boundary_control_bytes": 176,
+        "kernel_release": "5.4.86-android11-2-00006-gae78026f427c-ab7595864",
+        "toolchain": "Android clang 12.0.5 r416183b build7284624; CFI/LTO retained",
+        "configuration_deviations": [
+          "CONFIG_CC_CAN_LINK unset: host has no Linux userland link sysroot; guest runtime unchanged by this capability probe",
+          "CONFIG_UAPI_HEADER_TEST unset by CONFIG_CC_CAN_LINK; generated kernel UAPI headers still built",
+          "CONFIG_UNUSED_KSYMS_WHITELIST rewritten to same 4 977 symbols from 18 pinned source KMI lists"
+        ],
+        "stock_module_count": 37,
+        "stock_import_crc_count": 2594
+      }
+    },
+    "package": "system-images;android-30;default;arm64-v8a",
+    "revision": "1",
+    "url": "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-30_r02.zip",
+    "sha256": "cb50112cf2dd234a71e2a29b0241c23dbb37dd5fc3156c68cc9c49d0f58ad304",
+    "clean_base": {
+      "receipt_sha256": "44b6418f2e7fba56db2813fcb9bae05659fa36cae96dddd5d5fb64692fe984aa",
+      "boot_files": {
+        "kernel-ranchu": "08987ba1309fb275565ddc385134d276d8eab6459f81c016b116fb562433e4fa",
+        "ramdisk.img": "74a3ce3aa051f670fef4d70049b4e2f8080d1a9477465e68d847d5971f16fd34",
+        "build.prop": "09feda2d8af0c2e293c978aeb1658a9925faf9759a8e7188c45b0ae6fec8fe21",
+        "advancedFeatures.ini": "b5abe7e9f4ff5d003b06d486bbe58c5e36b42d7e33dddb1ae5f9a93835a85549",
+        "source.properties": "ef234f316d51bd7567540cebc0cf0ebe296b5e5cfd97c66e4844d0ea1792740d",
+        "VerifiedBootParams.textproto": "caf29e0707a3be35f127566510932a7e56bc0d56a0c888992922b2868f18815d"
+      },
+      "images": {
+        "system.img": "b9879a686e47e26d1ba1c2f2eafd417e5f9415d68a4e03a0c2adae47f3fb53ec",
+        "vendor.img": "42fea0d227f36a51cea5a66d79f6d624d9423732f4eb646c3565e3ad40ff333d"
+      },
+      "logical_partitions": {
+        "metadata_sha256": "f535d7f845ccdbd69a01d41639031e7d1a4950f21dc30df57dc4a438af030eee",
+        "system": {
+          "offset": 3145728,
+          "bytes": 789696512
+        },
+        "system_ext": {
+          "offset": 793772032,
+          "bytes": 106733568
+        }
+      },
+      "files": {
+        "/system/etc/selinux/mapping/30.0.cil": "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60"
+      }
+    },
+    "features": {
+      "MultiDisplay": "on",
+      "VirtioInput": "on",
+      "VirtioTablet": "off"
+    },
+    "offline_selinux_labels": "qinggan11-can-early-v1"
+  },
+  "emulator": {
+    "port": 5576,
+    "memory": 4096,
+    "gpuMode": "host"
+  },
+  "wheel": {
+    "assets": "profiles/common/wheels/free-2024",
+    "androidRoutes": "src/app/android-wheel-routes.json",
+    "provider": "com.voyemu.input.wheel"
+  },
+  "fonts": {
+    "primary": {
+      "regular": {
+        "original": "VehicleAir",
+        "entry": "assets/fonts/HuaKangJinGangHei-Regular-2.ttf",
+        "bytes": 1697868,
+        "sha256": "b90b145194f1206b3d515e05d2bc2f27f2411aa0b6897f61755d7b812fe083c1",
+        "corrected": {
+          "bytes": 1712860,
+          "sha256": "5e153c90eacd1b880ffdf73d31c6315a584939506d26ebdae94cdc6a0a127f56"
+        }
+      },
+      "medium": {
+        "original": "VehicleAir",
+        "entry": "assets/fonts/DFPKingGothicGB-Semibold-2.ttf",
+        "bytes": 1644272,
+        "sha256": "305f942097a1b65d1dca1c357c0197acf62346eea83e2fbe95cc55f62821f000",
+        "corrected": {
+          "bytes": 1644264,
+          "sha256": "84d6244d9b3b9550f4b29012e8b936618109535215a0edfe2bf328e10bf08c8f"
+        }
+      },
+      "bold": {
+        "original": "VehicleAir",
+        "entry": "assets/fonts/DFPKingGothicGB-Semibold-2.ttf",
+        "bytes": 1644272,
+        "sha256": "305f942097a1b65d1dca1c357c0197acf62346eea83e2fbe95cc55f62821f000",
+        "corrected": {
+          "bytes": 1644264,
+          "sha256": "84d6244d9b3b9550f4b29012e8b936618109535215a0edfe2bf328e10bf08c8f"
+        }
+      }
+    },
+    "fallback": {
+      "regular": {
+        "original": "FontRobotoRegular"
+      },
+      "medium": {
+        "original": "FontRobotoBold"
+      },
+      "bold": {
+        "original": "FontRobotoBold"
+      }
+    }
+  },
+  "displays": [
+    {
+      "role": "primary",
+      "guest": "android",
+      "width": 1920,
+      "height": 720,
+      "density": 160
+    },
+    {
+      "role": "secondary",
+      "guest": "android",
+      "width": 1920,
+      "height": 720,
+      "density": 160,
+      "xOffset": 1920,
+      "yOffset": 0,
+      "flag": 1225
+    },
+    {
+      "role": "rear",
+      "guest": "android",
+      "width": 1902,
+      "height": 540,
+      "density": 160,
+      "xOffset": 0,
+      "yOffset": 720,
+      "flag": 0
+    }
+  ],
+  "original": {
+    "SystemExtSepolicy": {
+      "file": "policy/system_ext_sepolicy.cil",
+      "bytes": 111621,
+      "sha256": "a14b33a64f12c27e4d6a286a6c94b5dcf9ec46036e7ca728fa28011b3898e88b",
+      "source": {
+        "path": "/system/system_ext/etc/selinux/system_ext_sepolicy.cil"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/system_ext/etc/selinux/system_ext_sepolicy.cil"
+      }
+    },
+    "VendorSepolicy": {
+      "file": "policy/vendor_sepolicy.cil",
+      "bytes": 901257,
+      "sha256": "8262ed20bac76f884ff89fec2f98794c83bc1db9b7199a26d405acc1d7f6d64f",
+      "source": {
+        "path": "/vendor/etc/selinux/vendor_sepolicy.cil"
+      },
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/etc/selinux/vendor_sepolicy.cil"
+      }
+    },
+    "Launcher": {
+      "file": "Launcher.apk",
+      "sha256": "5ecbe34eca481dc10b890703013ea73bd6683f585760354b340fabaa5296bc0a",
+      "source": {
+        "package": "com.qinggan.app.launcher"
+      },
+      "bytes": 51026109,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/Launcher-release-signed/Launcher-release-signed.apk"
+      }
+    },
+    "MusicConcate": {
+      "file": "MusicConcate.apk",
+      "sha256": "aaff3d0b9149b1f518999d0de38c851e4ce005d024487800481136504af2cf0c",
+      "source": {
+        "package": "com.qinggan.app.music"
+      },
+      "bytes": 29953049,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/MusicConcate-release-signed/MusicConcate-release-signed.apk"
+      }
+    },
+    "Setting": {
+      "file": "Setting.apk",
+      "sha256": "0b0e95b0121e3e0196c431665679969e1c15a063e04d03c4a128ae71d5c4fafe",
+      "source": {
+        "package": "com.qinggan.app.setting"
+      },
+      "bytes": 49315446,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/Setting-release-signed/Setting-release-signed.apk"
+      }
+    },
+    "SystemUI": {
+      "file": "SystemUI.apk",
+      "sha256": "664f22b83fa183de30d0c6b1f1a066b53b698fa32181fc90f583725635191bbe",
+      "source": {
+        "package": "com.qinggan.systemui"
+      },
+      "bytes": 11105252,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/SystemUI-release-signed/SystemUI-release-signed.apk"
+      }
+    },
+    "SystemService": {
+      "file": "SystemService.apk",
+      "sha256": "81c14282d3a699b318b35b35666f63a1b75a7dba7b84ab1912d66be969abc854",
+      "source": {
+        "package": "com.qinggan.systemservice"
+      },
+      "bytes": 3379626,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/SystemService-release/SystemService-release.apk"
+      }
+    },
+    "QGSettingProvider": {
+      "file": "QGSettingProvider.apk",
+      "sha256": "029a90c317a1375d029af0cfa6df8f0ed1a0148ca5768d13101d0173e7954f74",
+      "source": {
+        "package": "com.qinggan.providers.settings"
+      },
+      "bytes": 34763,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/QGSettingProvider-release/QGSettingProvider-release.apk"
+      }
+    },
+    "QGAPI": {
+      "file": "framework/QGAPI.jar",
+      "sha256": "b092431c80f89b7d5fee3539806384190eae44b3983f5f8097e7aa3d21c5dbe9",
+      "source": {
+        "path": "/system/framework/QGAPI.jar"
+      },
+      "bytes": 1967826,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/QGAPI.jar"
+      }
+    },
+    "QGMOD": {
+      "file": "framework/QGMOD.jar",
+      "sha256": "7f03e06d6e1c5ba77f878eade26edf217caca9b077505121588d83087862b0eb",
+      "source": {
+        "path": "/system/framework/QGMOD.jar"
+      },
+      "bytes": 17714,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/QGMOD.jar"
+      }
+    },
+    "android.car": {
+      "file": "framework/android.car.jar",
+      "sha256": "661bdc014d92b1bfd33abc3bd64edb9c1a8ab6320ac07761026f8878e08bd965",
+      "source": {
+        "path": "/system/framework/android.car.jar"
+      },
+      "bytes": 639718,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/android.car.jar"
+      }
+    },
+    "frameworkResources": {
+      "file": "framework/framework-res.apk",
+      "sha256": "45e97504cdc41cf272c16b43fa9d2c12f64644d3bd8ffe07c327a2f7bd077330",
+      "source": {
+        "path": "/system/framework/framework-res.apk"
+      },
+      "bytes": 17591157,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/framework-res.apk"
+      }
+    },
+    "frameworkBase": {
+      "file": "framework/framework.jar",
+      "sha256": "f7d632fcb1b21c3f0fdbdc55f248f77096fdf43009b465f3d6b74cb45a82dff8",
+      "source": {
+        "path": "/system/framework/framework.jar"
+      },
+      "bytes": 29919275,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/framework.jar"
+      }
+    },
+    "servicesFramework": {
+      "file": "framework/services.jar",
+      "sha256": "679a3833416f0f4bba7c977c0d956aae1c5849ececb807d549eb6b2e69de8cab",
+      "source": {
+        "path": "/system/framework/services.jar"
+      },
+      "bytes": 14904596,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/services.jar"
+      }
+    },
+    "Ivt8BluetoothAdapter": {
+      "file": "framework/Ivt8BluetoothAdapter.jar",
+      "sha256": "eb8298fecb41b2793b3767c81d89c91d883c37b1ddff48df68a8b86ec52391e6",
+      "source": {
+        "path": "/system/framework/Ivt8BluetoothAdapter.jar"
+      },
+      "bytes": 1050291,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/framework/Ivt8BluetoothAdapter.jar"
+      }
+    },
+    "KeyManagerService": {
+      "file": "KeyManagerService.apk",
+      "sha256": "1019f632b892cbfe336ed1cbe37389d13e9b670109d654076c305f9b971d584a",
+      "source": {
+        "path": "/system/priv-app/KeyManagerService-release/KeyManagerService-release.apk"
+      },
+      "bytes": 4892085,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/KeyManagerService-release/KeyManagerService-release.apk"
+      }
+    },
+    "Hiboard": {
+      "file": "Hiboard.apk",
+      "sha256": "63369a0f5be9145d3395774ed09342cadd5deae3ab4b6bbbbda928b7a3a5e1e5",
+      "source": {
+        "path": "/vendor/app/Hiboard-release-signed/Hiboard-release-signed.apk"
+      },
+      "bytes": 26150369,
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/app/Hiboard-release-signed/Hiboard-release-signed.apk"
+      }
+    },
+    "ThirdScreen": {
+      "file": "ThirdScreen.apk",
+      "sha256": "1b3bd5348caf4fbbe2368d90ad5e558cfe274416bb988499652d4abbcbf4d0af",
+      "source": {
+        "package": "com.qinggan.app.thirdscreen"
+      },
+      "bytes": 25130102,
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/app/ThirdScreen-release-signed/ThirdScreen-release-signed.apk"
+      }
+    },
+    "VehicleAir": {
+      "file": "VehicleAir.apk",
+      "sha256": "40e874be643f519c8540319a44532ca3ded13d35ecb39b485da4ee7fea763630",
+      "source": {
+        "package": "com.qinggan.app.vehicle"
+      },
+      "bytes": 130303053,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/VehicleAir-release-signed/VehicleAir-release-signed.apk"
+      }
+    },
+    "VehicleSetting": {
+      "file": "VehicleSetting.apk",
+      "sha256": "671d7b2aa378ca06a24875760e4686d890d5a20f2295c0056a3f5709f2541dc8",
+      "source": {
+        "package": "com.qinggan.app.vehiclesetting"
+      },
+      "bytes": 388987870,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/VehicleSetting-release-signed/VehicleSetting-release-signed.apk"
+      }
+    },
+    "QGMedia": {
+      "file": "QGMedia.apk",
+      "sha256": "45ac7798f8638c05abc4f2d806e6cda96fee61e55dc052b7f2a563218d50a125",
+      "source": {
+        "package": "com.qinggan.media"
+      },
+      "bytes": 52562801,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/qgmedia-release-signed/qgmedia-release-signed.apk"
+      }
+    },
+    "Camera": {
+      "file": "Camera.apk",
+      "sha256": "f962583370397522154370daf472bc953811fe7a189b4370c123d1e9a2030651",
+      "source": {
+        "package": "com.qinggan.camera"
+      },
+      "bytes": 15556330,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/Camera-release-signed/Camera-release-signed.apk"
+      }
+    },
+    "Gallery": {
+      "file": "Gallery.apk",
+      "sha256": "9f4eafcf16d7553606b4f5eae754c6b4095f01457a256454170ac36860ad6897",
+      "source": {
+        "package": "com.qinggan.app.gallery"
+      },
+      "bytes": 37946792,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/Gallery-release-signed/Gallery-release-signed.apk"
+      }
+    },
+    "Video": {
+      "file": "Video.apk",
+      "sha256": "10df3c9f72a004fac8159dedc714cf2f002ae72d4de94ccccf920e9f5e05ebb9",
+      "source": {
+        "package": "com.qinggan.app.video"
+      },
+      "bytes": 40009041,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/Video-release-signed/Video-release-signed.apk"
+      }
+    },
+    "AudioPolicy": {
+      "file": "AudioPolicy-release.apk",
+      "sha256": "100f396852617ca7f04a8ec405865898d72ca56cad42b15410aa1add4ff21389",
+      "source": {
+        "path": "/system/priv-app/AudioPolicy-release/AudioPolicy-release.apk"
+      },
+      "bytes": 1746619,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/AudioPolicy-release/AudioPolicy-release.apk"
+      }
+    },
+    "BluetoothPhone": {
+      "file": "BluetoothPhone.apk",
+      "sha256": "b8cb1e811d591b0ebb03274fca1a13b251944f17adcb00bb0210a86df1d7cb32",
+      "source": {
+        "package": "com.qinggan.bluetoothphone"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/BluetoothPhone-release-signed/BluetoothPhone-release-signed.apk"
+      },
+      "bytes": 17018748
+    },
+    "BootAnimation": {
+      "file": "media/bootanimation.zip",
+      "bytes": 41129556,
+      "sha256": "b80b9caeef83a06f4516c035e5d3c8b6a5a3981f8884be64869c806f336ed318",
+      "source": {
+        "path": "/system/media/bootanimation.zip"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/media/bootanimation.zip"
+      }
+    },
+    "BootAnimation1": {
+      "file": "media/bootanimation1.zip",
+      "bytes": 49854957,
+      "sha256": "314a46c4505367e6d55224cc5269f759f4a66f6d13643a5e61d4ca2092e33eb0",
+      "source": {
+        "path": "/system/media/bootanimation1.zip"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/media/bootanimation1.zip"
+      }
+    },
+    "BootAnimation2": {
+      "file": "media/bootanimation2.zip",
+      "bytes": 55263215,
+      "sha256": "f887311a1ece62f566c86669e98ea62ec303cef7dd3171587d4308866a793fe6",
+      "source": {
+        "path": "/system/media/bootanimation2.zip"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/media/bootanimation2.zip"
+      }
+    },
+    "SystemPolicy": {
+      "file": "SystemPolicy-release.apk",
+      "sha256": "8ae414b46b0f0b41f76428f898008cc691774bddb96d8ffd8949aee6b6cf7b14",
+      "source": {
+        "package": "com.qinggan.systempolicy"
+      },
+      "bytes": 12902580,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/SystemPolicy-release/SystemPolicy-release.apk"
+      }
+    },
+    "QGBus": {
+      "file": "QGBus-release.apk",
+      "sha256": "b369dc68450208821daa64d0bab7b847544def3f03b32f28afee2172e07ec0c1",
+      "source": {
+        "package": "com.qinggan.QGBus"
+      },
+      "bytes": 53773,
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/QGBus-release/QGBus-release.apk"
+      }
+    },
+    "FontRobotoRegular": {
+      "file": "fonts/Roboto-Regular.ttf",
+      "bytes": 305608,
+      "sha256": "797e35f7f5d6020a5c6ea13b42ecd668bcfb3bbc4baa0e74773527e5b6cb3174",
+      "source": {
+        "path": "/system/fonts/Roboto-Regular.ttf"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/fonts/Roboto-Regular.ttf"
+      }
+    },
+    "FontRobotoBold": {
+      "file": "fonts/Roboto-Bold.ttf",
+      "bytes": 306940,
+      "sha256": "36f3709dea3e3ce3c6aedc058079e55980825f898f1e901d091c73c40de8bab1",
+      "source": {
+        "path": "/system/fonts/Roboto-Bold.ttf"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/fonts/Roboto-Bold.ttf"
+      }
+    }
+  },
+  "components": {
+    "canbus": "components/canbus",
+    "qg-runtime": "components/qg-runtime",
+    "bootstrap": "components/bootstrap",
+    "wheel-input": "components/wheel-input",
+    "wheel-platform": "components/wheel-platform",
+    "gallery-arm64-libraries": "components/gallery-arm64-libraries",
+    "oem-power": "components/oem-power",
+    "view-observation": "components/view-observation",
+    "bluetooth": "components/bluetooth",
+    "can-simulator": "components/can-simulator",
+    "early-inputs": "components/early-inputs",
+    "can-model-observer": "components/can-model-observer"
+  },
+  "patches": {
+    "QGSettingProvider": {
+      "input": "original:QGSettingProvider",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json"
+      ]
+    },
+    "SystemService": {
+      "input": "original:SystemService",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json",
+        "api30-network.json"
+      ]
+    },
+    "SystemUI": {
+      "input": "original:SystemUI",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json",
+        "api30-systemui-routing.json"
+      ]
+    },
+    "Launcher": {
+      "input": "original:Launcher",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json",
+        "api30-launcher-power.json"
+      ]
+    },
+    "Setting": {
+      "input": "original:Setting",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json",
+        "api30-str-power.json",
+        "api30-settings-voice-clone.json"
+      ]
+    },
+    "MusicConcate": {
+      "input": "original:MusicConcate",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json",
+        "music-optional-arm32.json",
+        "api30-music-page.json",
+        "api30-music-fullscreen.json"
+      ]
+    },
+    "selinux-hash-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
+      "steps": [
+        "selinux-hash-api30.json"
+      ],
+      "uses": [
+        "patched:can-early-policy-api30",
+        "android:/system/etc/selinux/mapping/30.0.cil"
+      ]
+    },
+    "public-qg-runtime-api30": {
+      "type": "file",
+      "input": "android:/system/etc/public.libraries.txt",
+      "steps": [
+        "public-qg-runtime-api30.json"
+      ]
+    },
+    "KeyManagerService": {
+      "input": "original:KeyManagerService",
+      "type": "apk",
+      "steps": [
+        "api30-keymanager.json",
+        "api30-key-ingress.json"
+      ]
+    },
+    "Hiboard": {
+      "input": "original:Hiboard",
+      "type": "apk",
+      "steps": [
+        "api30-hiboard-libraries.json",
+        "api30-hiboard-routing.json",
+        "api30-hiboard-startup.json"
+      ]
+    },
+    "ThirdScreen": {
+      "input": "original:ThirdScreen",
+      "type": "apk",
+      "steps": [
+        "framework-libraries.json",
+        "api30-thirdscreen-rear.json"
+      ]
+    },
+    "VehicleAir": {
+      "input": "original:VehicleAir",
+      "type": "apk",
+      "steps": [
+        "api30-vehicle-libraries.json"
+      ]
+    },
+    "VehicleSetting": {
+      "input": "original:VehicleSetting",
+      "type": "apk",
+      "steps": [
+        "api30-vehicle-libraries.json"
+      ]
+    },
+    "QGMedia": {
+      "input": "original:QGMedia",
+      "type": "apk",
+      "steps": [
+        "api30-media-runtime.json",
+        "api30-media-notification-actions.json",
+        "api30-usb-player.json"
+      ]
+    },
+    "Camera": {
+      "input": "original:Camera",
+      "type": "apk",
+      "steps": [
+        "api30-navigation-camera-libraries.json",
+        "api30-camera-virtual.json"
+      ]
+    },
+    "Gallery": {
+      "type": "apk",
+      "input": "original:Gallery",
+      "uses": [
+        "component:gallery-arm64-libraries"
+      ],
+      "steps": [
+        "api30-gallery-arm64.json"
+      ]
+    },
+    "Video": {
+      "type": "apk",
+      "input": "original:Video",
+      "uses": [
+        "component:gallery-arm64-libraries"
+      ],
+      "steps": [
+        "api30-gallery-arm64.json"
+      ]
+    },
+    "AudioPolicy": {
+      "input": "original:AudioPolicy",
+      "type": "apk",
+      "steps": [
+        "api30-audio-policy.json"
+      ]
+    },
+    "QGAPI": {
+      "input": "original:QGAPI",
+      "type": "jar",
+      "steps": [
+        "api30-audio-consumer.json"
+      ]
+    },
+    "api30-stock-statusbar": {
+      "input": "android:/system_ext/priv-app/SystemUI/SystemUI.apk",
+      "type": "apk",
+      "steps": [
+        "api30-stock-statusbar.json"
+      ]
+    },
+    "BluetoothPhone": {
+      "type": "apk",
+      "input": "original:BluetoothPhone",
+      "steps": [
+        "api30-phone-provider.json"
+      ],
+      "sign": "platform"
+    },
+    "can-simulator-contexts-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_file_contexts",
+      "steps": [
+        "can-simulator-contexts-api30.json"
+      ]
+    },
+    "can-early-file-contexts-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_file_contexts",
+      "steps": [
+        "can-simulator-contexts-api30.json",
+        "can-early-file-contexts-api30.json"
+      ]
+    },
+    "can-simulator-policy-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_sepolicy.cil",
+      "steps": [
+        "selinux-services-api30.json",
+        "can-simulator-policy-api30.json"
+      ],
+      "uses": [
+        "original:SystemExtSepolicy",
+        "original:VendorSepolicy"
+      ]
+    },
+    "can-early-policy-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_sepolicy.cil",
+      "steps": [
+        "selinux-services-api30.json",
+        "can-simulator-policy-api30.json",
+        "can-early-policy-api30.json"
+      ],
+      "uses": [
+        "original:SystemExtSepolicy",
+        "original:VendorSepolicy"
+      ]
+    },
+    "can-early-property-contexts-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_property_contexts",
+      "steps": [
+        "property-contexts-api30.json",
+        "can-early-property-contexts-api30.json"
+      ]
+    },
+    "keymanager-contexts-api30": {
+      "type": "file",
+      "input": "android:/system/etc/selinux/plat_service_contexts",
+      "steps": [
+        "keymanager-contexts-api30.json"
+      ]
+    },
+    "SystemPolicy": {
+      "input": "original:SystemPolicy",
+      "type": "apk",
+      "steps": [
+        "api30-systempolicy-hardware.json"
+      ]
+    },
+    "QGBus": {
+      "input": "original:QGBus",
+      "type": "apk",
+      "steps": [
+        "api30-qgbus-libraries.json"
+      ]
+    },
+    "api30-startup-volume": {
+      "input": "android:/system/framework/services.jar",
+      "type": "jar",
+      "steps": [
+        "api30-startup-volume.json"
+      ]
+    }
+  },
+  "install": [
+    {
+      "artifact": "patched:keymanager-contexts-api30",
+      "type": "file",
+      "target": "/system/etc/selinux/plat_service_contexts",
+      "mode": "0644"
+    },
+    {
+      "artifact": "component:can-model-observer",
+      "type": "file",
+      "target": "/system/bin/voyemu-can-model-observer",
+      "mode": "0755"
+    },
+    {
+      "artifact": "files:can-simulator-fixture",
+      "type": "file",
+      "target": "/system/etc/voyemu/can-model.fixture",
+      "mode": "0644"
+    },
+    {
+      "artifact": "files:can-simulator-init",
+      "type": "file",
+      "target": "/system/etc/init/can-simulator.rc",
+      "mode": "0644"
+    },
+    {
+      "artifact": "component:can-simulator",
+      "type": "file",
+      "target": "/system/bin/voyemu-can-model",
+      "mode": "0755"
+    },
+    {
+      "artifact": "files:hybrid-nvram",
+      "type": "file",
+      "target": "/system/etc/voyemu/hybrid-nvram.img",
+      "mode": "0444"
+    },
+    {
+      "artifact": "files:qg-settings-guest",
+      "type": "file",
+      "target": "/system/etc/voyemu/qg-settings-guest.db",
+      "mode": "0444"
+    },
+    {
+      "artifact": "component:early-inputs",
+      "type": "file",
+      "target": "/system/bin/voyemu-early-inputs",
+      "mode": "0755"
+    },
+    {
+      "artifact": "files:early-inputs-init",
+      "type": "file",
+      "target": "/system/etc/init/early-inputs.rc",
+      "mode": "0644"
+    },
+    {
+      "artifact": "component:view-observation",
+      "type": "file",
+      "target": "/system/framework/framework.jar",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:QGAPI",
+      "type": "file",
+      "target": "/system/framework/QGAPI.jar"
+    },
+    {
+      "artifact": "component:bluetooth",
+      "type": "file",
+      "target": "/system/framework/Ivt8BluetoothAdapter.jar",
+      "mode": "0644"
+    },
+    {
+      "artifact": "original:QGMOD",
+      "type": "file",
+      "target": "/system/framework/QGMOD.jar"
+    },
+    {
+      "artifact": "original:android.car",
+      "type": "file",
+      "target": "/system/framework/android.car.jar",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:can-early-file-contexts-api30",
+      "type": "file",
+      "target": "/system/etc/selinux/plat_file_contexts",
+      "mode": "0644"
+    },
+    {
+      "artifact": "component:qg-runtime",
+      "type": "file",
+      "target": "/system/lib64/libqg_runtime.so",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:public-qg-runtime-api30",
+      "type": "file",
+      "target": "/system/etc/public.libraries.txt",
+      "mode": "0644"
+    },
+    {
+      "artifact": "files:qinggan-framework",
+      "type": "file",
+      "target": "/system/etc/permissions/voyemu-qinggan-framework.xml",
+      "mode": "0644"
+    },
+    {
+      "artifact": "files:secondary-display-feature",
+      "type": "file",
+      "target": "/system/etc/permissions/voyemu-secondary-display.xml",
+      "mode": "0644"
+    },
+    {
+      "artifact": "component:wheel-platform",
+      "type": "file",
+      "target": "/system/framework/voyemu-free-wheel.jar",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:KeyManagerService",
+      "type": "apk",
+      "target": "/system/priv-app/KeyManagerService-release/KeyManagerService-release.apk",
+      "package": "com.qinggan.keymanager.service"
+    },
+    {
+      "artifact": "component:wheel-input",
+      "type": "apk"
+    },
+    {
+      "artifact": "patched:QGSettingProvider",
+      "type": "apk"
+    },
+    {
+      "artifact": "patched:SystemService",
+      "type": "apk"
+    },
+    {
+      "artifact": "patched:SystemUI",
+      "type": "apk"
+    },
+    {
+      "artifact": "files:launcher-privapp",
+      "type": "file",
+      "target": "/system/etc/permissions/voyemu-privapp.xml",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:Launcher",
+      "type": "apk",
+      "target": "/system/priv-app/Launcher-release-signed/Launcher-release-signed.apk",
+      "package": "com.qinggan.app.launcher"
+    },
+    {
+      "artifact": "patched:Setting",
+      "type": "apk",
+      "target": "/system/priv-app/Setting-release-signed/Setting-release-signed.apk",
+      "package": "com.qinggan.app.setting",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:MusicConcate",
+      "type": "apk"
+    },
+    {
+      "artifact": "component:canbus",
+      "type": "apk",
+      "target": "/system/priv-app/VoyemuCanBus/VoyemuCanBus.apk",
+      "package": "com.qinggan.canbus.service",
+      "mode": "0644"
+    },
+    {
+      "artifact": "component:bootstrap",
+      "type": "apk"
+    },
+    {
+      "artifact": "files:nvram",
+      "type": "file",
+      "target": "/system/etc/nvram",
+      "mode": "0644",
+      "context": "u:object_r:system_file:s0"
+    },
+    {
+      "artifact": "patched:can-early-property-contexts-api30",
+      "type": "file",
+      "target": "/system/etc/selinux/plat_property_contexts",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:selinux-hash-api30",
+      "type": "file",
+      "target": "/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:Hiboard",
+      "type": "apk",
+      "target": "/system/priv-app/Hiboard-release-signed/Hiboard-release-signed.apk",
+      "package": "com.qinggan.app.hiboard"
+    },
+    {
+      "artifact": "patched:ThirdScreen",
+      "type": "apk",
+      "target": "/system/priv-app/ThirdScreen-release-signed/ThirdScreen-release-signed.apk",
+      "package": "com.qinggan.app.thirdscreen"
+    },
+    {
+      "artifact": "patched:VehicleAir",
+      "type": "apk"
+    },
+    {
+      "artifact": "patched:VehicleSetting",
+      "type": "apk"
+    },
+    {
+      "artifact": "patched:QGMedia",
+      "type": "apk",
+      "target": "/system/priv-app/qgmedia-release-signed/qgmedia-release-signed.apk",
+      "package": "com.qinggan.media"
+    },
+    {
+      "artifact": "patched:Camera",
+      "type": "apk"
+    },
+    {
+      "type": "apk",
+      "artifact": "patched:Gallery"
+    },
+    {
+      "type": "apk",
+      "artifact": "patched:Video"
+    },
+    {
+      "artifact": "patched:AudioPolicy",
+      "type": "apk",
+      "target": "/system/priv-app/AudioPolicy-release/AudioPolicy-release.apk",
+      "package": "com.qinggan.audiopolicy.service"
+    },
+    {
+      "artifact": "component:oem-power",
+      "type": "apk",
+      "target": "/system/priv-app/VoyemuOemPower/VoyemuOemPower.apk",
+      "package": "com.voyemu.oem"
+    },
+    {
+      "artifact": "patched:api30-stock-statusbar",
+      "type": "file",
+      "target": "/system/system_ext/priv-app/SystemUI/SystemUI.apk",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:BluetoothPhone",
+      "type": "apk",
+      "target": "/system/priv-app/BluetoothPhone-release-signed/BluetoothPhone-release-signed.apk",
+      "package": "com.qinggan.bluetoothphone",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:can-early-policy-api30",
+      "type": "file",
+      "target": "/system/etc/selinux/plat_sepolicy.cil",
+      "mode": "0644"
+    },
+    {
+      "artifact": "files:vendor-overlay",
+      "type": "directory",
+      "target": "/vendor/overlay",
+      "mode": "0755",
+      "context": "u:object_r:vendor_overlay_file:s0"
+    },
+    {
+      "artifact": "patched:QGBus",
+      "type": "apk",
+      "target": "/system/priv-app/QGBus-release/QGBus-release.apk",
+      "package": "com.qinggan.QGBus"
+    },
+    {
+      "artifact": "patched:SystemPolicy",
+      "type": "apk",
+      "target": "/system/priv-app/SystemPolicy-release/SystemPolicy-release.apk",
+      "package": "com.qinggan.systempolicy"
+    },
+    {
+      "artifact": "patched:api30-startup-volume",
+      "type": "file",
+      "target": "/system/framework/services.jar",
+      "mode": "0644"
+    },
+    {
+      "artifact": "files:usb-drive-fstab",
+      "type": "file",
+      "target": "/vendor/etc/fstab.ranchu",
+      "mode": "0644"
+    }
+  ],
+  "ownerUpdate": {
+    "file": "update.zip",
+    "bytes": 3037329794,
+    "sha256": "104a1e5c202069844cc9526ec97202981662505a0e8e3c2a2b48705bac814975"
+  },
+  "compatibility": {
+    "blocking_requirements": [
+      "Android ADAS/cruise/distance/custom wheel routes remain unsupported; the eight verified public Android routes are partial capability, and actual media track transitions were not verified.",
+      "API30 secondary windows enumerate genuine hierarchy; legacy metadata remains partial without ViewDumpBridge.",
+      "OEM Music Bluetooth is disconnected; USB/BT content playback is not claimed. Original navigation is absent from this snapshot; navigation is not claimed.",
+      "Automotive STR and Launcher CarService/VHAL power lifecycle remain unsupported; guarded startup gateways preserve the available genuine OEM paths.",
+      "Optional AQY video data requires its genuine content provider; the Launcher guard skips observer registration only when that provider is absent.",
+      "Generic manifest recipes, all OEM patches, general QG runtime JNI and the full QNX protocol are not globally certified by the bounded runtime matrix.",
+      "KeyManager transaction completion proves submission; verified route handlers and volume readback are scoped separately from media playback, cloud recognition and physical vehicle behavior."
+    ],
+    "generic_manifest_recipe_api": 30,
+    "privapp_whitelist": {
+      "file": "files/voyemu-privapp.xml",
+      "packages": {
+        "com.qinggan.app.launcher": [
+          "android.permission.BIND_APPWIDGET"
+        ],
+        "com.qinggan.app.hiboard": [
+          "android.permission.BIND_APPWIDGET"
+        ],
+        "com.qinggan.audiopolicy.service": [
+          "android.permission.READ_LOGS",
+          "android.permission.BATTERY_STATS"
+        ],
+        "com.qinggan.bluetoothphone": [
+          "android.permission.CHANGE_CONFIGURATION",
+          "android.permission.MOUNT_UNMOUNT_FILESYSTEMS",
+          "android.permission.READ_LOGS"
+        ],
+        "com.qinggan.app.setting": [
+          "android.permission.ACCESS_CACHE_FILESYSTEM",
+          "android.permission.DELETE_CACHE_FILES",
+          "android.permission.INTERACT_ACROSS_USERS",
+          "android.permission.OVERRIDE_WIFI_CONFIG",
+          "android.permission.READ_LOGS",
+          "android.permission.REBOOT"
+        ],
+        "com.qinggan.systempolicy": [
+          "android.permission.SET_TIME",
+          "android.permission.SET_TIME_ZONE"
+        ],
+        "com.qinggan.QGBus": [
+          "android.permission.MANAGE_USERS"
+        ]
+      },
+      "scope": "exact manifest-requested BIND_APPWIDGET for Launcher/Hiboard and READ_LOGS/BATTERY_STATS for original AudioPolicy and CHANGE_CONFIGURATION/MOUNT_UNMOUNT_FILESYSTEMS/READ_LOGS for original BluetoothPhone and exact six manifest-requested API30 signature|privileged permissions for original Setting; privileged permission enforcement remains enabled; original signed Navi retains exactly its four manifest-requested privileged capabilities already requested by the accepted platform-signed Navi and original SystemPolicy and QGBus retain exactly their manifest-requested SET_TIME/SET_TIME_ZONE and MANAGE_USERS"
+    }
+  },
+  "files": {
+    "launcher-privapp": {
+      "file": "voyemu-privapp.xml"
+    },
+    "qinggan-framework": {
+      "file": "voyemu-qinggan-framework.xml"
+    },
+    "secondary-display-feature": {
+      "file": "voyemu-secondary-display.xml"
+    },
+    "nvram": {
+      "file": "nvram-active.txt"
+    },
+    "early-inputs-init": {
+      "file": "early-inputs.rc"
+    },
+    "qg-settings-guest": {
+      "file": "qg-settings-guest.db"
+    },
+    "hybrid-nvram": {
+      "file": "hybrid-nvram.img"
+    },
+    "can-simulator-init": {
+      "file": "can-simulator.rc"
+    },
+    "can-simulator-fixture": {
+      "file": "voyemu-can-model.fixture"
+    },
+    "usb-drive-fstab": {
+      "file": "fstab.ranchu"
+    }
+  },
+  "configure": {
+    "home": "com.qinggan.app.launcher",
+    "homeActivity": "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity",
+    "properties": {
+      "persist.sys.qg.default.theme_path": "/system/resc/defaulttheme/",
+      "persist.app.kuwo.support": "false",
+      "persist.app.skin.support": "false"
+    },
+    "start": [
+      {
+        "component": "com.voyemu.oem/.RegistrationService",
+        "mode": "service"
+      },
+      {
+        "component": "com.qinggan.canbus.service/.CanBusService",
+        "mode": "service"
+      },
+      {
+        "component": "com.qinggan.systemservice/.displaymanager.DisplayManagerService",
+        "mode": "service"
+      },
+      {
+        "component": "com.qinggan.keymanager.service/.KeyManagerService",
+        "mode": "service"
+      },
+      {
+        "component": "com.qinggan.app.setting/.service.MainSettingService",
+        "mode": "service"
+      },
+      {
+        "component": "com.voyemu/com.voyemu.output.SecondScreenService",
+        "mode": "service"
+      },
+      {
+        "component": "com.qinggan.systempolicy/.SystemPolicyService",
+        "mode": "service"
+      }
+    ],
+    "bootProperties": {
+      "ro.build.product": "msmnile_gvmq",
+      "ro.build.product_3rdparty": "f6802h",
+      "ro.qg.presentation": "VirtualDisplay"
+    }
+  },
+  "verify": {
+    "homePriorities": {
+      "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity": 100,
+      "com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity": 10
+    },
+    "services": [
+      "qg.canbus",
+      "qg.cluster.service",
+      "qg.setting",
+      "qg.display_manager",
+      "multidisplay",
+      "multiwindow",
+      "qg.key_manager",
+      "qg.power_manager",
+      "qg.carsignal",
+      "qg.system_policy",
+      "qg.qgbus_service"
+    ],
+    "activities": [
+      {
+        "component": "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity",
+        "display": 0
+      },
+      {
+        "component": "com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity",
+        "display": 1
+      }
+    ]
+  },
+  "acquisition": {
+    "format": "pinned-zip-zero-base-zstd-segments",
+    "unpackedMembers": {
+      "android/la_system/la_system.patch0": {
+        "bytes": 214948376,
+        "sha256": "8f6b7df547e27922fe98ff83b930cbb5a205a6a2479c90d510ab680a996ed867"
+      },
+      "android/la_system/la_system.patch1": {
+        "bytes": 196230447,
+        "sha256": "bf33546d784486d5b696120886545dc2158bce5710d7c0921c1df68c4e38ff8a"
+      },
+      "android/la_system/la_system.patch2": {
+        "bytes": 279786269,
+        "sha256": "651bb786952938a22eb340db1be3dbb77494f96ed198173eb58a7b692afaca8f"
+      },
+      "android/la_system/la_system.patch3": {
+        "bytes": 286082134,
+        "sha256": "aebf0b09c4f2ee98d77d4c16b6a29a2f92673e60d22e59cfaf445cb12474af77"
+      },
+      "android/la_system/la_system.patch4": {
+        "bytes": 400712928,
+        "sha256": "0f5d24482687893ec76e6a2b290f55322d6364d6b5603e7a9eb37fa42ca69af1"
+      },
+      "android/la_system/la_system.patch5": {
+        "bytes": 84030064,
+        "sha256": "7c8b01f99855bc95cf4d73720ac8ad7770f3631a51caf1804342a28538114059"
+      },
+      "android/la_system/la_system.patch6": {
+        "bytes": 17159,
+        "sha256": "84633ebe9abc5cd7c4874422363eef62c40f83f526e37ec7eb2b76a5862ca820"
+      },
+      "android/la_system/la_system.patch7": {
+        "bytes": 47206861,
+        "sha256": "d765ad7c57093f804a05eef2431fa16daa788f933e39692e0a9ea3270c0f12a6"
+      },
+      "android/la_vendor/la_vendor.patch0": {
+        "bytes": 338323276,
+        "sha256": "0c90cbdba6f1024d46bdb6e1c3103b4983684f2bf251a7eb30c243a4fa74cd58"
+      },
+      "android/la_vendor/la_vendor.patch1": {
+        "bytes": 131161181,
+        "sha256": "7453ff431d08b33689867de2e89b7cbbb7361ccc5ecb82b52cbf7577e4a91a20"
+      },
+      "android/la_vendor/la_vendor.patch2": {
+        "bytes": 16957,
+        "sha256": "5dca68f98065a775c872743495e020c15dd6edd273a7d096e2cab53ade8f026e"
+      },
+      "android/la_vendor/la_vendor.patch3": {
+        "bytes": 21395030,
+        "sha256": "01da012cf04d05b15ebfe59d58841d4b88aebb592eaa74d1e35defe2bcaf0727"
+      },
+      "qnx/hyp_la/hyp_la.patch0": {
+        "bytes": 2286418,
+        "sha256": "424d503a524441a283434b4c2706657dc4328f93418e88ca53ef9f715fc2e299"
+      },
+      "qnx/ifs2_la/ifs2_la.patch0": {
+        "bytes": 49634804,
+        "sha256": "ef466c622f0b41eae183626497cd0f0da030400191b6e4d34dd4baee48d2d3d3"
+      },
+      "qnx/system_la/system_la.patch0": {
+        "bytes": 160734141,
+        "sha256": "d82836e2c940fa5066b1cd4e83a86954c64f08bf0aa443e3bc908a39cfe9e768"
+      },
+      "qnx/system_la/system_la.patch1": {
+        "bytes": 98671432,
+        "sha256": "b247d50a124166b84facd00aeb0996f6f14e3fbd7eb7e54dc113ffae6a4c9aa3"
+      }
+    },
+    "diff": false,
+    "qnxOriginals": [
+      "hyp_la.img",
+      "ifs2_la.img",
+      "system_la.img"
+    ],
+    "images": {
+      "system": {
+        "file": "la_system.img",
+        "bytes": 4294967296,
+        "sha256": "0c7102e9cf03df9f508dcd42b110edef78ca30c26f2f5beee8ccbe4c45e64c22",
+        "update": {
+          "kind": "zero-base-zstd-segments",
+          "entries": [
+            "android/la_system/la_system.patch0",
+            "android/la_system/la_system.patch1",
+            "android/la_system/la_system.patch2",
+            "android/la_system/la_system.patch3",
+            "android/la_system/la_system.patch4",
+            "android/la_system/la_system.patch5",
+            "android/la_system/la_system.patch6",
+            "android/la_system/la_system.patch7"
+          ],
+          "segment_bytes": [
+            536870912,
+            536870912,
+            536870912,
+            536870912,
+            536870912,
+            536870912,
+            536870912,
+            536870912
+          ]
+        }
+      },
+      "vendor": {
+        "file": "la_vendor.img",
+        "bytes": 2147483648,
+        "sha256": "7473e3526c10b08afef3a9d8f595545cc51f1c73393577de36d1b93d93d603f6",
+        "update": {
+          "kind": "zero-base-zstd-segments",
+          "entries": [
+            "android/la_vendor/la_vendor.patch0",
+            "android/la_vendor/la_vendor.patch1",
+            "android/la_vendor/la_vendor.patch2",
+            "android/la_vendor/la_vendor.patch3"
+          ],
+          "segment_bytes": [
+            536870912,
+            536870912,
+            536870912,
+            536870912
+          ]
+        }
+      }
+    }
+  }
+}

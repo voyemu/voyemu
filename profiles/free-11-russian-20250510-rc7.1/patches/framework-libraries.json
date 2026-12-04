@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "029a90c317a1375d029af0cfa6df8f0ed1a0148ca5768d13101d0173e7954f74",
+      "81c14282d3a699b318b35b35666f63a1b75a7dba7b84ab1912d66be969abc854",
+      "664f22b83fa183de30d0c6b1f1a066b53b698fa32181fc90f583725635191bbe",
+      "5ecbe34eca481dc10b890703013ea73bd6683f585760354b340fabaa5296bc0a",
+      "0b0e95b0121e3e0196c431665679969e1c15a063e04d03c4a128ae71d5c4fafe",
+      "aaff3d0b9149b1f518999d0de38c851e4ce005d024487800481136504af2cf0c",
+      "1b3bd5348caf4fbbe2368d90ad5e558cfe274416bb988499652d4abbcbf4d0af"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "useLibraries",
+      "args": [
+        [
+          "QGAPI",
+          "QGMOD"
+        ]
+      ]
+    }
+  ]
+}

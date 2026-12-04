@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "f962583370397522154370daf472bc953811fe7a189b4370c123d1e9a2030651"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardCameraVirtual",
+      "args": []
+    }
+  ],
+  "helper": "api30-camera-virtual/src/com/voyemu/camera/BackCameraProbe.java"
+}

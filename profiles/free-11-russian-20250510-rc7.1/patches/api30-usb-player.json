@@ -1,0 +1,16 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardUsbPlayer"
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "45ac7798f8638c05abc4f2d806e6cda96fee61e55dc052b7f2a563218d50a125"
+    ],
+    "usb_player_dex": "classes2.dex"
+  },
+  "schema": 1
+}

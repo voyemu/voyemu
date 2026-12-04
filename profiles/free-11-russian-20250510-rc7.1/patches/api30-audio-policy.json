@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "100f396852617ca7f04a8ec405865898d72ca56cad42b15410aa1add4ff21389"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardAudioPolicy",
+      "args": []
+    },
+    {
+      "operation": "useLibraries",
+      "args": [
+        [
+          "QGAPI"
+        ]
+      ]
+    }
+  ],
+  "helperSources": [
+    "src/guest/android/oem/audio/OemAudioPolicy.java",
+    "src/guest/android/oem/audio/OemAudioPolicyUnavailable.java"
+  ]
+}

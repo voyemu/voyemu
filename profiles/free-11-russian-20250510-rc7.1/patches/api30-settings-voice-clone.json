@@ -1,0 +1,17 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardSettingsVoiceClone"
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "0b0e95b0121e3e0196c431665679969e1c15a063e04d03c4a128ae71d5c4fafe"
+    ],
+    "settings_voice_clone_boundary": false,
+    "sound_balance": true
+  },
+  "schema": 1
+}

@@ -1,0 +1,16 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardAudioConsumer"
+    }
+  ],
+  "constants": {
+    "audio_consumer_relocate": true,
+    "original_sha256_allowlist": [
+      "b092431c80f89b7d5fee3539806384190eae44b3983f5f8097e7aa3d21c5dbe9"
+    ]
+  },
+  "schema": 1
+}

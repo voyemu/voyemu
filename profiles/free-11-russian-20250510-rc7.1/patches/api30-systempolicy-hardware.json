@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "guardSystemPolicyHardware",
+      "args": []
+    },
+    {
+      "operation": "useLibraries",
+      "args": [
+        [
+          "QGAPI",
+          "android.car"
+        ]
+      ]
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "8ae414b46b0f0b41f76428f898008cc691774bddb96d8ffd8949aee6b6cf7b14"
+    ]
+  }
+}

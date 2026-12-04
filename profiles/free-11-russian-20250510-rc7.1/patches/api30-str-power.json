@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "guardStrPower",
+      "args": []
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "0b0e95b0121e3e0196c431665679969e1c15a063e04d03c4a128ae71d5c4fafe"
+    ]
+  }
+}

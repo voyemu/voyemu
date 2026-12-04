@@ -1,0 +1,16 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardMusicPage"
+    }
+  ],
+  "constants": {
+    "music_page_boundary": false,
+    "original_sha256_allowlist": [
+      "aaff3d0b9149b1f518999d0de38c851e4ce005d024487800481136504af2cf0c"
+    ]
+  },
+  "schema": 1
+}

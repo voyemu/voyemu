@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "9f4eafcf16d7553606b4f5eae754c6b4095f01457a256454170ac36860ad6897",
+      "10df3c9f72a004fac8159dedc714cf2f002ae72d4de94ccccf920e9f5e05ebb9"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardGalleryArm64",
+      "args": []
+    }
+  ]
+}
