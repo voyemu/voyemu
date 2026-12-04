@@ -6,7 +6,7 @@ A release is one version of the launcher, packed for each host together with the
 
 A release sets its version and release date by hand in `src/app/CMakeLists.txt`, the only place that names them: `VOYEMU_VERSION`, such as `1.0.0-beta1` or `1.0.0`, and `VOYEMU_RELEASE_DATE` as `YYYY-MM-DD`. The build takes neither from the commit or the build time. `voyemu --version`, the About panel of the [window](../how/window.md) and the `info` operation of the [Voyemu API](../how/api.md) report the version; About shows the release date in the interface language and `info` returns it as `release_date`. The archive names, the Homebrew formula and the release notes use the same version. The tag of a release is `v` and the same version, such as `v1.0.0-beta1`.
 
-A version with a suffix after `-`, such as `1.0.0-beta1`, is a prerelease: the `release` workflow publishes it as a GitHub prerelease and leaves the Homebrew formula unchanged. A version without a suffix, such as `1.0.0`, is a stable release and also updates the formula. The release notes are the section of the version in `CHANGELOG.md` under the heading `## <version>` or `## <version> — <date>`.
+A version with a suffix after `-`, such as `1.0.0-beta1`, is a prerelease: the `release` workflow publishes it as a GitHub prerelease. A version without a suffix, such as `1.0.0`, is a stable release. A release that publishes all hosts also updates the Homebrew formula; a single-host prerelease leaves it unchanged. The release notes are the section of the version in `CHANGELOG.md` under the heading `## <version>` or `## <version> — <date>`.
 
 Pushing a stable release tag starts the workflow automatically. For a prerelease, dispatch the workflow on its tag. Set `macos_only` or `windows_only` to publish a single host archive. Leave both unset to publish all hosts.
 
@@ -55,7 +55,7 @@ The `Runtime` install component of CMake holds the launcher, `notices/` and the 
 
 ## Homebrew
 
-On macOS arm64 and Linux x64, `brew install voyemu/tap/voyemu` installs the archive of the host from the latest stable release. The formula is `Formula/voyemu.rb` of the `voyemu/homebrew-tap` repository; `src/dev/release/homebrew/voyemu.rb.in` is its template, and `src/dev/release/homebrew.sh VERSION REPOSITORY SHA256SUMS OUTPUT` fills in the version, the archive URLs and their SHA-256. The formula keeps the launcher and `profiles/` in the keg and copies both to `var/voyemu` of the Homebrew prefix after every installation; `bin/voyemu` runs the copied launcher, so `var/voyemu` is the installation root and its `.local/` and `machines/` outlive upgrades. The test of the formula runs `voyemu --version`.
+On macOS arm64 and Linux x64, `brew install voyemu/tap/voyemu` installs the archive of the host from the latest release published for all hosts, including prereleases. The formula is `Formula/voyemu.rb` of the `voyemu/homebrew-tap` repository; `src/dev/release/homebrew/voyemu.rb.in` is its template, and `src/dev/release/homebrew.sh VERSION REPOSITORY SHA256SUMS OUTPUT` fills in the version, the archive URLs and their SHA-256. The formula keeps the launcher and `profiles/` in the keg and copies both to `var/voyemu` of the Homebrew prefix after every installation; `bin/voyemu` runs the copied launcher, so `var/voyemu` is the installation root and its `.local/` and `machines/` outlive upgrades. The test of the formula runs `voyemu --version`.
 
 ## Release assets
 

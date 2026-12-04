@@ -3,7 +3,8 @@
 # the root texts and the notices through src/dev/release/archive.sh, creates the GitHub release with the
 # archives and SHA256SUMS and writes Formula/voyemu.rb of voyemu/homebrew-tap with the
 # HOMEBREW_TAP_TOKEN secret. The tag must name the VOYEMU_VERSION of src/app/CMakeLists.txt. A version
-# with a suffix, such as 1.0.0-beta1, is a prerelease: GitHub marks it so and the tap stays unchanged.
+# with a suffix, such as 1.0.0-beta1, is a prerelease: GitHub marks it so. Every release that publishes all
+# hosts writes the formula, so the tap follows prereleases too.
 # Dispatch on a prerelease tag to publish it; macos_only and windows_only select a single host.
 name: release
 
@@ -156,9 +157,9 @@ jobs:
                   rm ./*.sha256
                   sha256sum -c SHA256SUMS
                   cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-            # The formula describes only stable releases.
+            # The formula needs the macOS and Linux archives, so a single-host prerelease leaves it unchanged.
             - name: Write the Homebrew formula
-              if: steps.version.outputs.prerelease == 'false'
+              if: ${{ !inputs.macos_only && !inputs.windows_only }}
               env:
                   VERSION: ${{ steps.version.outputs.version }}
               run: bash src/dev/release/homebrew.sh "$VERSION" "$GITHUB_REPOSITORY" .local/build/release/SHA256SUMS .local/build/voyemu.rb
@@ -243,7 +244,7 @@ jobs:
     homebrew:
         name: Homebrew formula
         needs: [package, release]
-        if: needs.package.outputs.prerelease == 'false'
+        if: ${{ !inputs.macos_only && !inputs.windows_only }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         steps:
