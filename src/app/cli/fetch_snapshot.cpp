@@ -213,6 +213,7 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
         while (at < missing.size()) {
             std::vector<Input> batch;
             std::vector<std::string> paths;
+            std::map<std::string, std::uint64_t> pinned_bytes;
             std::uint64_t bytes = 0;
 
             while (at < missing.size() &&
@@ -220,13 +221,15 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
                 const auto &input = missing[at++];
                 batch.push_back(input);
                 paths.push_back(input.path);
+                pinned_bytes[input.path] = input.bytes;
                 bytes += input.bytes;
             }
 
             const auto extracted = stage / ("extract-" + std::to_string(index++));
             extract_pinned_ext4_files(image_dir / image.at("file"),
                                       image.at("sha256").get<std::string>(), paths, extracted,
-                                      reserve, std::string_view(name) == "vendor" ? "vendor" : "");
+                                      reserve, std::string_view(name) == "vendor" ? "vendor" : "",
+                                      nullptr, &pinned_bytes);
 
             for (std::size_t i = 0; i < batch.size(); ++i) {
                 const auto &input = batch[i];

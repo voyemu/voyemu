@@ -33,7 +33,6 @@ src/app/graphics/graphics.cpp after task/beta7-a11: file in its diff
 src/app/prepare/a9_offline_labels_helper.c after task/beta7-selinux: offline SELinux labels and step suffixes
 src/app/prepare/a9_offline_labels_helper.test.sh after task/beta7-selinux: offline SELinux labels and step suffixes
 src/app/prepare/e2fsprogs_build.cmake after task/beta7-selinux: offline SELinux labels and step suffixes
-src/app/prepare/ext4_image.cpp beta7-dedup: firmware words in comments and messages
 src/app/prepare/file_patch.cpp after task/beta7-selinux: file in its diff
 src/app/prepare/file_patch.hpp after task/beta7-selinux: file in its diff
 src/app/prepare/init_patch.cpp beta7-dedup: firmware words in comments and messages

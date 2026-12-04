@@ -214,6 +214,35 @@ int main(int argc, char **argv) {
                   "invalid directory/extent/alias/path rejected before output");
         }
 
+        // A file over the 256 MiB default budget extracts only with its exact pinned size.
+        auto large = good;
+        const std::uint64_t large_bytes = (300ULL << 20) + 6;
+        put(large, 3072 + 2 * 128 + 4, large_bytes);
+        const auto large_file = store("large.img", large);
+
+        for (unsigned mode = 0; mode < 4; ++mode) {
+            const auto large_output = root / ("large-" + std::to_string(mode));
+            const std::map<std::string, std::uint64_t> pinned = {
+                    {"/own", mode == 1   ? large_bytes
+                             : mode == 2 ? large_bytes + 1
+                                         : (513ULL << 20)}};
+            bool rejected = false;
+            try {
+                const auto receipt = extract_pinned_ext4_files(
+                        large_file, sha256_bytes(large), {"/own"}, large_output, 0, {}, nullptr,
+                        mode == 0 ? nullptr : &pinned);
+                check(receipt.at("files").at("own").at("bytes") == large_bytes &&
+                              std::filesystem::file_size(large_output / "own") == large_bytes,
+                      "pinned large file extracts at its exact size");
+            } catch (const VoyemuError &) {
+                rejected = true;
+            }
+
+            check(rejected == (mode != 1) && (mode == 1 || !std::filesystem::exists(large_output)),
+                  "large file needs its exact pinned size within the extraction maximum");
+            std::filesystem::remove_all(large_output);
+        }
+
         const auto vendor_output = root / "vendor";
         const auto vendor = extract_pinned_ext4_files(file, sha256_bytes(good), {"/vendor/own"},
                                                       vendor_output, 0, "vendor");

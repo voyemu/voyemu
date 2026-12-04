@@ -388,7 +388,8 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
                                const std::vector<std::string> &paths,
                                const std::filesystem::path &destination, std::uint64_t reserve,
                                std::string_view logical_partition,
-                               std::map<std::string, Ext4Inode> *inodes) {
+                               std::map<std::string, Ext4Inode> *inodes,
+                               const std::map<std::string, std::uint64_t> *pinned_bytes) {
     if (!sha256_text(pin) || paths.empty() || paths.size() > 256) {
         bad("bounded pinned extraction required");
     }
@@ -451,32 +452,23 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
                     static_cast<unsigned>(number(record, 24, 2) | number(record, 122, 2) << 16)};
         }
 
-        // VehicleSetting of the Qinggan11 6.11.1 and 7.3.1 system images exceeds the 256 MiB file
-        // budget; it is read only from its exact image and must match its exact extent and SHA.
-        struct Vehicle {
-            std::string_view image, sha256;
-            std::uint64_t bytes;
-        };
-        constexpr Vehicle vehicles[] = {
-                {"ee0c8241b7293b9cd9f936f622c556ac11ab3f92a0f60733e92dca1c1610f5c4",
-                 "cd5f85c02e10b4ed99691251caf73b137fb7a152186fad3057578f1c0317dd92", 425993577},
-                {"c602475a9890bbe725a75ede7c8f667635fc1be69f9db65cae22e752c28fa3cd",
-                 "f37a53f1397678af472a87d89d903ba8f6ed6ac892d83ae3117b57bbe3b21360", 426096627},
-                {"563f613c13c104f129a3b996b32328f0751a08626f2ca5847d14695dc39f2456",
-                 "8f76a02085fe03eb0292c22453977ff407fa9e6a491a9d6a13af3cfbdaee1784", 396876814}};
-        const auto vehicle = std::find_if(std::begin(vehicles), std::end(vehicles),
-                                          [&](const Vehicle &item) {
-                                              return item.image == pin;
-                                          });
-        const bool qinggan11_vehicle =
-                logical_partition.empty() && vehicle != std::end(vehicles) &&
-                path == "/system/priv-app/VehicleSetting-release-signed/VehicleSetting-release-signed.apk";
-        auto bytes = filesystem.content(
-                record, ((raw_vendor || qinggan11_vehicle) ? 512ULL : 256ULL) << 20);
+        const std::uint64_t *pinned = nullptr;
 
-        if (qinggan11_vehicle &&
-            (bytes.size() != vehicle->bytes || sha256_bytes(bytes) != vehicle->sha256)) {
-            bad("Free A11 vehicle original differs");
+        if (pinned_bytes) {
+            if (const auto found = pinned_bytes->find(path); found != pinned_bytes->end()) {
+                pinned = &found->second;
+            }
+        }
+
+        if (pinned && *pinned > (512ULL << 20)) {
+            bad("pinned file exceeds extraction maximum");
+        }
+
+        auto bytes = filesystem.content(record,
+                                        pinned ? *pinned : (raw_vendor ? 512ULL : 256ULL) << 20);
+
+        if (pinned && bytes.size() != *pinned) {
+            bad("extracted file differs from its pinned size");
         }
 
         if (bytes.size() > (512ULL << 20) - total) {

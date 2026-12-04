@@ -9,10 +9,13 @@ struct Ext4Inode {
 // Read-only extraction from a pinned raw ext4 filesystem or its single GPT partition.
 // Paths are inside the filesystem, not host paths; aliases and unsupported features fail closed.
 // inodes, when given, receives the inode of each requested path.
+// pinned_bytes, when given, holds the exact pinned size of requested paths; such a file may exceed
+// the default per-file budget up to 512 MiB and must have exactly its pinned size.
 Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::string &image_sha256,
                                const std::vector<std::string> &paths,
                                const std::filesystem::path &destination,
                                std::uint64_t reserve_bytes = 20ULL << 30,
                                std::string_view logical_partition = {},
-                               std::map<std::string, Ext4Inode> *inodes = nullptr);
+                               std::map<std::string, Ext4Inode> *inodes = nullptr,
+                               const std::map<std::string, std::uint64_t> *pinned_bytes = nullptr);
 } // namespace voyemu
