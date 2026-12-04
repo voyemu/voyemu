@@ -195,15 +195,13 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
     const auto directory = authoring_directory(root, profile);
 
     if (native_base_api(definition.at("android")) == 30) {
-        const bool passion = record_declares(definition, ProfilePlatform::passion,
-                                             ProfileBoard::sa8155),
-                   qinggan11 = record_declares(definition, ProfilePlatform::qinggan11,
+        const bool qinggan11 = record_declares(definition, ProfilePlatform::qinggan11,
                                                ProfileBoard::sa8155);
         const auto recipes = api30_file_recipes_for_profile(definition);
         // The policy hash node hashes the first, policy node together with the mapping.
         const auto &policy = recipes.front();
 
-        need(!(passion || qinggan11) || definition.at("id") == profile,
+        need(!qinggan11 || definition.at("id") == profile,
              "Scoped API30 source profile identity differs");
         std::size_t files = 0;
 
@@ -213,7 +211,7 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
             }
         }
 
-        need((!passion && !qinggan11 && files == 1) || files == recipes.size(),
+        need((!qinggan11 && files == 1) || files == recipes.size(),
              "API30 native file graph must be exact NVRAM or cockpit policy set");
         const auto receipt_bytes = read(system / "receipt.json", 128 * 1024);
         const auto receipt = Json::parse(receipt_bytes);
@@ -283,7 +281,7 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
                 patch.dependency_sha256 = std::string(policy.output_sha256);
             }
 
-            if (passion || qinggan11) {
+            if (qinggan11) {
                 patch.profile = runtime_profile_reference(definition, profile);
                 patch.scope = profile_scope(definition);
             }

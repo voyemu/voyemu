@@ -13,8 +13,7 @@
 namespace voyemu {
 namespace {
 constexpr ProfileScope qinggan09_scope{ProfilePlatform::qinggan09, ProfileBoard::sa8155},
-        qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155},
-        passion_scope{ProfilePlatform::passion, ProfileBoard::sa8155};
+        qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155};
 
 bool valid_pin(const std::string &pin) {
     return sha256_text(pin);
@@ -74,12 +73,6 @@ std::vector<std::string> native_file_patch_steps(std::string_view id) {
 
     if (id == "selinux-services-api30" || id == "selinux-service-contexts-api30" ||
         id == "selinux-hash-api30") {
-        return {std::string(id) + ".json"};
-    }
-
-    if (id == "passion-services" || id == "passion-service-contexts" ||
-        id == "passion-property-contexts" || id == "passion-hwservice-contexts" ||
-        id == "passion-file-contexts" || id == "passion-policy-hash") {
         return {std::string(id) + ".json"};
     }
 
@@ -156,12 +149,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             throw VoyemuError("FILE_PATCH_PIN", "lowercase output SHA256 required");
         }
 
-        const bool passion = patch.id == "passion-services" ||
-                             patch.id == "passion-service-contexts" ||
-                             patch.id == "passion-property-contexts" ||
-                             patch.id == "passion-hwservice-contexts" ||
-                             patch.id == "passion-file-contexts" ||
-                             patch.id == "passion-policy-hash";
         const bool free_public = patch.id == "public-qg-runtime-api30";
         const bool codec = patch.id == "ccodec-allocation-a9";
         const bool bounded = patch.id == "selinux-canbus-a9" ||
@@ -188,9 +175,8 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                 throw VoyemuError("FILE_PATCH_PROFILE",
                                   "exact Free A11 API30 file profile required");
             }
-        } else if (passion ? (patch.scope != passion_scope || patch.api != 30)
-                           : patch.scope.has_value()) {
-            throw VoyemuError("FILE_PATCH_PROFILE", "exact scoped Passion recipe/profile required");
+        } else if (patch.scope.has_value()) {
+            throw VoyemuError("FILE_PATCH_PROFILE", "unscoped recipe required");
         }
 
         const bool init = patch.id.starts_with("disable-");
@@ -254,52 +240,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             }
 
             output = input + "libqg_runtime.so 64\n";
-        } else if (passion) {
-            if (patch.id == "passion-policy-hash") {
-                if (!patch.donor ||
-                    patch.donor->sha256 !=
-                            "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60" ||
-                    patch.input_sha256 !=
-                            "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766" ||
-                    patch.patched_dependency != "passion-services" ||
-                    patch.dependency_sha256 !=
-                            "538c1d01b76918f891eb48f7e1d901f9227276ed2ab4711212844337294fe0e9") {
-                    throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                      "exact Passion CIL/mapping/hash provenance required");
-                }
-
-                const auto dependency = index.find(patch.patched_dependency);
-
-                if (dependency == index.end()) {
-                    throw VoyemuError("FILE_PATCH_DEPENDENCY", "Passion patched CIL missing");
-                }
-
-                visit(dependency->second);
-                const auto &cil = candidates[dependency->second];
-
-                if (sha256_bytes(cil) != patch.dependency_sha256) {
-                    throw VoyemuError("FILE_PATCH_DEPENDENCY_SHA", "Passion CIL differs");
-                }
-
-                const auto mapping = read_pinned(patch.donor->input, patch.donor->sha256,
-                                                 1024 * 1024);
-                output = apply_passion_selinux_patch(*patch.scope, patch.api, "policy-hash",
-                                                     cil + mapping);
-            } else {
-                if (patch.donor || !patch.patched_dependency.empty() ||
-                    !patch.dependency_sha256.empty()) {
-                    throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected Passion dependency");
-                }
-
-                output = apply_passion_selinux_patch(
-                        *patch.scope, patch.api,
-                        patch.id == "passion-services"             ? "services"
-                        : patch.id == "passion-service-contexts"   ? "service-contexts"
-                        : patch.id == "passion-hwservice-contexts" ? "hwservice-contexts"
-                        : patch.id == "passion-file-contexts"      ? "file-contexts"
-                                                                   : "property-contexts",
-                        input);
-            }
         } else if (bounded) {
             if (!patch.donor || !patch.vendor_donor || !patch.patched_dependency.empty() ||
                 !patch.dependency_sha256.empty()) {

@@ -50,7 +50,7 @@ Repeat `status` to watch Android boot. Stop the session when finished. The machi
 
 ## OEM inputs
 
-Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `fetch` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. If you already unpacked the TGZ, point [`fetch --source`](../how/preparation.md#fetch) at its `otaPack` directory, with `system_1.img` through `system_18.img`, `vendor_1.img` through `vendor_29.img`, and the five QNX images declared in `profile-qnx.json`.
+Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `fetch` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. If you already unpacked the TGZ, point [`fetch --source`](../how/preparation.md#fetch) at its `otaPack` directory, with `system_1.img` through `system_18.img`, `vendor_1.img` through `vendor_29.img`, and the five QNX images declared in `profile-qnx.json`. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, as in the vehicle.
 
 The `arm` target follows the [common preparation steps](../how/preparation.md). On Apple Silicon it is the default target, and the machine goes to `machines/passion-11-russian-20260403-2.1.4.80`. The pinned Android Emulator does not boot it on a host with an x86_64 processor. `--cluster=off` prepares only multimedia.
 

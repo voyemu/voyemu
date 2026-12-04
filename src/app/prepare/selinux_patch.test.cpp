@@ -10,8 +10,7 @@ using namespace voyemu;
 
 constexpr ProfileScope qinggan09_scope{ProfilePlatform::qinggan09, ProfileBoard::sa8155},
         nxp_scope{ProfilePlatform::qinggan09, ProfileBoard::nxp},
-        qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155},
-        passion_scope{ProfilePlatform::passion, ProfileBoard::sa8155};
+        qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155};
 
 static void check(bool ok, const char *text) {
     if (!ok) {
@@ -171,121 +170,6 @@ int main(int argc, char **argv) {
 
                 check(denied, "early contexts profile/API/reapply guard");
             }
-
-            return 0;
-        }
-
-        bool passion_unpinned = false;
-        try {
-            apply_passion_selinux_patch(passion_scope, 30, "services", "unverified fixture");
-        } catch (...) {
-            passion_unpinned = true;
-        }
-
-        check(passion_unpinned, "Passion cannot accept arbitrary platform policy bytes");
-
-        if (argc == 8 && std::string_view(argv[1]) == "--passion-api30-policy") {
-            auto read = [](const char *path) {
-                std::ifstream source(path, std::ios::binary);
-                check(bool(source), "Passion policy input required");
-
-                return std::string{std::istreambuf_iterator<char>(source), {}};
-            };
-            constexpr auto profile = passion_scope;
-            auto denied = [](ProfileScope p, unsigned api, std::string_view id,
-                             std::string_view input) {
-                try {
-                    apply_passion_selinux_patch(p, api, id, input);
-
-                    return false;
-                } catch (...) {
-                    return true;
-                }
-            };
-            const auto input = read(argv[2]), contexts = read(argv[3]), mapping = read(argv[4]),
-                       properties = read(argv[5]), hwservices = read(argv[6]),
-                       files = read(argv[7]);
-            const auto output = apply_passion_selinux_patch(profile, 30, "services", input),
-                       mapped = apply_passion_selinux_patch(profile, 30, "service-contexts",
-                                                            contexts);
-            check(output.starts_with(input) &&
-                          mapped ==
-                                  contexts +
-                                          "car_service u:object_r:voyemu_car_service:s0\ncom.mega.NexusService u:object_r:voyemu_nexus_service:s0\ncom.mega.car.CarService u:object_r:voyemu_mega_car_service:s0\n",
-                  "Passion append preserves original policy/context bytes");
-            const auto property = apply_passion_selinux_patch(profile, 30, "property-contexts",
-                                                              properties);
-            check(property == properties +
-                                          "boot.car_service_created u:object_r:system_prop:s0 exact bool\n" &&
-                          denied(profile, 30, "property-contexts", property) &&
-                          denied(profile, 30, "property-contexts", properties + " ") &&
-                          denied(profile, 28, "property-contexts", properties),
-                  "exact property scope/source/reapply guards");
-            const auto hwservice = apply_passion_selinux_patch(profile, 30, "hwservice-contexts",
-                                                               hwservices);
-            check(hwservice == hwservices + "vendor.mega.message_center::IMessageCenter "
-                                            "u:object_r:message_center_hwservice:s0\n" &&
-                          denied(profile, 30, "hwservice-contexts", hwservice) &&
-                          denied(profile, 28, "hwservice-contexts", hwservices),
-                  "exact message center hwservice label");
-            const auto labels = apply_passion_selinux_patch(profile, 30, "file-contexts", files);
-            check(labels.starts_with(files) &&
-                          labels.find("\n/vendor/bin/someipd -- u:object_r:someipd_exec:s0\n") !=
-                                  std::string::npos &&
-                          labels.find("/vendor/bin/config_vlan\\.sh "
-                                      "u:object_r:vendor_qti_init_shell_exec:s0\n") !=
-                                  std::string::npos &&
-                          labels.find("/vendor/bin/oem-eth0\\.sh "
-                                      "u:object_r:goldfish_setup_exec:s0\n") != std::string::npos &&
-                          labels.find("\n/log/android(/.*)? u:object_r:android_data_file:s0\n") !=
-                                  std::string::npos &&
-                          labels.find("vehicle@2\\.0-mega-service "
-                                      "u:object_r:hal_vehicle_default_exec:s0\n") !=
-                                  std::string::npos &&
-                          denied(profile, 30, "file-contexts", labels) &&
-                          denied(profile, 28, "file-contexts", files),
-                  "exact OEM network, message center, VHAL and /log file labels");
-            const auto own = output.substr(input.size());
-            check(own.find("(allow system_app voyemu_car_service (service_manager (add find)))") !=
-                                  std::string::npos &&
-                          own.find("(allow message_center_default message_center_hwservice "
-                                   "(hwservice_manager (add find)))") != std::string::npos &&
-                          own.find("(allow system_app message_center_hwservice "
-                                   "(hwservice_manager (find)))") != std::string::npos &&
-                          own.find("(typetransition init someipd_exec process someipd)") !=
-                                  std::string::npos &&
-                          own.find("(typetransition init vendor_qti_init_shell_exec process "
-                                   "vendor_qti_init_shell)") != std::string::npos &&
-                          own.find("_30_0") == std::string::npos &&
-                          own.find("default_android_hwservice") == std::string::npos &&
-                          own.find("default_service") == std::string::npos &&
-                          own.find("permissive") == std::string::npos &&
-                          own.find("su ") == std::string::npos,
-                  "own service permissions and the OEM vendor domains mapped onto the platform");
-            check(apply_passion_selinux_patch(profile, 30, "policy-hash", output + mapping) ==
-                          "9a666d2c89e4adbe1d3e46d126ec1c32be94e708150c0e7937d1395b604eaef7\n",
-                  "Passion hash binds patched CIL and unchanged mapping");
-
-            for (const auto id : {"services", "service-contexts", "policy-hash"}) {
-                const auto &original = std::string_view(id) == "services" ? input
-                                       : std::string_view(id) == "service-contexts"
-                                               ? contexts
-                                               : output + mapping;
-                check(denied(qinggan11_scope, 30, id, original) &&
-                              denied(profile, 28, id, original) &&
-                              denied(profile, 30, id, original + " "),
-                      "wrong profile/API/source rejected");
-            }
-
-            check(denied(profile, 30, "services", output) &&
-                          denied(profile, 30, "service-contexts", mapped) &&
-                          denied(profile, 30, "policy-hash", input + mapping) &&
-                          denied(profile, 30, "policy-hash", output) &&
-                          denied(profile, 30, "unknown", input),
-                  "reapply/conflict/unpatched/missing mapping/unknown operation rejected");
-            check(rejects("services", 30, input), "Passion does not widen Free recipe dispatch");
-            std::cout
-                    << "exact Passion API30 policy/context/hash guards passed; guest compile unverified\n";
 
             return 0;
         }

@@ -352,7 +352,6 @@ Json java_preparation_native_files(const std::filesystem::path &root,
                   {"receipt_sha256", b.native_files_receipt_sha256}};
     }
 
-    const bool passion = record_declares(profile, ProfilePlatform::passion, ProfileBoard::sa8155);
     const auto recipes = api30_file_recipes_for_profile(profile);
     std::size_t native_nodes = 0;
 
@@ -366,8 +365,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
 
     need((record_declares(profile, ProfilePlatform::qinggan11, ProfileBoard::sa8155)
                   ? native_nodes == recipes.size()
-                  : (native_nodes == 0 || (!passion && native_nodes == 1) ||
-                     native_nodes == recipes.size())) &&
+                  : (native_nodes == 0 || native_nodes == 1 || native_nodes == recipes.size())) &&
                  (native_nodes == 0 || !b.native_files_receipt.empty()),
          "API30 native file receipt required");
 

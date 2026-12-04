@@ -684,6 +684,22 @@ bool owner_source_matches(const Json &receipt, const Json &definition, const Jso
            receipt.at("owner_archive").at("bytes") == pin.at("bytes");
 }
 
+// The image path and pinned extent of an original input; a tree contributes one input per member
+// below its acquisition path.
+std::pair<std::string, Json> original_input_extent(const Json &definition,
+                                                   const OriginalInput &input) {
+    const auto &item = definition.at("original").at(input.name);
+    const auto path = item.at("acquisition").at("path").get<std::string>();
+
+    if (item.value("type", std::string{}) != "tree") {
+        return {path, item.at("bytes")};
+    }
+
+    const auto member = input.file.substr(item.at("file").get<std::string>().size() + 1);
+
+    return {path + "/" + member, item.at("bytes").at(member)};
+}
+
 Json fetch_update(const std::filesystem::path &root, std::string_view profile,
                   const std::filesystem::path &archive, std::uint64_t reserve,
                   const std::function<void()> &verify_directory = {}) {
@@ -772,9 +788,11 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             }
         }
 
-        if ((!vendor && source.at("image") != "system") || !remote_path(path) ||
-            !path.starts_with(vendor ? "/vendor/" : "/system/") || !selected.insert(path).second ||
-            !item.at("bytes").is_number_unsigned()) {
+        const auto [member, extent] = original_input_extent(definition, input);
+
+        if ((!vendor && source.at("image") != "system") || !remote_path(member) ||
+            !member.starts_with(vendor ? "/vendor/" : "/system/") ||
+            !selected.insert(member).second || !extent.is_number_unsigned()) {
             throw VoyemuError("FETCH_UPDATE", "exact system/vendor original path/extent required");
         }
 
@@ -782,7 +800,7 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
          : vendor                                     ? vendor_paths
          : passion_media_role(definition, input.name) ? media_paths
                                                       : paths)
-                .push_back(path);
+                .push_back(member);
     }
 
     const auto destination = root / ".local/profiles" / std::string(profile);
@@ -824,10 +842,8 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             const auto size = verify_file(directory / "originals" / input.file, input.sha256,
                                           1ULL << 30);
 
-            if (size != expected_definition.at("original")
-                                .at(input.name)
-                                .at("bytes")
-                                .get<std::uint64_t>()) {
+            if (size !=
+                original_input_extent(expected_definition, input).second.get<std::uint64_t>()) {
                 throw VoyemuError("FETCH_UPDATE", "original extent differs");
             }
 
@@ -1134,7 +1150,7 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             result["originals"]["files"].push_back(
                     {{"file", input.file},
                      {"sha256", input.sha256},
-                     {"bytes", definition.at("original").at(input.name).at("bytes")}});
+                     {"bytes", original_input_extent(definition, input).second}});
         }
 
         const auto ext4_bytes = ext4.dump(2) + "\n";
@@ -1166,7 +1182,7 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
 
             for (const auto &input : inputs) {
                 const auto size =
-                        definition.at("original").at(input.name).at("bytes").get<std::uint64_t>();
+                        original_input_extent(definition, input).second.get<std::uint64_t>();
                 total += size;
                 inventory.push_back(
                         {{"file", input.file}, {"sha256", input.sha256}, {"bytes", size}});
@@ -1501,12 +1517,13 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
 
     for (const auto &input : inputs) {
         const auto &spec = definition.at("original").at(input.name);
+        const auto [member, extent] = original_input_extent(definition, input);
         const auto source = (spec.at("acquisition").at("image") == "vendor" ? vendor_extracted
                                                                             : extracted) /
-                            spec.at("acquisition").at("path").get<std::string>().substr(1);
+                            member.substr(1);
         const auto size = verify_file(source, input.sha256, 1ULL << 30);
 
-        if (size != spec.at("bytes").get<std::uint64_t>()) {
+        if (size != extent.get<std::uint64_t>()) {
             throw VoyemuError("FETCH_UPDATE", "extracted original extent differs");
         }
 

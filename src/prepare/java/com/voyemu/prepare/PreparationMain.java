@@ -129,8 +129,7 @@ public final class PreparationMain {
             return Api28CodecNativeFile.outputs(request, profile, sourcePins, android, pinned);
         }
 
-        boolean passion = "passion".equals(profile.data().get("platform")),
-                qinggan11 = "qinggan11".equals(profile.data().get("platform"));
+        boolean qinggan11 = "qinggan11".equals(profile.data().get("platform"));
         var specs = Api30NativeFiles.forProfile(profile);
         long fileNodes =
                 Json.obj(profile.data(), "patches").values().stream()
@@ -153,7 +152,7 @@ public final class PreparationMain {
             return Map.of();
         }
 
-        requireNativeHandoff(profile, specs.size(), fileNodes, passion, qinggan11);
+        requireNativeHandoff(profile, specs.size(), fileNodes, qinggan11);
         Map<String, Object> input = Json.obj(request, "native_files");
         Path receiptFile =
                 pinned.verify(
@@ -203,7 +202,7 @@ public final class PreparationMain {
                     "Native extraction binding differs",
                     3);
             var output = Json.object(Json.list(receipt.get("files")).get(i));
-            requireNativeOutputProfile(profile, output, passion, qinggan11);
+            requireNativeOutputProfile(profile, output, qinggan11);
             Path source = android.get(target);
             requireNativeFileBinding(spec, id, source, output);
             pinned.verify(source, spec.inputPin());
@@ -243,14 +242,10 @@ public final class PreparationMain {
     }
 
     private static void requireNativeHandoff(
-            ProfileRegistry.Profile profile,
-            int specCount,
-            long fileNodes,
-            boolean passion,
-            boolean qinggan11) {
+            ProfileRegistry.Profile profile, int specCount, long fileNodes, boolean qinggan11) {
         Failure.require(
                 registeredApi30Base(Json.obj(profile.data(), "android"))
-                        && ((!passion && !qinggan11 && fileNodes == 1) || fileNodes == specCount),
+                        && ((!qinggan11 && fileNodes == 1) || fileNodes == specCount),
                 "PREPARATION_NATIVE_FILE",
                 "Native file handoff is exact API30-only",
                 3);
@@ -291,12 +286,9 @@ public final class PreparationMain {
     }
 
     private static void requireNativeOutputProfile(
-            ProfileRegistry.Profile profile,
-            Map<String, Object> output,
-            boolean passion,
-            boolean qinggan11) {
+            ProfileRegistry.Profile profile, Map<String, Object> output, boolean qinggan11) {
         Failure.require(
-                (passion || qinggan11)
+                qinggan11
                         ? profile.referenceProfile().equals(output.get("profile"))
                         : !output.containsKey("profile"),
                 "PREPARATION_NATIVE_FILE",

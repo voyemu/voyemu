@@ -4754,10 +4754,10 @@ int main(int argc, char **argv) {
         for (const auto &[name, expected_count] :
              {std::pair{"free-09-chinese-20260106-6.0.3", 5U},
               std::pair{"free-09-chinese-20221230-nxp-rc45", 3U},
-              // The car SELinux files of Free A11 are installed unchanged as trees.
+              // The car SELinux files of API30 machines are installed unchanged as trees.
               std::pair{"free-11-chinese-20250710-6.11.1", 0U},
               std::pair{"free-11-chinese-20260731-7.3.1", 0U},
-              std::pair{"passion-11-russian-20260403-2.1.4.80", 6U}}) {
+              std::pair{"passion-11-russian-20260403-2.1.4.80", 0U}}) {
             const auto actual = read_private_json(root / "profiles" / name / "profile.json",
                                                   4 << 20);
             std::vector<machine_preparation_detail::Installed> policies;
@@ -4778,12 +4778,10 @@ int main(int argc, char **argv) {
 
             check(policies.size() == expected_count);
             Json checks = Json::array();
-            std::size_t contents = 0, modes = 0, roots = 0;
-            bool changed_boot = false;
-            const auto passion = actual.at("platform") == "passion";
+            std::size_t contents = 0, modes = 0;
             const auto read_policy = [&](const std::vector<std::string> &command) {
                 if (command.front() == "cat") {
-                    return std::string(roots && changed_boot ? "different-boot" : "sibling-cold");
+                    return std::string("sibling-cold");
                 }
 
                 const auto policy = std::find_if(policies.begin(), policies.end(),
@@ -4791,9 +4789,6 @@ int main(int argc, char **argv) {
                                                      return item.target == command.back();
                                                  });
                 check(policy != policies.end());
-                const bool restricted =
-                        passion && policy->target == "/system/etc/selinux/plat_hwservice_contexts";
-                check((roots == 1) == restricted);
 
                 if (command.front() == "sha256sum") {
                     ++contents;
@@ -4806,31 +4801,9 @@ int main(int argc, char **argv) {
 
                 return std::string("644");
             };
-            const auto rooted_adb = [&] {
-                ++roots;
-            };
             machine_preparation_detail::verify_cold_policy_files(actual, policies, checks,
-                                                                 read_policy, rooted_adb);
+                                                                 read_policy);
             check(contents == expected_count && modes == expected_count);
-            check(roots == (passion ? 1U : 0U));
-
-            if (roots) {
-                roots = 0;
-                contents = 0;
-                changed_boot = true;
-                Json new_boot_checks = Json::array();
-                bool rejected = false;
-                try {
-                    machine_preparation_detail::verify_cold_policy_files(
-                            actual, policies, new_boot_checks, read_policy, rooted_adb);
-                } catch (const std::runtime_error &error) {
-                    rejected = std::string_view(error.what())
-                                       .ends_with("cold policy reader boot identity changed");
-                }
-
-                check(rejected && roots == 1 && contents == expected_count - 1);
-            }
-
             check(checks.size() == 2 * static_cast<std::size_t>(expected_count));
 
             for (const auto &policy : policies) {

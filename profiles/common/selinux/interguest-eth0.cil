@@ -1,0 +1,1 @@
+; oem-eth0.sh gives the interguest NIC the name eth0 in the goldfish_setup domain of the emulator policy.

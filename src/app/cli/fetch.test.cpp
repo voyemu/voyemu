@@ -173,6 +173,13 @@ static void flat_owner_payload(const std::filesystem::path &project) {
                 {"bytes", 6u},
                 {"sha256", sha256_bytes("native")},
                 {"acquisition", {{"image", "system"}, {"path", "/system/own"}}}}},
+              {"framework",
+               {{"file", "framework"},
+                {"type", "tree"},
+                {"source", {{"path", "/system/framework"}}},
+                {"bytes", {{"framework.jar", 5u}}},
+                {"sha256", {{"framework.jar", sha256_bytes("extra")}}},
+                {"acquisition", {{"image", "system"}, {"path", "/system/framework"}}}}},
               {"LY_Multimedia",
                {{"file", "LY_Multimedia.apk"},
                 {"bytes", 5u},
@@ -241,6 +248,7 @@ static void flat_owner_payload(const std::filesystem::path &project) {
                   flat_result.at("originals") == archived.at("originals") &&
                   flat_result.at("qnx") == archived.at("qnx") &&
                   contents(flat_destination / "originals/own.jar") == "native" &&
+                  contents(flat_destination / "originals/framework/framework.jar") == "extra" &&
                   contents(flat_destination / "originals/LY_Multimedia.apk") == "music" &&
                   contents(flat_destination / "qnx/role.img") == "raw",
           "flat owner payload verifies and publishes the same originals as the archive");

@@ -1065,6 +1065,38 @@
       "source": {
         "path": "/vendor/lib64/vendor.mega.hardware.automotive.vehicle.gladius@2.0.so"
       }
+    },
+    {
+      "name": "PlatSelinux",
+      "file": "selinux/system",
+      "type": "tree",
+      "source": {
+        "path": "/system/etc/selinux"
+      }
+    },
+    {
+      "name": "SystemExtSelinux",
+      "file": "selinux/system_ext",
+      "type": "tree",
+      "source": {
+        "path": "/system/system_ext/etc/selinux"
+      }
+    },
+    {
+      "name": "ProductSelinux",
+      "file": "selinux/product",
+      "type": "tree",
+      "source": {
+        "path": "/system/product/etc/selinux"
+      }
+    },
+    {
+      "name": "VendorSelinux",
+      "file": "selinux/vendor",
+      "type": "tree",
+      "source": {
+        "path": "/vendor/etc/selinux"
+      }
     }
   ]
 }

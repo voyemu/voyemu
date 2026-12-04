@@ -82,6 +82,19 @@
       "MultiDisplay": "on",
       "VirtioInput": "on",
       "VirtioTablet": "off"
+    },
+    "selinux_layer": {
+      "additions": [
+        "adb-root",
+        "hab-socket",
+        "interguest-eth0"
+      ],
+      "exclude_file_contexts": [
+        "/dev/block/vdb",
+        "/dev/block/vdc",
+        "/dev/block/vdd",
+        "/dev/block/vde"
+      ]
     }
   },
   "original": {
@@ -1944,6 +1957,166 @@
         "image": "vendor",
         "path": "/vendor/lib64/vendor.mega.hardware.automotive.vehicle.gladius@2.0.so"
       }
+    },
+    "PlatSelinux": {
+      "file": "selinux/system",
+      "type": "tree",
+      "source": {
+        "path": "/system/etc/selinux"
+      },
+      "bytes": {
+        "mapping/26.0.cil": 43234,
+        "mapping/26.0.compat.cil": 306,
+        "mapping/27.0.cil": 80073,
+        "mapping/27.0.compat.cil": 306,
+        "mapping/28.0.cil": 94042,
+        "mapping/28.0.compat.cil": 306,
+        "mapping/29.0.cil": 109152,
+        "mapping/29.0.compat.cil": 165,
+        "mapping/30.0.cil": 169080,
+        "plat_file_contexts": 41529,
+        "plat_hwservice_contexts": 8752,
+        "plat_mac_permissions.xml": 6181,
+        "plat_property_contexts": 47320,
+        "plat_seapp_contexts": 2898,
+        "plat_sepolicy.cil": 1573373,
+        "plat_sepolicy_and_mapping.sha256": 65,
+        "plat_service_contexts": 19950
+      },
+      "sha256": {
+        "mapping/26.0.cil": "a5df4945c1437c772c7f034676eec39aaba019dcf9719cd9b82ea9b025f1a99f",
+        "mapping/26.0.compat.cil": "0bd731d104df8e22b19f61ab9ad2828dc4a5b7092c82aa09faf60c01fd6ce6e6",
+        "mapping/27.0.cil": "7818d3efe29adae6f968233284e55fbf44aac784bc39f4ab15e1693abf1bf86e",
+        "mapping/27.0.compat.cil": "0bd731d104df8e22b19f61ab9ad2828dc4a5b7092c82aa09faf60c01fd6ce6e6",
+        "mapping/28.0.cil": "8cb4ec52ff22102f01054e59c98ce191b7b191242566974c6101214a804ac3d2",
+        "mapping/28.0.compat.cil": "0bd731d104df8e22b19f61ab9ad2828dc4a5b7092c82aa09faf60c01fd6ce6e6",
+        "mapping/29.0.cil": "71327621085b31d500e909ce5ee16c178c5b52afc28d9b894b98b88e6ea4a3e1",
+        "mapping/29.0.compat.cil": "70a54391a9cdea7ad7297cae8c3e4dbb89af7ade9aca6d43e9f9e420acb0db37",
+        "mapping/30.0.cil": "b6bcad65e9a0c896b05e4d59cb1735e9b63633262cca2cf5b91f8b15ecc4e9bb",
+        "plat_file_contexts": "04d127ccbdc94584c2a85f4f566767c302714540c1e0ab31bde7130131466baf",
+        "plat_hwservice_contexts": "8b4e2ffcb1a9f8e56423961a561534dd56f9f6b35d26fc0be2b8492e86797c2e",
+        "plat_mac_permissions.xml": "0ee34b67261a87204eaa4b86ebec4ddd25b84200a46ce739fb32e17846a7bf8c",
+        "plat_property_contexts": "9f6fe51198b32859e7137e27f93e7aeaa79b76be2e1dafad9e57060dd736b7ae",
+        "plat_seapp_contexts": "a6c32777c9bd98039bf618b2b1fba4248b45a1deee4693df78ffa9eeb1fd443a",
+        "plat_sepolicy.cil": "9c01be8119b772090d9a935bc29f85074bf29986255b2a858d9f3a18cea92037",
+        "plat_sepolicy_and_mapping.sha256": "1ca0e8cf48646d3bd30443182508d4fb11dc02e478f056c34c4083e34cc1731b",
+        "plat_service_contexts": "1379042cb24417611713981baecf319424d2c37255b67c4cf1a6247454824b6b"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/etc/selinux"
+      }
+    },
+    "SystemExtSelinux": {
+      "file": "selinux/system_ext",
+      "type": "tree",
+      "source": {
+        "path": "/system/system_ext/etc/selinux"
+      },
+      "bytes": {
+        "mapping/30.0.cil": 4931,
+        "system_ext_file_contexts": 2639,
+        "system_ext_hwservice_contexts": 209,
+        "system_ext_mac_permissions.xml": 101,
+        "system_ext_property_contexts": 6575,
+        "system_ext_seapp_contexts": 1022,
+        "system_ext_sepolicy.cil": 105298,
+        "system_ext_sepolicy_and_mapping.sha256": 65,
+        "system_ext_service_contexts": 4849
+      },
+      "sha256": {
+        "mapping/30.0.cil": "1015864495f0bdfdd6ab3922c526ec936456effc94a74be2e4cdad19e3e1f480",
+        "system_ext_file_contexts": "f855761c2c9784c3611ed926b3a2c24e053a32670c254fc4e3bebc515f9e34a6",
+        "system_ext_hwservice_contexts": "6fab5c98bcfeea35d5a56f26ede63c32d608e7ca8c98637e23182709120515d4",
+        "system_ext_mac_permissions.xml": "9fc6e3bc49b67055ec3e2059f5fce7c7e5b72069697d82f963aec4dd2d61fcf0",
+        "system_ext_property_contexts": "c18979cd7f1f32ef41087fe7238d67cdb5ab6cd572e0f85269130903af475d32",
+        "system_ext_seapp_contexts": "f00e99a3236b031772f848c409498d21a06f117530170e9a7133922beed7d5eb",
+        "system_ext_sepolicy.cil": "2c7225b1bf2144b15a3988e65a0e844f17fb61955f9900aa08798f84d380a99f",
+        "system_ext_sepolicy_and_mapping.sha256": "ef3e6969336b9d69d8edea05ce9b438b67ea5f4eb234fcb5cedf7bd45c12f6cc",
+        "system_ext_service_contexts": "43425868b716de09b6c51334a9857e11c6cf038bd6fce2adeca9b8b9eb9f1fd4"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/system_ext/etc/selinux"
+      }
+    },
+    "ProductSelinux": {
+      "file": "selinux/product",
+      "type": "tree",
+      "source": {
+        "path": "/system/product/etc/selinux"
+      },
+      "bytes": {
+        "mapping/30.0.cil": 1803,
+        "product_file_contexts": 543,
+        "product_hwservice_contexts": 424,
+        "product_mac_permissions.xml": 101,
+        "product_property_contexts": 3449,
+        "product_seapp_contexts": 253,
+        "product_sepolicy.cil": 58790,
+        "product_sepolicy_and_mapping.sha256": 65,
+        "product_service_contexts": 2101
+      },
+      "sha256": {
+        "mapping/30.0.cil": "c44bea9f0124a0c9b6843257b868fed48774a0e4bde37c29b4ea202325dc2ee8",
+        "product_file_contexts": "73579071a79fba2db63f69bd0ac13b234c2af4a6ad06fc5566adbc7fb1005b1e",
+        "product_hwservice_contexts": "9ff227c8fa17e80b58c22d516cd78a54a80c8f7054252f1f637dd043050d34ae",
+        "product_mac_permissions.xml": "9fc6e3bc49b67055ec3e2059f5fce7c7e5b72069697d82f963aec4dd2d61fcf0",
+        "product_property_contexts": "6b76e35a2ce0a2e58855702cc6ee9fdfcd4d4e6a07c3f42eb0235ce91a5172c7",
+        "product_seapp_contexts": "137fbc6ed7414b446b74e24b56bf97c9872eabe449edbdbc432ffcfe594eaf79",
+        "product_sepolicy.cil": "67eab66e7f4cb474f2d528adcf85ab268080dcfa8ddf141deeb9b8d65ad27b69",
+        "product_sepolicy_and_mapping.sha256": "7c8fcd294389c50152638ff073c95e06b21112a376d888efa425660e3c84f6da",
+        "product_service_contexts": "52d40eeb8151547711082da3b5990e7bed546dd3d6b7d09bcf419e389f67961f"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/product/etc/selinux"
+      }
+    },
+    "VendorSelinux": {
+      "file": "selinux/vendor",
+      "type": "tree",
+      "source": {
+        "path": "/vendor/etc/selinux"
+      },
+      "bytes": {
+        "plat_pub_versioned.cil": 886230,
+        "plat_sepolicy_vers.txt": 5,
+        "precompiled_sepolicy": 892296,
+        "precompiled_sepolicy.plat_sepolicy_and_mapping.sha256": 65,
+        "precompiled_sepolicy.product_sepolicy_and_mapping.sha256": 65,
+        "precompiled_sepolicy.system_ext_sepolicy_and_mapping.sha256": 65,
+        "selinux_denial_metadata": 1511,
+        "vendor_file_contexts": 92401,
+        "vendor_hwservice_contexts": 11412,
+        "vendor_mac_permissions.xml": 6162,
+        "vendor_property_contexts": 20978,
+        "vendor_seapp_contexts": 2248,
+        "vendor_sepolicy.cil": 914671,
+        "vendor_service_contexts": 472,
+        "vndservice_contexts": 749
+      },
+      "sha256": {
+        "plat_pub_versioned.cil": "0faad6d1f7375b51aef119984d0f0cb4c04ed2e299c4427c4859cb7b545735fa",
+        "plat_sepolicy_vers.txt": "166983be04e2ab397fc7a70bb60a516b1cfd42a5ec6dd356df01ae63a8500ec0",
+        "precompiled_sepolicy": "5c08bafb2ff484a8466da6019861291b22439ea5f6a63c35a4d903ea42eb2611",
+        "precompiled_sepolicy.plat_sepolicy_and_mapping.sha256": "1ca0e8cf48646d3bd30443182508d4fb11dc02e478f056c34c4083e34cc1731b",
+        "precompiled_sepolicy.product_sepolicy_and_mapping.sha256": "7c8fcd294389c50152638ff073c95e06b21112a376d888efa425660e3c84f6da",
+        "precompiled_sepolicy.system_ext_sepolicy_and_mapping.sha256": "ef3e6969336b9d69d8edea05ce9b438b67ea5f4eb234fcb5cedf7bd45c12f6cc",
+        "selinux_denial_metadata": "565038ea94d05bc1a2871c48dc4b323e7843178446556c0319b8077afdaa6292",
+        "vendor_file_contexts": "074b278c34e91ce6d9f13b4416f1ace94dcc00378cbe7b6ea302e65261d9bd45",
+        "vendor_hwservice_contexts": "bdd763733663fafed9b35a717a9f160b9af49e5207f5eeb49d960ce0ee59977c",
+        "vendor_mac_permissions.xml": "90f1023a55b42c3937a9d0b505afd11bbbc34089488483f00d1d337ec7fa18c8",
+        "vendor_property_contexts": "8e5cd86c885246c72f231d1f37f69060ce6266d927587e39e965f50b199a77a8",
+        "vendor_seapp_contexts": "f3e11a444741df5520da45c1c780b725f288d3c7ab6100a1e65fe067b934c44b",
+        "vendor_sepolicy.cil": "6a3c66f48f21ad4d4df761647f4b73334e6964c5891e642d0490bc6c077d5bdc",
+        "vendor_service_contexts": "4a3f8b58e7382db53254890c7e76af26e728582bc22a545375c9197c32fda92b",
+        "vndservice_contexts": "dd364808d9abd183b53e9e8cd4e21e30969177039ab7c946b24e898098a67522"
+      },
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/etc/selinux"
+      }
     }
   },
   "components": {
@@ -1993,52 +2166,6 @@
         "framework-libraries.json",
         "passion-api30-diagnostics.json",
         "passion-api30-mcu-property.json"
-      ]
-    },
-    "passion-services": {
-      "type": "file",
-      "input": "android:/system/etc/selinux/plat_sepolicy.cil",
-      "steps": [
-        "passion-services.json"
-      ]
-    },
-    "passion-service-contexts": {
-      "type": "file",
-      "input": "android:/system/etc/selinux/plat_service_contexts",
-      "steps": [
-        "passion-service-contexts.json"
-      ]
-    },
-    "passion-hwservice-contexts": {
-      "type": "file",
-      "input": "android:/system/etc/selinux/plat_hwservice_contexts",
-      "steps": [
-        "passion-hwservice-contexts.json"
-      ]
-    },
-    "passion-file-contexts": {
-      "type": "file",
-      "input": "android:/system/etc/selinux/plat_file_contexts",
-      "steps": [
-        "passion-file-contexts.json"
-      ]
-    },
-    "passion-policy-hash": {
-      "type": "file",
-      "input": "android:/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
-      "steps": [
-        "passion-policy-hash.json"
-      ],
-      "uses": [
-        "patched:passion-services",
-        "android:/system/etc/selinux/mapping/30.0.cil"
-      ]
-    },
-    "passion-property-contexts": {
-      "type": "file",
-      "input": "android:/system/etc/selinux/plat_property_contexts",
-      "steps": [
-        "passion-property-contexts.json"
       ]
     },
     "LY_Multimedia": {
@@ -2196,42 +2323,6 @@
       "artifact": "files:message-center-vintf",
       "type": "file",
       "target": "/vendor/etc/vintf/manifest/vendor.mega.message_center.xml",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:passion-services",
-      "type": "file",
-      "target": "/system/etc/selinux/plat_sepolicy.cil",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:passion-service-contexts",
-      "type": "file",
-      "target": "/system/etc/selinux/plat_service_contexts",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:passion-property-contexts",
-      "type": "file",
-      "target": "/system/etc/selinux/plat_property_contexts",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:passion-hwservice-contexts",
-      "type": "file",
-      "target": "/system/etc/selinux/plat_hwservice_contexts",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:passion-file-contexts",
-      "type": "file",
-      "target": "/system/etc/selinux/plat_file_contexts",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:passion-policy-hash",
-      "type": "file",
-      "target": "/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
       "mode": "0644"
     },
     {
@@ -3200,6 +3291,26 @@
       "type": "file",
       "target": "/vendor/etc/vintf/manifest/android.hardware.automotive.vehicle@2.0-mega-service.xml",
       "mode": "0644"
+    },
+    {
+      "artifact": "original:PlatSelinux",
+      "type": "tree",
+      "target": "/system/etc/selinux"
+    },
+    {
+      "artifact": "original:SystemExtSelinux",
+      "type": "tree",
+      "target": "/system/system_ext/etc/selinux"
+    },
+    {
+      "artifact": "original:ProductSelinux",
+      "type": "tree",
+      "target": "/system/product/etc/selinux"
+    },
+    {
+      "artifact": "original:VendorSelinux",
+      "type": "tree",
+      "target": "/vendor/etc/selinux"
     }
   ],
   "configure": {

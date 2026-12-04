@@ -127,9 +127,10 @@ int main(int argc, char **argv) {
             const auto targeted =
                     std::find_if(catalog.begin(), catalog.end(), [](const auto &entry) {
                         return entry.at("definition").contains("targets") &&
-                               profile_platform(entry.at("definition")) == ProfilePlatform::passion;
+                               profile_platform(entry.at("definition")) ==
+                                       ProfilePlatform::qinggan11;
                     });
-            check(targeted != catalog.end(), "registered Passion target fixture missing");
+            check(targeted != catalog.end(), "registered qinggan11 target fixture missing");
             const std::string id = "test-file-node-target";
             auto definition = targeted->at("definition");
             definition["id"] = id;
@@ -274,12 +275,10 @@ int main(int argc, char **argv) {
         write_private_json(vendor / "receipt.json", vendor_receipt);
         check(api30_file_recipes_for("qinggan11")[0].id == "public-qg-runtime-api30" &&
                       api30_file_recipes_for("api30-fixture")[1].id ==
-                              "selinux-service-contexts-api30" &&
-                      api30_file_recipes_for("passion")[1].id == "passion-service-contexts",
-              "Free public library node must not widen generic/Passion context transforms");
+                              "selinux-service-contexts-api30",
+              "Free public library node must not widen generic context transforms");
         check(api30_file_recipes_for("api30-fixture").size() == 3 &&
-                      api30_file_recipes_for("qinggan11").size() == 1 &&
-                      api30_file_recipes_for("passion").size() == 6,
+                      api30_file_recipes_for("qinggan11").size() == 1,
               "profile-specific API30 graph inventories preserved");
         // The car SELinux files stay unchanged, so the original_navi feature adds no file node.
         check(api30_file_recipes_for("qinggan11", true).size() == 1 &&
@@ -293,14 +292,6 @@ int main(int argc, char **argv) {
         }
 
         check(wrong_original, "original Navi SELinux graph rejects another platform");
-        bool old_navi_rejected = false;
-        try {
-            (void)api30_file_recipes_for("passion", true);
-        } catch (const VoyemuError &error) {
-            old_navi_rejected = error.code() == "QINGGAN11_ORIGINAL_NAVI";
-        }
-
-        check(old_navi_rejected, "Passion graph rejects the original Navi");
         const auto free_profile =
                 embedded_profile_names(ProfilePlatform::qinggan11, ProfileBoard::sa8155).at(0);
         const auto free_dir = root / "profiles" / free_profile;

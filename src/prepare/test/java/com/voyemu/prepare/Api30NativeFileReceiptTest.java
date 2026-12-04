@@ -101,9 +101,7 @@ public final class Api30NativeFileReceiptTest {
 
     private static int malformedModes(ProfileRegistry.Profile profile, Map<String, Path> outputs) {
         // The single qinggan11 node is scoped, so its profile modes follow the generic ones.
-        return "passion".equals(profile.data().get("platform"))
-                ? 22
-                : qinggan11Graph(profile) ? 14 : outputs.size() == 4 ? 20 : 12;
+        return qinggan11Graph(profile) ? 14 : outputs.size() == 4 ? 20 : 12;
     }
 
     private static int checkApi30Graph(
@@ -247,16 +245,12 @@ public final class Api30NativeFileReceiptTest {
             Map<String, Object> output,
             Map<String, Object> provenance,
             Map<String, Path> android) {
-        int first = qinggan11Graph(profile) ? 12 : 20;
-
-        if (mode == first) {
-            output.remove("profile");
-        } else if (mode == first + 1) {
-            output.put("profile", "other-profile");
-        }
-
         if (!qinggan11Graph(profile)) {
             alterHashNode(mode, files, provenance, android);
+        } else if (mode == 12) {
+            output.remove("profile");
+        } else if (mode == 13) {
+            output.put("profile", "other-profile");
         }
     }
 

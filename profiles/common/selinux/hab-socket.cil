@@ -1,0 +1,3 @@
+; The Voyemu libuhab carries the HAB channels of the message center over TCP on the interguest link.
+(allow message_center_default self (tcp_socket (create connect read write getattr setopt getopt shutdown)))
+(allow message_center_default port (tcp_socket (name_connect)))

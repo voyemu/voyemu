@@ -1031,7 +1031,7 @@ int main(int argc, char **argv) {
                                    {"view-observation", "components/view-observation"},
                                    {"statusbar-overlay", "components/statusbar-overlay"},
                                    {"hab-socket", "components/hab-socket"}} &&
-                      passion.at("patches").size() == 22 && passion.at("install").size() == 175,
+                      passion.at("patches").size() == 16 && passion.at("install").size() == 173,
               "H53 finite developer graph must contain only its named OEM, display and synthetic phone adapters");
         const auto &passion_install = passion.at("install");
         check(std::count(passion_install.begin(), passion_install.end(),
@@ -1041,6 +1041,35 @@ int main(int argc, char **argv) {
                               {"mode", "0644"},
                               {"merge", "lines"}}) == 1,
               "H53 adds the emulator USB mount rule to the vendor fstab of its base");
+
+        // The car SELinux files are installed unchanged; the ODM layer adds only what the car
+        // policy lacks.
+        for (const auto &[role, target] : std::array<std::pair<const char *, const char *>, 4>{
+                     {{"PlatSelinux", "/system/etc/selinux"},
+                      {"SystemExtSelinux", "/system/system_ext/etc/selinux"},
+                      {"ProductSelinux", "/system/product/etc/selinux"},
+                      {"VendorSelinux", "/vendor/etc/selinux"}}}) {
+            check(passion.at("original").at(role).at("type") == "tree" &&
+                          std::count(passion_install.begin(), passion_install.end(),
+                                     Json{{"artifact", "original:" + std::string(role)},
+                                          {"type", "tree"},
+                                          {"target", target}}) == 1,
+                  "H53 installs each car SELinux tree unchanged");
+        }
+
+        for (const auto &entry : passion_install) {
+            check(entry.at("type") != "file" || entry.at("target").get<std::string>().find(
+                                                        "/etc/selinux/") == std::string::npos,
+                  "H53 installs no patched SELinux file");
+        }
+
+        check(passion.at("android").at("selinux_layer").at("additions") ==
+                              Json::array({"adb-root", "hab-socket", "interguest-eth0"}) &&
+                      !passion.at("android")
+                               .at("selinux_layer")
+                               .at("exclude_file_contexts")
+                               .empty(),
+              "H53 declares its ODM SELinux layer parts and exclusions");
         check(passion_wheel_capability(passion).at("routes") == passion_wheel_routes(),
               "Passion standard Android wheel routes are exact");
         {
@@ -1588,9 +1617,19 @@ int main(int argc, char **argv) {
         for (const auto &item : passion_capture.at("android")) {
             const auto name = item.at("name").get<std::string>();
             const auto &original = passion_originals.at(name);
+            const auto &pins = original.at("sha256");
+            const bool tree = original.value("type", std::string("file")) == "tree";
             check(captured.insert(name).second && item.at("file") == original.at("file") &&
                           item.at("source") == original.at("source") &&
-                          original.at("sha256").get<std::string>().size() == 64,
+                          item.value("type", std::string("file")) ==
+                                  original.value("type", std::string("file")) &&
+                          (tree ? pins.is_object() && !pins.empty() &&
+                                           std::all_of(pins.begin(), pins.end(),
+                                                       [](const Json &pin) {
+                                                           return pin.get<std::string>().size() ==
+                                                                  64;
+                                                       })
+                                : pins.get<std::string>().size() == 64),
                   "H53 capture pins and actual sources agree");
         }
 
