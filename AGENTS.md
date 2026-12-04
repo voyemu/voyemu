@@ -14,6 +14,7 @@
 - Update English and Russian pairs together and link each page from its language index in reading order
 - Follow the [documentation structure](docs/index.md), use the canonical [English](docs/GLOSSARY.md) and [Russian](docs/GLOSSARY.ru.md) terms, and follow the [Russian prose rules](docs/GLOSSARY.ru.md#русская-проза)
 - Describe each feature once for all hosts, link to its explanation, and report untested hosts as verification gaps
+- Document shared profile behavior in `docs/how/` and only firmware differences on profile pages
 - Keep README short
 - Name the OEM files users must import
 - Keep acceptance logs, check counts, candidate SHAs, private hosts and processes, and unpublished profiles out of public docs
@@ -28,6 +29,9 @@
 - Keep `voyemu check` read-only, including no installation, downloads, or guest startup
 - Share feature logic across hosts and isolate host differences in [thin backends](docs/why/single-implementation.md)
 - Select behavior by profile properties; keep concrete profile IDs out of production code and CI workflows
+- Name code, steps, and files by mechanism or platform, never by firmware such as `a9` or `731`
+- Keep anything shared by profiles once in `profiles/common*` or shared code; a profile holds only its originals, pins, and properties
+- Pin each built asset once by content and OEM inputs only in profile data
 - Pin external downloads, device imports, and third-party code as specified in [pins](docs/dev/pins.md); keep repository files out of pin lists
 - Use the latest release of a new dependency unless a reason is documented
 - Build in Release without debug symbols
