@@ -1,5 +1,6 @@
 #include "android_boot_pins.hpp"
 #include "check.hpp"
+#include "machine_snapshot.hpp"
 #include "os/platform.hpp"
 #include "portable_runtime_internal.hpp"
 #ifdef _WIN32
@@ -219,8 +220,10 @@ OwnedDirectory owned_directory(const std::filesystem::path &path) {
 }
 
 void copy_sparse(const std::filesystem::path &source, const std::string &sha,
-                 const std::filesystem::path &target, std::uint64_t reserve) {
-    const auto identity = checked_file(source, sha);
+                 const std::filesystem::path &target, std::uint64_t reserve,
+                 const std::filesystem::path &android_alias) {
+    const auto identity = checked_file(source, sha, 8ULL << 30, android_alias);
+    const auto links = std::filesystem::hard_link_count(source);
     const auto size = std::filesystem::file_size(source);
 
     ensure_private_directory(target.parent_path());
@@ -243,7 +246,7 @@ void copy_sparse(const std::filesystem::path &source, const std::string &sha,
                      cache_file_identity(target) != identity &&
                      std::filesystem::file_size(target) == size,
              "independent cloned image required");
-        need(cache_file_identity(source) == identity && sha256_file(source) == sha &&
+        need(cache_file_identity(source, links) == identity && sha256_file(source) == sha &&
                      sha256_file(target) == sha,
              "image clone/source changed");
         need(std::filesystem::space(target.parent_path()).available >= reserve,
@@ -340,7 +343,7 @@ void copy_sparse(const std::filesystem::path &source, const std::string &sha,
     need(::ftruncate(fd, static_cast<off_t>(size)) == 0 && ::fsync(fd) == 0,
          "image extent/sync failed");
 #endif
-    need(cache_file_identity(source) == identity && sha256_file(source) == sha &&
+    need(cache_file_identity(source, links) == identity && sha256_file(source) == sha &&
                  sha256_file(target) == sha,
          "image copy/source changed");
 }
@@ -1846,6 +1849,7 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
     need(std::filesystem::hard_link_count(file) == 1 &&
                  std::filesystem::file_size(file) < 128 * 1024,
          "bounded seed manifest required");
+    require_machine_restore_complete(seed);
     const auto epoch = cache_file_identity(file);
     const auto sha = sha256_file(file);
     const auto manifest = portable_profile_json(read_private_json_bytes(file, 128 * 1024));

@@ -63,6 +63,22 @@ int main(int argc, char **argv) try {
         }
     }
 
+    for (const auto *action : {"snapshot", "restore"}) {
+        const auto result = parse({"machine", action, variant.string(), "--name", "baseline-1"});
+        assert(result.command == action && result.machine.name == "variant" &&
+               result.machine.selected && result.machine_path == variant &&
+               result.snapshot_name == "baseline-1");
+        reject({"machine", action, variant.string()}, "CLI_ARGUMENT:");
+        reject({"machine", action, "--name", "baseline-1"}, "MACHINE_PATH:");
+        reject({"machine", action, variant.string(), "--name", "baseline-1", "--name", "other"},
+               "CLI_ARGUMENT:");
+
+        for (const auto *name : {"../baseline", "Baseline", "baseline."}) {
+            reject({"machine", action, variant.string(), "--name", name}, "CLI_ARGUMENT:");
+        }
+    }
+
+    reject({"machine", "unknown"}, "CLI_COMMAND:");
     const auto external = root / "outside machines/arbitrary-seed";
     ensure_private_directory(external);
     write_private_json(external / "runtime.json", read_private_json(machine / "runtime.json"));

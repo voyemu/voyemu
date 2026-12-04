@@ -139,6 +139,10 @@ int main(int argc, char **argv) {
                     voyemu::native_current_active_directory(args.root, args.profile, args.machine));
         }
 
+        if (args.command == "snapshot" || args.command == "restore") {
+            return voyemu::cli::machine_snapshot_command(args, emit);
+        }
+
         if (args.command == "check") {
             return voyemu::cli::check_command(args, emit);
         }

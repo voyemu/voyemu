@@ -1,4 +1,5 @@
 #include "android_boot_pins.hpp"
+#include "machine_snapshot.hpp"
 #include "portable_runtime_internal.hpp"
 
 // Binds a prepared machine configuration to this host: seed, SDK, ports and launch files.
@@ -132,6 +133,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
     need(multimedia || cluster, "select multimedia or cluster");
     ordinary(root);
     ordinary(seed);
+    require_machine_restore_complete(seed);
     ordinary(current_program);
     need(machine.valid_for(profile), "invalid machine identity");
     const auto text = read_private_json_bytes(seed / "runtime.json", 128 * 1024);

@@ -527,6 +527,20 @@ int main() try {
     cache.begin();
     cache.commit(boot);
     assert(cache.inspect().resume && cache.runtime_checkpoint().resume);
+
+    // An external restore changes file identity even when it preserves bytes and mtime.
+    const auto replacement = machine / "userdata-copy.img";
+    const auto userdata_bytes = sha256_file(userdata);
+    std::filesystem::copy_file(userdata, replacement);
+    std::filesystem::last_write_time(replacement, userdata_mtime);
+    std::filesystem::rename(replacement, userdata);
+    assert(sha256_file(userdata) == userdata_bytes);
+    assert(!cache.inspect().resume && cache.inspect().reason == "guest_storage_changed");
+    assert(!cache.runtime_checkpoint().resume &&
+           cache.runtime_checkpoint().reason == "guest_storage_changed");
+    cache.begin();
+    cache.commit(boot);
+    assert(cache.inspect().resume && cache.runtime_checkpoint().boot_nonce == boot);
     auto storage = machine / "cache.img";
     auto old_mtime = std::filesystem::last_write_time(storage);
     {

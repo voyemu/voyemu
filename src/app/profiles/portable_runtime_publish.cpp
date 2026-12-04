@@ -1,4 +1,5 @@
 #include "android_boot_pins.hpp"
+#include "machine_snapshot.hpp"
 #include "portable_runtime_internal.hpp"
 
 // Publishes refreshed parts of a prepared machine: the UI observer, the Android system and the QNX
@@ -104,6 +105,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
         }
     };
     stopped();
+    require_machine_restore_complete(seed);
     const auto manifest_file = seed / "runtime.json";
     ordinary(manifest_file);
     const auto manifest_bytes = read_private_json_bytes(manifest_file, 128 * 1024);
@@ -394,6 +396,7 @@ Json publish_machine_android_system(const std::filesystem::path &root, std::stri
         }
     };
     stopped();
+    require_machine_restore_complete(seed);
     const auto scoped = profile_launch_directory(root, profile, machine);
     ordinary(scoped);
     PublicationLock config_lock(scoped.parent_path() /
@@ -973,6 +976,7 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
         }
     };
     stopped();
+    require_machine_restore_complete(seed);
     const auto scoped = profile_launch_directory(root, profile, machine);
     ordinary(scoped);
     PublicationLock config_lock(scoped.parent_path() /

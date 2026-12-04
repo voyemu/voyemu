@@ -90,7 +90,8 @@ std::filesystem::path seed_directory(const std::filesystem::path &root, std::str
                                      const std::filesystem::path &explicit_seed = {});
 void rename_exclusive(const std::filesystem::path &from, const std::filesystem::path &to);
 void copy_sparse(const std::filesystem::path &source, const std::string &sha,
-                 const std::filesystem::path &target, std::uint64_t reserve);
+                 const std::filesystem::path &target, std::uint64_t reserve,
+                 const std::filesystem::path &android_alias = {});
 void private_text(const std::filesystem::path &path, const std::string &text);
 std::string bounded_text(const std::filesystem::path &path);
 std::string tool_pin(const std::filesystem::path &root, const PortableRuntimeHostBindings &host,

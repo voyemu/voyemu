@@ -49,6 +49,8 @@ inline std::string cli_help(cli::Language language = cli::Language::english) {
              {"status MACHINE_PATH", "help.status", {}},
              {"stop MACHINE_PATH", "help.stop", {}},
              {"check MACHINE_PATH", "help.check", {}},
+             {"machine snapshot MACHINE_PATH --name NAME", "help.snapshot", {}},
+             {"machine restore MACHINE_PATH --name NAME", "help.restore", {}},
              {"patch MACHINE_PATH --values JSON",
               "help.patch",
               {{"example", R"('{"speed":80}')"}}}});

@@ -3,6 +3,7 @@
 #include "cli_messages.hpp"
 #include "error.hpp"
 #include "machine_path.hpp"
+#include "machine_snapshot.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "profile_catalog.hpp"
@@ -25,7 +26,7 @@ struct Arguments {
     bool exclusive = false, offline = false, verbose = false;
     // build --force: the build updates an existing machine instead of refusing it.
     bool force_existing = false;
-    std::string token, language;
+    std::string token, language, snapshot_name;
     std::vector<std::filesystem::path> providers;
     voyemu::Json values = voyemu::Json::object();
     std::optional<unsigned> seconds;
@@ -102,11 +103,24 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         result.command = "start";
     }
 
+    const bool snapshot_command = result.command == "machine";
+    int first_option = 2;
+
+    if (snapshot_command) {
+        if (argc < 3 ||
+            (std::string_view(argv[2]) != "snapshot" && std::string_view(argv[2]) != "restore")) {
+            throw LocalizedError("CLI_COMMAND", "error.machine_subcommand");
+        }
+
+        result.command = argv[2];
+        first_option = 3;
+    }
+
     const std::set<std::string> commands{"help",   "--help", "--version", "test",  "list",
                                          "fetch",  "deps",   "build",     "check", "restart",
                                          "status", "stop",   "patch",     "start", "_supervise"};
 
-    if (!commands.contains(result.command)) {
+    if (!snapshot_command && !commands.contains(result.command)) {
         throw LocalizedError("CLI_COMMAND", "error.unknown_command", {{"command", result.command}});
     }
 
@@ -115,15 +129,16 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
     }
 
     const bool internal = result.private_start || result.command == "_supervise";
-    const bool lifecycle = result.command == "start" || result.command == "restart" ||
-                           result.command == "status" || result.command == "stop" ||
-                           result.command == "check" || result.command == "patch";
+    const bool lifecycle = snapshot_command || result.command == "start" ||
+                           result.command == "restart" || result.command == "status" ||
+                           result.command == "stop" || result.command == "check" ||
+                           result.command == "patch";
     const bool preparation = result.command == "deps" || result.command == "fetch" ||
                              result.command == "build";
     bool adb_source = false;
     std::set<std::string> seen;
 
-    for (int i = 2; i < argc; ++i) {
+    for (int i = first_option; i < argc; ++i) {
         std::string option = argv[i];
         auto next = [&]() {
             if (++i >= argc) {
@@ -165,6 +180,18 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                 option == "--refresh-session") {
                 throw LocalizedError("CLI_ARGUMENT", "error.internal_option", {{"option", option}});
             }
+        }
+
+        if (snapshot_command) {
+            if (option == "--name") {
+                result.snapshot_name = next();
+            } else if (!option.starts_with("-") && result.machine_path.empty()) {
+                result.machine_path = option;
+            } else {
+                throw LocalizedError("CLI_ARGUMENT", "error.unknown_option", {{"option", option}});
+            }
+
+            continue;
         }
 
         if (option.starts_with("--source=")) {
@@ -337,6 +364,10 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         } else {
             throw LocalizedError("CLI_ARGUMENT", "error.unknown_option", {{"option", option}});
         }
+    }
+
+    if (snapshot_command && !voyemu::valid_machine_snapshot_name(result.snapshot_name)) {
+        throw LocalizedError("CLI_ARGUMENT", "error.snapshot_name");
     }
 
     if (result.verbose && !preparation && result.command != "start" &&

@@ -4,6 +4,7 @@
 #include "cli_flow_test_host.hpp"
 #include "ext4_fixture.hpp"
 #include "machine_path.hpp"
+#include "machine_snapshot.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
 #include "os/socket.hpp"
@@ -242,6 +243,7 @@ int main(int argc, char **argv) try {
     const bool warm_reboot = argc == 4 && std::string(argv[3]) == "--android-warm-reboot";
     const bool api_first_bind = argc == 4 && std::string(argv[3]) == "--api-first-bind";
     const bool check_portable = argc == 4 && std::string(argv[3]) == "--check-portable";
+    const bool snapshot_flow = argc == 4 && std::string_view(argv[3]) == "--machine-snapshot";
     const bool arguments_only = argc == 4 && std::string(argv[3]) == "--arguments-only";
     const bool timings = argc == 4 && std::string(argv[3]) == "--adb-timings";
     const bool identity_backpressure = argc == 4 &&
@@ -1165,7 +1167,7 @@ int main(int argc, char **argv) try {
         require(ready.exit_code != 0 && ready.output.starts_with("Voyemu:"),
                 "explicit check accepted incomplete portable fixture metadata");
 
-        if (api_first_bind || check_portable) {
+        if (api_first_bind || check_portable || snapshot_flow) {
             // These flows check a POSIX-prepared machine and its Wine alias; Windows skips them.
             if (os::host_windows) {
                 remove_fixture_tree(root);
@@ -1200,7 +1202,7 @@ int main(int argc, char **argv) try {
                 const auto file = data / name;
                 std::ofstream(file) << name;
 
-                if (check_portable && std::string_view(name) == "cache.img") {
+                if ((check_portable || snapshot_flow) && std::string_view(name) == "cache.img") {
                     std::filesystem::resize_file(file, 69206016);
                     std::fstream cache(file, std::ios::in | std::ios::out | std::ios::binary);
                     cache.seekp(1080);
@@ -1249,7 +1251,7 @@ int main(int argc, char **argv) try {
                     {"clean_base", clean_base}};
             auto portable = read_private_json(selected_machine / "runtime.json");
 
-            if (check_portable) {
+            if (check_portable || snapshot_flow) {
                 const auto sha = sha256_file(data / "kernel-ranchu");
                 auto kernel = embedded_profile(qinggan09_profile())
                                       .at("definition")
@@ -1280,6 +1282,296 @@ int main(int argc, char **argv) try {
             write_private_json(root / "src/app/android-wheel-routes.json",
                                {{"routes", Json::array()}});
             std::filesystem::remove(launch_directory / "android-launch.json");
+
+            if (snapshot_flow) {
+                const auto machine_path = selected_machine.string();
+                const auto identity = machine_identity(qinggan09_profile(), qinggan09_profile());
+                const auto content = launch_directory / "android";
+                const auto qnx_dir = selected_machine / "qnx";
+                ensure_private_directory(qnx_dir);
+                ensure_private_directory(content);
+                const auto qnx_system = qnx_dir / "sysla-gpt-ramdisk-v3.img";
+                const auto qnx_user = qnx_dir / "userdata-qnx6.img";
+                Json qnx = {{"guest_arch", "aarch64"},
+                            {"images", Json::object()},
+                            {"persistence",
+                             {{"schema", 1},
+                              {"system_image", "sysla-gpt-ramdisk-v3.img"},
+                              {"userdata_image", "userdata-qnx6.img"}}}};
+                auto layout = qnx_runtime_layout("sa8155-qinggan09");
+                layout.images.push_back(qnx_user.filename().string());
+
+                for (const auto &name : layout.images) {
+                    const auto file = qnx_dir / name;
+                    std::ofstream(file, std::ios::binary) << name;
+
+                    if (file == qnx_system || file == qnx_user) {
+                        os::resize_file(file, (file == qnx_system ? 1025ULL : 32ULL) << 20);
+                    }
+
+                    qnx["images"][name] = {{"file", "qnx/" + name},
+                                           {"bytes", std::filesystem::file_size(file)},
+                                           {"sha256", file == qnx_system || file == qnx_user
+                                                              ? sha256_bytes(name)
+                                                              : sha256_file(file)}};
+                }
+
+                portable.erase("scope");
+                portable.erase("cluster_available");
+                portable.erase("candidate_receipt_sha256");
+                portable["qnx"] = qnx;
+                write_private_json(selected_machine / "runtime.json", portable);
+                write_private_json(
+                        launch_directory / "activation.json",
+                        {{"kind", "runtime-configuration"},
+                         {"profile", qinggan09_profile()},
+                         {"seed", machine_path},
+                         {"manifest_sha256", sha256_file(selected_machine / "runtime.json")}});
+                const auto overlay = [](const std::filesystem::path &file, char marker) {
+                    const char header[24] = {'Q', 'F', 'I', static_cast<char>(0xfb), 0, 0, 0, 3};
+                    std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+                    stream.write(header, sizeof(header));
+                    stream.put(marker);
+                };
+                const auto cache = content / "cache.img",
+                           cache_overlay = content / "cache.img.qcow2";
+                const auto android_overlay = data / "userdata-qemu.img.qcow2";
+
+                for (const auto *name :
+                     {"userdata-qemu.img", "encryptionkey.img", "system.img", "vendor.img"}) {
+                    overlay(data / (std::string(name) + ".qcow2"), 'a');
+                }
+
+                std::ofstream(cache) << "initial cache";
+                overlay(cache_overlay, 'a');
+                const auto replace_first = [](const std::filesystem::path &path, char marker) {
+                    std::fstream disk(path, std::ios::in | std::ios::out | std::ios::binary);
+                    disk.put(marker);
+                    require(bool(disk), "synthetic guest mutation failed");
+                };
+                const auto first_byte = [](const std::filesystem::path &path) {
+                    return std::ifstream(path, std::ios::binary).get();
+                };
+                const auto snapshot_path = root / ".local/machine-snapshots" / identity.name /
+                                           "baseline.snapshot";
+                const auto machine = [&](std::string action, std::string name = "baseline") {
+                    return run(
+                            {"machine", std::move(action), machine_path, "--name", std::move(name)},
+                            150000);
+                };
+                // Prepared synthetic launch specs exercise the same supervisor entry point as
+                // start.
+                const auto activation_file = launch_directory / "activation.json";
+                auto activation = read_private_json(activation_file);
+                activation["machine"] = identity.name;
+                write_private_json(activation_file, activation);
+                auto android = launch;
+                android.erase("frontend");
+                write_private_json(launch_directory / "android-launch.json", android);
+                write_cluster_fixture(
+                        {{"schema", 1},
+                         {"pins", Json::array({{{"path", fixture.string()},
+                                                {"sha256", sha256_file(fixture)}}})},
+                         {"ram", "${SESSION}/qnx-ram.bin"},
+                         {"qmp", "${RUNTIME}/${TOKEN}-qmp.sock"},
+                         {"qemu",
+                          {{"executable", fixture.string()},
+                           {"args", Json::array({"--runtime-path-fixture",
+                                                 "${RUNTIME}/${TOKEN}-qmp.sock"})}}}});
+                const auto active = native_current_active_directory(root, identity.profile,
+                                                                    identity);
+                const auto active_record = active / (identity.profile + ".json");
+                const auto boot_pair = [&](bool explicit_restore, bool expect_warm) {
+                    const auto token = random_token();
+                    const auto session = native_session_directory(root, identity.profile, identity,
+                                                                  token);
+                    write_private_json(session / "machine-selection.json",
+                                       {{"machine", identity.selector()},
+                                        {"seed", machine_path},
+                                        {"manifest_sha256", activation.at("manifest_sha256")}});
+                    ProcessSpec spec;
+                    spec.executable = cli;
+                    spec.arguments = {"_supervise",
+                                      "--root",
+                                      root.string(),
+                                      "--profile",
+                                      identity.profile,
+                                      "--machine",
+                                      identity.selector(),
+                                      "--session",
+                                      session.string(),
+                                      "--token",
+                                      token,
+                                      "--cluster=on",
+                                      "--background"};
+                    spec.environment["VOYEMU_NATIVE_FIXTURE_ROOT"] = root.string();
+                    spec.output = session / "fixture-supervisor.log";
+                    auto supervisor = ChildProcess::launch(spec);
+                    const auto deadline = std::chrono::steady_clock::now() +
+                                          std::chrono::seconds(15);
+                    Json owner;
+
+                    while (supervisor.alive() && std::chrono::steady_clock::now() < deadline) {
+                        if (std::filesystem::exists(active_record)) {
+                            owner = read_private_json(active_record);
+
+                            if (owner.at("session_id") == token) {
+                                break;
+                            }
+                        }
+
+                        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                    }
+
+                    require(!owner.is_null() && owner.at("session_id") == token,
+                            "fixture supervisor did not start both guests");
+                    const auto status = request(owner.at("endpoint").get<std::string>(),
+                                                {{"op", "status"}, {"session_id", token}}, 5000);
+                    require(status.at("android_pid").get<int>() > 0 &&
+                                    status.at("qnx_pid").get<int>() > 0,
+                            "fixture did not start the paired guests");
+
+                    for (const auto *guest : {"android", "qnx"}) {
+                        const auto &boot = status.at("deliveries").at(guest).at("quickboot");
+                        require((boot.at("reason") == "explicit_cold_boot") == explicit_restore &&
+                                        (!explicit_restore || boot.at("mode") == "cold"),
+                                std::string(guest) +
+                                        " chose the wrong boot after machine operation: " +
+                                        boot.dump());
+                    }
+
+                    if (!explicit_restore) {
+                        for (const auto *action : {"snapshot", "restore"}) {
+                            const auto refused = machine(action);
+                            require(refused.exit_code != 0 && refused.output.find("SESSION_LOCK") !=
+                                                                      std::string::npos,
+                                    "machine operation did not refuse live guests: " +
+                                            refused.output);
+                        }
+                    }
+
+                    if (!explicit_restore) {
+                        const auto ready_until = std::chrono::steady_clock::now() +
+                                                 std::chrono::seconds(15);
+                        auto current = status;
+
+                        while (current.at("deliveries").at("android").at("status") !=
+                                       "guest_acknowledged" &&
+                               std::chrono::steady_clock::now() < ready_until) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                            current = request(owner.at("endpoint").get<std::string>(),
+                                              {{"op", "status"}, {"session_id", token}}, 5000);
+                        }
+
+                        const auto &media = current.at("deliveries").at("android");
+                        require(media.at("status") == "guest_acknowledged" &&
+                                        (!expect_warm ||
+                                         media.at("quickboot").at("mode") == "restored"),
+                                "ordinary Quick Boot fixture did not reach its expected mode: " +
+                                        media.dump());
+                    }
+
+                    const auto stopped = json({"stop"});
+                    require(!supervisor.alive() && supervisor.exit_code() == 0,
+                            "fixture supervisor did not stop cleanly");
+                    require(explicit_restore || stopped.at("deliveries")
+                                                                .at("android")
+                                                                .at("quickboot")
+                                                                .at("checkpoint_saved") == true,
+                            "ordinary stop did not save an Android checkpoint");
+                };
+                boot_pair(false, false);
+                auto saved = machine("snapshot");
+                require(saved.exit_code == 0 &&
+                                saved.output.find("Saved snapshot baseline") != std::string::npos,
+                        "save cold snapshot: " + saved.output);
+                require(!machine_restore_cold(selected_machine, MachineGuest::android) &&
+                                !machine_restore_cold(selected_machine, MachineGuest::qnx),
+                        "taking a snapshot must not change ordinary boot policy");
+                require(machine("snapshot").exit_code != 0 &&
+                                machine("restore", "missing").exit_code != 0 &&
+                                machine("restore", "../baseline").exit_code != 0,
+                        "duplicate, missing or unsafe snapshot name was accepted");
+                boot_pair(false, true);
+
+                const auto android_user = data / "userdata-qemu.img";
+                const auto pristine_digest = sha256_file(android_overlay);
+                const auto pristine_user = sha256_file(android_user);
+                const auto pristine_cache = sha256_file(cache);
+                // The raw Android base is pinned; the guest changes its writable overlay.
+                overlay(android_overlay, 'b');
+                std::ofstream(cache) << "mutated cache";
+                replace_first(qnx_system, 'x');
+                replace_first(qnx_user, 'y');
+                const auto changed_digest = sha256_file(android_overlay);
+                const auto changed_cache = sha256_file(cache);
+                const auto still_mutated = [&] {
+                    return sha256_file(android_overlay) == changed_digest &&
+                           sha256_file(cache) == changed_cache &&
+                           sha256_file(android_user) == pristine_user &&
+                           first_byte(qnx_system) == 'x' && first_byte(qnx_user) == 'y';
+                };
+                auto wrong = read_private_json(snapshot_path / "manifest.json");
+                const auto correct = wrong;
+                wrong["runtime_sha256"] = sha256_bytes("another preparation");
+                write_private_json(snapshot_path / "manifest.json", wrong);
+                require(machine("restore").exit_code != 0 && still_mutated(),
+                        "incompatible set changed live disks");
+                write_private_json(snapshot_path / "manifest.json", correct);
+                overlay(snapshot_path / "userdata-qemu.img.qcow2", 'x');
+                require(machine("restore").exit_code != 0 && still_mutated(),
+                        "corrupt set changed live disks");
+                overlay(snapshot_path / "userdata-qemu.img.qcow2", 'a');
+                std::string restore_failure;
+                try {
+                    (void)machine_snapshot(
+                            root, identity, selected_machine, "baseline", true, {}, [&] {
+                                if (first_byte(qnx_system) == 's' && first_byte(qnx_user) == 'y' &&
+                                    sha256_file(cache) == pristine_cache) {
+                                    throw std::runtime_error("injected restore failure");
+                                }
+                            });
+                } catch (const std::exception &error) {
+                    restore_failure = error.what();
+                }
+
+                require(restore_failure.starts_with("MACHINE_RESTORE:") &&
+                                restore_failure.ends_with("injected restore failure") &&
+                                still_mutated() &&
+                                !machine_restore_cold(selected_machine, MachineGuest::android) &&
+                                !machine_restore_cold(selected_machine, MachineGuest::qnx),
+                        "mid-transaction failure did not roll back both guests: " +
+                                restore_failure);
+                require_machine_restore_complete(selected_machine);
+                const auto restored = machine("restore");
+                require(restored.exit_code == 0 &&
+                                restored.output.find("Restored snapshot baseline") !=
+                                        std::string::npos,
+                        "restore cold snapshot: " + restored.output);
+                require(sha256_file(android_overlay) == pristine_digest &&
+                                sha256_file(android_user) == pristine_user &&
+                                sha256_file(cache) == pristine_cache &&
+                                sha256_file(qnx_system) ==
+                                        correct["files"][qnx_system.filename().string()]["sha256"]
+                                                .get<std::string>() &&
+                                sha256_file(qnx_user) ==
+                                        correct["files"][qnx_user.filename().string()]["sha256"]
+                                                .get<std::string>(),
+                        "restore did not reproduce paired guest disks");
+                require(machine_restore_cold(selected_machine, MachineGuest::android) &&
+                                machine_restore_cold(selected_machine, MachineGuest::qnx),
+                        "explicit restore did not arm cold boot for both guests");
+                boot_pair(true, false);
+                require(!machine_restore_cold(selected_machine, MachineGuest::android) &&
+                                !machine_restore_cold(selected_machine, MachineGuest::qnx),
+                        "cold launches did not consume their markers");
+                require_machine_restore_complete(selected_machine);
+                remove_fixture_tree(root);
+                std::cout
+                        << "Stopped round trip, live refusal, integrity, compatibility, mid-restore rollback and cold launches\n";
+
+                return 0;
+            }
 
             if (check_portable) {
                 {
@@ -4669,6 +4961,15 @@ int main(int argc, char **argv) try {
         const auto before_failed_stop = json({"status"});
         require(before_failed_stop.at("android_pid").get<int>() > 0,
                 "failed-sync fixture has no owned live guest");
+
+        for (const auto *action : {"snapshot", "restore"}) {
+            const auto rejected =
+                    run({"machine", action, selected_machine.string(), "--name", "live"});
+            require(rejected.exit_code != 0 &&
+                            rejected.output.find("SESSION_LOCK") != std::string::npos,
+                    "machine snapshot operation accepted an active fixture: " + rejected.output);
+        }
+
         { std::ofstream(root / "refuse-sync") << "reject only this fixture sync"; }
         auto refused = run({"restart"}, 90000);
         require(refused.exit_code == 4 && refused.output.starts_with("Voyemu:"),

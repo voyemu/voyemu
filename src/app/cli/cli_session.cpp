@@ -278,6 +278,10 @@ int supervise(Arguments args, const std::filesystem::path &current_program) {
                                     .get<std::string>();
     }
 
+    if (!args.machine_path.empty()) {
+        require_machine_restore_complete(args.machine_path);
+    }
+
     // Guest snapshots never choose the host scenario. Fresh launches use a session-owned
     // working file; an explicit resume copies the legacy scenario without modifying it.
     auto selected = startup_vehicle_state(args);
@@ -392,7 +396,12 @@ int supervise(Arguments args, const std::filesystem::path &current_program) {
             android_spec["microphone"] = true;
         }
 
-        session.attach_android(android_spec);
+        const bool cold = machine_restore_cold(args.machine_path, MachineGuest::android);
+        session.attach_android(android_spec, cold);
+
+        if (cold) {
+            consume_machine_restore_cold(args.machine_path, MachineGuest::android);
+        }
     }
 
     const bool unified = args.multimedia && android_spec.contains("frontend");
@@ -411,7 +420,13 @@ int supervise(Arguments args, const std::filesystem::path &current_program) {
                            {{"session_id", args.token}, {"with_cluster", args.cluster}});
 
     if (args.cluster) {
-        session.attach_cluster(voyemu::read_private_json(cluster_launch), args.seconds);
+        const bool cold = machine_restore_cold(args.machine_path, MachineGuest::qnx);
+        session.attach_cluster(voyemu::read_private_json(cluster_launch), args.seconds, cold);
+
+        if (cold) {
+            consume_machine_restore_cold(args.machine_path, MachineGuest::qnx);
+        }
+
         const auto executable =
                 voyemu::os::platform_name == "macOS"
                         ? voyemu::host_payload_directory(args.root) /
@@ -532,6 +547,92 @@ int session_command(const Arguments &args, const Emit &emit) {
     emit(response);
 
     return response.value("ok", false) ? 0 : 4;
+}
+
+int machine_snapshot_command(const Arguments &args, const Emit &emit) {
+    namespace fs = std::filesystem;
+    const auto scoped = native_machine_directory(args.root, args.profile, args.machine);
+    const auto active = scoped / "active";
+    const auto busy = [] {
+        throw LocalizedError("SESSION_LOCK", "error.profile_busy");
+    };
+
+    for (const auto &directory : os::ancestors(active)) {
+        if (fs::is_symlink(directory) || (fs::exists(directory) && os::reparse_point(directory))) {
+            busy();
+        }
+    }
+
+    const OperationLock launch(active / (args.profile + ".launch.lock"));
+    const OperationLock supervisor(active / (args.profile + ".supervisor.lock"));
+    const auto verify_stopped = [&] {
+        const auto activation_file = scoped / "activation.json";
+
+        if (fs::exists(fs::symlink_status(activation_file))) {
+            const auto activation = read_private_json(activation_file, 128 * 1024);
+
+            if (activation.value("kind", std::string{}) != "runtime-configuration" ||
+                activation.value("seed", std::string{}) != args.machine_path.string() ||
+                activation.value("profile", std::string{}) != args.profile) {
+                throw VoyemuError(
+                        "MACHINE_SOURCE",
+                        "existing writable runtime belongs to another machine or uses a legacy layout");
+            }
+        } else if (fs::exists(fs::symlink_status(scoped / "android"))) {
+            throw VoyemuError("MACHINE_SOURCE", "runtime disk ownership is not established");
+        }
+
+        const auto record_file = active / (args.profile + ".json");
+
+        if (!fs::exists(fs::symlink_status(record_file))) {
+            const auto sessions = scoped / "sessions";
+
+            if (fs::exists(fs::symlink_status(sessions)) &&
+                (!os::owned_file_object(sessions, true).object || !fs::is_empty(sessions))) {
+                busy();
+            }
+
+            return;
+        }
+
+        const auto owner = active_record(args);
+        const auto id = owner.at("session_id").get<std::string>();
+
+        if (!hex_text(id, 32)) {
+            busy();
+        }
+
+        const auto directory = native_session_directory(args.root, args.profile, args.machine, id);
+        const auto recorded = owner.at("directory").get<std::string>();
+        const bool foreign = same_wine_host_path(recorded, directory);
+        const auto endpoint = owner.at("endpoint").get<std::string>();
+
+        if ((!foreign && fs::path(recorded) != directory) ||
+            !os::owned_file_object(directory.parent_path(), true).object ||
+            !os::owned_file_object(directory, true).object) {
+            busy();
+        }
+
+        const auto terminal = read_private_json(directory / "runtime.json");
+
+        if (terminal.at("session_id") != id || terminal.at("endpoint") != endpoint ||
+            !terminal.value("stopped", false) ||
+            (!foreign && !session_endpoint_gone(endpoint, id))) {
+            busy();
+        }
+
+        if constexpr (!os::host_windows) {
+            if (!foreign) {
+                await_session_resources(directory, std::chrono::steady_clock::now());
+            }
+        }
+    };
+    const auto result = machine_snapshot(args.root, args.machine, args.machine_path,
+                                         args.snapshot_name, args.command == "restore",
+                                         verify_stopped);
+    emit(result);
+
+    return result.at("status") == "rolled_back" ? 4 : 0;
 }
 
 int start_command(Arguments &args, const Emit &emit) {

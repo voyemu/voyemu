@@ -497,10 +497,6 @@ void Session::close_qnx_frame_grpc() {
     }
 }
 
-void Session::attach_cluster(const Json &specification, std::optional<unsigned> seconds) {
-    attach_cluster(specification, seconds, false);
-}
-
 void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
                              bool explicit_cold_boot) {
     auto specification = input;

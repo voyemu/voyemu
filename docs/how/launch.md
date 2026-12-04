@@ -72,6 +72,12 @@ Commands print text; only `test` writes JSON, see [Voyemu API](api.md). Help, ou
 
 When a session stops and the disk has room, the supervisor saves the Android RAM as a checkpoint in `.local/machines/<name>/`. The next start restores it when the machine disks are unchanged and otherwise performs a cold boot. `--resume` concerns only the vehicle scenario and does not promise a RAM restore.
 
+## Machine disk snapshots
+
+For a stopped machine prepared with Android and QNX, `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable guest disks in the installation's `.local/machine-snapshots/`. The name starts with a lowercase letter or digit, can also contain hyphens, underscores and dots, and cannot end in a dot. It has at most 80 characters. An existing name is not overwritten.
+
+`voyemu machine restore MACHINE_PATH --name NAME` replaces the machine's writable disks with the saved set only if the machine preparation matches. It includes QNX persistent disks when the machine has them, but does not include RAM or the vehicle scenario. Saving a snapshot does not change normal Quick Boot behavior; after a successful restore each guest starts cold the next time it is enabled. If restore reports an unfinished transaction, run the same restore command again to recover before starting the machine.
+
 ## Failures
 
 A failed command prints `Voyemu:` followed by `CODE: message` on `stderr` and exits with code `4`; see [errors](errors.md). `start`, `restart`, `stop` and `patch` then also print the path of their [command log](logs.md#command-log). Session logs stay in the session directory, see [logs](logs.md).

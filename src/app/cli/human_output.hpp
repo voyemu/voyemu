@@ -304,6 +304,14 @@ inline std::string human_cli_output(std::string_view command, const Json &result
         return text("output.vehicle_updated", {{"machine", label}}) + "\n";
     }
 
+    if (command == "snapshot" || command == "restore") {
+        const auto status = result.at("status").get<std::string>();
+
+        return text("output.snapshot_" + status,
+                    {{"name", result.at("name").get<std::string>()}, {"machine", label}}) +
+               "\n";
+    }
+
     if (command == "check") {
         const auto launch = [&](const char *field) {
             return text(result.at(field).get<bool>() ? "output.available" : "output.missing");

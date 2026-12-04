@@ -326,7 +326,8 @@ public:
     void attach_android(const Json &specification, bool explicit_cold_boot = false);
     void configure_cluster(const Json &specification,
                            std::optional<unsigned> seconds = std::nullopt);
-    void attach_cluster(const Json &specification, std::optional<unsigned> seconds = std::nullopt);
+    void attach_cluster(const Json &specification, std::optional<unsigned> seconds = std::nullopt,
+                        bool explicit_cold_boot = false);
     void attach_frontend(const Json &specification, bool cluster_panel, bool background = false);
     void set_ui(const std::filesystem::path &executable, const std::filesystem::path &assets,
                 std::string profile_title = {});
@@ -431,8 +432,6 @@ private:
     void observe_oem_theme(ThemeState current);
     void poll_qnx();
     Json cluster_ui_sample(bool diagnostics, std::chrono::steady_clock::time_point deadline);
-    void attach_cluster(const Json &specification, std::optional<unsigned> seconds,
-                        bool explicit_cold_boot);
     bool fallback_cluster(std::string_view reason);
     void start_qnx_frame_grpc();
     void close_qnx_frame_grpc();
