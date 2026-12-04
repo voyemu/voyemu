@@ -1,0 +1,6 @@
+DIRECTORY	755	0	0	u:object_r:rootfs:s0				/
+SYMLINK	644	0	0	u:object_r:rootfs:s0		/system/bin		/bin
+FILE	750	0	2000	u:object_r:init_exec:s0			06111c6797d5e5932b792d0c3afdf13bc912ba44af806058bbca4770d8915305	/init
+DIRECTORY	755	0	0	u:object_r:system_file:s0				/system
+FILE	644	100000	0	u:object_r:system_file:s0			e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	/system/big
+FILE	550	1036	1036	u:object_r:logd_exec:s0	permitted=0000000440000040,inheritable=0000000000000000,effective=1		3f2d9b7700a6ece24221739af46cc9786f361c541df52781e6b08f5d1a49bac9	/system/logd

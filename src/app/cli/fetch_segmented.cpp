@@ -15,8 +15,10 @@
 #include "qnx_qinggan11.hpp"
 #include "qnx_update_import.hpp"
 #include "quickboot.hpp"
+#include "system_base.hpp"
 #include "update_image.hpp"
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -193,6 +195,20 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
     const auto archive_pin = definition.at("ownerUpdate").at("sha256").get<std::string>();
     const auto destination = root / ".local/profiles" / std::string(profile);
     ordinary(destination);
+    // A profile whose base is its own system partition keeps the whole image with the canonical
+    // manifest of its content; a retained image is checked against its receipt.
+    const auto system_base = android_system_base(definition);
+    bool base_missing = false;
+
+    if (!system_base.is_null()) {
+        try {
+            const auto retained = resolve_android_system_base(root, profile, definition);
+            base_missing = !retained || sha256_file(retained->image) != retained->image_sha256;
+        } catch (const VoyemuError &) {
+            base_missing = true;
+        }
+    }
+
     // An import that writes announces itself; a rerun checks the archive and the originals.
     bool present = true;
 
@@ -280,7 +296,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             checking->advance(block);
         }
     };
-    bool cached = true;
+    bool cached = !base_missing;
 
     for (const auto &input : inputs) {
         if (!matches(destination / "originals" / input.file, input.pin, input.bytes, checked)) {
@@ -367,7 +383,9 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             }
         }
 
-        if (missing.empty()) {
+        const bool base = std::string_view(name) == "system" && base_missing;
+
+        if (missing.empty() && !base) {
             continue;
         }
 
@@ -417,6 +435,28 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             std::filesystem::remove_all(extracted);
         }
 
+        if (base) {
+            const auto file = image_dir / image.at("file").get<std::string>();
+            const auto manifest = system_base_manifest_text(
+                    read_pinned_ext4_tree(file, image.at("sha256").get<std::string>()));
+            need(sha256_bytes(manifest) == system_base.at("manifest_sha256").get<std::string>(),
+                 "fetched system base differs from the profile pin");
+            const auto published = stage / "publish/system-base";
+            ensure_private_directory(published);
+            std::filesystem::rename(file, published / "system.img");
+            {
+                std::ofstream out(published / "manifest.tsv", std::ios::binary);
+                out << manifest;
+                need(bool(out), "system base manifest write failed");
+            }
+            write_private_json(published / "receipt.json",
+                               {{"schema", 1},
+                                {"source", "owner-update"},
+                                {"image_sha256", image.at("sha256")},
+                                {"image_bytes", image.at("bytes")},
+                                {"manifest_sha256", system_base.at("manifest_sha256")}});
+        }
+
         std::filesystem::remove_all(image_dir);
         progress::report("fetch_extracted", {{"count", std::to_string(missing.size())}});
     }
@@ -463,6 +503,15 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             ensure_private_directory(target.parent_path());
             publish(from, target);
             moved[target] = cache_file_identity(target);
+        }
+
+        if (base_missing) {
+            const auto target = android_system_base_directory(root, profile);
+            ordinary(target);
+            std::filesystem::remove_all(target);
+            publish(stage / "publish/system-base", target);
+            need(resolve_android_system_base(root, profile, definition).has_value(),
+                 "published system base missing");
         }
 
         if (missing_qnx) {
