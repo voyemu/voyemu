@@ -16,8 +16,12 @@ import java.util.TreeMap;
  * canonical manifest is read from the inventory of the fetch archive image, so the two fetch
  * sources (live vehicle and update.zip) are compared and proven equivalent at the content level.
  *
- * <p>Read-only on the vehicle: it restarts adbd as root, drops SELinux enforcement for the read,
- * enumerates with find/stat/ls -Z and pulls file bytes. It never writes to the vehicle.
+ * <p>The capture reads vehicle storage but never writes it. To read the whole tree it temporarily
+ * enables a root adbd and SELinux Permissive, verifies both actually engaged (otherwise it fails
+ * rather than return a silently incomplete tree), and in every exit path restores the original
+ * state: it re-enables Enforcing when the vehicle was Enforcing and drops root when the vehicle was
+ * not already rooted, then verifies the restoration. Enumeration runs on the device (find -exec
+ * stat/ls/readlink) so no path is ever passed through the host command line.
  */
 final class SystemTreeCapture {
     /** The entry kinds the base distinguishes; /system carries no device, fifo or socket nodes. */
@@ -45,22 +49,28 @@ final class SystemTreeCapture {
         }
     }
 
-    // The toybox stat format of one line per path: name, hex st_mode, uid, gid, size, quoted name
-    // with a symlink target. A single field delimiter that the confined /system charset excludes.
-    static final String STAT_FORMAT = "%n|%f|%u|%g|%s|%N";
+    // The stat format of one line per path: hex st_mode, uid, gid, size, then the raw path last.
+    // The path is last and unquoted, so a path that itself contains the delimiter stays intact in
+    // the final field and no quoting has to be parsed. find -exec feeds the paths on the device.
+    static final String STAT_FORMAT = "%f|%u|%g|%s|%n";
 
     static void require(boolean value, String message) {
         Failure.require(value, "SYSTEM_TREE_CAPTURE", message, 3);
     }
 
-    /** A path confined to the /system subtree with the charset of an ordinary Android path. */
+    /**
+     * A path confined to the /system subtree. Enumeration runs on the device and no path reaches a
+     * host shell, so an ordinary filename of any character is kept; only the subtree bound, path
+     * traversal and control characters (which would also break the line protocol) are rejected.
+     */
     static String systemPath(String value) {
         require(
                 value.equals("/system") || value.startsWith("/system/"),
                 "Path outside /system rejected");
-        require(
-                value.matches("/system(?:/[A-Za-z0-9_.+=@~:-]+)*"),
-                "Ordinary /system path required");
+
+        for (int i = 0; i < value.length(); i++) {
+            require(value.charAt(i) >= 0x20, "Control character in path rejected");
+        }
 
         for (String part : value.split("/", -1)) {
             require(!part.equals(".") && !part.equals(".."), "Path traversal rejected");
@@ -87,64 +97,49 @@ final class SystemTreeCapture {
         };
     }
 
-    private static String unquote(String value) {
-        String trimmed = value.strip();
+    /** Partial metadata of a path: kind, permission bits, uid and gid. */
+    record Metadata(Kind kind, int perms, int uid, int gid) {}
 
-        if (trimmed.length() >= 2 && trimmed.startsWith("'") && trimmed.endsWith("'")) {
-            return trimmed.substring(1, trimmed.length() - 1);
-        }
-
-        return trimmed;
-    }
-
-    /** Partial metadata of a path: perms, uid, gid, kind and symlink target. */
-    record Metadata(Kind kind, int perms, int uid, int gid, String link) {}
-
-    /** Parses the stat pass: one line per path, keyed by the confined /system path. */
+    /**
+     * Parses the stat pass "%f|%u|%g|%s|%n": the four fixed numeric fields then the raw path, which
+     * is the final field and so is kept whole even if it contains the delimiter. One line per path,
+     * keyed by the confined /system path. A structurally unparseable line fails the whole capture
+     * rather than being skipped, so a partial tree is never passed off as complete.
+     */
     static Map<String, Metadata> parseMetadata(String stdout) {
         Map<String, Metadata> result = new TreeMap<>();
 
         for (String raw : stdout.lines().toList()) {
-            String line = raw.strip();
-
-            if (line.isEmpty()) {
+            if (raw.isBlank()) {
                 continue;
             }
 
-            // Split into the fixed first five fields; the quoted name may itself contain " -> ".
-            String[] parts = line.split("\\|", 6);
-            require(parts.length == 6, "Malformed stat line");
-            String path = systemPath(parts[0]);
+            // Limit 5 keeps a path containing the delimiter intact in the final field.
+            String[] parts = raw.split("\\|", 5);
+            require(parts.length == 5, "Malformed stat line: " + raw);
             int stMode;
             int uid;
             int gid;
 
             try {
-                stMode = Integer.parseInt(parts[1], 16);
-                uid = Integer.parseInt(parts[2]);
-                gid = Integer.parseInt(parts[3]);
-                Long.parseLong(parts[4]);
+                stMode = Integer.parseInt(parts[0], 16);
+                uid = Integer.parseInt(parts[1]);
+                gid = Integer.parseInt(parts[2]);
+                Long.parseLong(parts[3]);
             } catch (NumberFormatException error) {
-                throw new Failure("SYSTEM_TREE_CAPTURE", "Non-numeric stat field", 3);
+                throw new Failure("SYSTEM_TREE_CAPTURE", "Non-numeric stat field: " + raw, 3);
             }
 
-            Kind kind = kindFromStMode(stMode);
-            String name = parts[5];
-            int arrow = name.indexOf(" -> ");
-            String link = null;
-
-            if (kind == Kind.SYMLINK) {
-                require(arrow >= 0, "Symlink without a target");
-                link = unquote(name.substring(arrow + 4));
-                require(!link.isEmpty(), "Empty symlink target");
-            } else {
-                require(arrow < 0, "Non-symlink carries a target");
-            }
-
+            String path = systemPath(parts[4]);
             require(
-                    result.put(path, new Metadata(kind, stMode & 0x0FFF, uid, gid, link)) == null,
-                    "Duplicate stat path");
+                    result.put(
+                                    path,
+                                    new Metadata(kindFromStMode(stMode), stMode & 0x0FFF, uid, gid))
+                            == null,
+                    "Duplicate stat path: " + path);
         }
+
+        require(!result.isEmpty() && result.size() <= 1 << 20, "Bounded nonempty /system required");
 
         return result;
     }
@@ -172,48 +167,69 @@ final class SystemTreeCapture {
         return result;
     }
 
-    /** The enumerated paths of the find pass, confined and de-duplicated in sorted order. */
-    static List<String> parsePaths(String stdout) {
-        List<String> result = new ArrayList<>();
-        var seen = new java.util.HashSet<String>();
+    /**
+     * Zips the symlink enumeration "find /system -type l" with "find ... -exec readlink {} +": the
+     * two passes list the symlinks and their targets in the same order, so target i belongs to path
+     * i. Correlating by order avoids parsing a combined quoted form. Fails on a length mismatch or
+     * an empty target, so a symlink can never silently lose its target.
+     */
+    static Map<String, String> parseLinks(String pathsStdout, String targetsStdout) {
+        List<String> paths = new ArrayList<>();
+        List<String> targets = new ArrayList<>();
 
-        for (String raw : stdout.lines().toList()) {
-            String line = raw.strip();
-
-            if (line.isEmpty()) {
-                continue;
+        for (String raw : pathsStdout.lines().toList()) {
+            if (!raw.isBlank()) {
+                paths.add(systemPath(raw));
             }
-
-            String path = systemPath(line);
-            require(seen.add(path), "Duplicate enumerated path");
-            result.add(path);
         }
 
-        require(!result.isEmpty() && result.size() <= 1 << 20, "Bounded nonempty /system required");
-        result.sort(String::compareTo);
+        for (String raw : targetsStdout.lines().toList()) {
+            targets.add(raw);
+        }
+
+        require(paths.size() == targets.size(), "Symlink path and target counts differ");
+        Map<String, String> result = new TreeMap<>();
+
+        for (int i = 0; i < paths.size(); i++) {
+            require(!targets.get(i).isEmpty(), "Empty symlink target: " + paths.get(i));
+            require(
+                    result.put(paths.get(i), targets.get(i)) == null,
+                    "Duplicate symlink path: " + paths.get(i));
+        }
 
         return result;
     }
 
-    /** Joins the three passes and the pulled-file hashes into the canonical entry list. */
+    /**
+     * Joins the metadata, label, symlink-target and pulled-file-hash passes into the canonical
+     * entry list. The metadata pass enumerates every path; each must carry a label, every symlink
+     * must carry a target and only a symlink may, and every file must carry a pulled hash and only
+     * a file may. Any gap fails, so an incomplete join is never returned.
+     */
     static List<Entry> assemble(
-            List<String> paths,
             Map<String, Metadata> meta,
             Map<String, String> labels,
+            Map<String, String> links,
             Map<String, String> hashes) {
         List<Entry> result = new ArrayList<>();
 
-        for (String path : paths) {
-            Metadata data = meta.get(path);
-            require(data != null, "Enumerated path missing metadata: " + path);
+        for (var item : meta.entrySet()) {
+            String path = item.getKey();
+            Metadata data = item.getValue();
             require(labels.containsKey(path), "Enumerated path missing label: " + path);
-            String sha = null;
+            String link = links.get(path);
+            String sha = hashes.get(path);
+
+            if (data.kind() == Kind.SYMLINK) {
+                require(link != null, "Symlink missing a target: " + path);
+            } else {
+                require(link == null, "Non-symlink carries a target: " + path);
+            }
 
             if (data.kind() == Kind.FILE) {
-                sha = hashes.get(path);
                 require(sha != null, "File missing a pulled hash: " + path);
             } else {
-                require(!hashes.containsKey(path), "Non-file carries a hash: " + path);
+                require(sha == null, "Non-file carries a hash: " + path);
             }
 
             result.add(
@@ -223,7 +239,7 @@ final class SystemTreeCapture {
                             data.perms(),
                             data.uid(),
                             data.gid(),
-                            data.link(),
+                            link,
                             sha,
                             labels.get(path)));
         }
@@ -315,6 +331,15 @@ final class SystemTreeCapture {
         return text.toString();
     }
 
+    // The device-shell command of each enumeration pass. Each is one argument to "adb shell", so
+    // adb hands the whole string to the device shell: the format's delimiter is single-quoted so it
+    // is not a device pipe, and find -exec batches the paths on the device. No path is ever a host
+    // or device command-line argument of this process.
+    static final String FIND_STAT = "find /system -exec stat -c '" + STAT_FORMAT + "' {} +";
+    static final String FIND_LABELS = "find /system -exec ls -dZ {} +";
+    static final String FIND_LINK_PATHS = "find /system -type l";
+    static final String FIND_LINK_TARGETS = "find /system -type l -exec readlink {} +";
+
     private static String shell(
             Path adb, String serial, Path root, List<String> arguments, boolean allowFailure)
             throws Exception {
@@ -327,9 +352,53 @@ final class SystemTreeCapture {
         return result.stdout();
     }
 
+    private static String line(Path adb, String serial, Path root, String deviceCommand)
+            throws Exception {
+        return shell(adb, serial, root, List.of("shell", deviceCommand), false).strip();
+    }
+
+    /**
+     * Restores the recorded baseline and returns an error message when it cannot be verified again,
+     * or null on success. Never throws, so it is safe in a finally that may run while another
+     * exception propagates: it re-enables Enforcing when the vehicle was Enforcing and drops the
+     * root adbd when the vehicle was not already rooted.
+     */
+    private static String restore(
+            Path adb, String serial, Path root, boolean wasRoot, String enforce) {
+        try {
+            if (enforce.equals("Enforcing")) {
+                shell(adb, serial, root, List.of("shell", "setenforce 1"), true);
+            }
+
+            if (!wasRoot) {
+                shell(adb, serial, root, List.of("unroot"), true);
+                shell(adb, serial, root, List.of("wait-for-device"), true);
+            }
+
+            String mode = line(adb, serial, root, "getenforce");
+            boolean rooted = line(adb, serial, root, "id -u").equals("0");
+
+            if (!mode.equals(enforce)) {
+                return "Vehicle SELinux not restored to " + enforce + " (now " + mode + ")";
+            }
+
+            if (rooted != wasRoot) {
+                return "Vehicle root adbd state not restored (was rooted=" + wasRoot + ")";
+            }
+
+            return null;
+        } catch (Exception error) {
+            // checkstyle-allow IllegalCatch: restore must never mask the primary outcome
+            return "Vehicle state restore failed: " + error.getMessage();
+        }
+    }
+
     /**
      * Captures /system from the selected vehicle into the canonical manifest, pulling file bytes
-     * under stage to hash them. Read-only on the vehicle. Keeps RESERVE bytes free.
+     * under stage to hash them. It reads vehicle storage but never writes it: it records the
+     * baseline (root adbd and SELinux mode), temporarily enables a root adbd and Permissive,
+     * verifies both engaged (else it fails rather than read an incomplete tree), and in every exit
+     * path restores and re-verifies the baseline. Keeps RESERVE bytes free.
      */
     static List<Entry> capture(Path adb, String serial, Path root, Path stage, long reserve)
             throws Exception {
@@ -339,63 +408,86 @@ final class SystemTreeCapture {
         require(
                 serial.matches("[A-Za-z0-9][A-Za-z0-9_.:-]*") && !serial.startsWith("emulator-"),
                 "Explicit physical vehicle serial required");
+        require(
+                shell(adb, serial, root, List.of("get-state"), false).strip().equals("device"),
+                "Selected physical vehicle is not ready");
 
-        var ready =
-                Processes.run(
-                        adb,
-                        List.of("-s", serial, "get-state"),
-                        root,
-                        Duration.ofSeconds(10),
-                        false);
-        require(ready.stdout().strip().equals("device"), "Selected physical vehicle is not ready");
-        // Restart adbd as root and relax enforcement so the full tree reads; both are idempotent
-        // and never modify the vehicle's storage.
-        shell(adb, serial, root, List.of("root"), true);
-        shell(adb, serial, root, List.of("shell", "setenforce", "0"), true);
+        // Record the baseline before changing anything, so it can be restored exactly.
+        boolean wasRoot = line(adb, serial, root, "id -u").equals("0");
+        String enforce = line(adb, serial, root, "getenforce");
+        require(
+                enforce.equals("Enforcing") || enforce.equals("Permissive"),
+                "Unexpected vehicle SELinux mode: " + enforce);
 
-        List<String> paths =
-                parsePaths(shell(adb, serial, root, List.of("shell", "find", "/system"), false));
-        List<String> statArguments = new ArrayList<>(List.of("shell", "stat", "-c", STAT_FORMAT));
-        statArguments.addAll(paths);
-        Map<String, Metadata> meta = parseMetadata(shell(adb, serial, root, statArguments, false));
-        List<String> labelArguments = new ArrayList<>(List.of("shell", "ls", "-dZ"));
-        labelArguments.addAll(paths);
-        Map<String, String> labels = parseLabels(shell(adb, serial, root, labelArguments, false));
+        List<Entry> captured;
+        String restoreError;
 
-        Storage.directory(stage);
-        Map<String, String> hashes = new TreeMap<>();
-        long total = 0;
-
-        for (String path : paths) {
-            Metadata data = meta.get(path);
-            require(data != null, "Enumerated path missing metadata: " + path);
-
-            if (data.kind() != Kind.FILE) {
-                continue;
+        try {
+            // Enable a root adbd and Permissive for the read, then verify both actually engaged.
+            if (!wasRoot) {
+                shell(adb, serial, root, List.of("root"), true);
+                shell(adb, serial, root, List.of("wait-for-device"), true);
             }
 
+            shell(adb, serial, root, List.of("shell", "setenforce 0"), true);
             require(
-                    Files.getFileStore(stage).getUsableSpace() >= reserve,
-                    "Disk reserve of " + reserve + " bytes required");
-            Path target = Storage.confined(stage, path.substring(1));
-            Storage.directory(target.getParent());
-            Processes.run(
-                    adb,
-                    List.of("-s", serial, "pull", path, target.toString()),
-                    root,
-                    Duration.ofMinutes(5),
-                    false);
+                    line(adb, serial, root, "id -u").equals("0"),
+                    "Root adbd did not engage; the whole system tree cannot be read");
             require(
-                    Files.isRegularFile(target)
-                            && !Files.isSymbolicLink(target)
-                            && Files.size(target) <= 1L << 30,
-                    "Bounded ordinary pulled file required: " + path);
-            total += Files.size(target);
-            require(total <= 8L << 30, "System acquisition exceeds 8 GiB in the spike bound");
-            hashes.put(path, FilesSupport.hash(target));
+                    line(adb, serial, root, "getenforce").equals("Permissive"),
+                    "SELinux did not become Permissive; the system tree would read incompletely");
+
+            // Enumerate on the device so no path is passed through a command line of this process.
+            Map<String, Metadata> meta =
+                    parseMetadata(shell(adb, serial, root, List.of("shell", FIND_STAT), false));
+            Map<String, String> labels =
+                    parseLabels(shell(adb, serial, root, List.of("shell", FIND_LABELS), false));
+            Map<String, String> links =
+                    parseLinks(
+                            shell(adb, serial, root, List.of("shell", FIND_LINK_PATHS), false),
+                            shell(adb, serial, root, List.of("shell", FIND_LINK_TARGETS), false));
+
+            Storage.directory(stage);
+            Map<String, String> hashes = new TreeMap<>();
+            long total = 0;
+
+            for (var item : meta.entrySet()) {
+                if (item.getValue().kind() != Kind.FILE) {
+                    continue;
+                }
+
+                String path = item.getKey();
+                require(
+                        Files.getFileStore(stage).getUsableSpace() >= reserve,
+                        "Disk reserve of " + reserve + " bytes required");
+                Path target = Storage.confined(stage, path.substring(1));
+                Storage.directory(target.getParent());
+                // The remote path is one adb-pull argument, never a shell word, so an ordinary
+                // filename of any character is pulled safely.
+                Processes.run(
+                        adb,
+                        List.of("-s", serial, "pull", path, target.toString()),
+                        root,
+                        Duration.ofMinutes(5),
+                        false);
+                require(
+                        Files.isRegularFile(target)
+                                && !Files.isSymbolicLink(target)
+                                && Files.size(target) <= 1L << 30,
+                        "Bounded ordinary pulled file required: " + path);
+                total += Files.size(target);
+                require(total <= 8L << 30, "System acquisition exceeds 8 GiB in the spike bound");
+                hashes.put(path, FilesSupport.hash(target));
+            }
+
+            captured = assemble(meta, labels, links, hashes);
+        } finally {
+            restoreError = restore(adb, serial, root, wasRoot, enforce);
         }
 
-        return assemble(paths, meta, labels, hashes);
+        require(restoreError == null, restoreError);
+
+        return captured;
     }
 
     /** The canonical manifest and its summary counts, for a receipt beside the pulled tree. */
