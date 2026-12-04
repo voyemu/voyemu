@@ -150,13 +150,13 @@ final class RecipesApi30 {
 
         if (name.equals("api30-hiboard-libraries.json")) {
             require(
-                    calls.equals(
-                            List.of(
-                                    Map.of(
-                                            "operation",
-                                            "useLibraries",
-                                            "args",
-                                            List.of(List.of("QGAPI", "QGMOD", "QGVehicle"))))),
+                    calls.size() == 1
+                            && "useLibraries".equals(Json.object(calls.get(0)).get("operation"))
+                            && Json.object(calls.get(0)).get("args") instanceof List<?> args
+                            && args.size() == 1
+                            && args.get(0) instanceof List<?> names
+                            && qingganFrameworkLibraries(names)
+                            && Json.object(calls.get(0)).size() == 2,
                     "Exact OEM Hiboard framework dependencies required");
         }
 
@@ -1254,5 +1254,11 @@ final class RecipesApi30 {
             case "guardFree731UsbGalleryPort" -> Free731UsbGuard.Layout.GALLERY;
             default -> throw new IllegalArgumentException("Unexpected USB patch operation");
         };
+    }
+
+    // The Qinggan framework libraries of the firmware; QGVehicle.jar exists only in some builds.
+    private static boolean qingganFrameworkLibraries(List<?> names) {
+        return names.equals(List.of("QGAPI", "QGMOD"))
+                || names.equals(List.of("QGAPI", "QGMOD", "QGVehicle"));
     }
 }

@@ -42,39 +42,51 @@ public final class SettingsManifestTest {
             raw = z.getInputStream(z.getEntry("AndroidManifest.xml")).readAllBytes();
         }
 
-        byte[] mapped = ManifestLibraries.add(raw, List.of("QGAPI", "QGMOD", "QGVehicle")),
-                out = SettingsManifest.apply(constants, 30, apk, mapped);
         check(
-                ByteBuffer.wrap(mapped).order(ByteOrder.LITTLE_ENDIAN).getInt(9096) == 1
-                        && ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).getInt(9096) == 2,
-                "monotonic 1->2");
+                SettingsManifest.versionCode(new byte[16]) == -1,
+                "foreign bytes have no versionCode");
+        SettingsManifest.validateOriginal(constants, 30, apk, raw);
 
-        for (int i = 0; i < mapped.length; i++) {
-            if (i < 9096 || i >= 9100) {
-                check(mapped[i] == out[i], "foreign manifest byte " + i);
+        // Builds with and without QGVehicle.jar map different framework library sets.
+        for (List<String> libraries :
+                List.of(List.of("QGAPI", "QGMOD"), List.of("QGAPI", "QGMOD", "QGVehicle"))) {
+            byte[] mapped = ManifestLibraries.add(raw, libraries),
+                    out = SettingsManifest.apply(constants, 30, apk, mapped);
+            int at = SettingsManifest.versionCode(mapped);
+            check(
+                    at > 0
+                            && at == SettingsManifest.versionCode(out)
+                            && out.length == mapped.length
+                            && ByteBuffer.wrap(mapped).order(ByteOrder.LITTLE_ENDIAN).getInt(at)
+                                    == 1
+                            && ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN).getInt(at) == 2,
+                    "monotonic 1->2 for " + libraries);
+
+            for (int i = 0; i < mapped.length; i++) {
+                if (i != at) {
+                    check(mapped[i] == out[i], "foreign manifest byte " + i);
+                }
             }
+
+            check(
+                    Arrays.equals(
+                            Arrays.copyOfRange(mapped, at + 1, at + 4),
+                            Arrays.copyOfRange(out, at + 1, at + 4)),
+                    "only one typed data byte changed");
+            reject(() -> SettingsManifest.apply(constants, 29, apk, mapped));
+            reject(() -> SettingsManifest.apply(constants, 30, apk, out));
+            reject(() ->
+                    SettingsManifest.apply(
+                            constants, 30, apk.resolveSibling("SystemService.apk"), mapped));
         }
 
-        check(
-                mapped[9096] == 1
-                        && out[9096] == 2
-                        && Arrays.equals(
-                                Arrays.copyOfRange(mapped, 9097, 9100),
-                                Arrays.copyOfRange(out, 9097, 9100)),
-                "only one typed data byte changed");
-        reject(() -> SettingsManifest.apply(constants, 29, apk, mapped));
-        reject(() -> SettingsManifest.apply(constants, 30, apk, raw));
-        reject(() -> SettingsManifest.apply(constants, 30, apk, out));
-        reject(() ->
-                SettingsManifest.apply(
-                        constants, 30, apk.resolveSibling("SystemService.apk"), mapped));
         String report =
                 """
                 mapped_v1_to_v2=PASS
+                library_sets=2
                 only_typed_version_data_byte_changed=1
                 all_other_manifest_bytes_identical=true
-                existing_QGAPI_QGMOD_QGVehicle_manifest_bytes_preserved=true
-                inverse_guards=5
+                inverse_guards=7
                 """;
         Files.writeString(job.resolve("manifest-regression-receipt.txt"), report);
         System.out.print(report);
