@@ -514,7 +514,9 @@ static void verify_profile_target_hosts() {
     const Json definition = {
             {"schema", 1},
             {"id", "synthetic-targets"},
-            {"android", {{"package", "system-images;android-30;default;arm64-v8a"}}},
+            {"android",
+             {{"package", "system-images;android-30;default;arm64-v8a"},
+              {"selinux_layer", {{"additions", Json::array({"synthetic-part"})}}}}},
             {"emulator", {{"memory", 2048}}},
             {"targets",
              {{"native", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}},
@@ -565,6 +567,11 @@ static void verify_profile_target_hosts() {
                   !resolved("intel-api28").at("target").contains("oemRecipeAbi") &&
                   !resolved("native").at("target").contains("oemRecipeAbi"),
           "only the translated target retains the original ABI for OEM recipes");
+    check(resolved("intel-api30").at("android").value("selinux_layer", Json{}) ==
+                          definition.at("android").at("selinux_layer") &&
+                  resolved("intel-api28").at("android").value("selinux_layer", Json{}) ==
+                          definition.at("android").at("selinux_layer"),
+          "a target on another Android base keeps the SELinux layer of the profile");
 
     // A target emulator takes the renderers that start accepts, guest included, and no other.
     for (const auto &[mode, accepted] : std::array<std::pair<const char *, bool>, 3>{
