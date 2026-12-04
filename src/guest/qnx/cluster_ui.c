@@ -1,4 +1,4 @@
-/* Read-only Gauge observation for the pinned A9 and A11 Kanzi images.
+/* Read-only Gauge observation for the pinned qinggan09 and qinggan11 Kanzi images.
  * Called after the existing successful OEM Screen post on the rendering thread.
  * Only exported OEM methods are used; there are no Kanzi object or vtable
  * offsets. */

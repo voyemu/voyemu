@@ -35,7 +35,7 @@ final class MediaNotificationGuard {
         Failure.require(
                 b,
                 "MEDIA_NOTIFICATION_CONTRACT",
-                "Exact Free A11 7.3.1 OEM media notification actions required",
+                "Exact qinggan11 OEM media notification actions required",
                 3);
     }
 

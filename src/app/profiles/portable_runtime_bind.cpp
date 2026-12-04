@@ -312,7 +312,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
     if (manifest.at("android").contains("prepared_packages")) {
         need(embedded_profile_declares(family, ProfilePlatform::qinggan11, ProfileBoard::sa8155) &&
                      manifest.at("android").at("api") == 30,
-             "exact Free A11 prepared list required");
+             "exact qinggan11 prepared list required");
         desired_prepared = manifest.at("android").at("prepared_packages");
         android_prepared_packages_descriptor(desired_prepared, true);
 
@@ -332,7 +332,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         need(record_declares(retained_definition, ProfilePlatform::qinggan09,
                              ProfileBoard::sa8155) &&
                      manifest.at("android").at("api") == 28,
-             "exact A9 package machine required");
+             "exact qinggan09 package machine required");
         desired_qinggan09 = manifest.at("android").at("qinggan09_owned_packages");
         qinggan09_owned_packages_descriptor(desired_qinggan09, true);
 
@@ -356,7 +356,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         need(record_declares(retained_definition, ProfilePlatform::qinggan09,
                              ProfileBoard::sa8155) &&
                      manifest.at("android").at("api") == 28,
-             "exact A9 Phone machine required");
+             "exact qinggan09 Phone machine required");
         desired_phone = manifest.at("android").at("qinggan09_phone_package");
         qinggan09_phone_package_descriptor(desired_phone, true);
         auto &package = desired_phone.at("package");

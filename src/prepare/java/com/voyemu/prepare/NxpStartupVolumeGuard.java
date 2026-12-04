@@ -35,7 +35,8 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Exact shared SDK API28 initialization patch for A9 and NXP; later volume operations remain stock.
+ * Exact shared SDK API28 initialization patch for qinggan09 and NXP; later volume operations remain
+ * stock.
  */
 final class NxpStartupVolumeGuard {
     static final String AUDIO = "Lcom/android/server/audio/AudioService;",

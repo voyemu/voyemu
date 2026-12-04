@@ -132,7 +132,8 @@ static unsigned present_export_checked, present_export_active;
 
 static int present_export_on(void) {
 #ifdef QGFX_QINGGAN09
-    /* The A9 Screen carrier owns the composed frame; individual windows must not claim it. */
+    /* The qinggan09 Screen carrier owns the composed frame; individual windows must not claim it.
+     */
     const int default_enabled = 0;
 #else
     const int default_enabled = 1;

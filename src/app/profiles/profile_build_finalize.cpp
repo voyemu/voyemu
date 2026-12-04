@@ -46,7 +46,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
 
     if (!prepared.is_null()) {
         need(qinggan11_package_delivery(definition) && candidate.at("kind") == "android-candidate",
-             "prepared delivery requires exact cold Free A11 candidate");
+             "prepared delivery requires exact cold qinggan11 candidate");
         android_prepared_packages_descriptor(prepared, true);
 
         for (auto &item : prepared) {
@@ -56,7 +56,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
 
     if (!camera.is_null()) {
         need(qinggan11_package_delivery(definition) && candidate.at("kind") == "android-candidate",
-             "Camera delivery requires exact cold Free A11 candidate");
+             "Camera delivery requires exact cold qinggan11 candidate");
         android_camera_package_descriptor(camera, true);
         camera["file"] = (android / camera.at("file").get<std::string>()).string();
     }
@@ -205,11 +205,11 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
 
     if (embedded_profile_declares(family, ProfilePlatform::qinggan09, ProfileBoard::sa8155)) {
         need(candidate.contains("qinggan09_owned_packages"),
-             "A9 source candidate requires actual owned APKs");
+             "qinggan09 source candidate requires actual owned APKs");
         const auto &descriptor = candidate.at("qinggan09_owned_packages");
         qinggan09_owned_packages_descriptor(descriptor, true);
         need(descriptor.at("receipt_sha256") == candidate.at("artifact_result_sha256"),
-             "A9 source candidate owned APK origin differs");
+             "qinggan09 source candidate owned APK origin differs");
 
         for (const auto &package : qinggan09_owned_packages_payloads(descriptor)) {
             const auto source = android / package.at("file").get<std::string>();
@@ -217,7 +217,7 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
             const auto sha = package.at("sha256").get<std::string>();
             need(hash(source, 16ULL << 20) == sha &&
                          std::filesystem::file_size(source) == package.at("bytes"),
-                 "A9 candidate owned APK changed");
+                 "qinggan09 candidate owned APK changed");
             ensure_private_directory(target.parent_path());
             copy_portable_image(source, sha, target, reserve);
         }
@@ -229,17 +229,17 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
 
     if (qinggan11_navi_delivery_required(definition)) {
         need(candidate.contains("prepared_packages"),
-             "current Free A11 Navi recipe requires cold prepared packages");
+             "current qinggan11 Navi recipe requires cold prepared packages");
     }
 
     if (qinggan11_camera_delivery_required(definition)) {
         need(candidate.contains("camera_package") || candidate.contains("prepared_packages"),
-             "current Free A11 Camera recipe requires cold Camera package");
+             "current qinggan11 Camera recipe requires cold Camera package");
     }
 
     if (candidate.contains("prepared_packages")) {
         need(qinggan11_package_delivery(definition) && !candidate.contains("camera_package"),
-             "exact Free A11 prepared export required");
+             "exact qinggan11 prepared export required");
         const auto &packages = candidate.at("prepared_packages");
         android_prepared_packages_descriptor(packages, true);
         const auto receipt_pin = hash(android / "receipt.json", 1 << 20);
@@ -278,7 +278,7 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
     }
 
     if (candidate.contains("camera_package")) {
-        need(qinggan11_package_delivery(definition), "Camera export requires Free A11");
+        need(qinggan11_package_delivery(definition), "Camera export requires qinggan11");
         const auto &camera = candidate.at("camera_package");
         android_camera_package_descriptor(camera, true);
         const auto source = android / camera.at("file").get<std::string>(),
@@ -296,7 +296,7 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
         return;
     }
 
-    need(qinggan11_wheel_provider(definition), "owned provider export requires Free A11");
+    need(qinggan11_wheel_provider(definition), "owned provider export requires qinggan11");
     const auto &package = candidate.at("owned_package");
     android_owned_package_descriptor(package, true);
     const auto source = android / package.at("file").get<std::string>(),

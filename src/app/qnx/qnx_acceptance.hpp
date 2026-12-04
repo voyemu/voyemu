@@ -112,7 +112,7 @@ inline bool qnx_composed_screen_owner(const Json &owner) {
 
 inline bool qnx_acceptance_frame_owner(QnxGuestPlatform platform, const Json &owner,
                                        Json &stable_owner) {
-    // A9 also supports the unsequenced OEM telltale BMP. The source-capture runtimes
+    // qinggan09 also supports the unsequenced OEM telltale BMP. The source-capture runtimes
     // require the verified, sequenced readback of the composed display.
     if (platform == QnxGuestPlatform::qinggan09) {
         return true;

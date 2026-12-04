@@ -13,7 +13,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 
-/** Free A11 phone-owned adapter; owner declarations are compile dependencies only. */
+/** qinggan11 phone-owned adapter; owner declarations are compile dependencies only. */
 final class BluetoothPeerComponent {
     static final String PREFIX = "Lcom/qinggan/bluetooth/";
     static final String SHARED = "voyemu/profiles/common/components/bluetooth/src/";
@@ -223,7 +223,7 @@ final class BluetoothPeerComponent {
 
         check(
                 api == 30 && name.equals("bluetooth"),
-                "registered Free A11 API30 Bluetooth component required");
+                "registered qinggan11 Bluetooth component required");
         check(
                 definition
                                 .keySet()
@@ -238,7 +238,7 @@ final class BluetoothPeerComponent {
                         && Json.str(definition, "type").equals("jar")
                         && Json.integer(definition, "minSdk") == 30
                         && Json.str(definition, "output").equals("Ivt8BluetoothAdapter.jar"),
-                "finite Free A11 peer recipe required");
+                "finite qinggan11 peer recipe required");
         Set<String> own =
                 Set.of(
                         "Ivt8BTAdapter.java",

@@ -72,10 +72,10 @@ private:
 Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_view profile,
                                  const MachineIdentity &machine, const std::filesystem::path &seed,
                                  const std::function<Json()> &prepare, bool refresh_configuration) {
-    const bool a9 = embedded_profile_declares(profile, ProfilePlatform::qinggan09,
-                                              ProfileBoard::sa8155);
+    const bool qinggan09 = embedded_profile_declares(profile, ProfilePlatform::qinggan09,
+                                                     ProfileBoard::sa8155);
 
-    need((a9 || portable_api30_ui_observer_profile(profile)) && machine.valid_for(profile) &&
+    need((qinggan09 || portable_api30_ui_observer_profile(profile)) && machine.valid_for(profile) &&
                  (machine.selected || !refresh_configuration),
          "exact observer profile and named machine required");
     ordinary(root);
@@ -110,14 +110,14 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     ordinary(manifest_file);
     const auto manifest_bytes = read_private_json_bytes(manifest_file, 128 * 1024);
     const auto manifest = Json::parse(manifest_bytes);
-    const unsigned expected_api = a9 ? 28 : 30;
+    const unsigned expected_api = qinggan09 ? 28 : 30;
     need(manifest.at("profile") == profile && manifest.at("kind") == "portable-guest-runtime" &&
                  manifest.at("schema") == 1 && manifest.at("android").at("api") == expected_api,
          "exact observer machine API required");
     const auto definition = portable_profile_definition(root, profile, machine, seed);
     const bool identity_matches =
-            a9 ? (!definition.contains("id") || definition.at("id") == profile)
-               : (definition.contains("id") && definition.at("id") == profile);
+            qinggan09 ? (!definition.contains("id") || definition.at("id") == profile)
+                      : (definition.contains("id") && definition.at("id") == profile);
     need(identity_matches && native_base_api(definition.at("android")) == expected_api,
          "exact observer snapshot profile required");
     const auto scoped = profile_launch_directory(root, profile, machine);
@@ -153,7 +153,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
         old = original.value("ui_observer", Json::object());
 
         if (had_observer) {
-            need(portable_ui_observer_binding(old, profile) && old.size() == (a9 ? 2 : 3),
+            need(portable_ui_observer_binding(old, profile) && old.size() == (qinggan09 ? 2 : 3),
                  "exact previous observer required");
             inside(root, old.at("dex").get<std::string>());
             checked_file(old.at("dex").get<std::string>(), old.at("sha256").get<std::string>(),
@@ -174,7 +174,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     auto observer = prepare();
     need(observer.is_object() && observer.size() == 2, "source-built observer descriptor required");
 
-    if (!a9) {
+    if (!qinggan09) {
         observer["profile"] = std::string(profile);
     }
 
@@ -367,7 +367,7 @@ Json publish_machine_android_system(const std::filesystem::path &root, std::stri
           embedded_profile_declares(profile, ProfilePlatform::passion, ProfileBoard::sa8155)) &&
                  machine.valid_for(profile) && sha256_text(expected_manifest_sha) &&
                  sha256_text(source_sha),
-         "exact Free A11/Passion system upgrade required");
+         "exact qinggan11 and Passion system upgrade required");
     ordinary(root);
     const auto seed = seed_directory(root, profile, machine);
     ordinary(seed);
@@ -521,7 +521,7 @@ Json publish_machine_android_system(const std::filesystem::path &root, std::stri
     if (!prepared_packages.is_null()) {
         need(embedded_profile_declares(profile, ProfilePlatform::qinggan11, ProfileBoard::sa8155) &&
                      camera_package.is_null(),
-             "exact Free A11 prepared list required");
+             "exact qinggan11 prepared list required");
         android_prepared_packages_descriptor(prepared_packages, false);
 
         for (auto package : prepared_packages) {
@@ -988,7 +988,7 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
     need(manifest.at("profile") == profile && manifest.at("schema") == 1 &&
                  manifest.at("kind") == "portable-guest-runtime" &&
                  manifest.at("android").at("api") == (persistent ? 28 : 30),
-         "prepared Free A11 machine required");
+         "prepared qinggan11 machine required");
     const auto old_layout = qnx_portable_layout(profile, manifest.at("qnx")),
                layout = qnx_portable_layout(profile, replacement);
     need(old_layout.adapter == layout.adapter &&

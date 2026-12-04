@@ -297,7 +297,7 @@ final class Artifacts {
                                                                         "nvram"),
                                                                 "file")),
                                 "EQUIPMENT_SIMULATION_INVALID",
-                                "A9 equipment must use the same seed as JNI NVRAM",
+                                "qinggan09 equipment must use the same seed as JNI NVRAM",
                                 2);
                         byte[] image =
                                 Qinggan09EquipmentNvram.create(

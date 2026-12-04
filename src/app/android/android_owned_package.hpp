@@ -370,7 +370,7 @@ inline std::filesystem::path android_owned_package_file(const Json &specificatio
 
 inline void android_prepared_packages_descriptor(const Json &packages, bool portable) {
     if (!packages.is_array() || packages.size() != 2) {
-        throw VoyemuError("ANDROID_OWNED_PACKAGE", "exact Free A11 prepared packages required");
+        throw VoyemuError("ANDROID_OWNED_PACKAGE", "exact qinggan11 prepared packages required");
     }
 
     android_package_detail::descriptor(packages.at(0), portable, "com.qinggan.camera",
@@ -385,7 +385,7 @@ inline Json ensure_android_prepared_packages(
         const std::function<void()> &fence) {
     if (!embedded_profile_declares(specification.value("reference_profile", std::string{}),
                                    ProfilePlatform::qinggan11, ProfileBoard::sa8155)) {
-        throw VoyemuError("ANDROID_OWNED_PACKAGE", "exact Free A11 profile required");
+        throw VoyemuError("ANDROID_OWNED_PACKAGE", "exact qinggan11 profile required");
     }
 
     const auto &packages = specification.at("prepared_packages");
@@ -411,7 +411,7 @@ inline void android_camera_package_descriptor(const Json &value, bool portable) 
 inline std::filesystem::path android_camera_package_file(const Json &specification) {
     if (!embedded_profile_declares(specification.value("reference_profile", std::string{}),
                                    ProfilePlatform::qinggan11, ProfileBoard::sa8155)) {
-        throw VoyemuError("ANDROID_OWNED_PACKAGE", "exact Free A11 Camera profile required");
+        throw VoyemuError("ANDROID_OWNED_PACKAGE", "exact qinggan11 Camera profile required");
     }
 
     return android_package_detail::file(specification, "camera_package", "com.qinggan.camera",

@@ -33,7 +33,7 @@ final class StockStatusBarGuard {
         Failure.require(
                 b,
                 "STOCK_STATUSBAR_CONTRACT",
-                "Exact Free A11 7.3.1 AOSP status-bar window contract required",
+                "Exact qinggan11 AOSP status-bar window contract required",
                 3);
     }
 

@@ -247,7 +247,7 @@ struct InterguestLink::Impl {
             const auto capacity = before[1], cursor = before[2];
 
             if (capacity != 16352 || cursor >= capacity) {
-                throw VoyemuError("INTERGUEST_RING", "invalid A9 ring");
+                throw VoyemuError("INTERGUEST_RING", "invalid qinggan09 ring");
             }
 
             std::string text(capacity, '\0');
@@ -593,7 +593,7 @@ void InterguestLink::bind_ram(const std::filesystem::path &ram, std::uint64_t ri
     const std::uint64_t mailbox_end = passion ? 0x180000000ULL : 0x240000000ULL;
 
     if (ring != 0x50010000) {
-        throw VoyemuError("INTERGUEST_RING", "unsupported A9 ring");
+        throw VoyemuError("INTERGUEST_RING", "unsupported qinggan09 ring");
     }
 
     const auto path = std::filesystem::weakly_canonical(ram);

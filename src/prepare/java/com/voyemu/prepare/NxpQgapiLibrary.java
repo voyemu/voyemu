@@ -3,8 +3,8 @@ package com.voyemu.prepare;
 import java.util.Set;
 
 /**
- * Exact NXP QGAPI shared-library ABI rebuilt from the pinned QGIME original DEX (A9 QGAPI class set
- * intersection).
+ * Exact NXP QGAPI shared-library ABI rebuilt from the pinned QGIME original DEX (qinggan09 QGAPI
+ * class set intersection).
  */
 final class NxpQgapiLibrary {
     static final String PIN = "a716b2727060a923884df22dcce6434ae915e14e37bc9f442f015717bccf2ab0";

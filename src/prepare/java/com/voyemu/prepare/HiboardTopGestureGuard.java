@@ -36,7 +36,7 @@ final class HiboardTopGestureGuard {
         Failure.require(
                 ok,
                 "HIBOARD_TOP_GESTURE",
-                "Exact Free A11 7.3.1 clean API30 top-gesture adapter required",
+                "Exact qinggan11 clean API30 top-gesture adapter required",
                 3);
     }
 

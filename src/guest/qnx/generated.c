@@ -2,7 +2,7 @@
 #if !defined(QGFX_PASSION_ROOT_IMAGEFS)
 #include "interguest_network.c"
 #if defined(QGFX_QINGGAN11_MCU)
-/* The Free A11 front uses only the userdata initializer and the libc ABI of this file. */
+/* The qinggan11 front uses only the userdata initializer and the libc ABI of this file. */
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wunused-function"
 #pragma clang diagnostic ignored "-Wunused-variable"
@@ -23,7 +23,7 @@
         qse_start();                                                                               \
     } while (0)
 #else
-/* The Free A11 cluster runs no startup extension or OEM supervisor; it keeps the userdata. */
+/* The qinggan11 cluster runs no startup extension or OEM supervisor; it keeps the userdata. */
 #define QGFX_HELPER_DISPATCH()                                                                     \
     do {                                                                                           \
         qbw_start();                                                                               \

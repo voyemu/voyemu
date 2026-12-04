@@ -256,7 +256,7 @@ void Session::advance_android(bool guest_possible, std::chrono::steady_clock::ti
                          android_spec_.contains("prepared_packages")) &&
                         !android_spec_.contains("wheel_adapter")) {
                         throw VoyemuError("ANDROID_OWNED_PACKAGE",
-                                          "Camera requires Free A11 wheel bootstrap");
+                                          "Camera requires qinggan11 wheel bootstrap");
                     }
 
                     if (android_spec_.contains("wheel_adapter")) {

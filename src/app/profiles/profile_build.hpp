@@ -39,7 +39,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
                            std::string_view target = {});
 // Finalizer consumes an already stopped/cold-verified Android candidate and an
 // explicit accepted QNX seed receipt. It never reruns Android or replaces a profile.
-// Upgrade stopped QNX boot files; preserve Android and existing Free A9 persistent storage.
+// Upgrade stopped QNX boot files; preserve Android and existing qinggan09 persistent storage.
 Json upgrade_profile_qnx(const std::filesystem::path &root, std::string_view profile,
                          const MachineIdentity &machine, const std::filesystem::path &accepted_qnx,
                          const std::string &acceptance_sha256,

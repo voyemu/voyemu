@@ -320,7 +320,7 @@ Json run(const std::filesystem::path &root, const std::string &profile,
             {"input_note",
              layout.projection.is_null()
                      ? "four original firmware partitions and pinned guest modules; this fresh cold run verifies the resulting images"
-                     : "three original firmware partitions and pinned Free A11 guest modules; this fresh cold run verifies the resulting images"}};
+                     : "three original firmware partitions and pinned qinggan11 guest modules; this fresh cold run verifies the resulting images"}};
     const auto started = Clock::now();
     std::unique_ptr<Session> session;
     try {

@@ -3,7 +3,7 @@
 #define QSE_TEXT(x) #x
 #define QSE_STRING(x) QSE_TEXT(x)
 #define QSE_OEM_SIZE QSE_STRING(VOYEMU_OEM_CAPACITY)
-/* The CI-built Free A9 front module reserves this section; preparation writes the OEM startup
+/* The CI-built qinggan09 front module reserves this section; preparation writes the OEM startup
  * baseline and the packed OEM sysmgrtool into it as data: the baseline, original and packed lengths
  * at 8, 12 and 16, the capacity at 20 and the bytes from 32. The symbol is defined only here in
  * assembly, so the compiler reads the bytes the file carries instead of folding the zero fill. */

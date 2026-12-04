@@ -232,7 +232,7 @@ final class HiboardRouting {
         Failure.require(
                 b,
                 "HIBOARD_ROUTING",
-                "Exact Free A11 7.3.1 original Hiboard window routing contract required",
+                "Exact qinggan11 original Hiboard window routing contract required",
                 3);
     }
 

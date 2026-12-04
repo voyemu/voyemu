@@ -487,8 +487,9 @@ enum class WindowsStartupPhase {
     startup_interguest
 };
 
-// macOS runs these three startup services inside its guard stage: the A9 canbus package bootstrap
-// (also reached through the audio stage), the audio startup provider, and the interguest network.
+// macOS runs these three startup services inside its guard stage: the qinggan09 canbus package
+// bootstrap (also reached through the audio stage), the audio startup provider, and the interguest
+// network.
 inline bool windows_startup_services_required(const Json &specification) {
     return specification.contains("qinggan09_owned_packages") ||
            specification.contains("audio_startup") || specification.contains("interguest_network");

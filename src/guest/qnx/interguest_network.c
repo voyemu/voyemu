@@ -172,7 +172,7 @@ static int qnet_flush(QnetPage *p) {
     return 1;
 }
 
-/* Opt-in Free A11 probe occupies reserved page padding; transport and ACK fields are unchanged. */
+/* Opt-in qinggan11 probe occupies reserved page padding; transport and ACK fields are unchanged. */
 static unsigned qnet_diagnostics;
 typedef struct {
     QnetU32 magic, phase, heartbeat, result, error, exit_code, pid;

@@ -1,4 +1,4 @@
-/* A9-only embedded assets, activated by the existing initialized userdata helper. */
+/* qinggan09-only embedded assets, activated by the existing initialized userdata helper. */
 #ifdef QST_TEST
 #define QST_API(name)
 #else

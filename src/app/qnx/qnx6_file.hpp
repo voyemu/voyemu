@@ -13,7 +13,7 @@ std::string read_qnx6_file(const std::filesystem::path &image, std::string_view 
 void replace_qnx6_file(const std::filesystem::path &image, std::string_view image_sha256,
                        std::string_view relative, std::string_view original_sha256,
                        std::string_view payload, std::uint64_t partition_offset = 0);
-// Validate a stopped A9 system initialization against its pinned GPT-wrapped seed.
+// Validate a stopped qinggan09 system initialization against its pinned GPT-wrapped seed.
 std::string validate_qnx6_system_initialization(const std::filesystem::path &source,
                                                 std::string_view source_sha256,
                                                 const std::filesystem::path &stopped,

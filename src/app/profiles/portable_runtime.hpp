@@ -272,12 +272,12 @@ Json publish_machine_android_system(
         const Json &owned_package = Json(), std::uint64_t reserve_bytes = 20ULL << 30,
         const Json &source_evidence = Json(), const Json &camera_package = Json(),
         const Json &prepared_packages = Json());
-// Stopped nonpersistent Free A11 QNX replacement; reject changed/unknown old guest files.
+// Stopped nonpersistent qinggan11 QNX replacement; reject changed/unknown old guest files.
 Json publish_machine_qnx(const std::filesystem::path &root, std::string_view profile,
                          const MachineIdentity &machine, const std::string &expected_manifest_sha,
                          const std::filesystem::path &accepted_source, const Json &replacement,
                          const std::function<void()> &verify_source);
-// Stopped Free A9 boot-only update; keep Android and mutable QNX files unchanged.
+// Stopped qinggan09 boot-only update; keep Android and mutable QNX files unchanged.
 Json publish_machine_qnx_boot(const std::filesystem::path &root, std::string_view profile,
                               const MachineIdentity &machine,
                               const std::string &expected_manifest_sha,

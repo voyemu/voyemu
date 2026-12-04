@@ -17,7 +17,7 @@ inline constexpr std::string_view qinggan09_canbus_system_apk =
 inline void qinggan09_owned_packages_need(bool yes) {
     if (!yes) {
         throw VoyemuError("QINGGAN09_OWNED_PACKAGES",
-                          "exact verified two-component A9 descriptor required");
+                          "exact verified two-component qinggan09 descriptor required");
     }
 }
 

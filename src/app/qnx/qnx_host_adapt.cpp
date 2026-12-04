@@ -316,7 +316,7 @@ static std::string adapt_qnx_qinggan11_startupmgr_dispatch_impl(std::string_view
     put(readstub, 0x3c,
         0x94000000U | (static_cast<std::uint32_t>((0xbe20 - 0x144b4 - 0x3c) / 4) & 0x3ffffffU), 4);
     result.replace(0x144b4, readstub.size(), readstub);
-    // Verified disk-dispatch RELA targets and function identities in the A11 table.
+    // Verified disk-dispatch RELA targets and function identities in the qinggan11 table.
     constexpr std::array<std::uint32_t, 4> relas[]{
             std::array<std::uint32_t, 4>{0x9878, 0x41e78, 0x1d29c, 0x144b4},
             {0x9890, 0x41e80, 0x1d36c, 0x1d390},

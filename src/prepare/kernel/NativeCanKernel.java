@@ -74,10 +74,10 @@ final class NativeCanKernel {
                                     "TOOLS_SUPPORT_RELR",
                                     "SECURITY_SELINUX"),
                             List.of()));
-    // A9 options set before olddefconfig: CRYPTO_USER frees netlink protocol 21 for the CAN
+    // qinggan09 options set before olddefconfig: CRYPTO_USER frees netlink protocol 21 for the CAN
     // transport; built-in SCSI disks with USB mass storage attach the USB drive on the PCI EHCI
     // controller of the emulator.
-    private static final List<String> A9_CONFIG_OPTIONS =
+    private static final List<String> QINGGAN09_CONFIG_OPTIONS =
             List.of(
                     "--disable",
                     "CRYPTO_USER",
@@ -87,9 +87,9 @@ final class NativeCanKernel {
                     "BLK_DEV_SD",
                     "--enable",
                     "USB_STORAGE");
-    // A9 deviations from the stock configuration: the options above and the SCSI_DMA,
+    // qinggan09 deviations from the stock configuration: the options above and the SCSI_DMA,
     // SCSI_LOWLEVEL and SCSI_PROC_FS defaults that olddefconfig derives from them.
-    private static final Map<String, String> A9_DEVIATIONS =
+    private static final Map<String, String> QINGGAN09_DEVIATIONS =
             Map.of(
                     "CONFIG_CRYPTO_USER", "n",
                     "CONFIG_SCSI", "y",
@@ -701,7 +701,7 @@ final class NativeCanKernel {
                 options.addAll(List.of("--enable", option));
             }
         } else {
-            options.addAll(A9_CONFIG_OPTIONS);
+            options.addAll(QINGGAN09_CONFIG_OPTIONS);
         }
 
         // scripts/config fails without a command.
@@ -780,18 +780,20 @@ final class NativeCanKernel {
         }
     }
 
-    // Every stock option keeps its value except A9_DEVIATIONS; options that the deviations make
+    // Every stock option keeps its value except QINGGAN09_DEVIATIONS; options that the deviations
+    // make
     // visible stay unset unless listed there.
-    private static void verifyA9Config(Map<String, String> stock, Map<String, String> actual) {
+    private static void verifyQinggan09Config(
+            Map<String, String> stock, Map<String, String> actual) {
         var expected = new LinkedHashMap<>(stock);
 
-        expected.putAll(A9_DEVIATIONS);
+        expected.putAll(QINGGAN09_DEVIATIONS);
 
         for (var entry : actual.entrySet()) {
             expected.putIfAbsent(entry.getKey(), "n");
         }
 
-        require(actual.equals(expected), "Unexpected A9 configuration change");
+        require(actual.equals(expected), "Unexpected qinggan09 configuration change");
     }
 
     private static int verifyRelocations(Path file) throws IOException {
@@ -804,13 +806,13 @@ final class NativeCanKernel {
                 while (matches.find()) {
                     require(
                             matches.group().equals("R_AARCH64_RELATIVE"),
-                            "Unsupported A9 relocation " + matches.group());
+                            "Unsupported qinggan09 relocation " + matches.group());
                     ++count;
                 }
             }
         }
 
-        require(count > 0, "Missing A9 kernel relocations");
+        require(count > 0, "Missing qinggan09 kernel relocations");
 
         return count;
     }
@@ -910,8 +912,8 @@ final class NativeCanKernel {
 
             normalized = whitelist(config, "abi_symbollist.raw");
         } else {
-            verifyA9Config(configValues(stock), configValues(config));
-            require(release.equals("4.4.302"), "Unexpected A9 kernel release");
+            verifyQinggan09Config(configValues(stock), configValues(config));
+            require(release.equals("4.4.302"), "Unexpected qinggan09 kernel release");
             relocations = verifyRelocations(work.resolve("relocations.txt"));
             normalized = config;
         }
@@ -992,7 +994,7 @@ final class NativeCanKernel {
                     "configuration_deviations",
                     List.of(
                             "CONFIG_CRYPTO_USER=n for development CAN netlink protocol21; unchanged"
-                                    + " from previously accepted custom A9 kernel",
+                                    + " from previously accepted custom qinggan09 kernel",
                             "CONFIG_SCSI=y, CONFIG_BLK_DEV_SD=y and CONFIG_USB_STORAGE=y for the"
                                     + " USB drive on the PCI EHCI controller; olddefconfig adds"
                                     + " CONFIG_SCSI_DMA, CONFIG_SCSI_LOWLEVEL and"

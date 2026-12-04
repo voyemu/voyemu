@@ -24,7 +24,7 @@ struct JavaPreparationNativeComponent {
 };
 struct JavaPreparationBuildInputs {
     std::filesystem::path patch_data, sdk, key, certificate, work;
-    // A11-only C++ file producer handoff; Java may consume, never mutate these outputs.
+    // qinggan11-only C++ file producer handoff; Java may consume, never mutate these outputs.
     std::filesystem::path native_files_receipt;
     std::string native_files_receipt_sha256;
     std::map<std::string, JavaPreparationNativeComponent> native_components;

@@ -30,7 +30,7 @@ final class StrPowerGuard {
         Failure.require(
                 value,
                 "STR_POWER_CONTRACT",
-                "Exact Free A11 7.3.1 API30 unsupported STR power boundary required",
+                "Exact qinggan11 API30 unsupported STR power boundary required",
                 3);
     }
 

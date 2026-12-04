@@ -361,7 +361,7 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
         qinggan09_owned_packages_descriptor(packages, true);
         need(record_declares(definition, ProfilePlatform::qinggan09, ProfileBoard::sa8155) &&
                      api == 28,
-             "exact A9 activation required");
+             "exact qinggan09 activation required");
 
         for (unsigned i = 0; i < qinggan09_owned_packages_payloads(packages).size(); ++i) {
             auto package = qinggan09_owned_packages_payloads(packages).at(i);
@@ -386,7 +386,7 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
         qinggan09_phone_package_descriptor(descriptor, true);
         need(record_declares(definition, ProfilePlatform::qinggan09, ProfileBoard::sa8155) &&
                      api == 28,
-             "exact A9 Phone activation required");
+             "exact qinggan09 Phone activation required");
         auto &package = descriptor.at("package");
         const auto relative = std::filesystem::path(package.at("file").get<std::string>())
                                       .lexically_relative("android");

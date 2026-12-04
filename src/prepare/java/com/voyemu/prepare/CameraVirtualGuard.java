@@ -49,8 +49,7 @@ final class CameraVirtualGuard {
                     FILTER + "->filter");
 
     static void need(boolean b) {
-        Failure.require(
-                b, "CAMERA_VIRTUAL", "Exact Free A11 7.3.1 Camera virtual boundary required", 3);
+        Failure.require(b, "CAMERA_VIRTUAL", "Exact qinggan11 Camera virtual boundary required", 3);
     }
 
     static Map<String, ClassDef> classes(byte[] raw) {

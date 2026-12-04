@@ -22,10 +22,6 @@ profiles/free-09-chinese-20260106-6.0.3/patches/selinux-service-contexts-a9.json
 profiles/free-09-chinese-20260106-6.0.3/patches/shutdown-router-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-11-chinese-20250710-6.11.1/components/bluetooth-611/ after task/beta7-selinux: component name in profile.json
 src/app/CMakeLists.txt after task/beta7-selinux and task/beta7-a11: file in their diffs
-src/app/android/android_owned_package.hpp beta7-dedup: firmware words in comments and messages
-src/app/android/qinggan09_owned_packages.hpp beta7-dedup: firmware words in comments and messages
-src/app/android/windows_startup.hpp beta7-dedup: firmware words in comments and messages
-src/app/api/api_test_host.hpp beta7-dedup: firmware words in comments and messages
 src/app/errorprone.cmake after task/beta7-a11: file in its diff
 src/app/graphics/graphics.cpp after task/beta7-a11: file in its diff
 src/app/prepare/a9_offline_labels_helper.c after task/beta7-selinux: offline SELinux labels and step suffixes
@@ -33,9 +29,8 @@ src/app/prepare/a9_offline_labels_helper.test.sh after task/beta7-selinux: offli
 src/app/prepare/e2fsprogs_build.cmake after task/beta7-selinux: offline SELinux labels and step suffixes
 src/app/prepare/file_patch.cpp after task/beta7-selinux: file in its diff
 src/app/prepare/file_patch.hpp after task/beta7-selinux: file in its diff
-src/app/prepare/init_patch.cpp beta7-dedup: firmware words in comments and messages
+src/app/prepare/init_patch.cpp after task/beta7-selinux: step suffixes
 src/app/prepare/java_preparation.cpp after task/beta7-selinux: file in its diff
-src/app/prepare/java_preparation.hpp beta7-dedup: firmware words in comments and messages
 src/app/prepare/selinux_patch.cpp after task/beta7-selinux: offline SELinux labels and step suffixes
 src/app/prepare/selinux_patch.hpp after task/beta7-selinux: offline SELinux labels and step suffixes
 src/app/profiles/a9_precompiled_policy.hpp after task/beta7-selinux: offline SELinux labels and step suffixes
@@ -47,60 +42,33 @@ src/app/profiles/machine_preparation_internal.hpp after task/beta7-selinux: file
 src/app/profiles/machine_preparation_verify.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/original_navi_candidate.hpp after task/beta7-car-framework: services.jar and Navi guards
 src/app/profiles/portable_runtime.cpp after task/beta7-a11: file in its diff
-src/app/profiles/portable_runtime.hpp beta7-dedup: firmware words in comments and messages
-src/app/profiles/portable_runtime_activate.cpp beta7-dedup: firmware words in comments and messages
-src/app/profiles/portable_runtime_bind.cpp beta7-dedup: firmware words in comments and messages
-src/app/profiles/portable_runtime_publish.cpp beta7-dedup: firmware words in comments and messages
-src/app/profiles/profile_build.hpp beta7-dedup: firmware words in comments and messages
-src/app/profiles/profile_build_finalize.cpp beta7-dedup: firmware words in comments and messages
 src/app/profiles/profile_build_validate.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/profile_catalog.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/profile_file_nodes.cpp after task/beta7-selinux: file in its diff
-src/app/profiles/profile_preparation.cpp beta7-dedup: firmware words in comments and messages
-src/app/project_files.cmake beta7-dedup: firmware words in comments and messages
-src/app/qnx/qnx6_file.hpp beta7-dedup: firmware words in comments and messages
-src/app/qnx/qnx_acceptance.cpp beta7-dedup: firmware words in comments and messages
-src/app/qnx/qnx_acceptance.hpp beta7-dedup: firmware words in comments and messages
+src/app/profiles/profile_preparation.cpp after task/beta7-selinux: step suffixes
+src/app/project_files.cmake names the MCU catalog native_mcu_qinggan11_611.json
 src/app/qnx/qnx_guest_build.cpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_guest_build.hpp after task/beta7-a11: file in its diff
-src/app/qnx/qnx_host_adapt.cpp beta7-dedup: firmware words in comments and messages
 src/app/qnx/qnx_qinggan11.cpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_qinggan11.hpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_qinggan11_mcu_layout.hpp after task/beta7-a11: file in its diff
-src/app/runtime/interguest_link.cpp beta7-dedup: firmware words in comments and messages
 src/app/runtime/session_cluster.cpp after task/beta7-a11: file in its diff
 src/app/runtime/session_events.cpp after task/beta7-a11: file in its diff
-src/app/runtime/session_posix.cpp beta7-dedup: firmware words in comments and messages
 src/app/runtime/windows_startup_session.cpp after task/beta7-selinux: file in its diff
 src/dev/ci/e2fs-helpers-select.sh after task/beta7-selinux: offline SELinux labels and step suffixes
 src/dev/ci/host-asset-pin.cmake after task/beta7-selinux: offline SELinux labels and step suffixes
-src/guest/qnx/cluster_ui.c beta7-dedup: firmware words in comments and messages
-src/guest/qnx/egl_window.c beta7-dedup: firmware words in comments and messages
-src/guest/qnx/generated.c beta7-dedup: firmware words in comments and messages
-src/guest/qnx/interguest_network.c beta7-dedup: firmware words in comments and messages
 src/guest/qnx/native_mcu_nv.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11.h after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11_611.json after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11_611.test.cpp after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11_entry.c after task/beta7-a11: MCU catalogs
-src/guest/qnx/startup_extension.c beta7-dedup: firmware words in comments and messages
-src/guest/qnx/sysmgr_tool_install.c beta7-dedup: firmware words in comments and messages
 src/guest/qnx/theme_relay.c after task/beta7-a11: file in its diff
-src/prepare/java/com/voyemu/prepare/Api28CodecNativeFile.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/Api28PhoneCallWindowGuard.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/Artifacts.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/BluetoothPeerComponent.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/CameraVirtualGuard.java beta7-dedup: firmware words in comments and messages
+src/prepare/java/com/voyemu/prepare/Api28CodecNativeFile.java after task/beta7-selinux: step suffixes
 src/prepare/java/com/voyemu/prepare/Free731UsbGuard.java after task/beta7-car-framework: services.jar and Navi guards
-src/prepare/java/com/voyemu/prepare/HiboardRouting.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/HiboardTopGestureGuard.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/MediaNotificationGuard.java beta7-dedup: firmware words in comments and messages
 src/prepare/java/com/voyemu/prepare/NaviEglGuard.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/NaviVehicleGuard.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/NaviVinGuard.java after task/beta7-car-framework: services.jar and Navi guards
-src/prepare/java/com/voyemu/prepare/NxpQgapiLibrary.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/NxpStartupVolumeGuard.java beta7-dedup: firmware words in comments and messages
 src/prepare/java/com/voyemu/prepare/PatchTarget.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/PreparationMain.java after task/beta7-selinux: file in its diff
 src/prepare/java/com/voyemu/prepare/Recipes.java after task/beta7-selinux: file in its diff
@@ -108,10 +76,6 @@ src/prepare/java/com/voyemu/prepare/RecipesApi30.java after task/beta7-a11: file
 src/prepare/java/com/voyemu/prepare/RecipesNxp.java after task/beta7-selinux: file in its diff
 src/prepare/java/com/voyemu/prepare/RecipesQinggan09.java after task/beta7-selinux: file in its diff
 src/prepare/java/com/voyemu/prepare/SettingsManifest.java after task/beta7-a11: file in its diff
-src/prepare/java/com/voyemu/prepare/StockStatusBarGuard.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/StrPowerGuard.java beta7-dedup: firmware words in comments and messages
-src/prepare/java/com/voyemu/prepare/SystemPolicyHardwareGuard.java beta7-dedup: firmware words in comments and messages
-src/prepare/kernel/NativeCanKernel.java beta7-dedup: firmware words in comments and messages
-src/prepare/test/java/com/voyemu/prepare/A9BacklightAbiTest.java beta7-dedup: firmware words in comments and messages
-src/prepare/test/java/com/voyemu/prepare/A9NetworkNullGuardTest.java beta7-dedup: firmware words in comments and messages
+src/prepare/test/java/com/voyemu/prepare/A9BacklightAbiTest.java after task/beta7-selinux: test names in src/prepare/test/java/oem/cases.cmake
+src/prepare/test/java/com/voyemu/prepare/A9NetworkNullGuardTest.java after task/beta7-selinux: test names in src/prepare/test/java/oem/cases.cmake
 src/prepare/test/java/com/voyemu/prepare/A9OfflineLabelsFixture.java after task/beta7-selinux: offline SELinux labels and step suffixes

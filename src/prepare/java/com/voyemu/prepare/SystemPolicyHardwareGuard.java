@@ -10,7 +10,7 @@ import java.util.Map;
  * unchanged.
  */
 final class SystemPolicyHardwareGuard {
-    /** The API30 recipe; the API28 recipe of Free A9 is {@link #API28_RECIPE}. */
+    /** The API30 recipe; the API28 recipe of qinggan09 is {@link #API28_RECIPE}. */
     static final String NAME = "api30-systempolicy-hardware";
 
     static final String API28_RECIPE = "systempolicy-hardware.json";

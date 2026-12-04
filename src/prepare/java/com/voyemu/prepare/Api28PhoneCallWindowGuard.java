@@ -19,7 +19,7 @@ import java.util.Arrays;
 import java.util.zip.Adler32;
 
 /**
- * Explicit A9 adaptation: the selected automatic full-window branch enters the existing OEM
+ * Explicit qinggan09 adaptation: the selected automatic full-window branch enters the existing OEM
  * renderer.
  */
 final class Api28PhoneCallWindowGuard {
@@ -38,7 +38,7 @@ final class Api28PhoneCallWindowGuard {
         Failure.require(
                 value,
                 "QINGGAN09_PHONE_CALL_WINDOW_CONTRACT",
-                "Exact pinned A9 automatic Phone window call required",
+                "Exact pinned qinggan09 automatic Phone window call required",
                 3);
     }
 
