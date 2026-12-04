@@ -332,7 +332,7 @@ public final class CanbusComponentRegression {
 
         // Derive a stable negative fixture from the proposed manifest, including after canonical
         // apply.
-        boolean rejected = checkNegativeManifest(execution, recipe, tools);
+        boolean rejected = checkNegativeManifest(execution, root, recipe, tools);
         var builder =
                 new Artifacts(
                         new Artifacts.PatchedProfile(profile, Map.of()),
@@ -468,7 +468,7 @@ public final class CanbusComponentRegression {
         return tools;
     }
 
-    static boolean checkNegativeManifest(Path execution, Path recipe, Toolchains tools)
+    static boolean checkNegativeManifest(Path execution, Path root, Path recipe, Toolchains tools)
             throws Exception {
         Path oldDir = execution.resolve("old-manifest");
 
@@ -478,7 +478,8 @@ public final class CanbusComponentRegression {
         Files.writeString(
                 oldSource.resolve("AndroidManifest.xml"),
                 negativeManifest(
-                        Files.readString(recipe.resolve("components/canbus/AndroidManifest.xml"))));
+                        Files.readString(
+                                componentManifest(root, recipe.resolve("components/canbus")))));
         Path oldResources =
                 Artifacts.linkComponentResources(
                         tools.buildTool("aapt2"), tools.platform(), oldSource, oldDir, 28, 28);
@@ -495,6 +496,22 @@ public final class CanbusComponentRegression {
         need(rejected, "Derived negative manifest should fail runtime declarations");
 
         return rejected;
+    }
+
+    /** Returns the local manifest or the shared one declared in sourceFiles. */
+    static Path componentManifest(Path root, Path component) throws Exception {
+        Path local = component.resolve("AndroidManifest.xml");
+
+        if (Files.exists(local)) {
+            return local;
+        }
+
+        var definition =
+                Json.object(Json.parse(Files.readString(component.resolve("component.json"))));
+        String resource = Json.str(Json.obj(definition, "sourceFiles"), "AndroidManifest.xml");
+        need(resource.startsWith("voyemu/"), "Shared manifest must be a repository resource");
+
+        return root.resolve(resource.substring("voyemu/".length()));
     }
 
     static void checkOwnedClasses(

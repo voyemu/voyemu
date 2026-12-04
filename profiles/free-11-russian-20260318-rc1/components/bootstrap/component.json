@@ -2,5 +2,12 @@
   "type": "apk",
   "minSdk": 30,
   "targetSdk": 30,
-  "sign": "platform"
+  "sign": "platform",
+  "sourceFiles": {
+    "AndroidManifest.xml": "voyemu/profiles/common-qinggan-11/components/bootstrap/AndroidManifest.xml",
+    "src/com/voyemu/output/ActivationPublisher.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/ActivationPublisher.java",
+    "src/com/voyemu/output/BootReceiver.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/BootReceiver.java",
+    "src/com/voyemu/output/SecondScreenService.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/SecondScreenService.java",
+    "src/com/voyemu/output/SecondaryDisplayTarget.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/SecondaryDisplayTarget.java"
+  }
 }

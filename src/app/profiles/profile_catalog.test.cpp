@@ -2492,8 +2492,14 @@ int main(int argc, char **argv) {
                       !bootstrap.contains("donorDex") && !bootstrap.contains("frameworkBase") &&
                       !bootstrap.contains("upstreamEdits"),
               "A11 display bootstrap must be own API30 public source configuration");
-        std::ifstream bootstrap_manifest_source(std::filesystem::path(argv[1]) / qinggan11_id /
-                                                "components/bootstrap/AndroidManifest.xml");
+        // The manifest is shared through sourceFiles as voyemu/profiles/<directory>/...
+        const std::string bootstrap_manifest_resource =
+                bootstrap.at("sourceFiles").at("AndroidManifest.xml").get<std::string>();
+        check(bootstrap_manifest_resource.starts_with("voyemu/profiles/"),
+              "A11 display bootstrap manifest must be a shared profile resource");
+        std::ifstream bootstrap_manifest_source(
+                std::filesystem::path(argv[1]) /
+                bootstrap_manifest_resource.substr(std::string_view("voyemu/profiles/").size()));
         const std::string bootstrap_manifest(
                 (std::istreambuf_iterator<char>(bootstrap_manifest_source)), {});
         check(bootstrap_manifest.find(

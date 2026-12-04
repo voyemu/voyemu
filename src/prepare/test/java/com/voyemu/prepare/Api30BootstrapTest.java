@@ -57,6 +57,8 @@ public final class Api30BootstrapTest {
                                     + (pair[1].startsWith(".") ? pair[0] + pair[1] : pair[1]);
                         })
                         .toList();
+        var component =
+                Json.object(Json.parse(Files.readString(directory.resolve("component.json"))));
         Path scratch =
                 Files.createTempDirectory(
                         root.resolve(".local/build/tmp"), "api30-bootstrap-test-");
@@ -92,7 +94,17 @@ public final class Api30BootstrapTest {
                             "BootReceiver.java",
                             "SecondScreenService.java",
                             "SecondaryDisplayTarget.java")) {
-                compiler.add(directory.resolve("src/com/voyemu/output").resolve(file).toString());
+                // A source is local to the component or shared through its sourceFiles.
+                String name = "src/com/voyemu/output/" + file;
+                Object shared =
+                        component.getOrDefault("sourceFiles", Map.of()) instanceof Map<?, ?> m
+                                ? m.get(name)
+                                : null;
+                compiler.add(
+                        (shared instanceof String resource
+                                        ? root.resolve(resource.substring("voyemu/".length()))
+                                        : directory.resolve(name))
+                                .toString());
             }
 
             check(

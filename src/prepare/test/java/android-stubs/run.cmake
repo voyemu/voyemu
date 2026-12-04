@@ -22,7 +22,7 @@ set(A9 "${ROOT}/profiles/free-09-chinese-20260106-6.0.3")
 set(COMMON "${ROOT}/profiles/common")
 set(COMMON09 "${ROOT}/profiles/common-qinggan-09")
 set(F611 "${ROOT}/profiles/free-11-chinese-20250710-6.11.1")
-set(F731 "${ROOT}/profiles/free-11-chinese-20260731-7.3.1")
+set(COMMON11 "${ROOT}/profiles/common-qinggan-11")
 set(PASSION "${ROOT}/profiles/passion-11-russian-20260403-2.1.4.80")
 set(WINDOW "${PASSION}/components/window-compat/src/com/voyemu/window")
 set(FAILED)
@@ -93,19 +93,19 @@ check(com.voyemu.prepare.SyntheticPhonePeerCallbacksTest
         "${T}/fixtures/phone-peer-process/org" "${T}/fixtures/phone-pbap-race/com"
         "${T}/fixtures/phone-peer-process/fixture/oem" ${COMMON_BLUETOOTH})
 check(com.voyemu.input.FreeKeyInputSessionTest
-    SOURCEPATH "${T}/free-startup-audio" "${F731}/components/wheel-input/src")
+    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeKeySubmissionTest
-    SOURCEPATH "${T}/free-startup-audio" "${F731}/components/wheel-input/src")
+    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeStartupAudioProviderTest
-    SOURCEPATH "${T}/free-startup-audio" "${F731}/components/wheel-input/src")
+    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeWheelBrokerTest
-    SOURCEPATH "${T}/free-startup-audio" "${F731}/components/wheel/src")
+    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel/src")
 check(com.voyemu.input.FreeWheelCancellationPolicyTest
-    SOURCEPATH "${T}/free-wheel-reflection" "${F731}/components/wheel-platform/src")
+    SOURCEPATH "${T}/free-wheel-reflection" "${COMMON11}/components/wheel-platform/src")
 check(com.voyemu.input.FreeWheelVolumeTest
-    SOURCEPATH "${T}/free-wheel-reflection" "${F731}/components/wheel-platform/src")
+    SOURCEPATH "${T}/free-wheel-reflection" "${COMMON11}/components/wheel-platform/src")
 check(com.voyemu.input.FreeWheelIngressTest
-    SOURCEPATH "${T}/free-wheel-ingress" "${F731}/components/wheel-platform/src" "${F731}/components/wheel-input/src")
+    SOURCEPATH "${T}/free-wheel-ingress" "${COMMON11}/components/wheel-platform/src" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.PhoneControlProviderTest
     SOURCEPATH "${T}/phone-provider" "${A9}/patches/phone-provider/src")
 check(com.voyemu.input.PhonePeerProviderTest
@@ -121,8 +121,8 @@ check(com.voyemu.oem.TBoxStubTest
 check(com.qinggan.audiopolicy.AudioPolicyStubServiceTest
     FILES "${T}/fixtures/audiopolicy-stub" "${COMMON09}/components/audiopolicy/src/compile-only"
         "${COMMON09}/components/audiopolicy/src/com/qinggan/audiopolicy/AudioPolicyStubService.java")
-# The qg.power_manager stub of each Free profile with its OEM interface declarations.
-foreach(POWER "${COMMON09}/components/oem-services" "${F611}/components/oem-power" "${F731}/components/oem-power")
+# The qg.power_manager stub of each Free platform with its OEM interface declarations.
+foreach(POWER "${COMMON09}/components/oem-services" "${COMMON11}/components/oem-power")
     check(com.voyemu.oem.PowerManagerStubTest
         FILES "${T}/fixtures/oem-power" "${ROOT}/profiles/common/components/oem-power/src"
             "${POWER}/src/com/voyemu/oem/PowerManagerStub.java"
@@ -150,7 +150,7 @@ if(TEST_OEM)
 if(EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/framework/QGAPI.jar"
         AND EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/Launcher.apk")
     check(com.voyemu.input.FreeWheelAbiTest CLASSPATH ${JAVA_LIBRARIES} "${PLATFORM}"
-        SOURCEPATH "${F731}/components/wheel/src" "${ROOT}/src/prepare/java" ARGS "${ROOT}")
+        SOURCEPATH "${COMMON11}/components/wheel/src" "${ROOT}/src/prepare/java" ARGS "${ROOT}")
 else()
     message(FATAL_ERROR "FreeWheelAbiTest requires OEM originals")
 endif()

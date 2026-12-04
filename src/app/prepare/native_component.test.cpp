@@ -542,6 +542,19 @@ int main(int argc, char **argv) {
                       sha256_file(shared / "component.json") ==
                               sha256_file(component / "component.json"),
               "declared common source joins the local tree");
+        // A platform common directory shares C sources the same way.
+        const auto platform = root / "profiles/common-platform/components/shared/src";
+        ensure_private_directory(platform);
+        {
+            std::ofstream file(platform / "entry.c");
+            file << "int entry(void){return 1;}\n";
+        }
+        declared["sourceFiles"] = {
+                {"src/entry.c", "voyemu/profiles/common-platform/components/shared/src/entry.c"}};
+        write_private_json(component / "component.json", declared);
+        const auto platform_shared = native_component_sources(root, component, root / "shared-p");
+        check(sha256_file(platform_shared / "src/entry.c") == sha256_file(platform / "entry.c"),
+              "a declared platform common source joins the local tree");
         const auto rejected = [&](const Json &files, bool external, const std::string &work) {
             auto definition = local;
             definition["sourceFiles"] = files;
@@ -570,7 +583,9 @@ int main(int argc, char **argv) {
                       rejected({{"src/x.c",
                                  "voyemu/profiles/common/components/shared/src/shared.c"}},
                                true, "shared-6") &&
-                      rejected(Json::object(), false, "shared-7"),
+                      rejected(Json::object(), false, "shared-7") &&
+                      rejected({{"src/x.c", "voyemu/profiles/commonx/components/shared/src/x.c"}},
+                               false, "shared-8"),
               "shared sources overwrite nothing, stay in common sources and exclude external edits");
         // Local profiles remain buildable, but their components are not public release assets.
         write_private_json(component / "component.json", local);

@@ -5340,8 +5340,7 @@ int main(int argc, char **argv) {
         check(new_canbus_plan.at("system") == Json::array({expected_canbus}) &&
               new_canbus_plan.at("apks").empty() && new_canbus_plan.at("data").empty());
         std::ifstream canbus_manifest_file(
-                root /
-                "profiles/free-11-chinese-20260731-7.3.1/components/canbus/AndroidManifest.xml");
+                root / "profiles/common-qinggan-11/components/canbus/AndroidManifest.xml");
         const std::string canbus_manifest((std::istreambuf_iterator<char>(canbus_manifest_file)),
                                           std::istreambuf_iterator<char>());
         std::smatch canbus_version;

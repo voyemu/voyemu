@@ -3,5 +3,8 @@
   "minSdk": 30,
   "outputType": "executable",
   "output": "voyemu-can-model-observer",
-  "libs": []
+  "libs": [],
+  "sourceFiles": {
+    "src/observer.c": "voyemu/profiles/common-qinggan-11/components/can-model-observer/src/observer.c"
+  }
 }

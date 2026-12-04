@@ -37,13 +37,11 @@ set(voyemu_errorprone_oem_units
     profiles/common-qinggan-09/components/audiopolicy
     profiles/free-09-chinese-20260106-6.0.3/components/media
     profiles/common-qinggan-09/components/oem-services
+    profiles/common-qinggan-11/components/oem-power
     profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player
     profiles/free-11-chinese-20250710-6.11.1/components/bluetooth-611
-    profiles/free-11-chinese-20250710-6.11.1/components/oem-power
     profiles/free-11-chinese-20250710-6.11.1/patches/api30-usb-player
-    profiles/free-11-chinese-20260731-7.3.1/components/oem-power
     profiles/free-11-chinese-20260731-7.3.1/patches/api30-usb-player
-    profiles/free-11-russian-20260318-rc1/components/oem-power
     profiles/passion-11-russian-20260403-2.1.4.80/patches/passion-api30-mcu-property
 )
 # Host test units at the host level against JVM Android doubles, the pinned Android platform and
@@ -235,9 +233,44 @@ foreach(voyemu_unit IN LISTS voyemu_guest_units)
         continue()
     endif()
     voyemu_select(voyemu_files "${voyemu_unit}" "")
+    # The shared Java sources that component.json maps into a component resolve from their source
+    # roots; their own units check them.
+    set(voyemu_roots)
+    if(EXISTS "${voyemu_root}/${voyemu_unit}/component.json")
+        file(READ "${voyemu_root}/${voyemu_unit}/component.json" voyemu_component)
+        string(JSON voyemu_shared ERROR_VARIABLE voyemu_no_shared GET "${voyemu_component}" sourceFiles)
+        if(NOT voyemu_no_shared)
+            string(JSON voyemu_shared_count LENGTH "${voyemu_shared}")
+        endif()
+        if(NOT voyemu_no_shared AND voyemu_shared_count GREATER 0)
+            math(EXPR voyemu_shared_last "${voyemu_shared_count} - 1")
+            foreach(voyemu_index RANGE ${voyemu_shared_last})
+                string(JSON voyemu_key MEMBER "${voyemu_shared}" ${voyemu_index})
+                string(JSON voyemu_source GET "${voyemu_shared}" "${voyemu_key}")
+                string(LENGTH "${voyemu_source}" voyemu_source_length)
+                string(LENGTH "${voyemu_key}" voyemu_key_length)
+                math(EXPR voyemu_prefix_length "${voyemu_source_length} - ${voyemu_key_length}")
+                if(voyemu_key MATCHES "^src/.+[.]java$" AND voyemu_prefix_length GREATER 7)
+                    string(SUBSTRING "${voyemu_source}" ${voyemu_prefix_length} -1 voyemu_suffix)
+                    string(SUBSTRING "${voyemu_source}" 7 -1 voyemu_shared_root)
+                    math(EXPR voyemu_root_length "${voyemu_prefix_length} - 7")
+                    string(SUBSTRING "${voyemu_shared_root}" 0 ${voyemu_root_length} voyemu_shared_root)
+                    if(voyemu_suffix STREQUAL voyemu_key AND voyemu_source MATCHES "^voyemu/")
+                        list(APPEND voyemu_roots "${voyemu_root}/${voyemu_shared_root}src")
+                    endif()
+                endif()
+            endforeach()
+        endif()
+    endif()
+    list(REMOVE_DUPLICATES voyemu_roots)
+    set(voyemu_extra "-classpath \"${voyemu_platform}\"\n")
+    if(voyemu_roots)
+        list(JOIN voyemu_roots "${voyemu_path_separator}" voyemu_roots)
+        string(APPEND voyemu_extra "-sourcepath \"${voyemu_roots}\"\n")
+    endif()
     list(FILTER voyemu_files EXCLUDE REGEX "/(test|host-tests)/")
     if(voyemu_files)
-        voyemu_errorprone("${voyemu_unit}" 8 "" "-classpath \"${voyemu_platform}\"\n" "${voyemu_files}")
+        voyemu_errorprone("${voyemu_unit}" 8 "" "${voyemu_extra}" "${voyemu_files}")
     endif()
 endforeach()
 

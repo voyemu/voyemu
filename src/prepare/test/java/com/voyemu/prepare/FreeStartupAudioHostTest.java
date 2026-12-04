@@ -23,7 +23,7 @@ public final class FreeStartupAudioHostTest {
 
         Path production =
                 root.resolve(
-                        "profiles/free-11-chinese-20260731-7.3.1/components/wheel-input/src/com/voyemu/input");
+                        "profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input");
         List<Path> sources =
                 new ArrayList<>(
                         HostTestRunner.javaSources(

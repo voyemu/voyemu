@@ -73,8 +73,9 @@ public final class ActivationPublisherTest {
 
         Path root = Path.of(args[0]).toRealPath();
         String profile = "free-11-chinese-20260731-7.3.1";
-        Path component = root.resolve("profiles/" + profile + "/components/bootstrap"),
-                source = component.resolve("src/com/voyemu/output/ActivationPublisher.java");
+        Path source =
+                root.resolve(
+                        "profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/ActivationPublisher.java");
         Path oldSeed = root.resolve("profiles/" + profile + "/files/nvram.txt"),
                 activeSeed = root.resolve("profiles/" + profile + "/files/nvram-active.txt");
         Path work =
