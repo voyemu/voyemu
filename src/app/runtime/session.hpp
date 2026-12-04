@@ -300,10 +300,11 @@ Json launch_android_app(
         const std::string &component, unsigned display_id,
         const std::function<std::string()> &fenced_boot,
         const std::function<ProcessResult(const std::vector<std::string> &, int)> &run);
-void bootstrap_owned_adbd(
-        const std::function<ProcessResult(const std::vector<std::string> &, int)> &run,
-        const std::function<bool()> &owned, const std::function<void(int)> &identity,
-        int timeout_ms);
+// Returns the observed SELinux mode, Enforcing or Permissive.
+std::string
+bootstrap_owned_adbd(const std::function<ProcessResult(const std::vector<std::string> &, int)> &run,
+                     const std::function<bool()> &owned, const std::function<void(int)> &identity,
+                     int timeout_ms);
 class Session {
 public:
     // A directory without a vehicle state starts from the initial state of catalog.

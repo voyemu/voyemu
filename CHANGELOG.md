@@ -27,6 +27,10 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - Added the experimental `free-11-russian-20251113-rc13.1` and `free-11-russian-20250510-rc7.1` profiles with Android 11 multimedia from the firmware update archive of the Free Sport+ RC13.1 and RC7.1 firmware.
 - QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
 
+### Network
+
+- After `setenforce 0` from a root shell of the multimedia, Voyemu still gains root in Android and configures the network between the guests, as the car keeps working in a permissive SELinux mode. Before, both steps required the enforcing mode and left the network unconfigured.
+
 ### Known limitations
 
 - Android UI observations can be incomplete.

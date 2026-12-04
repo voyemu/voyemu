@@ -327,13 +327,6 @@ public final class NetworkSetup {
                 throw new IllegalStateException("root_required");
             }
 
-            if (!Boolean.TRUE.equals(
-                    Class.forName("android.os.SELinux")
-                            .getMethod("isSELinuxEnforced")
-                            .invoke(null))) {
-                throw new IllegalStateException("enforcing_required");
-            }
-
             System.out.println(
                     "VOYEMU_NETWORK_V1 " + apply(new BinderManager(args[0]), args[0]).json());
 
@@ -349,7 +342,6 @@ public final class NetworkSetup {
 
             if (!("service_unavailable".equals(error)
                     || "root_required".equals(error)
-                    || "enforcing_required".equals(error)
                     || "arguments_rejected".equals(error))) {
                 error = "network_setup_failed";
             }

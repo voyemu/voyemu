@@ -1555,7 +1555,10 @@ void Session::advance_windows_android_transaction() {
                 const auto sections = windows_startup_sections(result->output,
                                                                transaction.health_marker, names);
 
-                if (startup_line(sections[0]) != "0" || startup_line(sections[1]) != "Enforcing") {
+                const auto selinux = startup_line(sections[1]);
+
+                if (startup_line(sections[0]) != "0" ||
+                    (selinux != "Enforcing" && selinux != "Permissive")) {
                     invalidate_windows_android_readiness();
                     transaction.phase = Phase::identity;
                     break;
@@ -1678,7 +1681,7 @@ void Session::advance_windows_android_transaction() {
                 transaction.attempted_mutations.erase("root");
                 android["transport"] = {{"status", "root_ready"},
                                         {"uid", 0},
-                                        {"selinux", "Enforcing"},
+                                        {"selinux", selinux},
                                         {"source", "owned framed maintenance observation"}};
                 update_clock();
                 android["status"] = "guest_acknowledged";
@@ -1763,14 +1766,17 @@ void Session::advance_windows_android_transaction() {
                     return;
                 }
 
-                if (startup_line(result->output) != "Enforcing") {
-                    throw VoyemuError("ANDROID_ROOT", "Enforcing required");
+                // A root shell may run setenforce 0 as in the car, so both modes are valid.
+                const auto selinux = startup_line(result->output);
+
+                if (selinux != "Enforcing" && selinux != "Permissive") {
+                    throw VoyemuError("ANDROID_ROOT", "unexpected SELinux mode");
                 }
 
                 android_transport_ready_ = true;
                 android["transport"] = {{"status", "root_ready"},
                                         {"uid", 0},
-                                        {"selinux", "Enforcing"},
+                                        {"selinux", selinux},
                                         {"source", "owned framed startup bootstrap"}};
                 transaction.phase = Phase::framework_ready;
                 break;

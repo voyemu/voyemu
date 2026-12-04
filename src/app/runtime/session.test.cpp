@@ -4665,7 +4665,7 @@ static void owned_adbd_bootstrap_tests() {
     bool root = false;
     bool ownership = true;
     int identities = 0;
-    bool enforcing = true;
+    std::string selinux = "Enforcing";
     auto run = [&](const std::vector<std::string> &args, int timeout) {
         assert(timeout > 0 && timeout <= 1000);
         calls.push_back(args);
@@ -4677,7 +4677,7 @@ static void owned_adbd_bootstrap_tests() {
         } else if (args == std::vector<std::string>{"root"}) {
             root = true;
         } else if (args == std::vector<std::string>{"shell", "getenforce"}) {
-            r.output = enforcing ? "Enforcing\n" : "Permissive\n";
+            r.output = selinux + "\n";
         } else {
             assert(args == std::vector<std::string>{"wait-for-device"});
         }
@@ -4691,7 +4691,7 @@ static void owned_adbd_bootstrap_tests() {
         assert(timeout > 0);
         ++identities;
     };
-    bootstrap_owned_adbd(run, owned, identity, 1000);
+    assert(bootstrap_owned_adbd(run, owned, identity, 1000) == "Enforcing");
     assert(root && identities == 4);
     assert(std::count(calls.begin(), calls.end(), std::vector<std::string>{"root"}) == 1);
     assert(std::count(calls.begin(), calls.end(), std::vector<std::string>{"wait-for-device"}) ==
@@ -4717,11 +4717,13 @@ static void owned_adbd_bootstrap_tests() {
                 1000);
     });
     assert(calls.empty());
-    enforcing = false;
+    selinux = "Permissive";
+    assert(bootstrap_owned_adbd(run, owned, identity, 1000) == "Permissive");
+    selinux = "Disabled";
     rejects([&] {
         bootstrap_owned_adbd(run, owned, identity, 1000);
     });
-    enforcing = true;
+    selinux = "Enforcing";
     root = false;
     calls.clear();
     auto fails_root = [&](const std::vector<std::string> &args, int timeout) {

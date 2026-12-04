@@ -18,10 +18,10 @@ bool observe_android_boot(std::string &retained, const std::string &observed) {
     return changed;
 }
 
-void bootstrap_owned_adbd(
-        const std::function<ProcessResult(const std::vector<std::string> &, int)> &run,
-        const std::function<bool()> &owned, const std::function<void(int)> &identity,
-        int timeout_ms) {
+std::string
+bootstrap_owned_adbd(const std::function<ProcessResult(const std::vector<std::string> &, int)> &run,
+                     const std::function<bool()> &owned, const std::function<void(int)> &identity,
+                     int timeout_ms) {
     if (timeout_ms < 1 || timeout_ms > 15000) {
         throw VoyemuError("ANDROID_ROOT", "invalid deadline");
     }
@@ -95,7 +95,7 @@ void bootstrap_owned_adbd(
                                                    ? "wait"
                                            : args == std::vector<std::string>{"shell", "id", "-u"}
                                                    ? "UID read"
-                                                   : "Enforcing read") +
+                                                   : "SELinux mode read") +
                                " unavailable";
             pause();
         }
@@ -125,11 +125,16 @@ void bootstrap_owned_adbd(
         }
     }
 
-    if (trim(call({"shell", "getenforce"})) != "Enforcing") {
-        throw VoyemuError("ANDROID_ROOT", "Enforcing required");
+    // A root shell may run setenforce 0 as in the car, so both modes are valid.
+    auto selinux = trim(call({"shell", "getenforce"}));
+
+    if (selinux != "Enforcing" && selinux != "Permissive") {
+        throw VoyemuError("ANDROID_ROOT", "unexpected SELinux mode");
     }
 
     fence();
+
+    return selinux;
 }
 
 static void retire_android_network_failure(Json &android, const char *status) {
@@ -493,8 +498,9 @@ void Session::bootstrap_android_transport() {
     }
 
     android_transport_attempted_ = true;
+    std::string selinux;
     try {
-        bootstrap_owned_adbd(
+        selinux = bootstrap_owned_adbd(
                 [&](const auto &args, int timeout) {
                     return adb(args, timeout);
                 },
@@ -571,7 +577,7 @@ void Session::bootstrap_android_transport() {
     android_transport_ready_ = true;
     deliveries_["android"]["transport"] = {{"status", "root_ready"},
                                            {"uid", 0},
-                                           {"selinux", "Enforcing"},
+                                           {"selinux", selinux},
                                            {"source", "owned startup SDK bootstrap"}};
 }
 
@@ -850,7 +856,7 @@ void configure_owned_android_network(
     result["status"] = "configured";
     result["boot_id"] = boot;
     result["inputs"] = inputs;
-    result["transport"] = "system_server Binder/netd; Enforcing";
+    result["transport"] = "system_server Binder/netd";
     android["interguest_network"] = std::move(result);
 }
 

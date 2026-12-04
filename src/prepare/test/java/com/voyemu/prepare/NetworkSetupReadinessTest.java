@@ -159,6 +159,14 @@ public final class NetworkSetupReadinessTest {
             System.out.println(
                     "PASS transient null service -> actual configure and verified receipt");
 
+            result = run(work, List.of("-Dpermissive=true"), networkArgs);
+            require(
+                    result.status() == 0
+                            && Boolean.TRUE.equals(result.receipt().get("ok"))
+                            && result.stderr().contains("routes requested"),
+                    result.toString());
+            System.out.println("PASS permissive SELinux -> configured network");
+
             result = run(work, List.of("-Dmissing=99999"), networkArgs);
             requireFailure(result, "service_unavailable");
             require(
@@ -187,10 +195,6 @@ public final class NetworkSetupReadinessTest {
                                     networkArgs,
                                     "network_setup_failed"),
                             new Scenario(List.of("-Duid=2000"), networkArgs, "root_required"),
-                            new Scenario(
-                                    List.of("-Dpermissive=true"),
-                                    networkArgs,
-                                    "enforcing_required"),
                             new Scenario(List.of(), List.of(), "arguments_rejected"),
                             new Scenario(List.of(), List.of("8.8.8.8"), "arguments_rejected"));
 
