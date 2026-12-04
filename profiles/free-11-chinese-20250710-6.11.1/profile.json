@@ -1563,6 +1563,10 @@
   },
   "configure": {
     "home": "com.qinggan.app.launcher",
+    "disabled": [
+      "com.android.launcher3",
+      "com.android.quicksearchbox"
+    ],
     "homeActivity": "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity",
     "properties": {
       "persist.sys.qg.default.theme_path": "/system/resc/defaulttheme/",
