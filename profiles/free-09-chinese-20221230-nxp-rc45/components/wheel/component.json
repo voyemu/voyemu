@@ -22,7 +22,12 @@
     "src/com/voyemu/input/WheelControlProvider.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/com/voyemu/input/WheelControlProvider.java",
     "src/com/voyemu/input/WheelInputSession.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/com/voyemu/input/WheelInputSession.java",
     "src/com/voyemu/input/WheelControl.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/com/voyemu/input/WheelControl.java",
-    "src/com/voyemu/input/KeyEventRouter.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/com/voyemu/input/KeyEventRouter.java"
+    "src/com/voyemu/input/KeyEventRouter.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/com/voyemu/input/KeyEventRouter.java",
+    "src/compile-only/com/qinggan/system/AreaFocusModel.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/system/AreaFocusModel.java",
+    "src/compile-only/com/qinggan/system/IDirectionEventListener.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/system/IDirectionEventListener.java",
+    "src/compile-only/com/qinggan/system/IKeyManagerCallback.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/system/IKeyManagerCallback.java",
+    "src/compile-only/com/qinggan/system/IKeyManagerService.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/system/IKeyManagerService.java",
+    "src/compile-only/com/qinggan/system/QGKeyEvent.java": "voyemu/profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/system/QGKeyEvent.java"
   },
   "sourceEdits": "source.edits.json"
 }

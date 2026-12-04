@@ -43,7 +43,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-com.android.l
 profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-wifi-service/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-09-chinese-20221230-nxp-rc45/components/wheel/ beta7-dedup: shared sources of qinggan09 components
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/files/voyemu-secondary-display.xml after task/beta7-a11: shared with qinggan11 copies
