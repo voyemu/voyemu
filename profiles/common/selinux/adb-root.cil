@@ -1,0 +1,4 @@
+; adb root: adbd switches to the su domain and accepts host connections in it.
+(allow su adbd (unix_stream_socket (accept)))
+(allow adbd self (process (setcurrent)))
+(allow adbd su (process (dyntransition)))

@@ -1,0 +1,7 @@
+; Root access of preparation, in addition to the su rules of the machine.
+; Preparation relabels the guest settings database and the wallpaper metadata as root.
+(allow su system_data_file (file (relabelfrom)))
+(allow su system_app_data_file (file (relabelto setattr)))
+(allow su wallpaper_file (file (relabelto setattr open write)))
+; Root service calls into system_server while a machine is prepared.
+(allow su system_server (binder (call)))

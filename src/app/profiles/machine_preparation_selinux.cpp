@@ -82,9 +82,41 @@ std::vector<std::string> excluded_file_keys(const Json &request) {
     return keys;
 }
 
-// The Voyemu additions of every guest with the layer, read from the authoring profiles.
-std::string voyemu_file(const Candidate &c, const char *name) {
-    return text(c.root / "profiles/common/selinux" / name, 1ULL << 20);
+// The Voyemu parts a profile selects by name in android.selinux_layer.additions, plus the rooted UI
+// observer part of its feature, read from the authoring profiles. A part is NAME.cil with optional
+// NAME.file_contexts and NAME.property_contexts.
+struct VoyemuParts {
+    std::string policy, file_contexts, property_contexts;
+};
+
+VoyemuParts voyemu_parts(const Candidate &c, const Json &profile, const Json &request) {
+    std::vector<std::string> names;
+
+    for (const auto &name : request.value("additions", Json::array())) {
+        names.push_back(name.get<std::string>());
+        need(std::regex_match(names.back(), std::regex("[a-z0-9]+(-[a-z0-9]+)*")),
+             "Voyemu SELinux part name required");
+    }
+
+    if (profile_feature(profile, "ui_observer_root_accessibility")) {
+        names.push_back("ui-observer-root-accessibility");
+    }
+
+    const auto folder = c.root / "profiles/common/selinux";
+    VoyemuParts parts;
+
+    for (const auto &name : names) {
+        parts.policy += text(folder / (name + ".cil"), 1ULL << 20) + "\n";
+
+        for (auto [suffix, target] : {std::pair{".file_contexts", &parts.file_contexts},
+                                      std::pair{".property_contexts", &parts.property_contexts}}) {
+            if (std::filesystem::exists(folder / (name + suffix))) {
+                *target += text(folder / (name + suffix), 1ULL << 20);
+            }
+        }
+    }
+
+    return parts;
 }
 
 // Contexts the layer adds whose keys no machine file declares, failing on a collision.
@@ -180,12 +212,8 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     }
 
     const std::vector<std::string_view> policies(policy_texts.begin(), policy_texts.end());
-    auto additions = text(emulator / "policy", 16ULL << 20) + "\n" + voyemu_file(c, "voyemu.cil");
-
-    if (profile_feature(profile, "ui_observer_root_accessibility")) {
-        additions += voyemu_file(c, "ui_observer_root_accessibility.cil");
-    }
-
+    const auto voyemu = voyemu_parts(c, profile, *request);
+    const auto additions = text(emulator / "policy", 16ULL << 20) + "\n" + voyemu.policy;
     const auto layer = odm_policy_layer(additions, policies,
                                         text(emulator / "public", 16ULL << 20));
     auto with_layer = policies;
@@ -199,14 +227,12 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
             odm_contexts_layer(SelinuxContexts::file, text(emulator / "file_contexts", 4ULL << 20),
                                files, with_layer)
                     .text +
-            voyemu_contexts(SelinuxContexts::file, voyemu_file(c, "voyemu_file_contexts"), files,
-                            with_layer);
+            voyemu_contexts(SelinuxContexts::file, voyemu.file_contexts, files, with_layer);
     const auto odm_properties = odm_contexts_layer(SelinuxContexts::property,
                                                    text(emulator / "property_contexts", 4ULL << 20),
                                                    properties, with_layer)
                                         .text +
-                                voyemu_contexts(SelinuxContexts::property,
-                                                voyemu_file(c, "voyemu_property_contexts"),
+                                voyemu_contexts(SelinuxContexts::property, voyemu.property_contexts,
                                                 properties, with_layer);
     write(output / "odm_sepolicy.cil", layer.text);
     write(output / "odm_file_contexts", odm_files);

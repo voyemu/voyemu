@@ -71,6 +71,12 @@
       "VirtioTablet": "off"
     },
     "selinux_layer": {
+      "additions": [
+        "adb-root",
+        "root-shell",
+        "can-simulator",
+        "can-early-inputs"
+      ],
       "exclude_file_contexts": [
         "/dev/block/vdb",
         "/dev/block/vdc",
