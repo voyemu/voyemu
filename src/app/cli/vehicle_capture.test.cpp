@@ -594,6 +594,22 @@ int main(int argc, char **argv) {
                                                        {"vehiclePath", "/dev/disk/hyp_a"}}})}}}});
         expect(!profile_declares_cluster(selection) && vehicle_capture_selected(selection),
                "ready profile without a cluster skipped its declared cluster capture");
+        write_private_json(selection / "capture.json",
+                           {{"schema", 1},
+                            {"profile", "selection"},
+                            {"android", android},
+                            {"survey", {{"commands", Json::array({"properties"})}}}});
+        expect(!profile_declares_cluster(selection) && vehicle_capture_selected(selection),
+               "ready profile without a cluster skipped the survey of its cluster link");
+        write_private_json(selection / "capture.json",
+                           {{"schema", 1},
+                            {"profile", "selection"},
+                            {"android", android},
+                            {"qnx",
+                             {{"host", "172.16.100.22"},
+                              {"port", 8000},
+                              {"images", Json::array({{{"file", "hyp_la.img"},
+                                                       {"vehiclePath", "/dev/disk/hyp_a"}}})}}}});
         write_private_json(
                 selection / "profile-qnx.json",
                 {{"schema", 1},

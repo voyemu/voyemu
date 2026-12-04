@@ -178,7 +178,9 @@ bool vehicle_capture_selected(const std::filesystem::path &directory) {
         return true;
     }
 
-    return read_private_json(capture, 128 * 1024).contains("qnx") &&
+    const auto manifest = read_private_json(capture, 128 * 1024);
+
+    return (manifest.contains("qnx") || manifest.contains("survey")) &&
            !profile_declares_cluster(directory);
 }
 
