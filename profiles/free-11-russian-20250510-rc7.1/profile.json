@@ -44,7 +44,7 @@
     "system_upgrade": true,
     "ui_observer_required": true
   },
-  "status": "incomplete",
+  "status": "ready",
   "initial_state": {
     "aeb_sts": 1
   },

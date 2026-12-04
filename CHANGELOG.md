@@ -24,6 +24,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 ### Profiles
 
 - Free RC1: `fetch` imports the inner firmware archive `update.zip` instead of the partition snapshot, so a new RC1 machine needs this archive. The profile pins the QNX images of the archive; the cluster is not prepared yet.
+- Added the experimental `free-11-russian-20251113-rc13.1` and `free-11-russian-20250510-rc7.1` profiles with Android 11 multimedia from the firmware update archive of the Free Sport+ RC13.1 and RC7.1 firmware.
 - QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
 
 ### Known limitations
@@ -31,6 +32,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - Android UI observations can be incomplete.
 - Voyemu does not emulate the cloud of the vehicle maker and provides no account; what the OEM applications show without the cloud is listed in `docs/how/cloud.md`.
 - Free 6.0.3 and Free NXP RC45 have no `x86` build target.
+- Free RC13.1 and Free RC7.1 are added but not yet verified on a running machine.
 
 ### Known issues
 

@@ -88,7 +88,7 @@ JSON
 | Profile | Observation |
 | --- | --- |
 | `free-09-chinese-20260106-6.0.3`, `free-11-chinese-20250710-6.11.1`, `free-11-chinese-20260731-7.3.1` | The current Gauge tree: node names, effective visibility and enabled state, Kanzi text, the resolved visibility, enabled state, opacity and actual size of each node with an explicit status, and the Screen window whose post produced the snapshot |
-| `free-09-chinese-20221230-nxp-rc45`, `free-11-russian-20260318-rc1` | `status: "unsupported"`: the profile declares no Kanzi Gauge observer |
+| `free-09-chinese-20221230-nxp-rc45`, `free-11-russian-20260318-rc1`, `free-11-russian-20251113-rc13.1`, `free-11-russian-20250510-rc7.1` | `status: "unsupported"`: the profile declares no Kanzi Gauge observer |
 | `passion-11-russian-20260403-2.1.4.80` | `status: "unsupported"`: the Passion cluster has no Kanzi Gauge |
 
 A profile without the Kanzi Gauge observer and a session without a cluster return `status: "unsupported"` with `error_code: "TEST_UNSUPPORTED"` at once, without waiting for `timeout_ms`.

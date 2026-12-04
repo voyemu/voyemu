@@ -8,6 +8,8 @@ Each page describes one published [profile](../how/profiles-machines.md): the fi
 | [free-11-chinese-20250710-6.11.1](free-11-chinese-20250710-6.11.1.md) | 11 | Supported | Supported |
 | [free-11-chinese-20260731-7.3.1](free-11-chinese-20260731-7.3.1.md) | 11 | Supported | Supported |
 | [free-11-russian-20260318-rc1](free-11-russian-20260318-rc1.md) | 11 | Experimental | None |
+| [free-11-russian-20251113-rc13.1](free-11-russian-20251113-rc13.1.md) | 11 | Experimental | None |
+| [free-11-russian-20250510-rc7.1](free-11-russian-20250510-rc7.1.md) | 11 | Experimental | None |
 | [free-09-chinese-20221230-nxp-rc45](free-09-chinese-20221230-nxp-rc45.md) | 9 | Supported | None |
 | [passion-11-russian-20260403-2.1.4.80](passion-11-russian-20260403-2.1.4.80.md) | 11 | Supported | Experimental |
 

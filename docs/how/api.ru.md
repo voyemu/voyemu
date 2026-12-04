@@ -88,7 +88,7 @@ JSON
 | Профиль | Наблюдение |
 | --- | --- |
 | `free-09-chinese-20260106-6.0.3`, `free-11-chinese-20250710-6.11.1`, `free-11-chinese-20260731-7.3.1` | Текущее дерево Gauge: имена узлов, итоговые видимость и доступность, текст Kanzi, разрешённые видимость, доступность, непрозрачность и фактический размер каждого узла с явным статусом и окно Screen, после публикации которого снят снимок дерева |
-| `free-09-chinese-20221230-nxp-rc45`, `free-11-russian-20260318-rc1` | `status: "unsupported"`: профиль не объявляет наблюдатель Kanzi в Gauge |
+| `free-09-chinese-20221230-nxp-rc45`, `free-11-russian-20260318-rc1`, `free-11-russian-20251113-rc13.1`, `free-11-russian-20250510-rc7.1` | `status: "unsupported"`: профиль не объявляет наблюдатель Kanzi в Gauge |
 | `passion-11-russian-20260403-2.1.4.80` | `status: "unsupported"`: у приборки Passion нет Gauge на Kanzi |
 
 Профиль без наблюдателя Kanzi в Gauge и сеанс без приборки сразу возвращают `status: "unsupported"` с `error_code: "TEST_UNSUPPORTED"`, не дожидаясь `timeout_ms`.
