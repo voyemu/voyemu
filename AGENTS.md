@@ -6,7 +6,7 @@
 - Keep each commit atomic by including all code, tests, and documentation needed for one logical change
 - Review the final diff and keep it scoped to the change
 - Preserve existing user changes and edit generated artifacts through their sources
-- Keep OEM files, prepared machine disks, and secrets out of the repository
+- Keep OEM files out of the repository, CI, and releases, and prepared machine disks and secrets out of the repository
 
 # Documentation
 
@@ -22,11 +22,15 @@
 
 # Implementation
 
+- Run exactly what the car runs; add only the minimum the emulator needs, with a stated reason
 - Use one profile per firmware across supported host platforms and architectures
+- Provide every feature on all supported hosts and guest architectures through one recipe
 - Run prepared machines on compatible hosts without rebuilding or relying on the original checkout or build inputs
 - Read authoring profiles directly from `profiles/`; embed the launch profile and resources in each prepared machine
 - Follow the [local directory layout](docs/how/local-roots.md) and share one canonical copy of pinned host tools
 - Keep `voyemu check` read-only, including no installation, downloads, or guest startup
+- Make a live vehicle and its update archive equivalent, self-sufficient fetch sources
+- Before 1.0.0 keep no legacy readers, migrations, or fallbacks, and keep schema versions at 1
 - Share feature logic across hosts and isolate host differences in [thin backends](docs/why/single-implementation.md)
 - Select behavior by profile properties; keep concrete profile IDs out of production code and CI workflows
 - Name code, steps, and files by mechanism or platform, never by firmware such as `a9` or `731`
