@@ -8,13 +8,12 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
-import java.util.TreeMap;
 
 /**
- * Proves the live /system capture reconstructs the same canonical base manifest as the inventory of
- * the fetch archive image, and that the capture is safe on a real vehicle: it enumerates on the
- * device (no path through a host command line), verifies that root and Permissive engaged, and
+ * Proves the live capture of the system partition yields the canonical manifest that the native
+ * ext4 reader yields for the same tree in the update archive image (both compare to one shared
+ * fixture text), and that the capture is safe on a real vehicle: it enumerates on the device (no
+ * path through a host command line), verifies that root, Permissive and the bind engaged, and
  * restores the recorded baseline on every exit path. A stateful fake adb stands in for the vehicle;
  * no device is contacted.
  */
@@ -41,9 +40,10 @@ public final class SystemTreeCaptureTest {
         check(failed, "unsafe capture input accepted");
     }
 
-    // The fixture /system: kind letter, path, octal perms, uid, gid, link-or-null, content-or-null,
-    // label. Covers directories, 32-bit and 64-bit binaries, symlinks, nested libs, and a file with
-    // non-root ownership and restricted perms.
+    /**
+     * One entry of the fixture partition: kind letter, partition path, octal perms, uid, gid,
+     * link-or-null, content-or-null, label and the hex bytes of its capability or null.
+     */
     record Fixture(
             String letter,
             String path,
@@ -52,35 +52,42 @@ public final class SystemTreeCaptureTest {
             int gid,
             String link,
             String content,
-            String label) {}
+            String label,
+            String capability) {}
 
+    /**
+     * The tree of the ext4 fixture of ext4_image.test.cpp: a system-as-root partition with a fast
+     * symlink, a file owned above uid 65535, an empty file and logd with its revision 2 capability.
+     */
     static List<Fixture> fixture() {
-        String sys = "u:object_r:system_file:s0";
-        String lib = "u:object_r:system_lib_file:s0";
-        String zyg = "u:object_r:zygote_exec:s0";
-        String root = "u:object_r:rootfs:s0";
+        String rootfs = "u:object_r:rootfs:s0";
+        String system = "u:object_r:system_file:s0";
 
         return List.of(
-                new Fixture("d", "/system", 0755, 0, 0, null, null, sys),
-                new Fixture("d", "/system/bin", 0755, 0, 0, null, null, sys),
-                new Fixture("f", "/system/bin/app_process32", 0755, 0, 0, null, "ELF32-body", zyg),
-                new Fixture("f", "/system/bin/app_process64", 0755, 0, 0, null, "ELF64-body", zyg),
-                new Fixture("l", "/system/bin/app_process", 0777, 0, 0, "app_process64", null, sys),
-                new Fixture("d", "/system/lib", 0755, 0, 0, null, null, sys),
-                new Fixture("f", "/system/lib/libc.so", 0644, 0, 0, null, "libc32-body", lib),
-                new Fixture("d", "/system/lib64", 0755, 0, 0, null, null, sys),
-                new Fixture("f", "/system/lib64/libc.so", 0644, 0, 0, null, "libc64-body", lib),
-                new Fixture("d", "/system/etc", 0755, 0, 0, null, null, sys),
+                new Fixture("d", "/", 0755, 0, 0, null, null, rootfs, null),
+                new Fixture("l", "/bin", 0644, 0, 0, "/system/bin", null, rootfs, null),
                 new Fixture(
                         "f",
-                        "/system/build.prop",
-                        0600,
-                        1000,
-                        1000,
+                        "/init",
+                        0750,
+                        0,
+                        2000,
                         null,
-                        "ro.zygote=zygote64_32",
-                        sys),
-                new Fixture("l", "/system/vendor", 0777, 0, 0, "/vendor", null, root));
+                        "init\n",
+                        "u:object_r:init_exec:s0",
+                        null),
+                new Fixture("d", "/system", 0755, 0, 0, null, null, system, null),
+                new Fixture("f", "/system/big", 0644, 100000, 0, null, "", system, null),
+                new Fixture(
+                        "f",
+                        "/system/logd",
+                        0550,
+                        1036,
+                        1036,
+                        null,
+                        "logd",
+                        "u:object_r:logd_exec:s0",
+                        "0100000240000040000000000400000000000000"));
     }
 
     static int stModeBits(String letter) {
@@ -98,71 +105,34 @@ public final class SystemTreeCaptureTest {
         return HexFormat.of().formatHex(digest.digest(content.getBytes(StandardCharsets.UTF_8)));
     }
 
-    /** The audit inventory tsv of the same fixture, as debugfs produces it from the archive. */
-    static String inventoryTsv(List<Fixture> entries) throws Exception {
-        StringBuilder text = new StringBuilder();
-
-        // A non-/system row proves archiveEntries restricts itself to the /system subtree.
-        text.append("/init\tf\t750\t0\t0\t")
-                .append("0".repeat(64))
-                .append("\tu:object_r:init_exec:s0\t\n");
-
-        for (Fixture entry : entries) {
-            String shaOrLink;
-            long size;
-
-            if (entry.letter().equals("l")) {
-                shaOrLink = "->" + entry.link();
-                size = entry.link().length();
-            } else if (entry.letter().equals("f")) {
-                shaOrLink = sha(entry.content());
-                size = entry.content().length();
-            } else {
-                shaOrLink = "";
-                size = 4096;
-            }
-
-            text.append(entry.path())
-                    .append('\t')
-                    .append(entry.letter())
-                    .append('\t')
-                    .append(Integer.toOctalString(entry.perms()))
-                    .append('\t')
-                    .append(entry.uid())
-                    .append('\t')
-                    .append(entry.gid())
-                    .append('\t')
-                    .append(size)
-                    .append('\t')
-                    .append(shaOrLink)
-                    .append('\t')
-                    .append(entry.label())
-                    .append("\t\n");
-        }
-
-        return text.toString();
+    /** The device path of a partition path under the bind of the capture. */
+    static String device(String path) {
+        return path.equals("/") ? SystemTreeCapture.MOUNT : SystemTreeCapture.MOUNT + path;
     }
 
-    /** The state directory of a fake adb: the vehicle's root-adbd marker and SELinux mode. */
+    /** The state directory of a fake adb: root-adbd, SELinux and bind directory markers. */
     static Path stateDir(Path adb) {
         return Path.of(adb.toString() + ".state");
     }
 
     /**
      * A stateful fake adb that stands in for a vehicle starting Enforcing and not rooted. It serves
-     * the device-side enumeration, tracks root/Permissive state across root/unroot/setenforce, and
-     * refuses an over-long command line the way a real adb/device would. rootGrants=false models a
-     * build where `adb root` does not grant root; failPullPath makes one pull fail mid-capture.
+     * the device-side enumeration of the bound partition, tracks root, Permissive and the bind
+     * directory across commands, and refuses an over-long command line the way a real adb/device
+     * would. rootGrants=false models a build where `adb root` does not grant root; failPullPath
+     * makes one pull fail mid-capture.
      */
     static Path fakeAdb(Path dir, List<Fixture> entries, boolean rootGrants, String failPullPath)
             throws Exception {
         StringBuilder stat = new StringBuilder();
         StringBuilder labels = new StringBuilder();
+        StringBuilder capabilities = new StringBuilder();
         StringBuilder linkPaths = new StringBuilder();
         StringBuilder linkTargets = new StringBuilder();
         StringBuilder pulls = new StringBuilder();
 
         for (Fixture entry : entries) {
+            String path = device(entry.path());
             int stMode = stModeBits(entry.letter()) | entry.perms();
             long size = entry.letter().equals("f") ? entry.content().length() : 4096;
             // The production format is %f|%u|%g|%s|%n: the raw path is the final field.
@@ -174,18 +144,22 @@ public final class SystemTreeCaptureTest {
                     .append("|")
                     .append(size)
                     .append("|")
-                    .append(entry.path())
+                    .append(path)
                     .append("\n");
-            labels.append(entry.label()).append(" ").append(entry.path()).append("\n");
+            labels.append(entry.label()).append(" ").append(path).append("\n");
+
+            if (entry.capability() != null) {
+                capabilities.append(entry.capability()).append(" ").append(path).append("\n");
+            }
 
             if (entry.letter().equals("l")) {
-                linkPaths.append(entry.path()).append("\n");
+                linkPaths.append(path).append("\n");
                 linkTargets.append(entry.link()).append("\n");
             }
 
             if (entry.letter().equals("f")) {
                 pulls.append("      ")
-                        .append(entry.path())
+                        .append(path)
                         .append(") printf '%s' '")
                         .append(entry.content())
                         .append("' > \"$5\";;\n");
@@ -203,7 +177,7 @@ public final class SystemTreeCaptureTest {
         String pullGuard =
                 failPullPath == null
                         ? ""
-                        : "  if [ \"$4\" = '" + failPullPath + "' ]; then exit 1; fi\n";
+                        : "  if [ \"$4\" = '" + device(failPullPath) + "' ]; then exit 1; fi\n";
         String script =
                 "#!/bin/sh\n"
                         + "S='"
@@ -222,6 +196,7 @@ public final class SystemTreeCaptureTest {
                         + "wait-for-device) : ;;\n"
                         + "pull)\n"
                         + pullGuard
+                        + "  if [ ! -e \"$S/bound\" ]; then exit 1; fi\n"
                         + "  case \"$4\" in\n"
                         + pulls
                         + "    *) exit 1;;\n  esac;;\n"
@@ -233,6 +208,17 @@ public final class SystemTreeCaptureTest {
                         + " printf 'Permissive' > \"$S/enforce\"; fi;;\n"
                         + "    'setenforce 1') if [ -e \"$S/root\" ]; then"
                         + " printf 'Enforcing' > \"$S/enforce\"; fi;;\n"
+                        + "    'mkdir "
+                        + SystemTreeCapture.MOUNT
+                        + "') if [ -e \"$S/directory\" ] || [ ! -e \"$S/root\" ]; then exit 1; fi;"
+                        + " : > \"$S/directory\";;\n"
+                        + "    'mount -o bind / '*) if [ -e \"$S/directory\" ]; then"
+                        + " : > \"$S/bound\"; printf 'bound\\n'; fi;;\n"
+                        + "    'umount '*) rm -f \"$S/bound\" \"$S/directory\";"
+                        + " printf 'released\\n';;\n"
+                        + "    *getfattr*) cat <<'CP'\n"
+                        + capabilities
+                        + "CP\n;;\n"
                         + "    *readlink*) cat <<'LT'\n"
                         + linkTargets
                         + "LT\n;;\n"
@@ -253,16 +239,30 @@ public final class SystemTreeCaptureTest {
         return adb;
     }
 
+    /** True when the fake vehicle is back at its baseline: Enforcing, not rooted, no bind. */
+    static boolean restored(Path state) throws Exception {
+        return Files.readString(state.resolve("enforce")).strip().equals("Enforcing")
+                && !Files.exists(state.resolve("root"))
+                && !Files.exists(state.resolve("bound"))
+                && !Files.exists(state.resolve("directory"));
+    }
+
     static void parserUnit() throws Exception {
-        // Metadata pass %f|%u|%g|%s|%n with the raw path last: a directory, a file and a symlink.
+        String mount = SystemTreeCapture.MOUNT;
+        // Metadata pass %f|%u|%g|%s|%n with the raw path last: the root, a file and a symlink.
         var meta =
                 SystemTreeCapture.parseMetadata(
-                        "41ed|0|0|4096|/system\n"
-                                + "81ed|0|0|32|/system/bin/app_process64\n"
-                                + "a1ff|0|0|13|/system/bin/app_process\n");
+                        "41ed|0|0|4096|"
+                                + mount
+                                + "\n81ed|0|0|32|"
+                                + mount
+                                + "/system/bin/app_process64\n"
+                                + "a1ff|0|0|13|"
+                                + mount
+                                + "/system/bin/app_process\n");
 
-        check(meta.get("/system").kind() == SystemTreeCapture.Kind.DIRECTORY, "dir st_mode");
-        check(meta.get("/system").perms() == 0755, "dir perms from st_mode");
+        check(meta.get("/").kind() == SystemTreeCapture.Kind.DIRECTORY, "root st_mode");
+        check(meta.get("/").perms() == 0755, "root perms from st_mode");
         check(
                 meta.get("/system/bin/app_process64").kind() == SystemTreeCapture.Kind.FILE
                         && meta.get("/system/bin/app_process64").perms() == 0755,
@@ -272,44 +272,64 @@ public final class SystemTreeCaptureTest {
                 "symlink st_mode");
 
         // A path that itself contains the delimiter stays whole in the final field.
-        var piped = SystemTreeCapture.parseMetadata("81a4|0|0|3|/system/etc/a|b\n");
-        check(piped.containsKey("/system/etc/a|b"), "delimiter in path kept in final field");
+        var piped =
+                SystemTreeCapture.parseMetadata(
+                        "41ed|0|0|4096|" + mount + "\n81a4|0|0|3|" + mount + "/etc/a|b\n");
+        check(piped.containsKey("/etc/a|b"), "delimiter in path kept in final field");
 
         var links =
                 SystemTreeCapture.parseLinks(
-                        "/system/bin/app_process\n/system/vendor\n", "app_process64\n/vendor\n");
+                        mount + "/system/bin/app_process\n" + mount + "/bin\n",
+                        "app_process64\n/system/bin\n");
         check(
                 links.get("/system/bin/app_process").equals("app_process64")
-                        && links.get("/system/vendor").equals("/vendor"),
+                        && links.get("/bin").equals("/system/bin"),
                 "symlink targets zipped by order");
 
         var labels =
                 SystemTreeCapture.parseLabels(
-                        "u:object_r:system_file:s0 /system\n"
-                                + "u:object_r:zygote_exec:s0 /system/bin/app_process64\n"
-                                + "? /system/etc/missing\n");
+                        "u:object_r:rootfs:s0 "
+                                + mount
+                                + "\nu:object_r:zygote_exec:s0 "
+                                + mount
+                                + "/system/bin/app_process64\n"
+                                + "? "
+                                + mount
+                                + "/system/etc/missing\n");
         check(
-                labels.get("/system").equals("u:object_r:system_file:s0")
+                labels.get("/").equals("u:object_r:rootfs:s0")
                         && labels.get("/system/etc/missing").isEmpty(),
                 "label parse and missing context");
 
-        // Fail closed: a malformed stat line, a path escaping /system, traversal, a mismatched
-        // symlink zip and a label outside /system are all rejected rather than skipped.
-        rejected(() -> SystemTreeCapture.parseMetadata("81a4|0|0|/system/x\n"));
+        var capabilities =
+                SystemTreeCapture.parseCapabilities(
+                        "01000002c0000000000000000000000000000000 "
+                                + mount
+                                + "/system/bin/run-as\n");
+        check(
+                capabilities
+                        .get("/system/bin/run-as")
+                        .equals(
+                                "permitted=00000000000000c0,inheritable=0000000000000000,effective=1"),
+                "capability normalization");
+        check(
+                SystemTreeCapture.capability(
+                                "01000003c0000000000000000000000000000000" + "00000000")
+                        .equals(capabilities.get("/system/bin/run-as")),
+                "revision 3 with root id 0 normalizes like revision 2");
+
+        // Fail closed: a malformed stat line, a path outside the bind, traversal, a tree without
+        // its root, a mismatched symlink zip, a label outside the bind and an unknown or rooted
+        // capability are all rejected rather than skipped.
+        rejected(() -> SystemTreeCapture.parseMetadata("81a4|0|0|" + mount + "/x\n"));
         rejected(() -> SystemTreeCapture.parseMetadata("81a4|0|0|1|/data/x\n"));
-        rejected(() -> SystemTreeCapture.systemPath("/system/../data/secret"));
-        rejected(() -> SystemTreeCapture.parseLinks("/system/a\n/system/b\n", "t\n"));
+        rejected(() -> SystemTreeCapture.parseMetadata("81a4|0|0|1|" + mount + "/x\n"));
+        rejected(() -> SystemTreeCapture.partitionPath(mount + "/system/../data/secret"));
+        rejected(() -> SystemTreeCapture.partitionPath(mount + "x/init"));
+        rejected(() -> SystemTreeCapture.parseLinks(mount + "/a\n" + mount + "/b\n", "t\n"));
         rejected(() -> SystemTreeCapture.parseLabels("u:object_r:x:s0 /vendor/lib\n"));
-    }
-
-    static Map<String, SystemTreeCapture.Entry> byPath(List<SystemTreeCapture.Entry> entries) {
-        Map<String, SystemTreeCapture.Entry> result = new TreeMap<>();
-
-        for (var entry : entries) {
-            result.put(entry.path(), entry);
-        }
-
-        return result;
+        rejected(() -> SystemTreeCapture.capability("05000000" + "0".repeat(32)));
+        rejected(() -> SystemTreeCapture.capability("01000003" + "0".repeat(32) + "01000000"));
     }
 
     public static void main(String[] args) throws Exception {
@@ -322,13 +342,10 @@ public final class SystemTreeCaptureTest {
             return;
         }
 
+        String expected =
+                Files.readString(
+                        Path.of(args[0], "src/prepare/test/fixtures/system-base/manifest.tsv"));
         List<Fixture> entries = fixture();
-        var archive = SystemTreeCapture.archiveEntries(inventoryTsv(entries));
-        check(
-                archive.stream().noneMatch(entry -> entry.path().equals("/init")),
-                "archive inventory leaked a non-/system row");
-        check(archive.size() == entries.size(), "archive inventory entry count differs");
-
         Path root =
                 Files.createTempDirectory(
                                 Path.of(System.getProperty("java.io.tmpdir")),
@@ -342,43 +359,19 @@ public final class SystemTreeCaptureTest {
             Path stage = root.resolve("stage");
             var live = SystemTreeCapture.capture(adb, "fixture-car", root, stage, 64L << 20);
 
+            // The native ext4 reader of ext4_image.test.cpp writes the same text for this tree.
             check(
-                    SystemTreeCapture.canonical(live).equals(SystemTreeCapture.canonical(archive)),
-                    "live /system capture is not equivalent to the archive inventory");
-
-            // The recovered fields are the ones the owner's rule names: modes, uid/gid, labels,
-            // symlink targets and file hashes. (The ARG_MAX guard in the fake adb also proves no
-            // path is passed through a command line, since the capture completed.)
-            var byPath = byPath(live);
-            var zygote = byPath.get("/system/bin/app_process32");
-            check(
-                    zygote.kind() == SystemTreeCapture.Kind.FILE
-                            && zygote.label().equals("u:object_r:zygote_exec:s0")
-                            && zygote.perms() == 0755
-                            && zygote.sha256().equals(sha("ELF32-body")),
-                    "32-bit zygote binary field recovery differs");
-            var prop = byPath.get("/system/build.prop");
-            check(
-                    prop.uid() == 1000 && prop.gid() == 1000 && prop.perms() == 0600,
-                    "non-root ownership and restricted perms not recovered");
-            var vendor = byPath.get("/system/vendor");
-            check(
-                    vendor.kind() == SystemTreeCapture.Kind.SYMLINK
-                            && vendor.link().equals("/vendor"),
-                    "symlink target not recovered");
-
-            // The baseline is restored after a successful capture: Enforcing again, not rooted.
-            check(
-                    Files.readString(state.resolve("enforce")).strip().equals("Enforcing")
-                            && !Files.exists(state.resolve("root")),
-                    "vehicle state not restored after a successful capture");
+                    SystemTreeCapture.canonical(live).equals(expected),
+                    "live partition capture differs from the ext4 manifest of the same tree");
+            // The baseline is restored after a successful capture: Enforcing, not rooted, no bind.
+            check(restored(state), "vehicle state not restored after a successful capture");
 
             var receipt = SystemTreeCapture.receipt(live);
             var counts = Json.obj(receipt, "counts");
             check(
-                    Json.integer(counts, "files") == 5
-                            && Json.integer(counts, "symlinks") == 2
-                            && Json.integer(counts, "directories") == 5
+                    Json.integer(counts, "files") == 3
+                            && Json.integer(counts, "symlinks") == 1
+                            && Json.integer(counts, "directories") == 2
                             && Json.integer(counts, "other") == 0,
                     "receipt counts differ from the fixture");
 
@@ -396,32 +389,36 @@ public final class SystemTreeCaptureTest {
                             adb, "emulator-5554", root, root.resolve("e"), 1 << 20));
 
             // A pull that fails mid-capture still restores the baseline before the error surfaces.
-            Path failingAdb = fakeAdb(root, entries, true, "/system/lib64/libc.so");
-            Path failingState = stateDir(failingAdb);
+            Path failingAdb = fakeAdb(root, entries, true, "/system/logd");
             rejected(() ->
                     SystemTreeCapture.capture(
                             failingAdb, "fixture-car", root, root.resolve("f"), 64L << 20));
             check(
-                    Files.readString(failingState.resolve("enforce")).strip().equals("Enforcing")
-                            && !Files.exists(failingState.resolve("root")),
+                    restored(stateDir(failingAdb)),
                     "vehicle state not restored after a mid-capture failure");
 
             // If root does not engage, the capture fails rather than read an incomplete tree, and
             // leaves the vehicle Enforcing and not rooted.
             Path noRootAdb = fakeAdb(root, entries, false, null);
-            Path noRootState = stateDir(noRootAdb);
             rejected(() ->
                     SystemTreeCapture.capture(
                             noRootAdb, "fixture-car", root, root.resolve("n"), 64L << 20));
-            check(
-                    Files.readString(noRootState.resolve("enforce")).strip().equals("Enforcing")
-                            && !Files.exists(noRootState.resolve("root")),
-                    "vehicle left changed after a failed root attempt");
+            check(restored(stateDir(noRootAdb)), "vehicle left changed after a failed root");
+
+            // A bind directory left by someone else is neither used nor removed.
+            Path leftoverAdb = fakeAdb(root, entries, true, null);
+            Path leftover = stateDir(leftoverAdb).resolve("directory");
+            Files.writeString(leftover, "");
+            rejected(() ->
+                    SystemTreeCapture.capture(
+                            leftoverAdb, "fixture-car", root, root.resolve("l"), 64L << 20));
+            check(Files.exists(leftover), "a foreign bind directory was removed");
 
             System.out.println(
-                    "System-tree capture equivalent to archive inventory; device-side enumeration,"
-                            + " verified root/Permissive and baseline restore (success, mid-capture"
-                            + " failure and no-root) proven; no device contacted");
+                    "System partition capture equals the ext4 manifest of the same tree;"
+                            + " device-side enumeration, verified root/Permissive/bind and baseline"
+                            + " restore (success, mid-capture failure, no-root and foreign bind"
+                            + " directory) proven; no device contacted");
         } finally {
             FilesSupport.removeOwnedTree(root);
         }
