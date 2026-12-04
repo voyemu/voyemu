@@ -149,8 +149,11 @@ public final class CheckFirmwareNamesTest {
         files.put("src/guest/qnx/front.c", "/* A11 front */\n");
         files.put(
                 LIST,
-                "# comment\nsrc/app/prepare/labels.cpp after the label branch\n"
-                        + "src/guest/ after the guest branch\n");
+                """
+                # comment
+                src/app/prepare/labels.cpp after the label branch
+                src/guest/ after the guest branch
+                """);
         expect("listed file and directory", files, 0, "2 listed hits, 0 hits outside the list");
 
         files.put(LIST, "src/app/prepare/labels.cpp after the label branch\n");

@@ -191,7 +191,7 @@ public final class CheckFirmwareNames {
     }
 
     private void addTokens(String profile) {
-        String[] segments = profile.split("-");
+        String[] segments = profile.split("-", -1);
 
         if (segments.length < 2) {
             return;
@@ -208,7 +208,7 @@ public final class CheckFirmwareNames {
             tokens.add(plain);
         }
 
-        String[] numbers = release.split("\\.");
+        String[] numbers = release.split("\\.", -1);
 
         if (numbers.length > 2 && (numbers[0] + numbers[1]).length() >= 3) {
             tokens.add(numbers[0] + numbers[1]);
