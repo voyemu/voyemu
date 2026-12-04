@@ -19,5 +19,8 @@
       "com.qinggan.audiopolicy.IBTSourceConnected",
       "com.qinggan.audiopolicy.IBTSourceInfoCallback"
     ]
+  },
+  "sourceFiles": {
+    "src/compile-only/com/qinggan/audiopolicy/IAudioPolicyCallback.java": "voyemu/profiles/common-qinggan-09/components/audiopolicy/src/compile-only/com/qinggan/audiopolicy/IAudioPolicyCallback.java"
   }
 }

@@ -82,7 +82,6 @@ profiles/free-09-chinese-20260106-6.0.3/components/canbus/ after task/beta7-a11:
 profiles/free-09-chinese-20260106-6.0.3/components/can-model-observer/ after task/beta7-a11: shared with qinggan11 copies
 profiles/free-09-chinese-20260106-6.0.3/components/can-simulator/ after task/beta7-a11: shared with qinggan11 copies
 profiles/free-09-chinese-20260106-6.0.3/components/login-provider/ after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/components/media/ beta7-dedup: shared sources of qinggan09 components
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
