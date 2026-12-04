@@ -54,6 +54,11 @@ if key kernel-passion-x86_64 > rejected-key 2> rejected-log; then
     echo "FAIL accepted an x86_64 kernel set without an x86_64 kernel pin" >&2
     exit 1
 fi
+# An API 28 recipe takes a stock base only for another ABI than its own, from the x86 target.
+mkdir -p profiles/synthetic-api28-x86
+printf '{"platform":"qinggan09","android":{"url":"%s","sha256":"%s","development_kernel":{"abi":"arm64-v8a"}},"targets":{"x86":{"guestAbi":"x86_64","androidBase":"synthetic-x86_64","developmentKernel":{"abi":"x86_64"}}}}\n' \
+    "$url" "$sha" > profiles/synthetic-api28-x86/profile.json
+test "$(key kernel-qinggan-09-x86_64)" = "$x86"
 api28=$(key kernel-qinggan-09)
 ordinary=$(key linux)
 [[ -z "$api28" && -z "$ordinary" ]]
