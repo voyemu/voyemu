@@ -39,6 +39,8 @@ struct Disk {
     fs::path file, alias, backing;
     bool optional = false;
     std::uint64_t extent = 0;
+    // The file belongs to the runtime state of one installation, not to the machine directory.
+    bool installation = false;
 };
 using Disks = std::map<std::string, Disk>;
 
@@ -78,9 +80,9 @@ Disks machine_disks(const fs::path &seed, const fs::path &content, const Json &m
         }
     }
 
-    disks.emplace("cache.img", Disk{content / "cache.img", {}, {}, true});
+    disks.emplace("cache.img", Disk{content / "cache.img", {}, {}, true, 0, true});
     disks.emplace("cache.img.qcow2",
-                  Disk{content / "cache.img.qcow2", {}, content / "cache.img", true});
+                  Disk{content / "cache.img.qcow2", {}, content / "cache.img", true, 0, true});
     const auto &qnx = manifest.at("qnx");
 
     if (qnx.contains("persistence")) {
@@ -207,8 +209,10 @@ void verify_descriptor(const Json &value) {
           "invalid file descriptor");
 }
 
+// Without the installation files, as in a copy of the machine directory in another
+// installation, a change covers only the machine's own files, which have no hard-linked aliases.
 Changes changes_for(const Disks &disks, const fs::path &seed, const Json &before, const Json &after,
-                    const Json &aliases) {
+                    const Json &aliases, bool installation = true) {
     valid(before.is_object() && after.is_object() && aliases.is_object() &&
                   before.size() == disks.size() + 2 && after.size() == disks.size() + 2,
           "restore inventory differs");
@@ -224,10 +228,17 @@ Changes changes_for(const Disks &disks, const fs::path &seed, const Json &before
 
         if (linked) {
             ++alias_count;
+        }
+
+        if (!installation && disk.installation) {
+            continue;
+        }
+
+        if (linked && installation) {
             result.push_back({disk.alias, old, nullptr, 2});
         }
 
-        result.push_back({disk.file, old, next, linked ? 2u : 1u});
+        result.push_back({disk.file, old, next, linked && installation ? 2u : 1u});
     }
 
     valid(aliases.size() == alias_count, "unknown alias entry");
@@ -474,11 +485,16 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
             ordinary(journal_file);
             const auto journal = read_private_json(journal_file, max_record);
             valid(journal.at("schema") == 1 && journal.at("name") == name &&
-                          journal.at("runtime_sha256") == identity &&
-                          journal.at("scope") == scoped.string(),
-                  "journal does not match this machine, installation and snapshot name");
+                          journal.at("runtime_sha256") == identity,
+                  "journal does not match this machine preparation and snapshot name");
+            const auto token = journal.at("token").get<std::string>();
+            valid(hex_text(token, 32), "unknown restore journal state");
+            // The token names the staging directory that the restore made beside the installation
+            // files before it swapped any of them; another installation has none.
+            const Change content_change{scoped / "android" / "cache.img", nullptr, nullptr};
             const auto changes = changes_for(disks, seed, journal.at("before"), journal.at("after"),
-                                             journal.at("aliases"));
+                                             journal.at("aliases"),
+                                             present(content_change.stage(token)));
             const auto outcome = finish_transaction(journal_file, journal, changes);
 
             return {{"name", name}, {"status", outcome == "committed" ? "restored" : outcome}};
@@ -518,15 +534,10 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     }
 
     const auto changes = changes_for(disks, seed, current, next, aliases);
-    Json journal = {{"schema", 1},
-                    {"name", name},
-                    {"scope", scoped.string()},
-                    {"token", token},
-                    {"runtime_sha256", identity},
-                    {"before", current},
-                    {"after", next},
-                    {"aliases", aliases},
-                    {"phase", "swapping"}};
+    Json journal = {{"schema", 1},        {"name", name},
+                    {"token", token},     {"runtime_sha256", identity},
+                    {"before", current},  {"after", next},
+                    {"aliases", aliases}, {"phase", "swapping"}};
     std::set<fs::path> staged_directories;
     try {
         valid(next.at("cache.img.qcow2").is_null() || !next.at("cache.img").is_null(),

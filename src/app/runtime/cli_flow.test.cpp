@@ -1545,6 +1545,63 @@ int main(int argc, char **argv) try {
                         "mid-transaction failure did not roll back both guests: " +
                                 restore_failure);
                 require_machine_restore_complete(selected_machine);
+                // A restore that dies after its first swaps leaves its journal in the machine
+                // directory; a copy of the stopped machine recovers it in another installation.
+                bool interrupted = false;
+                try {
+                    (void)machine_snapshot(
+                            root, identity, selected_machine, "baseline", true, {}, [&] {
+                                // A process death escapes every handler.
+                                if (first_byte(qnx_system) == 's') {
+                                    throw 1; // NOLINT(bugprone-std-exception-baseclass)
+                                }
+                            });
+                } catch (int) {
+                    interrupted = true;
+                }
+
+                std::string fenced;
+                try {
+                    require_machine_restore_complete(selected_machine);
+                } catch (const std::exception &error) {
+                    fenced = error.what();
+                }
+
+                require(interrupted && fenced.starts_with("MACHINE_RESTORE_UNKNOWN"),
+                        "an interrupted restore did not fence the machine: " + fenced);
+                const auto relocated_root = root / "relocated";
+                const auto relocated = relocated_root / "machines" / identity.name;
+                ensure_local_roots(relocated_root);
+                std::filesystem::create_directories(relocated.parent_path());
+                std::filesystem::copy(selected_machine, relocated,
+                                      std::filesystem::copy_options::recursive);
+                const auto recovered = machine_snapshot(relocated_root, identity, relocated,
+                                                        "baseline", true);
+                require_machine_restore_complete(relocated);
+                const auto moved = [&](const std::filesystem::path &file) {
+                    return relocated / file.lexically_relative(selected_machine);
+                };
+                require(recovered.at("status") == "rolled_back" &&
+                                sha256_file(moved(android_overlay)) == changed_digest &&
+                                sha256_file(moved(android_user)) == pristine_user &&
+                                first_byte(moved(qnx_system)) == 'x' &&
+                                first_byte(moved(qnx_user)) == 'y' &&
+                                !machine_restore_cold(relocated, MachineGuest::android) &&
+                                !machine_restore_cold(relocated, MachineGuest::qnx),
+                        "a relocated copy did not roll back its interrupted restore: " +
+                                recovered.dump());
+
+                for (const auto &entry : std::filesystem::recursive_directory_iterator(relocated)) {
+                    require(!entry.path().filename().string().starts_with(".voyemu-restore"),
+                            "relocated recovery kept staging: " + entry.path().string());
+                }
+
+                std::filesystem::remove_all(relocated_root);
+                require(machine_snapshot(root, identity, selected_machine, "baseline", true)
+                                                .at("status") == "rolled_back" &&
+                                still_mutated(),
+                        "the original installation did not roll back its interrupted restore");
+                require_machine_restore_complete(selected_machine);
                 const auto restored = machine("restore");
                 require(restored.exit_code == 0 &&
                                 restored.output.find("Restored snapshot baseline") !=
