@@ -515,7 +515,8 @@ Json Api::tree(const Json &request, Clock::time_point deadline, bool parallel) {
                 const auto reason = result.contains("reason") && result.at("reason").is_string()
                                             ? result.at("reason").get<std::string>()
                                             : std::string{};
-                const std::set<std::string> transient = {"window_changed", "snapshot_busy"};
+                const std::set<std::string> transient = {"window_changed", "display_changed",
+                                                         "snapshot_busy"};
 
                 if (transient.contains(reason)) {
                     last_rejection = reason;

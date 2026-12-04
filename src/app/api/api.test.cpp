@@ -954,7 +954,7 @@ int main(int argc, char **argv) try {
             return retry_api.call(value).at("result").at("multimedia")[0];
         };
 
-        for (const auto *transient : {"window_changed", "snapshot_busy"}) {
+        for (const auto *transient : {"window_changed", "display_changed", "snapshot_busy"}) {
             reason = transient;
             ui_reads = hellos = 0;
             auto response = query(500);

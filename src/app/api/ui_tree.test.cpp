@@ -29,6 +29,8 @@ int main(int argc, char **argv) try {
     unsigned controls = 0, dispatches = 0;
     bool changed_pid = false, changed_boot = false;
     std::string rejection;
+    // The number of reads that the guest still rejects with the reason of rejection.
+    unsigned rejected_reads = ~0u;
     unsigned ui_reads = 0;
     Json last_ui;
     Json node = {{"id", "1"},
@@ -112,7 +114,9 @@ int main(int argc, char **argv) try {
         // Every read, of one screen or several, asks for the attached-window tree.
         assert(operation.at("scope") == Json({{"windows", "all_attached"}}));
 
-        if (!rejection.empty()) {
+        if (!rejection.empty() && rejected_reads > 0) {
+            --rejected_reads;
+
             return Json{{"schema", 1},
                         {"ok", false},
                         {"reason", rejection},
@@ -699,6 +703,21 @@ int main(int argc, char **argv) try {
         assert(rejected.at("code") == "TREE_REJECTED" &&
                rejected.at("message").get<std::string>().find(std::string("reason=") + reason) !=
                        std::string::npos);
+    }
+
+    // A display of the read that changed its geometry during the read rejects only that read: the
+    // next read within the deadline returns the current tree.
+    {
+        rejection = "display_changed";
+        rejected_reads = 1;
+        const auto reads = ui_reads;
+        auto primary_read = request;
+        primary_read["screens"] = {"primary"};
+        const auto reread = api.call(primary_read).at("result");
+        assert(reread.at("status") == "ready" && ui_reads == reads + 2);
+        assert(reread.at("multimedia")[0].at("read_attempts") == 2 &&
+               reread.at("multimedia")[0].at("transient_rejections").at("display_changed") == 1);
+        rejected_reads = ~0u;
     }
 
     rejection.clear();
