@@ -1509,6 +1509,29 @@ int main(int argc, char **argv) try {
                 };
                 require(logged("snapshot") && logged("restore"),
                         "machine snapshot and restore kept no command log");
+                // Snapshot and restore accept the stopped machines that status accepts.
+                const auto selected_activation = read_private_json(activation_file);
+                auto other_machine = selected_activation;
+                other_machine["machine"] = "another-machine";
+                write_private_json(activation_file, other_machine);
+                const auto refused_other = machine("snapshot", "other-activation");
+                auto foreign_host = selected_activation;
+                auto foreign_seed = selected_machine.string();
+                std::replace(foreign_seed.begin(), foreign_seed.end(), '/', '\\');
+                foreign_host["schema"] = 1;
+                foreign_host["seed"] = "Z:" + foreign_seed;
+                write_private_json(activation_file, foreign_host);
+                // Past the activation check, a missing snapshot fails without copying any disk.
+                const auto accepted_foreign = machine("restore", "foreign-activation");
+                write_private_json(activation_file, selected_activation);
+                require(refused_other.exit_code != 0 &&
+                                refused_other.output.find("MACHINE_SOURCE") != std::string::npos &&
+                                accepted_foreign.output.find("MACHINE_SOURCE") ==
+                                        std::string::npos &&
+                                accepted_foreign.output.find("MACHINE_SNAPSHOT") !=
+                                        std::string::npos,
+                        "snapshot activation check differs from status: " + refused_other.output +
+                                accepted_foreign.output);
                 boot_pair(false, true);
 
                 const auto android_user = data / "userdata-qemu.img";

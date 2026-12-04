@@ -3,7 +3,22 @@
 #include "os/platform.hpp"
 
 namespace voyemu::cli {
-namespace {} // namespace
+namespace {
+// The runtime configuration of the machine scope selects the machine directory of the command:
+// the same seed, or the same canonical machine prepared on another host of this installation.
+void require_selected_activation(const Arguments &args, const voyemu::Json &activation) {
+    const bool same_seed = activation.value("seed", std::string{}) == args.machine_path.string();
+
+    if (activation.value("profile", std::string{}) != args.profile ||
+        voyemu::canonical_machine_name(args.profile, activation.value("machine", std::string{})) !=
+                args.machine.name ||
+        (!same_seed && !voyemu::portable_configuration_from_other_host(
+                               activation, args.root, args.profile, args.machine, args.machine_path,
+                               voyemu::sha256_file(args.machine_path / "runtime.json")))) {
+        throw voyemu::cli::LocalizedError("MACHINE_SOURCE", "error.other_machine_stopped");
+    }
+}
+} // namespace
 
 voyemu::Json active_record(const Arguments &args) {
     return voyemu::read_private_json(
@@ -72,25 +87,11 @@ voyemu::Json active_request(const Arguments &args, const voyemu::Json &op) {
                             record.at("endpoint").get<std::string>() &&
                     active_record(args) == record) {
                     if (!args.machine_path.empty()) {
-                        const auto activation = voyemu::read_private_json(
-                                voyemu::native_machine_directory(args.root, args.profile,
-                                                                 args.machine) /
-                                "activation.json");
-                        const bool same_seed = activation.value("seed", std::string{}) ==
-                                               args.machine_path.string();
-
-                        if (activation.value("profile", std::string{}) != args.profile ||
-                            voyemu::canonical_machine_name(
-                                    args.profile, activation.value("machine", std::string{})) !=
-                                    args.machine.name ||
-                            (!same_seed &&
-                             !voyemu::portable_configuration_from_other_host(
-                                     activation, args.root, args.profile, args.machine,
-                                     args.machine_path,
-                                     voyemu::sha256_file(args.machine_path / "runtime.json")))) {
-                            throw voyemu::cli::LocalizedError("MACHINE_SOURCE",
-                                                              "error.other_machine_stopped");
-                        }
+                        require_selected_activation(
+                                args, voyemu::read_private_json(
+                                              voyemu::native_machine_directory(
+                                                      args.root, args.profile, args.machine) /
+                                              "activation.json"));
 
                         terminal["machine_seed"] = args.machine_path.string();
                     }
@@ -569,15 +570,7 @@ int machine_snapshot_command(const Arguments &args, const Emit &emit) {
         const auto activation_file = scoped / "activation.json";
 
         if (fs::exists(fs::symlink_status(activation_file))) {
-            const auto activation = read_private_json(activation_file, 128 * 1024);
-
-            if (activation.value("kind", std::string{}) != "runtime-configuration" ||
-                activation.value("seed", std::string{}) != args.machine_path.string() ||
-                activation.value("profile", std::string{}) != args.profile) {
-                throw VoyemuError(
-                        "MACHINE_SOURCE",
-                        "existing writable runtime belongs to another machine or uses a legacy layout");
-            }
+            require_selected_activation(args, read_private_json(activation_file, 128 * 1024));
         } else if (fs::exists(fs::symlink_status(scoped / "android"))) {
             throw VoyemuError("MACHINE_SOURCE", "runtime disk ownership is not established");
         }
