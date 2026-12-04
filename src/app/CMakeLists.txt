@@ -684,6 +684,8 @@ if(BUILD_TESTING)
     voyemu_add_test(check_profile_ids LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckProfileIdsTest.java" "${voyemu_project_root}/src/dev/checks/CheckProfileIds.java" "${voyemu_project_root}/.local/build/tmp/check-profile-ids")
     # The profile duplicate checker runs on synthetic git trees; lint runs it on profiles/.
     voyemu_add_test(check_profile_duplicates LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckProfileDuplicatesTest.java" "${voyemu_project_root}/src/dev/checks/CheckProfileDuplicates.java" "${voyemu_project_root}/.local/build/tmp/check-profile-duplicates")
+    # The firmware name checker runs on synthetic git trees; lint runs it on src/, .github/ and profiles/.
+    voyemu_add_test(check_firmware_names LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckFirmwareNamesTest.java" "${voyemu_project_root}/src/dev/checks/CheckFirmwareNames.java" "${voyemu_project_root}/.local/build/tmp/check-firmware-names")
     # The pin checker runs on synthetic trees; lint runs it on the pins of src/ and profiles/.
     voyemu_add_test(check_pins LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPinsTest.java" "${voyemu_project_root}/src/dev/checks/CheckPins.java" "${voyemu_project_root}/.local/build/tmp/check-pins")
     # The platform macro checker runs on synthetic trees; lint runs it on src/.
@@ -1340,6 +1342,7 @@ add_custom_target(lint
     COMMAND "${voyemu_lint_java}" src/dev/checks/CheckDocs.java .
     COMMAND "${voyemu_lint_java}" src/dev/checks/CheckProfileIds.java .
     COMMAND "${voyemu_lint_java}" src/dev/checks/CheckProfileDuplicates.java .
+    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckFirmwareNames.java .
     COMMAND "${voyemu_lint_java}" src/dev/checks/CheckPins.java .
     COMMAND "${voyemu_lint_java}" src/dev/checks/CheckPlatformMacros.java .
     WORKING_DIRECTORY "${voyemu_project_root}" USES_TERMINAL VERBATIM)

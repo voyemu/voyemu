@@ -12,6 +12,7 @@ Static checks run before every commit and in [CI](ci.md). Each uses a pinned too
 | Platform macros | `java src/dev/checks/CheckPlatformMacros.java .` | Host and architecture conditions and per-host file names outside `src/app/os/`, with the remaining files in `config/config-platform-macros.txt` and `config/config-platform-files.txt` |
 | Profile ids | `java src/dev/checks/CheckProfileIds.java .` | No profile directory name in the code of `src/` and the workflows of `.github/` |
 | Profile duplicates | `java src/dev/checks/CheckProfileDuplicates.java .` | No file of a profile directory with the bytes of a file in another directory of `profiles/`, with the remaining paths in `config/config-profile-duplicates.txt` |
+| Firmware names | `java src/dev/checks/CheckFirmwareNames.java .` | No firmware token in the code of `src/` and `.github/` or in the file names of `src/`, `.github/` and `profiles/`, with the remaining paths in `config/config-firmware-names.txt` |
 | Pins | `java src/dev/checks/CheckPins.java .` | Every external pin names an asset of the current mirror release with the SHA-256 of `src/app/mirror.json`, or starts with a prefix of `config/config-upstream-pins.txt` |
 
 ## lint and lint-fix
@@ -71,6 +72,14 @@ java src/dev/checks/CheckProfileIds.java
 
 ```sh
 java src/dev/checks/CheckProfileDuplicates.java .
+```
+
+## Firmware name check
+
+`CheckFirmwareNames` keeps code, steps and files named by mechanism or platform, such as `qinggan09`, `qinggan11` or `sa8155`, and never by firmware. The tokens come from the tracked profile directories outside `profiles/common*`: `a` with the Android major of the name (`a9` for `free-09-...`), the firmware version without dots (`603`, `6111`, `21480`, `rc45`), its first two numbers without dots when they give three or more characters (`611`) and the `rc` tag with its number (`rc1`). A name is a run of letters, digits, `_` and `-` that contains a letter, so a numeric value such as an MCU field number stays outside the rule; a word is a run of letters and digits in a name. A token matches where it starts a word or starts at an upper-case letter after a lower-case letter or digit, or, for a number, follows a non-digit, and where no digit or lower-case letter follows it: `repair_a9_labels`, `guardA9Usb`, `Free731UsbGuard` and `policy-611` match, while `a11y`, `api30`, `nxp` and `sa8155` do not. Words that start with `0x`, such as the CAN id `0x3A9`, and hex runs of 16 or more digits are skipped. The check reads the names of the tracked files of `src/`, `.github/` and `profiles/` below the profile directory, which include step and component names, and the text of the C, C++, Objective-C++, Java, shell and CMake code of `src/` and the workflows of `.github/`. Tests, which use firmware as data, and pinned third-party code are outside the text rule. `config/config-firmware-names.txt` lists the files and directories that still use firmware names, one path and its reason per line; a directory path ends with `/`. A finding outside the list and a listed path without findings fail the check, so the list only shrinks. Its own test on synthetic git trees runs in CTest.
+
+```sh
+java src/dev/checks/CheckFirmwareNames.java .
 ```
 
 ## Platform macro check
