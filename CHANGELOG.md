@@ -27,6 +27,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - Added the experimental `free-11-russian-20251113-rc13.1` and `free-11-russian-20250510-rc7.1` profiles with Android 11 multimedia from the firmware update archive of the Free Sport+ RC13.1 and RC7.1 firmware.
 - QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
 
+- New Free 6.11.1, 7.3.1 and RC1 machines carry the OEM `busybox` at `/vendor/bin/busybox` with the mode, owner and SELinux label it has in the car.
 - New Free 6.11.1, 7.3.1 and RC1 machines disable the Launcher3 and Quick Search Box apps of the Android base, as Free 6.0.3 machines already do; the car has neither app.
 
 ### Network

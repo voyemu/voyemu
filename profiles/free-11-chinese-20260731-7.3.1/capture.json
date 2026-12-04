@@ -242,6 +242,13 @@
       }
     },
     {
+      "name": "Busybox",
+      "file": "bin/busybox",
+      "source": {
+        "path": "/vendor/bin/busybox"
+      }
+    },
+    {
       "name": "SystemPolicy",
       "file": "SystemPolicy-release.apk",
       "source": {

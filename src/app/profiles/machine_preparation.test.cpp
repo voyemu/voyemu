@@ -5497,7 +5497,7 @@ int main(int argc, char **argv) {
         const auto acquired_plan = android_candidate_install_plan(acquired_api30,
                                                                   acquired_artifacts);
         check(acquired_plan.at("apks").size() == 18 && acquired_plan.at("data").empty() &&
-              acquired_plan.at("system").size() == 45);
+              acquired_plan.at("system").size() == 46);
         std::set<std::string> acquired_apks;
 
         for (const auto &entry : acquired_plan.at("apks")) {
@@ -5514,7 +5514,7 @@ int main(int argc, char **argv) {
                                      "patched:Ivoka", "patched:Camera", "component:bootstrap"}));
         check(acquired_plan.at("system").size() + acquired_plan.at("data").size() +
                       acquired_plan.at("apks").size() ==
-              63);
+              64);
         const Json expected_vendor_overlay = {{"artifact", "files:vendor-overlay"},
                                               {"type", "directory"},
                                               {"target", "/vendor/overlay"},
@@ -5522,6 +5522,15 @@ int main(int argc, char **argv) {
                                               {"context", "u:object_r:vendor_overlay_file:s0"}};
         check(std::count(acquired_plan.at("system").begin(), acquired_plan.at("system").end(),
                          expected_vendor_overlay) == 1);
+        const Json expected_busybox = {{"artifact", "original:Busybox"},
+                                       {"type", "file"},
+                                       {"target", "/vendor/bin/busybox"},
+                                       {"mode", "0755"},
+                                       {"uid", 0},
+                                       {"gid", 2000},
+                                       {"context", "u:object_r:vendor_file:s0"}};
+        check(std::count(acquired_plan.at("system").begin(), acquired_plan.at("system").end(),
+                         expected_busybox) == 1);
         std::set<std::string> acquired_system;
 
         for (const auto &entry : acquired_plan.at("system")) {
@@ -5564,6 +5573,7 @@ int main(int argc, char **argv) {
                                                         "files:can-simulator-fixture",
                                                         "files:can-simulator-init",
                                                         "component:can-simulator",
+                                                        "original:Busybox",
                                                         "files:hybrid-nvram",
                                                         "files:nvram",
                                                         "files:qg-settings-guest",

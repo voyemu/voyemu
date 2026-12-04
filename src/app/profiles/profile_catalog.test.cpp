@@ -1746,9 +1746,9 @@ int main(int argc, char **argv) {
         Json qinggan11_capture;
         qinggan11_capture_source >> qinggan11_capture;
         check(qinggan11_capture.at("profile") == qinggan11_id &&
-                      qinggan11_capture.at("android").size() == 42 &&
-                      a11.at("original").size() == 44,
-              "A11 capture retains 42 roles plus the separately acquired Phone and CAN service originals");
+                      qinggan11_capture.at("android").size() == 43 &&
+                      a11.at("original").size() == 45,
+              "A11 capture retains 43 roles plus the separately acquired Phone and CAN service originals");
         std::set<std::string> qinggan11_capture_roles;
 
         for (const auto &capture : qinggan11_capture.at("android")) {
@@ -2087,11 +2087,11 @@ int main(int argc, char **argv) {
                                     {{"image", "system"},
                                      {"path",
                                       "/system/priv-app/KeyManagerService-release/KeyManagerService-release.apk"}}}} &&
-                      a11.at("original").size() == 44,
+                      a11.at("original").size() == 45,
               "Free wheel must bind actual acquired OEM KeyManager");
         check(a11.at("components").at("wheel-input") == "components/wheel-input" &&
                       a11.at("components").at("wheel-platform") == "components/wheel-platform" &&
-                      a11.at("install").size() == 63 &&
+                      a11.at("install").size() == 64 &&
                       std::count(a11.at("install").begin(), a11.at("install").end(),
                                  Json{{"artifact", "patched:original-navi-framework"},
                                       {"type", "file"},
