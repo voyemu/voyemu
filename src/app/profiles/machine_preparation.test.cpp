@@ -1048,6 +1048,58 @@ void verify_candidate_storage() {
         check(sha256_file(target / "machine/base/system.img") == pin);
         std::filesystem::remove_all(target);
     }
+    // Base swap: the machine's own system image replaces the stock base system role, while every
+    // other base role stays the stock clean base. The copied base system carries the machine SHA,
+    // the stock system of the clean base is not read, and the machine input is left unchanged.
+    {
+        const auto swap = directory / "machine-system.img";
+        {
+            std::ofstream out(swap, std::ios::binary);
+            out << std::string(5 << 20, 'M');
+            check(bool(out));
+        }
+        const auto swap_pin = sha256_file(swap);
+        check(swap_pin != pin);
+        const std::uint64_t beyond = 1ULL << 50;
+        const auto target = directory / "base-swap";
+        prepare_android_candidate_base(
+                source, files, target, beyond, peak_extra,
+                [&] {
+                    return beyond + peak_extra;
+                },
+                {}, {}, swap, swap_pin);
+        check(sha256_file(target / "machine/base/system.img") == swap_pin);
+        check(sha256_file(swap) == swap_pin && sha256_file(input) == pin);
+        std::filesystem::remove_all(target);
+        // A machine system image whose SHA does not match the paired pin is rejected.
+        bool mismatch = false;
+        try {
+            prepare_android_candidate_base(
+                    source, files, directory / "base-swap-mismatch", beyond, peak_extra,
+                    [&] {
+                        return beyond + peak_extra;
+                    },
+                    {}, {}, swap, pin);
+        } catch (const std::exception &) {
+            mismatch = true;
+        }
+
+        check(mismatch && !std::filesystem::exists(directory / "base-swap-mismatch"));
+        // The machine system image and its SHA must be paired.
+        bool unpaired = false;
+        try {
+            prepare_android_candidate_base(source, files, directory / "base-swap-unpaired", beyond,
+                                           peak_extra,
+                                           [&] {
+                                               return beyond + peak_extra;
+                                           },
+                                           {}, {}, swap, {});
+        } catch (const std::exception &) {
+            unpaired = true;
+        }
+
+        check(unpaired && !std::filesystem::exists(directory / "base-swap-unpaired"));
+    }
 
     for (const bool exact : {false, true}) {
         const auto target = directory /
