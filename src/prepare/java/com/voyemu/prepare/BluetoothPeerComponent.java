@@ -192,6 +192,21 @@ final class BluetoothPeerComponent {
         }
     }
 
+    // Each shared compile-only declaration comes from a common directory or the selected profile.
+    private static void checkDeclarations(
+            ProfileRegistry.Profile profile, Map<String, Object> files, String declarations) {
+        for (var entry : files.entrySet()) {
+            if (entry.getKey().startsWith(declarations)) {
+                String value = String.valueOf(entry.getValue());
+                check(
+                        value.startsWith("voyemu/profiles/common/")
+                                || value.matches("voyemu/profiles/common-[a-z0-9-]+/.*")
+                                || value.startsWith("voyemu/profiles/" + profile.id() + "/"),
+                        "common or own compile-only declaration required");
+            }
+        }
+    }
+
     /** The pinned QGAPI and BluetoothPhone originals and the Android platform jar. */
     record CompileInputs(Path qgapi, Path phone, Path platform) {}
 
@@ -231,14 +246,18 @@ final class BluetoothPeerComponent {
                         "PeerConfiguration.java",
                         "PeerSubscription.java");
         var files = Json.obj(definition, "sourceFiles");
+        String declarations = "src/" + GuestJava.COMPILE_ONLY + "/";
         check(
-                files.keySet()
+                files.keySet().stream()
+                        .filter(n -> !n.startsWith(declarations))
+                        .collect(java.util.stream.Collectors.toSet())
                         .equals(
                                 own.stream()
                                         .map(n -> "src/" + n)
                                         .collect(java.util.stream.Collectors.toSet())),
                 "four existing peer sources required");
         checkSources(profile, files, own);
+        checkDeclarations(profile, files, declarations);
         check(
                 GuestJava.sources(source.resolve("src")).equals(own),
                 "no extra sources besides the compile-only declarations allowed");

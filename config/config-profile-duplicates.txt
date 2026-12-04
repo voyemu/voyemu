@@ -113,81 +113,79 @@ profiles/free-09-chinese-20260106-6.0.3/patches/qgime-arm64-natives.json after t
 profiles/free-09-chinese-20260106-6.0.3/patches/selinux-hash.json after task/beta7-selinux: SELinux patches
 profiles/free-09-chinese-20260106-6.0.3/patches/systemui-display-routing.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
-profiles/free-11-chinese-20250710-6.11.1/components/bluetooth/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/bootstrap/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/canbus/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/dvr-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/early-inputs/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/gallery-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/oem-power/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime-arm64/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/dvr-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-chinese-20250710-6.11.1/components/wheel-input/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/components/wheel-platform/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/files/can-simulator.rc after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/files/early-inputs.rc after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/files/fstab.ranchu after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/files/voyemu-can-model.fixture after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/files/voyemu-secondary-display.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-camera-virtual/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-hiboard-routing/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-launcher-dvr/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-thirdscreen-rear/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20250710-6.11.1/patches/api30-usb-player/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/early-inputs.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-launcher-dvr/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20250710-6.11.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20250710-6.11.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20250710-6.11.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20250710-6.11.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20250710-6.11.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-chinese-20250710-6.11.1/patches/public-qg-runtime-api30.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-chinese-20250710-6.11.1/patches/systemui-routing/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/bluetooth/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/bootstrap/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/canbus/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/can-model-observer/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/can-simulator/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/dvr-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/early-inputs/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/gallery-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/oem-power/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime-arm64/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/dvr-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-chinese-20260731-7.3.1/components/wheel/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/wheel-input/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/components/wheel-platform/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/can-simulator.rc after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/early-inputs.rc after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/fstab.ranchu after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/nvram-active.txt after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/qg-settings-guest.db after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/voyemu-privapp.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/voyemu-qinggan-framework.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/files/voyemu-secondary-display.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-routing/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-top-gesture/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-launcher-dvr/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-egl.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vehicle.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-version.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vin/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vin.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/components/wheel/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/early-inputs.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-top-gesture/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-launcher-dvr/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-egl.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vehicle.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-version.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vin.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vin/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-original-navi-identity/ after task/beta7-car-framework: services.jar patches
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-thirdscreen-rear/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-chinese-20260731-7.3.1/patches/api30-usb-player/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20260731-7.3.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20260731-7.3.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
@@ -196,60 +194,146 @@ profiles/free-11-chinese-20260731-7.3.1/patches/keymanager-contexts-api30.json a
 profiles/free-11-chinese-20260731-7.3.1/patches/original-navi-egl/ after task/beta7-car-framework: services.jar patches
 profiles/free-11-chinese-20260731-7.3.1/patches/original-navi-libraries/ after task/beta7-car-framework: services.jar patches
 profiles/free-11-chinese-20260731-7.3.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-chinese-20260731-7.3.1/patches/public-qg-runtime-api30.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/selinux-service-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-chinese-20260731-7.3.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-chinese-20260731-7.3.1/patches/systemui-routing/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/bluetooth/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/bootstrap/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/canbus/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/can-model-observer/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/can-simulator/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/early-inputs/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/gallery-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/oem-power/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/qg-runtime/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/qg-runtime-arm64/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-11-russian-20250510-rc7.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/early-inputs.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/can-early-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20250510-rc7.1/patches/selinux-hash-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20250510-rc7.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-11-russian-20251113-rc13.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/early-inputs.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/can-early-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20251113-rc13.1/patches/selinux-hash-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20251113-rc13.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20260318-rc1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-russian-20260318-rc1/components/wheel/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/wheel-input/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/components/wheel-platform/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/can-simulator.rc after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/early-inputs.rc after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/fstab.ranchu after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/hybrid-nvram.img after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/nvram-active.txt after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/nvram.txt after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/qg-settings-guest.db after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/voyemu-can-model.fixture after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/voyemu-privapp.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/voyemu-qinggan-framework.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/files/voyemu-secondary-display.xml after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-camera-virtual/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-routing/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-top-gesture/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-navi-egl.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-navi-vehicle.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-navi-version.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-navi-vin/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-navi-vin.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/components/wheel/ profile-relative: profile.json components resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/early-inputs.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-11-russian-20260318-rc1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-top-gesture/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-egl.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-vehicle.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-version.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-vin.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-vin/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-original-navi-identity/ after task/beta7-car-framework: services.jar patches
-profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar.json after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-thirdscreen-rear/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/free-11-russian-20260318-rc1/patches/api30-usb-player/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/can-early-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20260318-rc1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20260318-rc1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20260318-rc1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20260318-rc1/patches/original-navi-egl/ after task/beta7-car-framework: services.jar patches
 profiles/free-11-russian-20260318-rc1/patches/original-navi-libraries/ after task/beta7-car-framework: services.jar patches
 profiles/free-11-russian-20260318-rc1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20260318-rc1/patches/public-qg-runtime-api30.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
+profiles/free-11-russian-20260318-rc1/patches/selinux-hash-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20260318-rc1/patches/selinux-service-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20260318-rc1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20260318-rc1/patches/systemui-routing/ after task/beta7-a11: common-qinggan-11 sharing
-profiles/passion-11-russian-20260403-2.1.4.80/components/phone/ after task/beta7-selinux: profile.json references
+profiles/free-11-russian-20260318-rc1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/passion-11-russian-20260403-2.1.4.80/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
 profiles/passion-11-russian-20260403-2.1.4.80/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/passion-11-russian-20260403-2.1.4.80/components/wheel-input/ after task/beta7-a11: shared with qinggan11 copies
