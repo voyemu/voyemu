@@ -555,6 +555,22 @@ int main(int argc, char **argv) {
         const auto platform_shared = native_component_sources(root, component, root / "shared-p");
         check(sha256_file(platform_shared / "src/entry.c") == sha256_file(platform / "entry.c"),
               "a declared platform common source joins the local tree");
+        // Headers and C++ sources are shared the same way.
+        {
+            std::ofstream header(platform / "entry.h");
+            header << "int entry(void);\n";
+            std::ofstream source(platform / "main.cpp");
+            source << "#include \"entry.h\"\nint main(){return entry();}\n";
+        }
+        declared["sourceFiles"] = {
+                {"src/entry.c", "voyemu/profiles/common-platform/components/shared/src/entry.c"},
+                {"src/entry.h", "voyemu/profiles/common-platform/components/shared/src/entry.h"},
+                {"src/main.cpp", "voyemu/profiles/common-platform/components/shared/src/main.cpp"}};
+        write_private_json(component / "component.json", declared);
+        const auto headers = native_component_sources(root, component, root / "shared-h");
+        check(sha256_file(headers / "src/entry.h") == sha256_file(platform / "entry.h") &&
+                      sha256_file(headers / "src/main.cpp") == sha256_file(platform / "main.cpp"),
+              "declared common headers and C++ sources join the local tree");
         const auto rejected = [&](const Json &files, bool external, const std::string &work) {
             auto definition = local;
             definition["sourceFiles"] = files;
@@ -578,8 +594,9 @@ int main(int argc, char **argv) {
                                "shared-3") &&
                       rejected({{"src/x.c", "voyemu/profiles/common/components/shared/src/../x.c"}},
                                false, "shared-4") &&
-                      rejected({{"src/x.h", "voyemu/profiles/common/components/shared/src/x.h"}},
-                               false, "shared-5") &&
+                      rejected(
+                              {{"src/x.txt", "voyemu/profiles/common/components/shared/src/x.txt"}},
+                              false, "shared-5") &&
                       rejected({{"src/x.c",
                                  "voyemu/profiles/common/components/shared/src/shared.c"}},
                                true, "shared-6") &&

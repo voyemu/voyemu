@@ -268,11 +268,12 @@ std::filesystem::path native_component_sources(const std::filesystem::path &root
     }
 
     // The same resource names as the sourceFiles of an APK component, confined to the common
-    // sources that several profiles share: profiles/common or a platform's profiles/common-*.
-    const std::regex name(R"(src/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\.c)"),
+    // C and C++ sources and headers that several profiles share: profiles/common or a platform's
+    // profiles/common-*.
+    const std::regex name(R"(src/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\.(?:c|cpp|h))"),
             resource(
                     R"(voyemu/profiles/common(?:-[a-z0-9]+)*/components/[a-z0-9][a-z0-9._-]{0,127}/)"
-                    R"(src/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\.c)");
+                    R"(src/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*\.(?:c|cpp|h))");
 
     for (auto it = shared.begin(); it != shared.end(); ++it) {
         const auto value = it.value().is_string() ? it.value().get<std::string>() : std::string{};
