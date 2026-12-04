@@ -1,0 +1,38 @@
+#pragma once
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+namespace voyemu {
+struct SelinuxLayer {
+    std::string text;
+    std::size_t kept = 0, dropped = 0;
+};
+
+// The guest installs the machine SELinux files unchanged and adds one layer on top, the ODM
+// policy. This returns the statements of additions, the emulator vendor policy or the Voyemu
+// policy, that the machine policies lack: neverallow checks, expandtypeattribute statements,
+// declarations of names the machine declares, genfscon statements for file systems and paths the
+// machine labels and statements identical to a machine statement are left out, so on a shared
+// name the machine wins. Generated base_typeattr attributes are renamed to odm_base_typeattr,
+// because each policy numbers them independently; a generated attribute the additions use but do
+// not define is copied, renamed, from generated_definitions, the public policy the additions were
+// built against.
+SelinuxLayer odm_policy_layer(std::string_view additions,
+                              const std::vector<std::string_view> &machine_policies,
+                              std::string_view generated_definitions = {});
+
+enum class SelinuxContexts {
+    file,
+    property,
+    service,
+    seapp
+};
+
+// Returns the entries of an emulator contexts file whose key no machine contexts file of the same
+// kind has and whose label names a type the policies declare, for the ODM contexts file. The
+// machine files stay unchanged, so a machine key never gets a second label.
+SelinuxLayer odm_contexts_layer(SelinuxContexts kind, std::string_view emulator,
+                                const std::vector<std::string_view> &machine_contexts,
+                                const std::vector<std::string_view> &policies);
+} // namespace voyemu
