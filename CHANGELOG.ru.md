@@ -15,7 +15,7 @@
 
 ### Командная строка
 
-- `voyemu machine snapshot MACHINE_PATH --name NAME` сохраняет диски Android и QNX с правом записи остановленной машины в `.local/machine-snapshots/`, а `voyemu machine restore MACHINE_PATH --name NAME` возвращает их, если подготовка машины совпадает; при следующем включении каждый восстановленный гость запускается холодным стартом. Без восстановления Quick Boot не меняется. Подробнее в `docs/how/launch.ru.md`.
+- `voyemu machine snapshot MACHINE_PATH --name NAME` сохраняет диски Android и QNX с правом записи остановленной машины в `.local/snapshots/`, а `voyemu machine restore MACHINE_PATH --name NAME` возвращает их, если подготовка машины совпадает; при следующем включении каждый восстановленный гость запускается холодным стартом. Без восстановления Quick Boot не меняется. Подробнее в `docs/how/launch.ru.md`.
 
 ### Подготовка
 

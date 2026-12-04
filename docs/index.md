@@ -24,7 +24,7 @@ Every external download has an exact version, URL and SHA-256, and a mismatch st
 
 ### Persistent guest data
 
-Installed applications, files and settings live on the machine's writable disks. They survive a cold boot and a copy of the machine directory, while ephemeral session state stays in `.local/`. See [four `.local` roots](why/local-roots.md).
+Installed applications, files and settings live on the machine's writable disks. They survive a cold boot and a copy of the machine directory, while ephemeral session state stays in `.local/`. See [five `.local` roots](why/local-roots.md).
 
 ### Automation with explicit outcomes
 

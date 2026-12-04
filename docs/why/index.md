@@ -27,7 +27,7 @@ Every record follows the same template: **Decision → Context → Alternatives 
 - [Pins for external inputs](pins.md) — exact version, URL and SHA-256 for every download
 - [Development kernels built in CI](guest-kernels.md) — CI-built kernels with the CAN driver instead of the standard emulator kernel
 - [Profiles as sources, machines as results](profiles-machines.md) — direct profile reads, self-contained machines
-- [Four `.local` roots](local-roots.md) — one rule per kind of local data
+- [Five `.local` roots](local-roots.md) — one rule per kind of local data
 - [Private state files](state-files.md) — one directory lock for readers and writers on every host
 - [Offline system image](offline-system.md) — the system partition written on the host with deduplicated blocks kept
 

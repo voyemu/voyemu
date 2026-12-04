@@ -74,7 +74,7 @@ When a session stops and the disk has room, the supervisor saves the Android RAM
 
 ## Machine disk snapshots
 
-For a stopped machine prepared with Android and QNX, `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable guest disks in the installation's `.local/machine-snapshots/`. The name starts with a lowercase letter or digit, can also contain hyphens, underscores and dots, and cannot end in a dot. It has at most 80 characters. An existing name is not overwritten.
+For a stopped machine prepared with Android and QNX, `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable guest disks in the installation's `.local/snapshots/`. The name starts with a lowercase letter or digit, can also contain hyphens, underscores and dots, and cannot end in a dot. It has at most 80 characters. An existing name is not overwritten.
 
 `voyemu machine restore MACHINE_PATH --name NAME` replaces the machine's writable disks with the saved set only if the machine preparation matches. It includes QNX persistent disks when the machine has them, but does not include RAM or the vehicle scenario. Saving a snapshot does not change normal Quick Boot behavior; after a successful restore each guest starts cold the next time it is enabled. If restore reports an unfinished transaction, run the same restore command again to recover before starting the machine.
 

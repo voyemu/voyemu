@@ -1,6 +1,6 @@
 # Local roots
 
-Everything Voyemu keeps locally, apart from machines, lives in four roots under `.local/` in the installation root. Each root has one kind of data and one deletion rule; the reasons are in [four `.local` roots](../why/local-roots.md).
+Everything Voyemu keeps locally, apart from machines, lives in five roots under `.local/` in the installation root. Each root has one kind of data and one deletion rule; the reasons are in [five `.local` roots](../why/local-roots.md).
 
 | Root | Content | Deleting it |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Everything Voyemu keeps locally, apart from machines, lives in four roots under 
 | `.local/toolchains/` | Downloads, installed tools, the Android SDK, the QNX engine and `installed.json` | Restore with `deps` |
 | `.local/build/` | Build trees, temporary jobs and automation receipts | Safe when no build, preparation, session or automation uses it; outputs are rebuilt and saved receipts are lost |
 | `.local/machines/<name>/` | Session state of one machine | Safe when the machine has no session; the next start recreates it and cold-boots Android |
+| `.local/snapshots/<name>/` | Saved disk snapshots of one machine | Loses the snapshots for good; safe when no `machine snapshot` or `machine restore` of the machine runs |
 
 ## .local/profiles
 
@@ -28,5 +29,9 @@ For a profile that supports `--reuse-qnx`, a retained acceptance can move betwee
 ## .local/machines
 
 `.local/machines/<name>/` belongs to the machine directory with the same name. It holds the active session marker, one directory per session under `sessions/<id>/` with its logs and frame state, and the Android checkpoint. Machine disks with installed data are not here: they stay in `machines/<name>/`, see [profiles and machines](profiles-machines.md).
+
+## .local/snapshots
+
+`voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/snapshots/<name>/NAME.snapshot/`, one directory per snapshot with its disks and `manifest.json`, and `voyemu machine restore` puts them back; see [launch](launch.md). Snapshots are user data that nothing can rebuild, unlike `.local/build/` and `.local/machines/`, and they stay in the installation: a copy of `machines/<name>/` does not carry them. Delete one snapshot directory, or the directory of a machine, to free space; directories named `.pending-*` are the staging of an unfinished snapshot, and the next snapshot or restore of the machine removes them.
 
 Never delete a root while a session, build, preparation or automation uses it. Stop its consumers first; the supervisor owns the files of an active session.

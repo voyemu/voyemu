@@ -1,8 +1,8 @@
-# Four `.local` roots
+# Five `.local` roots
 
 ## Decision
 
-Local state lives in exactly four roots under `.local/`: `profiles` for OEM inputs and shared immutable preparation inputs, `toolchains` for installed tools and downloads, `build` for reproducible outputs and temporary jobs, and `machines/<name>` for ephemeral per-machine state. Persistent guest disks and installed data stay in `machines/<name>/` outside `.local/`.
+Local state lives in exactly five roots under `.local/`: `profiles` for OEM inputs and shared immutable preparation inputs, `toolchains` for installed tools and downloads, `build` for reproducible outputs and temporary jobs, `machines/<name>` for ephemeral per-machine state, and `snapshots/<name>` for saved disk snapshots of a machine. Persistent guest disks and installed data stay in `machines/<name>/` outside `.local/`.
 
 ## Context
 
@@ -16,7 +16,7 @@ Voyemu handles data with different lifetimes and owners: firmware that the user 
 
 ## Argument
 
-Each root has one rule. `build` can be deleted and rebuilt. `toolchains` holds one canonical copy of each pinned tool, shared by every machine. `profiles` holds inputs that do not change after import. `.local/machines/<name>` is recreated when absent, so a machine copy does not carry stale session state.
+Each root has one rule. `build` can be deleted and rebuilt. `toolchains` holds one canonical copy of each pinned tool, shared by every machine. `profiles` holds inputs that do not change after import. `.local/machines/<name>` is recreated when absent, so a machine copy does not carry stale session state. `snapshots` holds user data that nothing rebuilds, so it cannot share the deletion rule of `build` or `machines`; it stays outside the machine directory so that a copy of a machine does not carry every saved set of its disks.
 
 ## Consequences
 

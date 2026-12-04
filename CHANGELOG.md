@@ -15,7 +15,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Command line
 
-- `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/machine-snapshots/`, and `voyemu machine restore MACHINE_PATH --name NAME` puts them back when the machine preparation matches; each restored guest makes a cold boot the next time it is enabled. Without a restore, Quick Boot is unchanged. See `docs/how/launch.md`.
+- `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/snapshots/`, and `voyemu machine restore MACHINE_PATH --name NAME` puts them back when the machine preparation matches; each restored guest makes a cold boot the next time it is enabled. Without a restore, Quick Boot is unchanged. See `docs/how/launch.md`.
 
 ### Preparation
 

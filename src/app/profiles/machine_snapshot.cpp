@@ -527,7 +527,7 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     const auto identity = sha256_bytes(runtime);
     const auto disks = machine_disks(seed, scoped / "android", manifest);
     const auto journal_file = journal_path(seed);
-    const auto set = root / ".local/machine-snapshots" / machine.name / (name + ".snapshot");
+    const auto set = root / ".local/snapshots" / machine.name / (name + ".snapshot");
 
     remove_stale_snapshot_staging(set.parent_path());
 
