@@ -13,6 +13,14 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - In a parallel `session.ui` read, a screen whose tree the Android UI observer rejects names the reason in `error_code`, and with explicitly selected screens also in `error`, as a rejected read of one screen does. The complete tree of the other screen is kept and the result stays `partial`.
 - The Android UI observer no longer rejects a read with `TREE_REJECTED` when a display that the read does not cover changes, such as the rear screen during a read of the primary screen, or when a read display reports a change that keeps its size, rotation, density and name. When the geometry of a read display changes during the read, `session.ui` reads again within its deadline.
 
+### Command line
+
+- `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/machine-snapshots/`, and `voyemu machine restore MACHINE_PATH --name NAME` puts them back when the machine preparation matches; each restored guest makes a cold boot the next time it is enabled. Without a restore, Quick Boot is unchanged. See `docs/how/launch.md`.
+
+### Preparation
+
+- `build --force --cluster=off` of an existing machine refuses a profile without an Android 11 (API 30) system recipe before it inspects or changes the machine, even when the profile enables `system_upgrade`.
+
 ### Known limitations
 
 - Android UI observations can be incomplete.
