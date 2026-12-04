@@ -257,9 +257,11 @@ public final class SystemTreeCaptureTest {
         // Metadata pass %f|%u|%g|%s|%n with the raw path last: a directory, a file and a symlink.
         var meta =
                 SystemTreeCapture.parseMetadata(
-                        "41ed|0|0|4096|/system\n"
-                                + "81ed|0|0|32|/system/bin/app_process64\n"
-                                + "a1ff|0|0|13|/system/bin/app_process\n");
+                        """
+                        41ed|0|0|4096|/system
+                        81ed|0|0|32|/system/bin/app_process64
+                        a1ff|0|0|13|/system/bin/app_process
+                        """);
 
         check(meta.get("/system").kind() == SystemTreeCapture.Kind.DIRECTORY, "dir st_mode");
         check(meta.get("/system").perms() == 0755, "dir perms from st_mode");
@@ -285,9 +287,11 @@ public final class SystemTreeCaptureTest {
 
         var labels =
                 SystemTreeCapture.parseLabels(
-                        "u:object_r:system_file:s0 /system\n"
-                                + "u:object_r:zygote_exec:s0 /system/bin/app_process64\n"
-                                + "? /system/etc/missing\n");
+                        """
+                        u:object_r:system_file:s0 /system
+                        u:object_r:zygote_exec:s0 /system/bin/app_process64
+                        ? /system/etc/missing
+                        """);
         check(
                 labels.get("/system").equals("u:object_r:system_file:s0")
                         && labels.get("/system/etc/missing").isEmpty(),
