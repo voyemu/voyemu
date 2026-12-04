@@ -1186,7 +1186,7 @@ struct Backend::Impl {
                                       {"sequence", a[0]},
                                       {"producer_address", options.address},
                                       {"guest_acknowledged", true},
-                                      {"contract", "qinggan11-611-theme-v1"},
+                                      {"contract", "qinggan11-theme-setters-v1"},
                                       {"theme_id", theme_mode_issued},
                                       {"theme_skin", theme_skin_issued},
                                       {"observed_requested_theme", U(a[1])},
@@ -1213,7 +1213,7 @@ struct Backend::Impl {
                                       {"sequence", seq},
                                       {"producer_address", options.address},
                                       {"source", "original-requested-theme-and-skin-getters"},
-                                      {"contract", "qinggan11-611-theme-v1"},
+                                      {"contract", "qinggan11-theme-setters-v1"},
                                       {"theme_id", mode},
                                       {"theme_skin", skin},
                                       {"observed_requested_theme", U(a[1])},
@@ -1239,7 +1239,7 @@ struct Backend::Impl {
                     theme_issued = seq;
                     theme_mode_issued = mode;
                     theme_skin_issued = skin;
-                    Reply out{seq, {}, "owned-qinggan11-611-theme-request"};
+                    Reply out{seq, {}, "owned-qinggan11-theme-setters-request"};
                     append(out.payload, mode);
                     append(out.payload, skin);
 

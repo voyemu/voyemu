@@ -345,7 +345,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
                  std::filesystem::file_size(codec)),
          "run voyemu deps for pinned codec");
     ensure_private_directory(root / ".local/build/tmp");
-    const auto stage = root / ".local/build/tmp" / ("qinggan11-731-owner-" + random_token());
+    const auto stage = root / ".local/build/tmp" / ("qinggan11-owner-" + random_token());
     ensure_private_directory(stage);
     struct Cleanup {
         std::filesystem::path path;

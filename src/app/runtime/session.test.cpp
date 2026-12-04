@@ -3651,7 +3651,7 @@ static void theme_consumer_acknowledgements() {
            true);
     std::filesystem::remove(observation_path);
     auto modern = receipt(theme);
-    modern.update({{"contract", "qinggan11-611-theme-v1"},
+    modern.update({{"contract", "qinggan11-theme-setters-v1"},
                    {"theme_id", 4u},
                    {"theme_skin", 3002u},
                    {"observed_requested_theme", 4u},

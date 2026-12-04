@@ -576,7 +576,7 @@ std::optional<Json> find_qnx_theme_receipt(const std::filesystem::path &director
                        value.at(key).get<std::uint64_t>() == expected;
             };
 
-            return value.value("contract", std::string{}) == "qinggan11-611-theme-v1" &&
+            return value.value("contract", std::string{}) == "qinggan11-theme-setters-v1" &&
                    field("theme_id", theme) && field("theme_skin", skin);
         };
         auto getters611 = [&](const Json &value) {
