@@ -1602,6 +1602,45 @@ int main(int argc, char **argv) try {
                                 still_mutated(),
                         "the original installation did not roll back its interrupted restore");
                 require_machine_restore_complete(selected_machine);
+                // A restore that dies after staging its files and before it swaps any of them,
+                // and a snapshot that dies before publication, leave their staging to the next
+                // machine operation.
+                bool staged = false;
+                try {
+                    (void)machine_snapshot(root, identity, selected_machine, "baseline", true, {},
+                                           {}, [] {
+                                               // A process death escapes every handler.
+                                               throw 2; // NOLINT(bugprone-std-exception-baseclass)
+                                           });
+                } catch (int) {
+                    staged = true;
+                }
+
+                const auto stale_save = snapshot_path.parent_path() /
+                                        (".pending-" + random_token());
+                ensure_private_directory(stale_save);
+                write_private_json(stale_save / ".owner.json",
+                                   {{"token", random_token()}, {"kind", "portable-runtime"}});
+                std::ofstream(stale_save / "userdata-qemu.img") << "partial copy";
+                const auto swept = machine("restore", "missing");
+                const auto staging_left = [](const std::filesystem::path &directory) {
+                    for (const auto &entry :
+                         std::filesystem::recursive_directory_iterator(directory)) {
+                        const auto name = entry.path().filename().string();
+
+                        if (name.starts_with(".voyemu-restore") || name.starts_with(".pending-")) {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                };
+                require(staged && swept.output.find("MACHINE_SNAPSHOT") != std::string::npos &&
+                                still_mutated() && !staging_left(selected_machine) &&
+                                !staging_left(content) &&
+                                !staging_left(snapshot_path.parent_path()),
+                        "interrupted staging was not cleaned up: " + swept.output);
+                require_machine_restore_complete(selected_machine);
                 const auto restored = machine("restore");
                 require(restored.exit_code == 0 &&
                                 restored.output.find("Restored snapshot baseline") !=

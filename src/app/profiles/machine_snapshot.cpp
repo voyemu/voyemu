@@ -329,11 +329,14 @@ std::string finish_transaction(const fs::path &path, Json journal, const Changes
     const auto token = journal.at("token").get<std::string>();
     auto phase = journal.at("phase").get<std::string>();
 
-    valid(hex_text(token, 32) &&
-                  (phase == "swapping" || phase == "committed" || phase == "rolled_back"),
+    valid(hex_text(token, 32) && (phase == "staging" || phase == "swapping" ||
+                                  phase == "committed" || phase == "rolled_back"),
           "unknown restore journal state");
 
-    if (phase == "swapping") {
+    // A staging restore has not touched a live file; its staging is all there is to undo.
+    if (phase == "staging") {
+        phase = "rolled_back";
+    } else if (phase == "swapping") {
         rollback(changes, token);
         phase = "rolled_back";
         journal["phase"] = phase;
@@ -430,6 +433,33 @@ void save_set(const fs::path &set, const Disks &disks, const Json &files, const 
                           "snapshot published but directory sync failed");
     }
 }
+
+// A snapshot that died before publication left its owned staging beside the snapshots of the
+// machine. The configuration lock of the machine serializes every snapshot of it.
+void remove_stale_snapshot_staging(const fs::path &directory) {
+    if (!present(directory)) {
+        return;
+    }
+
+    ordinary(directory);
+
+    for (const auto &entry : fs::directory_iterator(directory)) {
+        const auto name = entry.path().filename().string();
+
+        if (!name.starts_with(".pending-")) {
+            continue;
+        }
+
+        ordinary(entry.path());
+        ordinary(entry.path() / ".owner.json");
+        valid(fs::is_directory(entry.path()) &&
+                      read_private_json(entry.path() / ".owner.json").value("kind", "") ==
+                              "portable-runtime",
+              "unexpected snapshot staging");
+        fs::remove_all(entry.path());
+        sync_dir(directory);
+    }
+}
 } // namespace
 
 void require_machine_restore_complete(const fs::path &seed) {
@@ -455,7 +485,8 @@ void consume_machine_restore_cold(const fs::path &seed, MachineGuest guest) {
 Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, const fs::path &seed,
                       const std::string &name, bool restore,
                       const std::function<void()> &before_inspection,
-                      const std::function<void()> &after_replacement) {
+                      const std::function<void()> &after_replacement,
+                      const std::function<void()> &after_staging) {
     valid(valid_machine_snapshot_name(name), "invalid snapshot name");
     ordinary(seed);
     const auto scoped = native_machine_directory(root, machine.profile, machine);
@@ -476,15 +507,27 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     const auto journal_file = journal_path(seed);
     const auto set = root / ".local/machine-snapshots" / machine.name / (name + ".snapshot");
 
+    remove_stale_snapshot_staging(set.parent_path());
+
     if (present(journal_file)) {
-        if (!restore) {
+        Json journal;
+        try {
+            ordinary(journal_file);
+            journal = read_private_json(journal_file, max_record);
+        } catch (const std::exception &error) {
+            throw VoyemuError("MACHINE_RESTORE_UNKNOWN",
+                              "recovery not completed: " + std::string(error.what()));
+        }
+
+        // A restore that died while staging changed no live file, so any operation cleans it up.
+        const bool staging = journal.is_object() && journal.value("phase", "") == "staging";
+
+        if (!restore && !staging) {
             require_machine_restore_complete(seed);
         }
 
         try {
-            ordinary(journal_file);
-            const auto journal = read_private_json(journal_file, max_record);
-            valid(journal.at("schema") == 1 && journal.at("name") == name &&
+            valid(journal.at("schema") == 1 && (staging || journal.at("name") == name) &&
                           journal.at("runtime_sha256") == identity,
                   "journal does not match this machine preparation and snapshot name");
             const auto token = journal.at("token").get<std::string>();
@@ -497,7 +540,9 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
                                              present(content_change.stage(token)));
             const auto outcome = finish_transaction(journal_file, journal, changes);
 
-            return {{"name", name}, {"status", outcome == "committed" ? "restored" : outcome}};
+            if (!staging) {
+                return {{"name", name}, {"status", outcome == "committed" ? "restored" : outcome}};
+            }
         } catch (const std::exception &error) {
             throw VoyemuError("MACHINE_RESTORE_UNKNOWN",
                               "recovery not completed: " + std::string(error.what()));
@@ -537,11 +582,13 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     Json journal = {{"schema", 1},        {"name", name},
                     {"token", token},     {"runtime_sha256", identity},
                     {"before", current},  {"after", next},
-                    {"aliases", aliases}, {"phase", "swapping"}};
+                    {"aliases", aliases}, {"phase", "staging"}};
     std::set<fs::path> staged_directories;
     try {
         valid(next.at("cache.img.qcow2").is_null() || !next.at("cache.img").is_null(),
               "snapshot cache overlay requires its raw cache");
+        // The journal names the staging before it exists, so recovery removes it after a crash.
+        write_journal(journal_file, journal);
 
         for (const auto &change : changes) {
             if ((change.before.is_null() && change.after.is_null()) ||
@@ -574,6 +621,10 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
             sync_dir(directory.parent_path());
         }
 
+        if (after_staging) {
+            after_staging();
+        }
+
         for (const auto &change : changes) {
             valid((present(change.file) ? describe_file(change.file, change.links) : Json()) ==
                           change.before,
@@ -582,6 +633,7 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
 
         valid(read_private_json_bytes(seed / "runtime.json", 128 * 1024) == runtime,
               "machine preparation changed during staging");
+        journal["phase"] = "swapping";
         write_journal(journal_file, journal);
 
         for (const auto &change : changes) {
