@@ -64,9 +64,8 @@ void put(std::string &data, std::size_t offset, std::uint32_t value, bool big = 
 }
 } // namespace
 
-void qnx_a11_cpu_name_guard(std::string_view original) {
-    need(original.size() >= 0x60c98 && original.size() <= 16 * 1024 * 1024,
-         "QNX_A11_CPU_NAME_BOUNDS");
+void qnx_cpu_name_guard(std::string_view original) {
+    need(original.size() >= 0x60c98 && original.size() <= 16 * 1024 * 1024, "QNX_CPU_NAME_BOUNDS");
     constexpr std::array guards{Site{0x4ef8, 0x9400832e, 0},  Site{0x4efc, 0xaa0003f6, 0},
                                 Site{0x4f14, 0xd5380019, 0},  Site{0x4f1c, 0xb8216859, 0},
                                 Site{0x4f34, 0xf00002d4, 0},  Site{0x4f38, 0xf9474a94, 0},
@@ -83,7 +82,7 @@ void qnx_a11_cpu_name_guard(std::string_view original) {
                                 Site{0x25be4, 0xd65f03c0, 0}};
 
     for (const auto &site : guards) {
-        need(word(original, site.offset) == site.before, "QNX_A11_CPU_NAME_INSTRUCTION");
+        need(word(original, site.offset) == site.before, "QNX_CPU_NAME_INSTRUCTION");
     }
 
     need(word(original, 0x60c90) == 0x8575dba0 && word(original, 0x60c94) == 0 &&
@@ -91,14 +90,14 @@ void qnx_a11_cpu_name_guard(std::string_view original) {
                  word(original, 0x609a0) == 0x8575db00 && word(original, 0x609a4) == 0 &&
                  word(original, 0x60900) == 0x8572acf8 && word(original, 0x60904) == 0 &&
                  original.substr(0x2daf8, 8) == std::string_view("SA6155P\0", 8),
-         "QNX_A11_CPU_NAME_FALLBACK");
+         "QNX_CPU_NAME_FALLBACK");
     // Missing optional SMEM137 name takes the OEM Unknown path; valid names retain the original
     // table pointer and loop.
 }
 
-std::uint64_t qnx_a11_gic_device_mapping(std::string_view original) {
+std::uint64_t qnx_gic_device_mapping(std::string_view original) {
     need(original.size() >= 0x64e00 && original.size() <= 16 * 1024 * 1024,
-         "QNX_A11_GIC_MAPPING_BOUNDS");
+         "QNX_GIC_MAPPING_BOUNDS");
     auto wide = [&](std::size_t at) {
         return std::uint64_t(word(original, at)) | (std::uint64_t(word(original, at + 4)) << 32);
     };
@@ -109,23 +108,23 @@ std::uint64_t qnx_a11_gic_device_mapping(std::string_view original) {
                                 Site{0x54e4, 0x940015ef, 0}, Site{0xacf0, 0xb9400775, 0}};
 
     for (const auto &site : guards) {
-        need(word(original, site.offset) == site.before, "QNX_A11_GIC_INSTRUCTION");
+        need(word(original, site.offset) == site.before, "QNX_GIC_INSTRUCTION");
     }
 
     need(wide(0x5cc78) == 0xff000044eeaa0400ULL && wide(0x5cc68) == 0x85000519 &&
                  wide(0x453e8) == 0x0060000017a00401ULL,
-         "QNX_A11_GIC_DEVICE_ATTRIBUTES");
+         "QNX_GIC_DEVICE_ATTRIBUTES");
     need(wide(0x63e00) == 0 && wide(0x44ff8) == 0 && wide(0x45000) == 0 && wide(0x45008) == 0,
-         "QNX_A11_GIC_MAPPING_SOURCE");
+         "QNX_GIC_MAPPING_SOURCE");
 
     // SMP8: GICD08000000..0800ffff and actual GICR080a0000..0819ffff.
     // Device Attr0, AF and PXN/UXN match the adjacent OEM Device descriptor.
     return 0x0060000008000401ULL;
 }
 
-void qnx_a11_boot_storage_query_guard(std::string_view original) {
+void qnx_boot_storage_query_guard(std::string_view original) {
     need(original.size() >= 0x60958 && original.size() <= 16 * 1024 * 1024,
-         "QNX_A11_BOOT_QUERY_BOUNDS");
+         "QNX_BOOT_QUERY_BOUNDS");
     constexpr std::array guards{Site{0x13058, 0xf0000281, 0}, Site{0x1305c, 0xf9417421, 0},
                                 Site{0x13060, 0xf9504021, 0}, Site{0x13064, 0xb9401021, 0},
                                 Site{0x13068, 0xb9000001, 0}, Site{0x1306c, 0x52800000, 0},
@@ -155,7 +154,7 @@ void qnx_a11_boot_storage_query_guard(std::string_view original) {
                                 Site{0x13fdc, 0xb94067a0, 0}, Site{0x1400c, 0x52800000, 0}};
 
     for (const auto &site : guards) {
-        need(word(original, site.offset) == site.before, "QNX_A11_BOOT_QUERY_INSTRUCTION");
+        need(word(original, site.offset) == site.before, "QNX_BOOT_QUERY_INSTRUCTION");
     }
 
     auto wide = [&](std::size_t at) {
@@ -163,11 +162,11 @@ void qnx_a11_boot_storage_query_guard(std::string_view original) {
     };
     need(wide(0x60938) == 0x85710310 && wide(0x60940) == 0x85710e38 &&
                  wide(0x60948) == 0x85710258 && wide(0x60950) == 0x85710cd4,
-         "QNX_A11_BOOT_QUERY_TABLE");
+         "QNX_BOOT_QUERY_TABLE");
 }
 
-std::uint32_t qnx_a11_misc_failure_guard(std::string_view original) {
-    need(original.size() >= 0x14c64 && original.size() <= 16 * 1024 * 1024, "QNX_A11_MISC_BOUNDS");
+std::uint32_t qnx_misc_failure_guard(std::string_view original) {
+    need(original.size() >= 0x14c64 && original.size() <= 16 * 1024 * 1024, "QNX_MISC_BOUNDS");
     constexpr std::array guards{Site{0x13158, 0xa9bd7bfd, 0}, Site{0x13160, 0xa90153f3, 0},
                                 Site{0x13164, 0xaa0003f3, 0}, Site{0x13168, 0xf9504014, 0},
                                 Site{0x1316c, 0xf90013f5, 0}, Site{0x13170, 0xf9501015, 0},
@@ -184,7 +183,7 @@ std::uint32_t qnx_a11_misc_failure_guard(std::string_view original) {
                                 Site{0x13598, 0x35000140, 0}};
 
     for (const auto &site : guards) {
-        need(word(original, site.offset) == site.before, "QNX_A11_MISC_INSTRUCTION");
+        need(word(original, site.offset) == site.before, "QNX_MISC_INSTRUCTION");
     }
 
     // The exact block-size callee ends with LDR W0: X0 is already zero-extended.
@@ -192,15 +191,15 @@ std::uint32_t qnx_a11_misc_failure_guard(std::string_view original) {
     return 0xb4000294;
 }
 
-std::uint64_t qnx_a11_ram_identity_mapping(std::string_view original) {
+std::uint64_t qnx_ram_identity_mapping(std::string_view original) {
     need(original.size() >= 0x69108 && original.size() <= 16 * 1024 * 1024,
-         "QNX_A11_RAM_MAPPING_BOUNDS");
+         "QNX_RAM_MAPPING_BOUNDS");
     auto wide = [&](std::size_t at) {
         return std::uint64_t(word(original, at)) | (std::uint64_t(word(original, at + 4)) << 32);
     };
     need(word(original, 0x3000) == 0x00ff7eeb && word(original, 0x300c) == 0x85701000 &&
                  word(original, 0x3014) == 0x85700200 && word(original, 0x3020) == 0x66108,
-         "QNX_A11_RAM_MAPPING_LAYOUT");
+         "QNX_RAM_MAPPING_LAYOUT");
     // Guard the chip-id table selection, unchanged OEM constructor, and TTBR/TCR writes.
     constexpr std::array<std::array<std::uint32_t, 2>, 19> instructions{{{0x3fc0, 0x940086c0},
                                                                          {0x3fd0, 0x90000141},
@@ -223,24 +222,24 @@ std::uint64_t qnx_a11_ram_identity_mapping(std::string_view original) {
                                                                          {0x6854, 0x94003d25}}};
 
     for (const auto &site : instructions) {
-        need(word(original, site[0]) == site[1], "QNX_A11_RAM_MAPPING_INSTRUCTION");
+        need(word(original, site[0]) == site[1], "QNX_RAM_MAPPING_INSTRUCTION");
     }
 
     need(static_cast<unsigned char>(original[0x2be5b]) == 40 && wide(0x60d18) == 0x85759e68 &&
                  wide(0x60e08) == 0x85759e78,
-         "QNX_A11_RAM_MAPPING_SELECTION");
+         "QNX_RAM_MAPPING_SELECTION");
     need(wide(0x5cc68) == 0x85000519 && wide(0x5cc78) == 0xff000044eeaa0400ULL,
-         "QNX_A11_RAM_MAPPING_ATTRIBUTES");
+         "QNX_RAM_MAPPING_ATTRIBUTES");
     need(std::all_of(original.begin() + 0x63e00, original.begin() + 0x64e00,
                      [](char c) {
                          return c == 0;
                      }),
-         "QNX_A11_RAM_MAPPING_ROOT");
+         "QNX_RAM_MAPPING_ROOT");
     need(wide(0x43e00) == 0x8000041d && wide(0x43f58) == 0x8560041d && wide(0x44600) == 0xa000041d,
-         "QNX_A11_RAM_MAPPING_ADJACENT_RAM");
+         "QNX_RAM_MAPPING_ADJACENT_RAM");
     // The pinned own restore executes at8a000000 and copies16KiB B→A before its tail-call.
     // The OEM constructor updates only L2slot47, preserving these two file-backed slots.
-    need(wide(0x44080) == 0 && wide(0x44a00) == 0, "QNX_A11_RESTORE_RAM_MAPPING_SOURCE");
+    need(wide(0x44080) == 0 && wide(0x44a00) == 0, "QNX_RESTORE_RAM_MAPPING_SOURCE");
 
     // Same Normal-WB Attr7/AF/AP/SH bits as OEM RAM, with a 1GiB identity block.
     return 0x4000041d;
@@ -349,11 +348,11 @@ static std::string qinggan11_startup(const QnxAdapterSpec &spec, std::string_vie
         need(word(original, site.offset) == site.before, "QNX_QINGGAN11_STARTUP_INSTRUCTION");
     }
 
-    const auto ram = qnx_a11_ram_identity_mapping(original);
-    const auto misc = qnx_a11_misc_failure_guard(original);
-    qnx_a11_boot_storage_query_guard(original);
-    const auto device = qnx_a11_gic_device_mapping(original);
-    qnx_a11_cpu_name_guard(original);
+    const auto ram = qnx_ram_identity_mapping(original);
+    const auto misc = qnx_misc_failure_guard(original);
+    qnx_boot_storage_query_guard(original);
+    const auto device = qnx_gic_device_mapping(original);
+    qnx_cpu_name_guard(original);
     need(original.substr(0x33268, 4) == "gvm_" && original.substr(0x32c28, 4) == "RESE" &&
                  original.substr(0x32d74, 16) == std::string_view("ifs2@0xA0000000\0", 16),
          "QNX_QINGGAN11_STARTUP_FDT_NODE");

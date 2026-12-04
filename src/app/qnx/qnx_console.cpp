@@ -20,7 +20,7 @@ void put(std::string &b, std::size_t at, std::uint64_t v, unsigned n = 4) {
 }
 } // namespace
 
-void qnx_a11_console_layout_guard(std::string_view original) {
+void qnx_console_layout_guard(std::string_view original) {
     need(original.size() >= 0x69108 && original.size() <= 16 * 1024 * 1024, "QNX_CONSOLE_LAYOUT");
 
     need(field(original, 0x3578) == 0x940005ba && field(original, 0x357c) == 0x940088f9,
@@ -50,7 +50,7 @@ std::string adapt_qnx_pl011_console(QnxGuestAdapter adapter, std::string_view or
     need(spec.platform != QnxGuestPlatform::qinggan09 && pin == spec.hyp_sha256 &&
                  original.size() == spec.hyp_bytes && sha256_bytes(original) == pin,
          "QNX_CONSOLE_ORIGINAL_SHA");
-    qnx_a11_console_layout_guard(original);
+    qnx_console_layout_guard(original);
     need(own.size() == 112, "QNX_CONSOLE_OWN_BLOB");
     need(prepared.size() >= 0x69108 && prepared.size() <= 16 * 1024 * 1024 &&
                  field(prepared, 0x3000) == 0x00ff7eeb && field(prepared, 0x3020) == 0x66108,

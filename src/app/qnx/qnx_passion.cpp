@@ -594,11 +594,11 @@ std::string prepare_qnx_passion_startup(std::string_view original) {
         need(field(original, site.offset, 4) == site.before, "QNX_PASSION_STARTUP_INSTRUCTION");
     }
 
-    const auto ram = qnx_a11_ram_identity_mapping(original);
-    const auto misc = qnx_a11_misc_failure_guard(original);
-    qnx_a11_boot_storage_query_guard(original);
-    const auto device = qnx_a11_gic_device_mapping(original);
-    qnx_a11_cpu_name_guard(original);
+    const auto ram = qnx_ram_identity_mapping(original);
+    const auto misc = qnx_misc_failure_guard(original);
+    qnx_boot_storage_query_guard(original);
+    const auto device = qnx_gic_device_mapping(original);
+    qnx_cpu_name_guard(original);
     auto be = [&](std::size_t at) {
         std::uint32_t value = 0;
 

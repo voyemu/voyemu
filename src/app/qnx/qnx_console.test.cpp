@@ -336,7 +336,7 @@ int main(int argc, char **argv) {
         if (argc == 5 && std::string_view(argv[1]) == "--source") {
             const auto adapter = qnx_adapter(std::string_view(argv[2])).adapter;
             const auto original = read(argv[3]), prepared = read(argv[4]);
-            qnx_a11_console_layout_guard(original);
+            qnx_console_layout_guard(original);
             const auto changed = adapt_qnx_pl011_console(adapter, original, sha256_bytes(original),
                                                          prepared, blob);
 
@@ -380,7 +380,7 @@ int main(int argc, char **argv) {
                 bad[at] ^= 1;
                 rejected = false;
                 try {
-                    qnx_a11_console_layout_guard(bad);
+                    qnx_console_layout_guard(bad);
                 } catch (const std::exception &) {
                     rejected = true;
                 }
