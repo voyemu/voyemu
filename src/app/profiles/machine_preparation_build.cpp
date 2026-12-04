@@ -549,7 +549,9 @@ void prepare_android_candidate_base(const std::filesystem::path &source, const J
                                     std::uint64_t peak_extra,
                                     std::function<std::uint64_t()> available,
                                     const std::filesystem::path &development_kernel,
-                                    const std::string &development_sha) {
+                                    const std::string &development_sha,
+                                    const std::filesystem::path &system_image,
+                                    const std::string &system_sha) {
     ordinary(source);
     ordinary(destination);
     need(development_kernel.empty() == development_sha.empty(),
@@ -558,6 +560,17 @@ void prepare_android_candidate_base(const std::filesystem::path &source, const J
     if (!development_kernel.empty()) {
         need(files.contains("kernel-ranchu"), "clean base kernel role required");
         check_file(development_kernel, development_sha, 64ULL << 20);
+    }
+
+    // Base swap: the system role of the base becomes the machine's own system image instead of the
+    // stock SDK system.img, keeping every other base role (vendor, ramdisk, properties) from the
+    // ranchu clean base. The firmware's framework, packages, properties, 32-bit space and native
+    // sepolicy therefore arrive as the base itself, not as an overlay on top of a stock base.
+    need(system_image.empty() == system_sha.empty(), "paired machine system base input required");
+
+    if (!system_image.empty()) {
+        need(files.contains("system.img"), "clean base system role required");
+        check_file(system_image, system_sha);
     }
 
     need(files.is_object() && !files.empty() && files.size() <= 64,
@@ -592,11 +605,15 @@ void prepare_android_candidate_base(const std::filesystem::path &source, const J
         ensure_private_directory(base);
 
         for (auto it = files.begin(); it != files.end(); ++it) {
-            const bool selected = !development_kernel.empty() && it.key() == "kernel-ranchu";
-            const auto input = selected ? development_kernel : source / it.key(),
+            const bool development = !development_kernel.empty() && it.key() == "kernel-ranchu";
+            const bool swapped = !system_image.empty() && it.key() == "system.img";
+            const auto input = development ? development_kernel
+                               : swapped   ? system_image
+                                           : source / it.key(),
                        target = base / it.key();
-            const auto expected = selected ? development_sha
-                                           : it.value().at("sha256").get<std::string>();
+            const auto expected = development ? development_sha
+                                  : swapped   ? system_sha
+                                              : it.value().at("sha256").get<std::string>();
             ensure_private_directory(target.parent_path());
             // An injected measurement stands for the disk in every reserve check, so the copy
             // itself checks the real disk only when none is injected.

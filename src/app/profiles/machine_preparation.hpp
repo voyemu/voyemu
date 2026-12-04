@@ -207,7 +207,9 @@ void prepare_android_candidate_base(const std::filesystem::path &source, const J
                                     std::uint64_t reserve_bytes, std::uint64_t peak_extra_bytes,
                                     std::function<std::uint64_t()> available = {},
                                     const std::filesystem::path &development_kernel = {},
-                                    const std::string &development_sha = {});
+                                    const std::string &development_sha = {},
+                                    const std::filesystem::path &system_image = {},
+                                    const std::string &system_sha = {});
 // Export only the cold-verified owned Free A11 provider APK; unrelated installed app data stays
 // private.
 Json export_android_candidate_camera_package(const Json &profile, const Json &artifacts,
