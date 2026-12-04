@@ -6,6 +6,7 @@
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "session.hpp"
+#include "system_base.hpp"
 #include <algorithm>
 #include <csignal>
 #include <cstdlib>
@@ -763,6 +764,87 @@ void verify_candidate_peak_formula() {
 
         check(refused);
     }
+}
+
+void verify_system_base_resolution() {
+    const auto rejected = [](const std::function<void()> &call) {
+        try {
+            call();
+        } catch (const VoyemuError &error) {
+            return std::string_view(error.what()).starts_with("SYSTEM_BASE:");
+        }
+
+        return false;
+    };
+    const std::string pin(64, 'a'), other(64, 'b');
+    Json definition = {{"android", {{"package", "system-images;android-28;default;arm64-v8a"}}}};
+
+    check(android_system_base(definition).is_null());
+    check(android_system_base(Json::object()).is_null());
+
+    for (const auto &bad :
+         {Json(pin), Json::object(), Json{{"manifest_sha256", pin}},
+          Json{{"manifest_sha256", "abc"}, {"removed_services", Json::array()}},
+          Json{{"manifest_sha256", pin}, {"removed_services", {"watch", "watch"}}},
+          Json{{"manifest_sha256", pin}, {"removed_services", {""}}},
+          Json{{"manifest_sha256", pin},
+               {"removed_services", Json::array()},
+               {"image", "system"}}}) {
+        auto declared = definition;
+        declared["android"]["system_base"] = bad;
+        check(rejected([&] {
+            (void)android_system_base(declared);
+        }));
+    }
+
+    const auto root =
+            std::filesystem::absolute(".local/build/tmp/system-base-test-" + random_token());
+    ensure_private_directory(root);
+    const std::string profile = "test-system-base";
+    check(!resolve_android_system_base(root, profile, definition));
+    definition["android"]["system_base"] = {{"manifest_sha256", pin},
+                                            {"removed_services", {"watch"}}};
+    // A declared base without a fetched image fails instead of falling back to the stock system.
+    check(rejected([&] {
+        (void)resolve_android_system_base(root, profile, definition);
+    }));
+    const auto directory = android_system_base_directory(root, profile);
+    check(directory == root / ".local/profiles" / profile / "system-base");
+    ensure_private_directory(directory);
+    {
+        std::ofstream out(directory / "system.img", std::ios::binary);
+        out << std::string(4096, 'S');
+    }
+    const auto image_sha = sha256_file(directory / "system.img");
+    const auto receipt = [&](const std::string &manifest, std::uint64_t bytes) {
+        write_private_json(directory / "receipt.json", {{"schema", 1},
+                                                        {"image_sha256", image_sha},
+                                                        {"image_bytes", bytes},
+                                                        {"manifest_sha256", manifest}});
+    };
+    receipt(pin, 4096);
+    const auto resolved = resolve_android_system_base(root, profile, definition);
+    check(resolved && resolved->image == directory / "system.img" &&
+          resolved->image_sha256 == image_sha && resolved->manifest_sha256 == pin &&
+          resolved->removed_services == std::vector<std::string>{"watch"});
+    // An image fetched with other content, or of another extent than its receipt, is rejected.
+    receipt(other, 4096);
+    check(rejected([&] {
+        (void)resolve_android_system_base(root, profile, definition);
+    }));
+    receipt(pin, 4095);
+    check(rejected([&] {
+        (void)resolve_android_system_base(root, profile, definition);
+    }));
+#ifndef _WIN32
+    receipt(pin, 4096);
+    std::filesystem::rename(directory / "system.img", directory / "real.img");
+    std::filesystem::create_symlink(directory / "real.img", directory / "system.img");
+    check(rejected([&] {
+        (void)resolve_android_system_base(root, profile, definition);
+    }));
+#endif
+    std::filesystem::remove_all(root);
 }
 
 void verify_candidate_storage() {
@@ -6678,6 +6760,7 @@ int main(int argc, char **argv) {
         verify_candidate_rich_ui();
         verify_retained_candidate_version_marker();
         verify_candidate_storage();
+        verify_system_base_resolution();
         verify_candidate_cancellation();
         AndroidCandidateRequest request;
         request.profile = qinggan09_profile();
