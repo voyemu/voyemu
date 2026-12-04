@@ -1,6 +1,9 @@
 #include "android_boot_pins.hpp"
 #include "android_multidisplay.hpp"
+#include "ext4_image.hpp"
+#include "init_service.hpp"
 #include "machine_preparation_internal.hpp"
+#include "offline_system.hpp"
 #include "profile_catalog.hpp"
 #include "qinggan11_startup.hpp"
 #include "system_base.hpp"
@@ -833,6 +836,63 @@ void validate_android_candidate_artifacts(const std::filesystem::path &root,
     }
 }
 
+// Removes the declared car-only init services from the base copy of the machine system image:
+// each removal rewrites /init.rc in place with its mode, owner and label through the pinned
+// offline-system helper, and the receipt of the candidate records both image hashes.
+static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase &base,
+                                   std::uint64_t reserve) {
+    if (base.removed_services.empty()) {
+        return;
+    }
+
+    const auto image = candidate.machine / "base/system.img";
+    check_file(image, base.image_sha256);
+    const auto scratch = candidate.stage / "system-base-init";
+    need(!std::filesystem::exists(scratch) && !std::filesystem::is_symlink(scratch),
+         "fresh system base stage required");
+    ensure_private_directory(scratch);
+    std::map<std::string, Ext4Inode> inodes;
+    (void)extract_pinned_ext4_files(image, base.image_sha256, {"/init.rc"}, scratch / "original",
+                                    reserve, {}, &inodes);
+    auto rc = text(scratch / "original/init.rc", 1 << 20);
+
+    for (const auto &service : base.removed_services) {
+        rc = remove_init_service(rc, service);
+    }
+
+    const auto rewritten = scratch / "init.rc";
+    write(rewritten, rc);
+    const auto &inode = inodes.at("/init.rc");
+    need(!inode.label.empty(), "labelled machine init.rc required");
+    OfflineSystemManifest manifest;
+    manifest.entries.push_back({OfflineSystemEntry::Kind::file, "/init.rc", inode.mode, inode.uid,
+                                inode.gid, inode.label, sha256_bytes(rc), rewritten});
+    const auto manifest_file = scratch / "manifest.txt";
+    write(manifest_file, offline_system_manifest_text(manifest));
+    const auto helper = install_e2fs_helper(
+            candidate.root, embedded_toolchain_manifest().at("e2fsprogs").at("helpers"),
+            "offline-system", false, reserve);
+    candidate.host(helper,
+                   {image.string(), base.image_sha256, "0",
+                    std::to_string(std::filesystem::file_size(image)), manifest_file.string(),
+                    sha256_file(manifest_file)},
+                   600000, nullptr, "system-base-init.log");
+    const auto neutralized = sha256_file(image);
+    std::map<std::string, Ext4Inode> after;
+    (void)extract_pinned_ext4_files(image, neutralized, {"/init.rc"}, scratch / "neutralized",
+                                    reserve, {}, &after);
+    need(sha256_file(scratch / "neutralized/init.rc") == sha256_bytes(rc) &&
+                 after.at("/init.rc").mode == inode.mode && after.at("/init.rc").uid == inode.uid &&
+                 after.at("/init.rc").gid == inode.gid && after.at("/init.rc").label == inode.label,
+         "neutralized init.rc differs from its plan");
+    std::filesystem::remove_all(scratch);
+    candidate.events.push_back({{"phase", "system-base-neutralization"},
+                                {"manifest_sha256", base.manifest_sha256},
+                                {"source_image_sha256", base.image_sha256},
+                                {"image_sha256", neutralized},
+                                {"removed_services", base.removed_services}});
+}
+
 Json build_android_candidate(const std::filesystem::path &root,
                              const AndroidCandidateRequest &request,
                              const std::filesystem::path &destination, std::uint64_t reserve,
@@ -1020,6 +1080,10 @@ Json build_android_candidate(const std::filesystem::path &root,
                                    peak_extra, {}, development_file, development_sha,
                                    system_base ? system_base->image : std::filesystem::path{},
                                    system_base ? system_base->image_sha256 : std::string{});
+
+    if (system_base) {
+        neutralize_system_base(candidate, *system_base, reserve);
+    }
 
     // The stock system image and boot parameters must declare the same vbmeta chain.
     if (!clean_base.vbmeta_digest.empty()) {
