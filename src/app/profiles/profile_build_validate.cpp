@@ -21,6 +21,10 @@ void validate_accepted_android_profile(const std::filesystem::path &android, con
          "authoring configuration differs from cold accepted profile");
 }
 
+void require_android_system_upgrade_base(const Json &definition) {
+    need(native_base_api(definition.at("android")) == 30, "API30 system recipe required");
+}
+
 bool qinggan11_camera_delivery_required(const Json &definition) {
     if (!qinggan11_package_delivery(definition)) {
         return false;
@@ -63,8 +67,8 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
     const auto definition = authoring_profile(root, profile, target);
     need(profile_feature(definition, "system_upgrade"),
          "system-only upgrade requires a supported profile");
+    require_android_system_upgrade_base(definition);
     api30_framework_boot::verify(definition);
-    need(native_base_api(definition.at("android")) == 30, "API30 system recipe required");
     need(candidate.at("schema") == 1 && candidate.at("kind") == "android-candidate" &&
                  candidate.at("profile") == profile && candidate.at("stopped") == true &&
                  candidate.at("cold_boot_verified") == true &&

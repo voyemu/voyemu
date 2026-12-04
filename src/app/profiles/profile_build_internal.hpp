@@ -73,6 +73,7 @@ std::string hash(const std::filesystem::path &file, std::uint64_t bound = 8ULL <
 std::filesystem::path authoring_definition(const std::filesystem::path &root,
                                            std::string_view profile);
 void root_profile(const std::filesystem::path &root, std::string_view profile);
+void require_android_system_upgrade_base(const Json &definition);
 // Validate the cold candidate's captured output profile, independently of
 // authoring byte layout.
 void validate_accepted_android_profile(const std::filesystem::path &android, const Json &candidate,

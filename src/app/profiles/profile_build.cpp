@@ -1136,6 +1136,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
     }
 
     if (std::filesystem::exists(target)) {
+        require_android_system_upgrade_base(definition);
         (void)inspect_portable_runtime(root, profile, machine);
     }
 

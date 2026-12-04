@@ -3072,7 +3072,43 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     }
 }
 
+static void api28_system_upgrade_preflight_check(const std::filesystem::path &stage) {
+    const std::string profile = "test-api28-upgrade";
+    const auto root = stage / "api28-upgrade";
+    const auto target = root / "machines" / profile;
+
+    write_private_json(
+            root / "profiles" / profile / "profile.json",
+            {{"id", profile},
+             {"platform", "qinggan09"},
+             {"board", "8155"},
+             {"features", {{"system_upgrade", true}}},
+             {"android",
+              {{"package", "system-images;android-28;default;arm64-v8a"},
+               {"revision", "1"},
+               {"url",
+                "https://dl.google.com/android/repository/sys-img/android/arm64-v8a-28_r02.zip"},
+               {"sha256", std::string(64, 'a')}}}});
+    ensure_private_directory(target);
+    const auto marker = target / "keep";
+    { std::ofstream(marker) << "original machine data"; }
+    const auto digest = sha256_file(marker);
+    bool refused = false;
+
+    try {
+        (void)build_profile(root, profile, machine_identity(profile, {}), true, {}, false);
+    } catch (const std::exception &error) {
+        refused = std::string_view(error.what()) == "PROFILE_BUILD: API30 system recipe required";
+    }
+
+    if (!refused || std::filesystem::exists(root / ".local") || sha256_file(marker) != digest) {
+        throw std::runtime_error("API28 system upgrade did not refuse before machine inspection");
+    }
+}
+
 static void system_upgrade_candidate_checks(const std::filesystem::path &stage) {
+    api28_system_upgrade_preflight_check(stage);
+
     const std::string profile = "free-11-chinese-20260731-7.3.1";
     const auto root = stage / "system-upgrade", candidate = root / ".local/candidate",
                definition_file = root / "profiles" / profile / "profile.json";
