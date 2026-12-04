@@ -4,6 +4,42 @@
   "title": "Free Sport+ 2025-05-10 RC7.1",
   "platform": "qinggan11",
   "board": "8155",
+  "targets": {
+    "arm": {
+      "guestAbi": "arm64-v8a",
+      "preparation": "sdk"
+    },
+    "x86": {
+      "guestAbi": "x86_64",
+      "androidBase": "android-30-x86_64",
+      "developmentKernel": {
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-11-x86_64-489741ea/Image",
+        "sha256": "489741ea9680fee34ea42109f2148294367db5b557c5fcfe990a4705d416dbae",
+        "abi": "x86_64",
+        "provenance": {
+          "source_revision": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",
+          "source_tree": "3df236134d223718837ff13d6873598b433cea71",
+          "source_content_sha256": "14b4eafe72bd82a94548b5cd1c659c9716ee54ad82892a715946f2a2192eba7a",
+          "normalized_config_sha256": "2b90676ab1f66af14c753650d61d0bebb8c9a2b23c161246c8a54fc56d0d1487",
+          "boundary_control_bytes": 176,
+          "kernel_release": "5.4.86-android11-2-00006-gae78026f427c-ab7595864",
+          "toolchain": "Android clang 12.0.5 r416183b build7284624; CFI/LTO retained",
+          "configuration_deviations": [
+            "CONFIG_CC_CAN_LINK unset: host has no Linux userland link sysroot; guest runtime unchanged by this capability probe",
+            "CONFIG_UAPI_HEADER_TEST unset by CONFIG_CC_CAN_LINK; generated kernel UAPI headers still built"
+          ],
+          "stock_module_count": 40,
+          "stock_import_crc_count": 2830
+        }
+      },
+      "preparation": "sdk",
+      "emulator": {
+        "acceleration": "required",
+        "gpuMode": "host",
+        "memory": 4096
+      }
+    }
+  },
   "features": {
     "system_upgrade": true,
     "ui_observer_required": true
@@ -560,6 +596,7 @@
   "components": {
     "canbus": "components/canbus",
     "qg-runtime": "components/qg-runtime",
+    "qg-runtime-arm64": "components/qg-runtime-arm64",
     "bootstrap": "components/bootstrap",
     "wheel-input": "components/wheel-input",
     "wheel-platform": "components/wheel-platform",
@@ -669,7 +706,11 @@
       "input": "original:VehicleAir",
       "type": "apk",
       "steps": [
-        "api30-vehicle-libraries.json"
+        "api30-vehicle-libraries.json",
+        "api30-vehicle-air-translated-runtime.json"
+      ],
+      "uses": [
+        "component:qg-runtime-arm64"
       ]
     },
     "VehicleSetting": {
@@ -710,10 +751,12 @@
       "type": "apk",
       "input": "original:Video",
       "uses": [
-        "component:gallery-arm64-libraries"
+        "component:gallery-arm64-libraries",
+        "component:qg-runtime-arm64"
       ],
       "steps": [
-        "api30-gallery-arm64.json"
+        "api30-gallery-arm64.json",
+        "api30-video-translated-runtime.json"
       ]
     },
     "AudioPolicy": {

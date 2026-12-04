@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "3f5caecaf2788e6d3006b8672408df87ccdc5ce3d9b28d815d4cdb8788d0c443"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "addTranslatedQingganRuntime",
+      "args": []
+    }
+  ]
+}
