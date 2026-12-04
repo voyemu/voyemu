@@ -9,7 +9,7 @@ rows=$(cmake -DASSET=qnxGuestModules -P src/dev/ci/component-asset-pins.cmake)
 lines=
 urls=
 while IFS=$'\t' read -r adapter file sha url; do
-    [[ "$adapter" =~ ^[a-z0-9-]+$ && "$file" =~ ^[a-z0-9_.-]+$ ]] || { echo "Invalid module $adapter $file" >&2; exit 1; }
+    [[ "$adapter" =~ ^[a-z0-9-]+([.][a-z0-9-]+)*$ && "$file" =~ ^[a-z0-9_.-]+$ ]] || { echo "Invalid module $adapter $file" >&2; exit 1; }
     [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid SHA-256 for $adapter $file" >&2; exit 1; }
     lines+="$sha  $adapter-$file"$'\n'
     urls+="$url"$'\n'
