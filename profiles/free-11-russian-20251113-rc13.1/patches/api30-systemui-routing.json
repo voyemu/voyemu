@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "routeSystemUi",
+      "args": []
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "44cbbb877fff2881ae64ae590dbd9d326a8aa676c85c494bfc232c9233f6b26e"
+    ]
+  }
+}

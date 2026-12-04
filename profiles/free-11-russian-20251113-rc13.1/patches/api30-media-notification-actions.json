@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "1b7fffd5b79226be592d78d47428d7c895f7951a62bf2ff08bf953d85c18de65"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardMediaNotification",
+      "args": []
+    }
+  ]
+}

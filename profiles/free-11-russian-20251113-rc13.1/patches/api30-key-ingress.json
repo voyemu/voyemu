@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "guardKeyIngress",
+      "args": []
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "b84c4ade37951dc3b76adb7fc5a637b36edd986c453761546535e45ea4144430"
+    ]
+  }
+}

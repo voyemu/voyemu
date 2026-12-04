@@ -1,0 +1,11 @@
+{
+  "type": "jar",
+  "minSdk": 30,
+  "output": "voyemu-free-wheel.jar",
+  "sourceFiles": {
+    "src/com/voyemu/input/FreeWheelCancellation.java": "voyemu/profiles/common-qinggan-11/components/wheel-platform/src/com/voyemu/input/FreeWheelCancellation.java",
+    "src/com/voyemu/input/FreeWheelIngress.java": "voyemu/profiles/common-qinggan-11/components/wheel-platform/src/com/voyemu/input/FreeWheelIngress.java",
+    "src/com/voyemu/input/FreeWheelMediaActions.java": "voyemu/profiles/common-qinggan-11/components/wheel-platform/src/com/voyemu/input/FreeWheelMediaActions.java",
+    "src/com/voyemu/input/FreeWheelVolume.java": "voyemu/profiles/common-qinggan-11/components/wheel-platform/src/com/voyemu/input/FreeWheelVolume.java"
+  }
+}

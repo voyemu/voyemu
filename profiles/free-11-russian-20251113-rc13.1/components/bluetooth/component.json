@@ -1,0 +1,12 @@
+{
+  "type": "jar",
+  "minSdk": 30,
+  "output": "Ivt8BluetoothAdapter.jar",
+  "qinggan11PhonePeer": true,
+  "sourceFiles": {
+    "src/Ivt8BTAdapter.java": "voyemu/profiles/common/components/bluetooth/src/Ivt8BTAdapter.java",
+    "src/SyntheticPhonePeer.java": "voyemu/profiles/common/components/bluetooth/src/SyntheticPhonePeer.java",
+    "src/PeerConfiguration.java": "voyemu/profiles/common/components/bluetooth/src/PeerConfiguration.java",
+    "src/PeerSubscription.java": "voyemu/profiles/common/components/bluetooth/src/PeerSubscription.java"
+  }
+}

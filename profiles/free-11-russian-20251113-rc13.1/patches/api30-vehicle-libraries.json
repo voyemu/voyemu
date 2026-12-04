@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "1d607e6f777af085edba3878d0250c6b10d5d764a3389595ccad3324ede65828",
+      "b61e44456bdf15039fcde5c2ab070e640eef37a788d0e11b2520b2a90abf47b6"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "useLibraries",
+      "args": [
+        [
+          "QGAPI",
+          "QGMOD",
+          "QGVehicle"
+        ]
+      ]
+    }
+  ]
+}

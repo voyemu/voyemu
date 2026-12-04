@@ -1,0 +1,17 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardMusicFullscreen"
+    }
+  ],
+  "constants": {
+    "music_fullscreen_boundary": false,
+    "music_page_boundary": false,
+    "original_sha256_allowlist": [
+      "3d9abf0fe21d76aabed7369e61618951409229a501b433db2005dce6ede15fdd"
+    ]
+  },
+  "schema": 1
+}

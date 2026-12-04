@@ -1,0 +1,35 @@
+{
+  "api": 30,
+  "calls": [
+    {
+      "args": [],
+      "operation": "guardPhoneProvider"
+    },
+    {
+      "args": [
+        [
+          "QGAPI",
+          "QGMOD",
+          "QGVehicle"
+        ]
+      ],
+      "operation": "useLibraries"
+    }
+  ],
+  "constants": {
+    "helperSources": [
+      "profiles/free-09-chinese-20260106-6.0.3/patches/phone-provider/src/com/voyemu/input/PhoneControlProvider.java",
+      "profiles/free-09-chinese-20260106-6.0.3/patches/phone-provider/src/com/voyemu/input/PhonePeerProvider.java"
+    ],
+    "original_sha256_allowlist": [
+      "154fa3ceb61841aed5a130dc5ae67f01c5ad479b1d76ad03ce885d3f38d57aa2"
+    ],
+    "windowPolicy": {
+      "automaticWindow": "existing-oem-full-renderer",
+      "originalDexSha256": "aed351b9a8f8f6e1d5e18d26b6b0acaed0c28f23820be7389c162bf05d74665e",
+      "preparedDexSha256": "f8a8f893736096c23c535d585ee340328df45f87493de71598bd85978a2fae71",
+      "wechatAndManualMinimum": "preserved"
+    }
+  },
+  "schema": 1
+}

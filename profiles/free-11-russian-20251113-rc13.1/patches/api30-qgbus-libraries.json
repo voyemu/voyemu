@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "useLibraries",
+      "args": [
+        [
+          "QGAPI"
+        ]
+      ]
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "a67006f398f69cad6f38a40019b25e7afc55c32dc228afd5e81b9919153ce63d"
+    ]
+  }
+}
