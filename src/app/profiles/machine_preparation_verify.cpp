@@ -207,21 +207,12 @@ bool cold_policy_file(const Json &profile, const Installed &item) {
 }
 
 void read_cold_artifact_file(
-        const Json &profile, const Installed &item, const std::string &target, Json &checks,
+        const Installed &item, const std::string &target, Json &checks,
         const std::function<std::string(const std::vector<std::string> &)> &shell) {
     const auto output = shell({"sha256sum", target});
 
     record_cold_check(checks, "artifact:" + item.artifact + ":" + target, output.substr(0, 64),
                       item.sha256);
-
-    if (original_navi_requested(profile) && item.artifact == "patched:original-navi-selinux") {
-        const auto label = shell({"ls", "-Zd", target});
-        need(std::regex_search(label,
-                               std::regex(R"((?:^|\s)u:object_r:mac_perms_file:s0(?:\s|$))")),
-             "Navi policy file SELinux label differs");
-        record_cold_check(checks, "navi-mac-label", "u:object_r:mac_perms_file:s0",
-                          "u:object_r:mac_perms_file:s0");
-    }
 
     if (!item.mode.empty()) {
         record_cold_check(checks, "mode:" + target, shell({"stat", "-c", "%a", target}),
@@ -252,7 +243,7 @@ void verify_cold_policy_files(
                               android_candidate_file_metadata(*entry));
         }
 
-        read_cold_artifact_file(profile, item, item.target, checks, shell);
+        read_cold_artifact_file(item, item.target, checks, shell);
 
         for (auto index = first; index < checks.size(); ++index) {
             checks.at(index)["boot_id"] = boot_id;
@@ -274,7 +265,7 @@ void verify_cold_policy_files(
                                        item.artifact == "patched:passion-hwservice-contexts" &&
                                        item.target == "/system/etc/selinux/plat_hwservice_contexts";
 
-        if (item.artifact == "patched:original-navi-selinux" || passion_hwservice) {
+        if (passion_hwservice) {
             need(std::none_of(restricted.begin(), restricted.end(),
                               [&](const Installed *previous) {
                                   return previous->target == item.target;
@@ -318,10 +309,6 @@ bool cold_policy_verified(const Json &profile, const Installed &item, const Json
         }
     }
 
-    if (original_navi_requested(profile) && item.artifact == "patched:original-navi-selinux") {
-        expected.emplace_back("navi-mac-label", "u:object_r:mac_perms_file:s0");
-    }
-
     auto bound = [&](const auto &check) {
         return check.value("artifact", std::string{}) == item.artifact &&
                check.value("path", std::string{}) == item.target &&
@@ -354,7 +341,7 @@ void verify_cold_installed_file(
         return;
     }
 
-    read_cold_artifact_file(profile, item, target, checks, shell);
+    read_cold_artifact_file(item, target, checks, shell);
 }
 
 void verify_cold_original_navi(Candidate &c, Json &checks) {
@@ -396,7 +383,7 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
           std::string(native_base_identity(profile.at("android")).abi));
     equal("selinux", c.shell({"getenforce"}), "Enforcing");
 
-    if (qinggan11_ui_observer_policy_requested(profile)) {
+    if (profile_feature(profile, "ui_observer_root_accessibility")) {
         equal("ui-observer-root-uid", c.shell({"id", "-u"}), "0");
         equal("ui-observer-root-context", c.shell({"id", "-Z"}), "u:r:su:s0");
         equal("ui-observer-accessibility", c.shell({"service", "check", "accessibility"}),
@@ -1163,77 +1150,6 @@ void repair_a9_offline_labels(Candidate &c, const Json &profile, const Json &art
     need(false,
          "offline SELinux label preparation requires macOS arm64 or Windows x64; prepared machine launch is unaffected");
 #endif
-}
-
-// API30 policy/contexts are installed as pinned system files before the first OEM boot;
-// the new label definitions load with that boot, so the A11 opt-in only fences the
-// resulting on-disk labels through an in-guest restorecon before the cold verification.
-void repair_a11_offline_labels(Candidate &c, const Json &profile, const Json &artifacts) {
-    const auto option = profile.at("android").value("offline_selinux_labels", std::string{});
-
-    need(option == "qinggan11-can-early-v1" && android_candidate_api(profile) == 30,
-         "unknown offline SELinux label request");
-
-    for (const auto &[artifact, target] : std::array<std::pair<std::string, std::string>, 3>{
-                 {{"patched:can-early-policy-api30", "/system/etc/selinux/plat_sepolicy.cil"},
-                  {"patched:can-early-file-contexts-api30",
-                   "/system/etc/selinux/plat_file_contexts"},
-                  {"patched:can-early-property-contexts-api30",
-                   "/system/etc/selinux/plat_property_contexts"}}}) {
-        unsigned declarations = 0;
-
-        for (const auto &entry : profile.at("install")) {
-            if (entry.value("artifact", std::string{}) == artifact) {
-                need(entry.value("type", std::string{}) == "file" &&
-                             entry.value("target", std::string{}) == target &&
-                             entry.value("mode", std::string{}) == "0644" &&
-                             entry.value("uid", 0U) == 0 && entry.value("gid", 0U) == 0 &&
-                             !entry.value("mutable", false),
-                     "offline policy install declaration differs");
-                ++declarations;
-            }
-        }
-
-        const auto descriptor = artifacts.at(artifact);
-        const auto expected = descriptor.at("sha256").get<std::string>();
-        check_file(descriptor.at("file").get<std::string>(), expected, 4ULL << 20);
-        android_candidate_offline_policy_pin(artifact, expected, profile);
-        need(declarations == 1, "exact installed API30 offline policy required");
-    }
-
-    c.identity();
-    c.root_adbd();
-    c.shell({"sync"});
-
-    for (const auto &[artifact, target, mode] :
-         std::array<std::tuple<std::string, std::string, std::string>, 5>{
-                 {{"component:early-inputs", "/system/bin/voyemu-early-inputs", "0755"},
-                  {"component:can-simulator", "/system/bin/voyemu-can-model", "0755"},
-                  {"files:can-simulator-fixture", "/system/etc/voyemu/can-model.fixture", "0644"},
-                  {"files:qg-settings-guest", "/system/etc/voyemu/qg-settings-guest.db", "0444"},
-                  {"files:hybrid-nvram", "/system/etc/voyemu/hybrid-nvram.img", "0444"}}}) {
-        unsigned declarations = 0;
-
-        for (const auto &entry : profile.at("install")) {
-            if (entry.value("artifact", std::string{}) == artifact) {
-                need(entry.value("type", std::string{}) == "file" &&
-                             entry.value("target", std::string{}) == target &&
-                             entry.value("mode", std::string{}) == mode,
-                     "offline label install declaration differs");
-                ++declarations;
-            }
-        }
-
-        need(declarations == 1, "exact offline label targets required");
-        need(c.shell({"sha256sum", target}).size() >= 65,
-             "offline label target missing: " + target);
-        c.shell({"restorecon", target});
-    }
-
-    c.events.push_back({{"phase", "offline-selinux-labels"},
-                        {"profile_opt_in", option},
-                        {"scope", "api30 in-guest fence"}});
-    c.reboot();
 }
 
 Json export_images(Candidate &c, const std::filesystem::path &destination, std::uint64_t reserve) {

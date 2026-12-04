@@ -1,0 +1,2 @@
+; The rooted UI observer of features.ui_observer_root_accessibility looks up the accessibility service.
+(allow su accessibility_service (service_manager (find)))

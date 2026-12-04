@@ -1759,8 +1759,7 @@ bool binding_ready(const std::string &dump, const std::string &component) {
 void android_candidate_cold_label_plan(
         const std::string &option, std::vector<std::pair<std::string, std::string>> &file_labels,
         std::vector<std::pair<std::string, std::string>> &device_labels) {
-    need(option == "qinggan09-can-early-v1" || option == "qinggan11-can-early-v1",
-         "unknown cold label request");
+    need(option == "qinggan09-can-early-v1", "unknown cold label request");
     file_labels = {
             {"/system/bin/voyemu-early-inputs", "u:object_r:can_early_inputs_exec:s0"},
             {"/system/bin/voyemu-can-model", "u:object_r:can_simulator_exec:s0"},
@@ -1768,16 +1767,8 @@ void android_candidate_cold_label_plan(
             {"/system/etc/voyemu/qg-settings-guest.db", "u:object_r:can_early_input_file:s0"},
             {"/system/etc/voyemu/hybrid-nvram.img", "u:object_r:can_early_input_file:s0"}};
 
-    if (option == "qinggan09-can-early-v1") {
-        device_labels = {{"/dev/cis_can", "u:object_r:can_device:s0"},
-                         {"/dev/block/vdh", "u:object_r:vdh_device:s0"}};
-    } else {
-        file_labels.push_back({"/vendor/overlay", "u:object_r:vendor_overlay_file:s0"});
-        device_labels = {
-                {"/dev/cis_can_model", "u:object_r:can_simulator_device:s0"},
-                {"/dev/socket/voyemu_can_model", "u:object_r:can_simulator_socket:s0"},
-                {"/dev/socket/voyemu_can_observe", "u:object_r:can_simulator_observe_socket:s0"}};
-    }
+    device_labels = {{"/dev/cis_can", "u:object_r:can_device:s0"},
+                     {"/dev/block/vdh", "u:object_r:vdh_device:s0"}};
 }
 
 std::string android_candidate_file_metadata(const Json &entry) {

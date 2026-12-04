@@ -157,31 +157,6 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
         const auto result = read_private_json(
                 std::filesystem::path(verified.at("transport").get<std::string>()) / "result.json",
                 16 << 20);
-        const auto &native = verified.at("native_files");
-        const std::filesystem::path native_receipt = native.at("receipt").get<std::string>();
-        inside(root / ".local", native_receipt);
-        need(hash(native_receipt, 128 * 1024) == native.at("receipt_sha256").get<std::string>(),
-             "Navi SELinux native receipt pin differs");
-        const auto native_proof = read_private_json(native_receipt, 128 * 1024);
-        unsigned mac_sources = 0;
-
-        for (const auto &row : native_proof.at("files")) {
-            if (row.value("id", std::string{}) == "original-navi-selinux") {
-                const auto &cert = row.at("certificate_source");
-                need(cert.at("source") == "certificate-from-original:Navi" &&
-                             cert.at("apk") ==
-                                     result.at("artifacts").at("original:Navi").at("file") &&
-                             cert.at("apk_sha256") == original_navi_sha &&
-                             cert.at("certificate_sha256") == original_navi_cert &&
-                             row.at("output_sha256") ==
-                                     "c5c361ff9623c3c3798f60210684ae10b5eec48bed7e9e43a3b275f2b36db392" &&
-                             !row.contains("donor"),
-                     "Navi SELinux certificate origin differs");
-                ++mac_sources;
-            }
-        }
-
-        need(mac_sources == 1, "one native Navi SELinux provenance required");
         const auto &artifact = result.at("artifacts").at("original:Navi");
         const std::filesystem::path file = artifact.at("file").get<std::string>();
         need(hash(file, 512ULL << 20) == original_navi_sha &&

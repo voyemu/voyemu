@@ -516,7 +516,7 @@ static void verify_profile_target_hosts() {
             {"id", "synthetic-targets"},
             {"android",
              {{"package", "system-images;android-30;default;arm64-v8a"},
-              {"offline_selinux_labels", "qinggan11-can-early-v1"}}},
+              {"offline_selinux_labels", "qinggan09-can-early-v1"}}},
             {"emulator", {{"memory", 2048}}},
             {"targets",
              {{"native", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}},
@@ -568,7 +568,7 @@ static void verify_profile_target_hosts() {
                   !resolved("native").at("target").contains("oemRecipeAbi"),
           "only the translated target retains the original ABI for OEM recipes");
     check(resolved("intel-api30").at("android").value("offline_selinux_labels", std::string{}) ==
-                  "qinggan11-can-early-v1",
+                  "qinggan09-can-early-v1",
           "switching the Android base preserves the profile's offline SELinux verification");
 
     // A target emulator takes the renderers that start accepts, guest included, and no other.
@@ -1746,9 +1746,9 @@ int main(int argc, char **argv) {
         Json qinggan11_capture;
         qinggan11_capture_source >> qinggan11_capture;
         check(qinggan11_capture.at("profile") == qinggan11_id &&
-                      qinggan11_capture.at("android").size() == 43 &&
-                      a11.at("original").size() == 45,
-              "A11 capture retains 43 roles plus the separately acquired Phone and CAN service originals");
+                      qinggan11_capture.at("android").size() == 45 &&
+                      a11.at("original").size() == 47,
+              "A11 capture retains 45 roles plus the separately acquired Phone and CAN service originals");
         std::set<std::string> qinggan11_capture_roles;
 
         for (const auto &capture : qinggan11_capture.at("android")) {
@@ -1760,7 +1760,10 @@ int main(int argc, char **argv) {
             if (pins.is_string()) {
                 pins = Json::array({pins});
             } else {
-                check(original.value("type", std::string{}) == "tree" && pins.size() == 23,
+                // The theme tree and the car SELinux trees pin each acquired file by size and hash.
+                check(original.value("type", std::string{}) == "tree" && !pins.empty() &&
+                              pins.size() == original.at("bytes").size() &&
+                              (role != "theme" || pins.size() == 23),
                       "A11 tree requires exact acquired inventory");
             }
 
@@ -2066,7 +2069,7 @@ int main(int argc, char **argv) {
                                       "com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity"},
                                      {"display", 1}})}),
               "A11 cold acceptance requires both exact OEM HOME activities");
-        check(a11.at("patches").size() == 41 && a11.at("components").size() == 14 &&
+        check(a11.at("patches").size() == 33 && a11.at("components").size() == 14 &&
                       a11.at("components").at("qg-runtime-arm64") ==
                               "components/qg-runtime-arm64" &&
                       a11.at("components").at("view-observation") ==
@@ -2087,11 +2090,11 @@ int main(int argc, char **argv) {
                                     {{"image", "system"},
                                      {"path",
                                       "/system/priv-app/KeyManagerService-release/KeyManagerService-release.apk"}}}} &&
-                      a11.at("original").size() == 45,
+                      a11.at("original").size() == 47,
               "Free wheel must bind actual acquired OEM KeyManager");
         check(a11.at("components").at("wheel-input") == "components/wheel-input" &&
                       a11.at("components").at("wheel-platform") == "components/wheel-platform" &&
-                      a11.at("install").size() == 64 &&
+                      a11.at("install").size() == 62 &&
                       std::count(a11.at("install").begin(), a11.at("install").end(),
                                  Json{{"artifact", "patched:original-navi-framework"},
                                       {"type", "file"},
@@ -2531,12 +2534,32 @@ int main(int argc, char **argv) {
 
         check(clean_jars == jar_dependencies.size(),
               "all five original Navi JAR dependencies required");
-        check(a11.at("install").at(0) ==
-                      Json{{"artifact", "patched:keymanager-contexts-api30"},
-                           {"type", "file"},
-                           {"target", "/system/etc/selinux/plat_service_contexts"},
-                           {"mode", "0644"}},
-              "clean service contexts install must be the ordered first system file");
+
+        // The car SELinux files are installed unchanged; the ODM layer adds the emulator and
+        // Voyemu policy without the car file contexts the emulator devices replace.
+        for (const auto &[role, target] : std::array<std::pair<const char *, const char *>, 4>{
+                     {{"PlatSelinux", "/system/etc/selinux"},
+                      {"SystemExtSelinux", "/system/system_ext/etc/selinux"},
+                      {"ProductSelinux", "/system/product/etc/selinux"},
+                      {"VendorSelinux", "/vendor/etc/selinux"}}}) {
+            check(a11.at("original").at(role).at("type") == "tree" &&
+                          std::count(a11.at("install").begin(), a11.at("install").end(),
+                                     Json{{"artifact", "original:" + std::string(role)},
+                                          {"type", "tree"},
+                                          {"target", target}}) == 1,
+                  "Free A11 installs each car SELinux tree unchanged");
+        }
+
+        for (const auto &entry : a11.at("install")) {
+            check(entry.at("type") != "file" || entry.at("target").get<std::string>().find(
+                                                        "/etc/selinux/") == std::string::npos,
+                  "Free A11 installs no patched SELinux file");
+        }
+
+        check(a11.at("android").at("selinux_layer").at("exclude_file_contexts").is_array() &&
+                      !a11.at("android").at("selinux_layer").at("exclude_file_contexts").empty() &&
+                      !a11.at("android").contains("offline_selinux_labels"),
+              "Free A11 declares the ODM SELinux layer exclusions");
 
         for (int mode = 0; mode < 6; ++mode) {
             auto bad = a11;
@@ -2600,15 +2623,6 @@ int main(int argc, char **argv) {
                 continue;
             }
 
-            if (it.key() == "original-navi-selinux") {
-                check(it.value() == Json{{"type", "file"},
-                                         {"input",
-                                          "android:/system/etc/selinux/plat_mac_permissions.xml"},
-                                         {"steps", Json::array({"original-navi-selinux.json"})}},
-                      "original Navi certificate policy recipe is exact");
-                continue;
-            }
-
             if (it.key() == "BluetoothPhone") {
                 check(a11.at("original").contains("BluetoothPhone") &&
                               it.value() ==
@@ -2649,10 +2663,6 @@ int main(int argc, char **argv) {
             }
 
             if (it.value().at("type") == "file") {
-                if (it.key() == "original-navi-selinux") {
-                    continue;
-                }
-
                 const auto spec = std::find_if(qinggan11_recipes.begin(), qinggan11_recipes.end(),
                                                [&](const auto &item) {
                                                    return item.id == it.key();
@@ -2669,18 +2679,6 @@ int main(int argc, char **argv) {
                 Json expected = {{"type", "file"},
                                  {"input", "android:" + std::string(spec->target)},
                                  {"steps", it.value().at("steps")}};
-
-                if (it.key() == "selinux-hash-api30") {
-                    expected["uses"] =
-                            Json::array({"patched:can-early-policy-api30",
-                                         "android:/system/etc/selinux/mapping/30.0.cil"});
-                }
-
-                if (it.key() == "can-simulator-policy-api30" ||
-                    it.key() == "can-early-policy-api30") {
-                    expected["uses"] =
-                            Json::array({"original:SystemExtSepolicy", "original:VendorSepolicy"});
-                }
 
                 check(it.value() == expected && it.value().at("steps").size() >= 1 &&
                               it.value().at("steps").back() == it.key() + ".json",

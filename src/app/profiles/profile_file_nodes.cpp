@@ -1,12 +1,10 @@
 #include "profile_file_nodes.hpp"
-#include "apk_base.hpp"
 #include "base_image.hpp"
 #include "check.hpp"
 #include "codec_timing.hpp"
 #include "error.hpp"
 #include "init_patch.hpp"
 #include "ordinary_path.hpp"
-#include "original_navi_candidate.hpp"
 #include "os/fs.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
@@ -195,7 +193,6 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
             },
             build_target));
     const auto directory = authoring_directory(root, profile);
-    const bool rooted_observer = qinggan11_ui_observer_policy_requested(definition);
 
     if (native_base_api(definition.at("android")) == 30) {
         const bool passion = record_declares(definition, ProfilePlatform::passion,
@@ -203,13 +200,8 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
                    qinggan11 = record_declares(definition, ProfilePlatform::qinggan11,
                                                ProfileBoard::sa8155);
         const auto recipes = api30_file_recipes_for_profile(definition);
-        std::size_t policy_index = passion ? 0U : 1U;
-
-        for (std::size_t i = 0; i < recipes.size(); ++i) {
-            if (std::string_view(recipes[i].id) == "can-early-policy-api30") {
-                policy_index = i;
-            }
-        }
+        // The policy hash node hashes the first, policy node together with the mapping.
+        const auto &policy = recipes.front();
 
         need(!(passion || qinggan11) || definition.at("id") == profile,
              "Scoped API30 source profile identity differs");
@@ -241,44 +233,25 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
             const auto &spec = recipes[i];
             const std::string name(spec.id), step = name + ".json", target(spec.target),
                                              member = target.substr(1);
+            const bool policy_hash = target ==
+                                     "/system/etc/selinux/plat_sepolicy_and_mapping.sha256";
             Json expected = {{"type", "file"},
                              {"input", "android:" + target},
                              {"steps", Json(native_file_patch_steps(name))}};
 
-            const bool bounded = qinggan11 && (name == "can-simulator-policy-api30" ||
-                                               name == "can-early-policy-api30");
-
-            if (name == recipes.back().id) {
-                expected["uses"] = Json::array({"patched:" + std::string(recipes[policy_index].id),
+            if (policy_hash) {
+                expected["uses"] = Json::array({"patched:" + std::string(policy.id),
                                                 "android:/system/etc/selinux/mapping/30.0.cil"});
-            }
-
-            if (bounded) {
-                expected["uses"] =
-                        Json::array({"original:SystemExtSepolicy", "original:VendorSepolicy"});
             }
 
             need(definition.at("patches").at(name) == expected,
                  "API30 native node declaration differs");
-            const auto step_bytes = read(directory / "patches" / step, 128 * 1024);
-            const bool observer_node = rooted_observer && (name == "can-early-policy-api30" ||
-                                                           name == "selinux-hash-api30");
-
-            if (observer_node) {
-                const auto recipe = Json::parse(step_bytes);
-                need(recipe.at("schema") == 1 && recipe.at("api") == 30 &&
-                             recipe.at("native") == true &&
-                             recipe.at("output_sha256") == spec.output_sha256,
-                     "rooted UI observer recipe output pin differs");
-            }
-
+            (void)read(directory / "patches" / step, 128 * 1024);
             const auto input = read(system / member, 4ULL << 20);
             need(sha256_bytes(input) == spec.input_sha256 &&
                          receipt.at("files").at(member).at("sha256") == spec.input_sha256 &&
                          receipt.at("files").at(member).at("bytes") == input.size(),
                  "API30 platform native input differs");
-            const bool intermediate = name == "can-simulator-contexts-api30" ||
-                                      name == "can-simulator-policy-api30";
             bool installed = false;
 
             for (const auto &install : definition.at("install")) {
@@ -292,38 +265,11 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
                 }
             }
 
-            need(installed || intermediate, "API30 native install missing");
+            need(installed, "API30 native install missing");
             PinnedFilePatch patch{name, 30, system / member, std::string(spec.input_sha256),
                                   std::string(spec.output_sha256)};
-            patch.original_navi = original_navi_requested(definition);
-            patch.ui_observer_root_accessibility = observer_node;
 
-            if (bounded) {
-                auto donor = [&](const char *role, const char *file) {
-                    const auto &original = definition.at("original").at(role);
-                    need(original.at("file") == file, "OEM policy path");
-                    const auto path = profile_originals_directory(root, profile) / file;
-                    const auto hash = sha256_bytes(read(path, 32ULL << 20));
-                    need(original.at("sha256") == hash, "OEM policy pin mismatch");
-
-                    return PinnedFileDependency{path, hash};
-                };
-                patch.donor = donor("SystemExtSepolicy", "policy/system_ext_sepolicy.cil");
-                patch.vendor_donor = donor("VendorSepolicy", "policy/vendor_sepolicy.cil");
-            }
-
-            if (name == "original-navi-selinux") {
-                original_navi_preflight(definition, 30);
-                const auto apk = profile_originals_directory(root, profile) / "Navi.apk";
-                ordinary(apk);
-                const auto epoch = cache_file_identity(apk);
-                const auto cert = pinned_apk_v2_certificate(apk, std::string(original_navi_sha));
-                need(sha256_bytes(cert) == original_navi_cert, "original Navi certificate differs");
-                tracked[apk] = {epoch, std::string(original_navi_sha)};
-                patch.certificate_apk = PinnedFileDependency{apk, std::string(original_navi_sha)};
-            }
-
-            if (name == recipes.back().id) {
+            if (policy_hash) {
                 const std::string mapping = "system/etc/selinux/mapping/30.0.cil",
                                   mapping_pin = native_base_pin(definition.at("android"), "files",
                                                                 "/" + mapping);
@@ -333,18 +279,11 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
                              receipt.at("files").at(mapping).at("bytes") == bytes.size(),
                      "API30 mapping input differs");
                 patch.donor = PinnedFileDependency{system / mapping, mapping_pin};
-                patch.patched_dependency = std::string(recipes[policy_index].id);
-                patch.dependency_sha256 = std::string(recipes[policy_index].output_sha256);
+                patch.patched_dependency = std::string(policy.id);
+                patch.dependency_sha256 = std::string(policy.output_sha256);
             }
 
-            if (passion ||
-                (qinggan11 &&
-                 (name == "selinux-hash-api30" || name == "can-simulator-contexts-api30" ||
-                  name == "can-early-file-contexts-api30" || name == "can-simulator-policy-api30" ||
-                  name == "can-early-policy-api30" || name == "can-early-property-contexts-api30" ||
-                  name == "selinux-services-api30")) ||
-                name == "public-qg-runtime-api30" || name == "property-contexts-api30" ||
-                name == "keymanager-contexts-api30" || name == "original-navi-selinux") {
+            if (passion || qinggan11) {
                 patch.profile = runtime_profile_reference(definition, profile);
                 patch.scope = profile_scope(definition);
             }

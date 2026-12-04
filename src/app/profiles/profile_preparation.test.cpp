@@ -236,7 +236,7 @@ static void native_executable_reserve_checks(const std::filesystem::path &root) 
         throw std::runtime_error("Exact 611 executable reserve differs");
     }
 
-    for (unsigned mode = 0; mode < 6; ++mode) {
+    for (unsigned mode = 0; mode < 5; ++mode) {
         auto bad = profile;
 
         if (mode == 0) {
@@ -256,10 +256,6 @@ static void native_executable_reserve_checks(const std::filesystem::path &root) 
         }
 
         if (mode == 4) {
-            bad["android"]["offline_selinux_labels"] = "other";
-        }
-
-        if (mode == 5) {
             bad["acquisition"]["images"]["system"]["sha256"] = std::string(64, '0');
         }
 
@@ -854,14 +850,8 @@ int main(int argc, char **argv) {
         const auto qinggan11_metadata = profile_patch_metadata(root,
                                                                "free-11-chinese-20260731-7.3.1");
         const std::set<std::string> qinggan11_recipe_names = {
-                "can-early-file-contexts-api30.json",
-                "can-early-policy-api30.json",
-                "can-early-property-contexts-api30.json",
-                "can-simulator-contexts-api30.json",
-                "can-simulator-policy-api30.json",
                 "original-navi-egl.json",
                 "original-navi-libraries.json",
-                "original-navi-selinux.json",
                 "original-navi-vehicle.json",
                 "original-navi-vin.json",
                 "usb-mount-visibility.json",
@@ -905,12 +895,8 @@ int main(int argc, char **argv) {
                 "api30-vehicle-air-translated-runtime.json",
                 "api30-vehicle-libraries.json",
                 "api30-video-translated-runtime.json",
-                "keymanager-contexts-api30.json",
-                "property-contexts-api30.json",
                 "music-optional-arm32.json",
-                "public-qg-runtime-api30.json",
-                "selinux-hash-api30.json",
-                "selinux-services-api30.json"};
+                "public-qg-runtime-api30.json"};
         std::set<std::string> actual_qinggan11_recipes;
 
         for (auto it = qinggan11_metadata.begin(); it != qinggan11_metadata.end(); ++it) {
@@ -946,8 +932,6 @@ int main(int argc, char **argv) {
             qinggan11_metadata.at("api30-launcher-power.json").at("calls") !=
                     Json::array(
                             {Json{{"operation", "guardLauncherPower"}, {"args", Json::array()}}}) ||
-            qinggan11_metadata.at("property-contexts-api30.json").at("output_sha256") !=
-                    "50c13ef43f195b1b94c5e1ed85f3a33578220e6074d9d244414ae73c9837d2db" ||
             qinggan11_metadata.at("api30-str-power.json").at("calls") !=
                     Json::array({Json{{"operation", "guardStrPower"}, {"args", Json::array()}}}) ||
             qinggan11_metadata.at("framework-libraries.json").at("api") != 30 ||

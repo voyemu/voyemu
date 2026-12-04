@@ -881,9 +881,7 @@ std::optional<CleanBasePartition> android_candidate_api30_root_layout(const Json
     }
 
     const auto &android = profile.at("android");
-    need(native_base_api(android) == 30 &&
-                 android.value("offline_selinux_labels", std::string{}) == "qinggan11-can-early-v1",
-         "exact API30 root layout profile required");
+    need(native_base_api(android) == 30, "exact API30 root layout profile required");
     const auto system = native_clean_base(android).system;
     constexpr auto image_max = 4ULL << 30;
     need(system.offset && system.offset < image_max && system.offset % 4096 == 0 && system.bytes &&
@@ -1459,38 +1457,14 @@ void android_candidate_home_reboot_checkpoints(unsigned api, bool has_home,
     }
 }
 
-void android_candidate_offline_policy_pin(const std::string &artifact, const std::string &expected,
-                                          const Json &profile) {
+void android_candidate_offline_policy_pin(const std::string &artifact,
+                                          const std::string &expected) {
     if (artifact == "patched:can-early-policy-a9") {
         need(expected == "2879712e7a6a12f262ab346fbe61b7f5b992e652e10d93edf8eb44a6c7b84a77",
              "offline policy output pin differs");
     } else if (artifact == "patched:can-early-file-contexts-a9") {
         need(expected == "8bd8062c3b8108bdc34573f78d403691e747298a986a3464ace94721b02ad1d7",
              "offline contexts output pin differs");
-    } else if (artifact == "patched:can-early-policy-api30") {
-        const bool qinggan11 = qinggan11_platform(profile),
-                   original_navi = qinggan11 && original_navi_requested(profile),
-                   shared = qinggan11 && !original_navi;
-        const bool rooted_observer = qinggan11 && qinggan11_ui_observer_policy_requested(profile);
-        need((rooted_observer &&
-              expected == qinggan11_ui_observer_pins_for(original_navi).policy) ||
-                     (!rooted_observer && original_navi &&
-                      expected ==
-                              "e8f3b8cb54b3ec09280cf5c630f495b3202f1c9994e796c5a1cf707a5dcd6cf6") ||
-                     (!rooted_observer && shared &&
-                      expected ==
-                              "50e7563396d73b053a36a9022d31807121731ecc0ce51b695df65ec7d6838db6"),
-             "offline API30 policy output pin differs");
-    } else if (artifact == "patched:can-early-file-contexts-api30") {
-        need(expected == "873da6472b242a86d657900bdd90d4fa458dbde615c75ea406c6806f06ce8ecc",
-             "offline API30 contexts output pin differs");
-    } else if (artifact == "patched:can-early-property-contexts-api30") {
-        const auto recipes = api30_file_recipes_for_profile(profile);
-        const auto recipe = std::ranges::find(recipes, "can-early-property-contexts-api30",
-                                              &Api30FileRecipe::id);
-        need(qinggan11_platform(profile) && recipe != recipes.end() &&
-                     expected == recipe->output_sha256,
-             "offline API30 property contexts output pin differs");
     } else {
         need(false, "unknown offline policy artifact");
     }

@@ -27,7 +27,7 @@
 
 ## Входы OEM
 
-Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `fetch` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`. Подготовка берёт правила `su` Android-машины из политик SELinux разделов system_ext и vendor, поэтому `su` ограничен как в машине.
+Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `fetch` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`. Android-машина устанавливает файлы SELinux разделов system, system_ext, product и vendor без изменений, поэтому `su` ограничен как в машине.
 
 ```sh
 ./voyemu deps free-11-russian-20260318-rc1

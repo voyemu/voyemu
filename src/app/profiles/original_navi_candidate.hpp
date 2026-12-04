@@ -133,18 +133,14 @@ inline void original_navi_preflight(const Json &definition, int api) {
     }
 
     need(provider_installs == 1);
-    need(definition.at("patches").at("original-navi-selinux") ==
-         Json({{"type", "file"},
-               {"input", "android:/system/etc/selinux/plat_mac_permissions.xml"},
-               {"steps", Json::array({"original-navi-selinux.json"})}}));
+    // The car platform SELinux files, installed unchanged, give Navi its platform seinfo.
     unsigned mac_installs = 0;
 
     for (const auto &i : definition.at("install")) {
-        if (i.value("artifact", std::string{}) == "patched:original-navi-selinux") {
-            need(i == Json({{"artifact", "patched:original-navi-selinux"},
-                            {"type", "file"},
-                            {"target", "/system/etc/selinux/plat_mac_permissions.xml"},
-                            {"mode", "0644"}}));
+        if (i.value("target", std::string{}) == "/system/etc/selinux") {
+            need(i == Json({{"artifact", "original:PlatSelinux"},
+                            {"type", "tree"},
+                            {"target", "/system/etc/selinux"}}));
             ++mac_installs;
         }
     }
@@ -301,38 +297,6 @@ inline void original_navi_candidate(const Json &definition, int api, const Json 
         need(rows == 1);
     }
 
-    const std::string mac = "/system/etc/selinux/plat_mac_permissions.xml",
-                      macpin = "c5c361ff9623c3c3798f60210684ae10b5eec48bed7e9e43a3b275f2b36db392";
-    need(artifacts.at("patched:original-navi-selinux").at("sha256") == macpin);
-    unsigned macrow = 0, maccheck = 0;
-
-    for (const auto &i : candidate.at("installed")) {
-        if (i.value("artifact", std::string{}) == "patched:original-navi-selinux") {
-            need(i.at("target") == mac && i.at("sha256") == macpin && i.at("mode") == "0644" &&
-                 i.at("mutable") == false);
-            ++macrow;
-        }
-    }
-
-    for (const auto &c : candidate.at("checks")) {
-        if (c.value("id", std::string{}) == "artifact:patched:original-navi-selinux:" + mac) {
-            need(c.at("passed") == true && c.at("expected") == macpin && c.at("actual") == macpin);
-            ++maccheck;
-        }
-    }
-
-    need(macrow == 1 && maccheck == 1);
-    unsigned maclabel = 0;
-
-    for (const auto &c : candidate.at("checks")) {
-        if (c.value("id", std::string{}) == "navi-mac-label") {
-            need(c.at("passed") == true && c.at("actual") == "u:object_r:mac_perms_file:s0" &&
-                 c.at("expected") == "u:object_r:mac_perms_file:s0");
-            ++maclabel;
-        }
-    }
-
-    need(maclabel == 1);
     const auto &canbus = artifacts.at("component:canbus");
     const auto canbus_pin = canbus.at("sha256").get<std::string>();
     need(sha256_text(canbus_pin));

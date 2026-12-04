@@ -81,31 +81,10 @@ int main() {
                                                    {"passed", true},
                                                    {"expected", pin},
                                                    {"actual", pin}}})}};
-        const std::string
-                mac = "/system/etc/selinux/plat_mac_permissions.xml",
-                macpin = "c5c361ff9623c3c3798f60210684ae10b5eec48bed7e9e43a3b275f2b36db392";
-        definition["patches"]["original-navi-selinux"] = {
-                {"type", "file"},
-                {"input", "android:" + mac},
-                {"steps", Json::array({"original-navi-selinux.json"})}};
-        definition["install"].push_back({{"artifact", "patched:original-navi-selinux"},
-                                         {"type", "file"},
-                                         {"target", mac},
-                                         {"mode", "0644"}});
-        artifacts["patched:original-navi-selinux"] = {{"sha256", macpin}};
-        candidate["installed"].push_back({{"artifact", "patched:original-navi-selinux"},
-                                          {"target", mac},
-                                          {"sha256", macpin},
-                                          {"mode", "0644"},
-                                          {"mutable", false}});
-        candidate["checks"].push_back({{"id", "artifact:patched:original-navi-selinux:" + mac},
-                                       {"passed", true},
-                                       {"expected", macpin},
-                                       {"actual", macpin}});
-        candidate["checks"].push_back({{"id", "navi-mac-label"},
-                                       {"passed", true},
-                                       {"expected", "u:object_r:mac_perms_file:s0"},
-                                       {"actual", "u:object_r:mac_perms_file:s0"}});
+        // The car platform SELinux tree carries the Navi signer unchanged.
+        definition["install"].push_back({{"artifact", "original:PlatSelinux"},
+                                         {"type", "tree"},
+                                         {"target", "/system/etc/selinux"}});
         candidate["checks"].push_back({{"id", "original-navi-security"},
                                        {"passed", true},
                                        {"package", "com.baidu.naviauto"},
@@ -413,7 +392,7 @@ int main() {
             }
 
             if (mode == 16) {
-                c["checks"][8]["actual"] = "1000:1000";
+                c["checks"][6]["actual"] = "1000:1000";
             }
 
             if (mode == 17) {
@@ -429,39 +408,45 @@ int main() {
             }
 
             if (mode == 20) {
-                c["checks"][5]["class"] = "wrong";
+                c["checks"][3]["class"] = "wrong";
             }
 
             if (mode == 21) {
                 d["components"]["canbus"] = "foreign";
             }
 
-            if (mode == 22) {
-                a["patched:original-navi-selinux"]["sha256"] = dummy;
-            }
+            if (mode == 22 || mode == 23) {
+                for (auto entry = d["install"].begin(); entry != d["install"].end(); ++entry) {
+                    if (entry->at("artifact") == "original:PlatSelinux") {
+                        if (mode == 22) {
+                            (*entry)["type"] = "file";
+                        } else {
+                            d["install"].erase(entry);
+                        }
 
-            if (mode == 23) {
-                d["patches"].erase("original-navi-selinux");
+                        break;
+                    }
+                }
             }
 
             if (mode == 24) {
-                c["checks"][4]["process_context"] = "u:r:priv_app:s0";
+                c["checks"][2]["process_context"] = "u:r:priv_app:s0";
             }
 
             if (mode == 25) {
-                c["checks"][4]["policy_seinfo"] = "default";
+                c["checks"][2]["policy_seinfo"] = "default";
             }
 
             if (mode == 26) {
-                c["checks"][4]["policy_seinfo_source"] = "dumpsys-assumed";
+                c["checks"][2]["policy_seinfo_source"] = "dumpsys-assumed";
             }
 
             if (mode == 27) {
-                c["checks"][4].erase("process_context");
+                c["checks"][2].erase("process_context");
             }
 
             if (mode == 28) {
-                c["checks"][4]["pid"] = "0";
+                c["checks"][2]["pid"] = "0";
             }
 
             bool rejected = false;

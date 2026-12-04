@@ -272,58 +272,19 @@ int main(int argc, char **argv) {
 
         write_private_json(system / "receipt.json", system_receipt);
         write_private_json(vendor / "receipt.json", vendor_receipt);
-        check(api30_file_recipes_for("qinggan11")[0].id == "keymanager-contexts-api30" &&
+        check(api30_file_recipes_for("qinggan11")[0].id == "public-qg-runtime-api30" &&
                       api30_file_recipes_for("api30-fixture")[1].id ==
                               "selinux-service-contexts-api30" &&
                       api30_file_recipes_for("passion")[1].id == "passion-service-contexts",
-              "Free wheel context must not widen generic/Passion context transforms");
+              "Free public library node must not widen generic/Passion context transforms");
         check(api30_file_recipes_for("api30-fixture").size() == 3 &&
-                      api30_file_recipes_for("qinggan11").size() == 8 &&
+                      api30_file_recipes_for("qinggan11").size() == 1 &&
                       api30_file_recipes_for("passion").size() == 6,
               "profile-specific API30 graph inventories preserved");
-        const auto observer_recipes = api30_file_recipes_for("qinggan11", true, true);
-        check(observer_recipes.size() == 9 &&
-                      observer_recipes[6].output_sha256 ==
-                              qinggan11_original_navi_ui_observer_pins.policy &&
-                      observer_recipes[8].output_sha256 ==
-                              qinggan11_original_navi_ui_observer_pins.hash_file,
-              "observer policy and digest are selected together");
-        const auto shared_observer_recipes = api30_file_recipes_for("qinggan11", false, true);
-        check(shared_observer_recipes.size() == 8 &&
-                      shared_observer_recipes[5].output_sha256 ==
-                              qinggan11_ui_observer_pins.policy &&
-                      shared_observer_recipes[7].output_sha256 ==
-                              qinggan11_ui_observer_pins.hash_file,
-              "observer policy and digest of the graph without Navi are selected together");
-
-        for (const auto platform : {"qinggan09", "passion", "api30-fixture"}) {
-            bool rejected = false;
-            try {
-                (void)api30_file_recipes_for(platform, true, true);
-            } catch (const VoyemuError &error) {
-                rejected = error.code() == "SELINUX_PATCH_SCOPE";
-            }
-
-            check(rejected, "observer variant rejects an unrelated platform");
-        }
-
-        const auto original_recipes = api30_file_recipes_for("qinggan11", true);
-
-        check(original_recipes.size() == 9 && original_recipes[2].id == "original-navi-selinux" &&
-                      original_recipes[8].id == "selinux-hash-api30" &&
-                      original_recipes[6].id == "can-early-policy-api30",
-              "only original Navi graph gets MAC and keeps policy-hash dependency order");
-        // The feature alone decides the early policy and its hash; no profile id takes part.
-        check(api30_file_recipes_for("qinggan11")[5].id == "can-early-policy-api30" &&
-                      api30_file_recipes_for("qinggan11")[5].output_sha256 ==
-                              "50e7563396d73b053a36a9022d31807121731ecc0ce51b695df65ec7d6838db6" &&
-                      api30_file_recipes_for("qinggan11")[7].output_sha256 ==
-                              "2f158789774a59073cf85bf2c91272416b0da948eea037f9e13586187338f2c9" &&
-                      original_recipes[6].output_sha256 ==
-                              "e8f3b8cb54b3ec09280cf5c630f495b3202f1c9994e796c5a1cf707a5dcd6cf6" &&
-                      original_recipes[8].output_sha256 ==
-                              "7293ab8b5ff6f3890a7f60b158e6bf28c882896c755edf1e996c9231519c37de",
-              "qinggan11 early policy follows the original_navi feature");
+        // The car SELinux files stay unchanged, so the original_navi feature adds no file node.
+        check(api30_file_recipes_for("qinggan11", true).size() == 1 &&
+                      api30_file_recipes_for("qinggan11", true)[0].id == "public-qg-runtime-api30",
+              "original Navi adds no qinggan11 SELinux file node");
         bool wrong_original = false;
         try {
             (void)api30_file_recipes_for("api30-fixture", true);
@@ -368,19 +329,23 @@ int main(int argc, char **argv) {
                   "current qinggan11 profile must reject missing/all-removed public native graph before extraction");
         }
 
-        auto missing_property = complete_free;
-        missing_property["patches"].erase("can-early-property-contexts-api30");
-        write_private_json(free_dir / "profile.json", missing_property);
-        bool property_rejected = false;
+        // A patched platform SELinux node no longer belongs to the qinggan11 graph.
+        auto patched_selinux = complete_free;
+        patched_selinux["patches"]["original-navi-selinux"] = {
+                {"type", "file"},
+                {"input", "android:/system/etc/selinux/plat_mac_permissions.xml"},
+                {"steps", Json::array({"original-navi-selinux.json"})}};
+        write_private_json(free_dir / "profile.json", patched_selinux);
+        bool patched_rejected = false;
         try {
             plan_profile_file_nodes(root, free_profile, system, vendor);
         } catch (const std::exception &error) {
-            property_rejected = std::string(error.what()).find("native file graph") !=
-                                std::string::npos;
+            patched_rejected = std::string(error.what()).find("native file graph") !=
+                               std::string::npos;
         }
 
-        check(property_rejected,
-              "current qinggan11 profile must reject missing can early property context before extraction");
+        check(patched_rejected,
+              "current qinggan11 profile must reject a patched platform SELinux node before extraction");
         auto unsupported_java = definition;
         unsupported_java["patches"]["shutdown-router-a9"] = java_shutdown;
         unsupported_java["install"].push_back(java_shutdown_install);

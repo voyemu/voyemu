@@ -492,8 +492,6 @@ std::uint64_t android_candidate_reserve_bytes(const Json &profile,
                 record_declares(profile, ProfilePlatform::qinggan11, ProfileBoard::sa8155) &&
                 android.value("package", std::string{}) ==
                         "system-images;android-30;default;arm64-v8a" &&
-                android.value("offline_selinux_labels", std::string{}) ==
-                        "qinggan11-can-early-v1" &&
                 system.value("sha256", std::string{}) ==
                         "ee0c8241b7293b9cd9f936f622c556ac11ab3f92a0f60733e92dca1c1610f5c4";
 
@@ -1080,6 +1078,7 @@ Json build_android_candidate(const std::filesystem::path &root,
 
         if (!plan.at("system").empty() || !request.native_bridge.empty()) {
             candidate.writable();
+            capture_emulator_selinux(candidate, profile);
 
             if (!request.native_bridge.empty()) {
                 candidate.phase("native-bridge");
@@ -1258,6 +1257,7 @@ Json build_android_candidate(const std::filesystem::path &root,
             candidate.events.push_back(
                     {{"phase", "system-installed"}, {"count", plan.at("system").size()}});
             prepare_a9_precompiled_policy(candidate, profile, installed);
+            prepare_odm_selinux_layer(candidate, profile, installed);
             android_candidate_first_oem_boot(
                     profile,
                     [&](const auto &command) {
@@ -1269,14 +1269,13 @@ Json build_android_candidate(const std::filesystem::path &root,
                                                         .at("offline_selinux_labels")
                                                         .get<std::string>();
 
-                            if (option == "qinggan09-can-early-v1") {
-                                repair_a9_offline_labels(candidate, profile, artifacts, installed,
-                                                         reserve);
-                            } else {
-                                repair_a11_offline_labels(candidate, profile, artifacts);
-                            }
+                            need(option == "qinggan09-can-early-v1",
+                                 "unknown offline SELinux label request");
+                            repair_a9_offline_labels(candidate, profile, artifacts, installed,
+                                                     reserve);
                         } else {
                             candidate.reboot();
+                            relabel_selinux_layer(candidate, profile);
                         }
                     },
                     [&] {
@@ -1492,6 +1491,7 @@ Json build_android_candidate(const std::filesystem::path &root,
                     candidate.root_adbd();
                 });
         verify_a9_precompiled_policy(candidate, profile);
+        verify_odm_selinux_layer(candidate, profile);
 
         candidate.root_adbd();
         verification_boot_id = candidate.shell({"cat", "/proc/sys/kernel/random/boot_id"});

@@ -248,9 +248,8 @@ int main(int argc, char **argv) {
         }
 
         if (argc == 2 && std::string_view(argv[1]) == "--native-files-oem") {
-            // The draft that profile preparation publishes for the imported Free A11 profiles,
-            // whose bounded su policies use the OEM system_ext and vendor policies, is accepted
-            // as built and rejected with any changed dependency.
+            // The draft that profile preparation publishes for the imported Free A11 profiles is
+            // accepted as built and rejected with a changed output or an added dependency.
             const auto root = std::filesystem::path(__FILE__)
                                       .parent_path()
                                       .parent_path()
@@ -322,46 +321,41 @@ int main(int argc, char **argv) {
                 check(java_preparation_native_files(root, request) ==
                       Json({{"receipt", b.native_files_receipt.string()},
                             {"receipt_sha256", b.native_files_receipt_sha256}}));
-                unsigned bounded = 0;
 
-                for (std::size_t i = 0; i < receipt.at("files").size(); ++i) {
-                    if (!receipt.at("files").at(i).contains("vendor_donor")) {
-                        continue;
-                    }
-
-                    ++bounded;
-
-                    for (int mode = 0; mode < 3; ++mode) {
-                        auto changed = receipt;
-                        auto &file = changed["files"][i];
-
-                        if (mode == 0) {
-                            file.erase("vendor_donor");
-                        } else if (mode == 1) {
-                            file["donor"]["sha256"] = std::string(64, '0');
-                        } else {
-                            file["vendor_donor"]["input"] = (scratch / "outside.cil").string();
-                        }
-
-                        const auto path = draft / "changed.json";
-                        write_private_json(path, changed);
-                        auto tampered = request;
-                        tampered.build->native_files_receipt = path;
-                        tampered.build->native_files_receipt_sha256 = sha256_file(path);
-                        bool rejected = false;
-                        try {
-                            java_preparation_native_files(root, tampered);
-                        } catch (const std::exception &) {
-                            rejected = true;
-                        }
-
-                        check(rejected);
-                    }
+                // The car SELinux files stay unchanged, so no node takes an OEM policy donor.
+                for (const auto &file : receipt.at("files")) {
+                    check(!file.contains("donor") && !file.contains("vendor_donor"));
                 }
 
-                check(bounded == 2);
-                std::cout << profile << ": native file draft with " << bounded
-                          << " bounded su policies accepted, changed dependencies rejected\n";
+                for (int mode = 0; mode < 2; ++mode) {
+                    auto changed = receipt;
+                    auto &file = changed["files"][0];
+
+                    if (mode == 0) {
+                        file["output_sha256"] = std::string(64, '0');
+                    } else {
+                        file["donor"] = {{"input", (scratch / "outside.cil").string()},
+                                         {"sha256", std::string(64, '0')}};
+                    }
+
+                    const auto path = draft / "changed.json";
+                    write_private_json(path, changed);
+                    auto tampered = request;
+                    tampered.build->native_files_receipt = path;
+                    tampered.build->native_files_receipt_sha256 = sha256_file(path);
+                    bool rejected = false;
+                    try {
+                        java_preparation_native_files(root, tampered);
+                    } catch (const std::exception &) {
+                        rejected = true;
+                    }
+
+                    check(rejected);
+                }
+
+                std::cout
+                        << profile
+                        << ": native file draft accepted, changed output and dependency rejected\n";
             }
 
             return 0;

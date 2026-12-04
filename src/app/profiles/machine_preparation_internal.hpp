@@ -831,6 +831,14 @@ guest_file_metadata(const std::string &path,
 void prepare_a9_precompiled_policy(Candidate &c, const Json &profile,
                                    std::vector<Installed> &installed);
 void verify_a9_precompiled_policy(Candidate &c, const Json &profile);
+// The ODM SELinux layer of an API30 profile with android.selinux_layer: captures the emulator files
+// before the machine files replace them, builds and compiles the layer after the system installs,
+// relabels the partitions in the first boot of the machine policy and checks it in the cold boot.
+void capture_emulator_selinux(Candidate &c, const Json &profile);
+void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
+                               std::vector<Installed> &installed);
+void relabel_selinux_layer(Candidate &c, const Json &profile);
+void verify_odm_selinux_layer(Candidate &c, const Json &profile);
 void configure_settings(Candidate &c, const Json &settings, bool late);
 void configure_boot_properties(Candidate &c, const Json &profile,
                                std::vector<Installed> &installed);
@@ -862,9 +870,5 @@ void prepare_api30_root_layout(Candidate &c, const CleanBasePartition &system,
                                const std::string &image_pin, std::uint64_t reserve, int timeout_ms);
 void repair_a9_offline_labels(Candidate &c, const Json &profile, const Json &artifacts,
                               const std::vector<Installed> &installed, std::uint64_t reserve);
-// API30 policy/contexts are installed as pinned system files before the first OEM boot;
-// the new label definitions load with that boot, so the A11 opt-in only fences the
-// resulting on-disk labels through an in-guest restorecon before the cold verification.
-void repair_a11_offline_labels(Candidate &c, const Json &profile, const Json &artifacts);
 Json export_images(Candidate &c, const std::filesystem::path &destination, std::uint64_t reserve);
 } // namespace voyemu::machine_preparation_detail

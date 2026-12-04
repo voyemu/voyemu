@@ -19,23 +19,7 @@ std::string apply_can_simulator_policy_patch(ProfileScope scope, unsigned api,
                                              std::string_view input);
 std::string apply_can_simulator_context_patch(ProfileScope scope, unsigned api,
                                               std::string_view input);
-// On qinggan11 the API30 hash pins its input by the patched CIL it consumes: dependency names that
-// node, and original_navi selects the early policy with the su read of mac_perms_file.
-std::string apply_selinux_context_patch(std::string_view id, unsigned api, std::string_view input,
-                                        bool qinggan11 = false, std::string_view dependency = {},
-                                        bool original_navi = false,
-                                        bool ui_observer_root_accessibility = false);
-std::string apply_qinggan11_can_simulator_context_patch(ProfileScope scope, unsigned api,
-                                                        std::string_view input);
-std::string apply_qinggan11_can_early_context_patch(ProfileScope scope, unsigned api,
-                                                    std::string_view input);
-std::string apply_qinggan11_can_simulator_policy_patch(ProfileScope scope, unsigned api,
-                                                       std::string_view input);
-// original_navi adds the su read of mac_perms_file that the original_navi feature needs.
-std::string apply_qinggan11_can_early_policy_patch(ProfileScope scope, unsigned api,
-                                                   std::string_view input, bool original_navi);
-std::string apply_qinggan11_can_early_property_patch(ProfileScope scope, unsigned api,
-                                                     std::string_view input);
+std::string apply_selinux_context_patch(std::string_view id, unsigned api, std::string_view input);
 std::string apply_passion_selinux_patch(ProfileScope scope, unsigned api, std::string_view id,
                                         std::string_view input);
 struct Api30FileRecipe {
@@ -51,51 +35,11 @@ inline constexpr std::array<Api30FileRecipe, 3> api30_file_recipes = {
          {"selinux-hash-api30", "/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
           "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766",
           "99c1b908750a0a1320e160aa9b20dc0129c332e5667dbdb3c29f33982a55561a"}}};
-// The qinggan11 graph of a profile with the original_navi feature: the Navi SELinux node and an
-// early policy with the su read of mac_perms_file.
-inline constexpr std::array<Api30FileRecipe, 9> qinggan11_original_navi_api30_file_recipes = {
-        {{"keymanager-contexts-api30", "/system/etc/selinux/plat_service_contexts",
-          "e4a9f3406dc9c3ff5a03c4b478941e02bede17ee95798bdbce1a31cc33f40959",
-          "8ab6442c858f19120c1d2dfd8fc51c41bcf10ca517cc788c4682aa6c375cfe20"},
-         {"public-qg-runtime-api30", "/system/etc/public.libraries.txt",
+// The qinggan11 graph keeps the car SELinux files and only exposes libqg_runtime.so to apps.
+inline constexpr std::array<Api30FileRecipe, 1> qinggan11_api30_file_recipes = {
+        {{"public-qg-runtime-api30", "/system/etc/public.libraries.txt",
           "34c43bf7099fc57daf2db5de07891eb20f76eafa6d9d8a4f4f01e0cefb48c070",
-          "61307bd17de318871f19ed5effede9e65204d7c510e246d91155cc7162744763"},
-         {"original-navi-selinux", "/system/etc/selinux/plat_mac_permissions.xml",
-          "34309b705a40fbc6a52a96cfc6713c90a683223e0652b936b7227584546169d8",
-          "c5c361ff9623c3c3798f60210684ae10b5eec48bed7e9e43a3b275f2b36db392"},
-         {"can-simulator-contexts-api30", "/system/etc/selinux/plat_file_contexts",
-          "cf0a4db0a9962781c83e6d1430c23276ebd406c404a54ab2226a1dfa4ac2844c",
-          "7fc4c203185a6036dafacc401472a152111b9d313702f28befb1327b5dab1f5e"},
-         {"can-early-file-contexts-api30", "/system/etc/selinux/plat_file_contexts",
-          "cf0a4db0a9962781c83e6d1430c23276ebd406c404a54ab2226a1dfa4ac2844c",
-          "873da6472b242a86d657900bdd90d4fa458dbde615c75ea406c6806f06ce8ecc"},
-         {"can-simulator-policy-api30", "/system/etc/selinux/plat_sepolicy.cil",
-          "f6d5316e443b6830d5331e6586cc0fc1df2ea8a59853ae3b0870945990145a17",
-          "da0a10c128b5c52c67e52795090755fd97fc5d02999c26d150bd9afa27d6fdb1"},
-         {"can-early-policy-api30", "/system/etc/selinux/plat_sepolicy.cil",
-          "f6d5316e443b6830d5331e6586cc0fc1df2ea8a59853ae3b0870945990145a17",
-          "e8f3b8cb54b3ec09280cf5c630f495b3202f1c9994e796c5a1cf707a5dcd6cf6"},
-         {"can-early-property-contexts-api30", "/system/etc/selinux/plat_property_contexts",
-          "a49213f01ea1f8ec19b41311116bc9324c682af1482297e4bbbc05265dfd623e",
-          "3ba593c9e010284511a1433a599c345e89c115122059238cd3aa9842fb33cbcd"},
-         {"selinux-hash-api30", "/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
-          "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766",
-          "7293ab8b5ff6f3890a7f60b158e6bf28c882896c755edf1e996c9231519c37de"}}};
-// The qinggan11 graph without the original_navi feature: no Navi SELinux node and an early policy
-// without the su read of mac_perms_file, which changes the policy and hash pins.
-inline constexpr std::array<Api30FileRecipe, 8> qinggan11_api30_file_recipes = {
-        {qinggan11_original_navi_api30_file_recipes[0],
-         qinggan11_original_navi_api30_file_recipes[1],
-         qinggan11_original_navi_api30_file_recipes[3],
-         qinggan11_original_navi_api30_file_recipes[4],
-         qinggan11_original_navi_api30_file_recipes[5],
-         {"can-early-policy-api30", qinggan11_original_navi_api30_file_recipes[6].target,
-          qinggan11_original_navi_api30_file_recipes[6].input_sha256,
-          "50e7563396d73b053a36a9022d31807121731ecc0ce51b695df65ec7d6838db6"},
-         qinggan11_original_navi_api30_file_recipes[7],
-         {"selinux-hash-api30", qinggan11_original_navi_api30_file_recipes[8].target,
-          qinggan11_original_navi_api30_file_recipes[8].input_sha256,
-          "2f158789774a59073cf85bf2c91272416b0da948eea037f9e13586187338f2c9"}}};
+          "61307bd17de318871f19ed5effede9e65204d7c510e246d91155cc7162744763"}}};
 inline constexpr std::array<Api30FileRecipe, 6> passion_api30_file_recipes = {
         {{"passion-services", "/system/etc/selinux/plat_sepolicy.cil",
           "f6d5316e443b6830d5331e6586cc0fc1df2ea8a59853ae3b0870945990145a17",
@@ -116,69 +60,10 @@ inline constexpr std::array<Api30FileRecipe, 6> passion_api30_file_recipes = {
           "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766",
           "aa150c95b8e4f51d3c648273f1eb36d42d2aad9f7f3860e09648633484550bda"}}};
 
-// The rooted UI observer appends one su lookup of accessibility_service to the early policy of a
-// qinggan11 graph, which changes its policy, policy-and-mapping and hash file pins.
-struct UiObserverPolicyPins {
-    std::string_view policy, mapping, hash_file;
-};
-
-inline constexpr UiObserverPolicyPins qinggan11_original_navi_ui_observer_pins{
-        "aca4ba2c70dd9e8449684d35b9db6d12b2e68a3c3cccfcd509616cc2c8f1c4ba",
-        "9a40ab229b5d4486228069f397fc7710ec07c53aedcb92d41dee6c8b27e22819",
-        "2898463b62e7ef558d3915a362128e8e1776c472efea4f95fe4d894f004e7df5"};
-inline constexpr UiObserverPolicyPins qinggan11_ui_observer_pins{
-        "c09fa9c2a848de40939c87fbeed8391d6fd9c423f7949fdf8909714cbb2c9df4",
-        "cd9f4645dc2703f2cc2ff2091a730a9848e0422f8f0c2f7f264872f4097c17c0",
-        "9dab355e3fb59473af8c70e6a26541b7e8f646a77d5e35bc375daacdc4d391ad"};
-
-constexpr const UiObserverPolicyPins &qinggan11_ui_observer_pins_for(bool original_navi) {
-    return original_navi ? qinggan11_original_navi_ui_observer_pins : qinggan11_ui_observer_pins;
-}
-
-// The recipes of a qinggan11 graph with the rooted UI observer policy and hash outputs.
-template <std::size_t size>
-constexpr std::array<Api30FileRecipe, size>
-with_ui_observer_policy(std::array<Api30FileRecipe, size> recipes,
-                        const UiObserverPolicyPins &pins) {
-    for (auto &recipe : recipes) {
-        if (recipe.id == std::string_view{"can-early-policy-api30"}) {
-            recipe.output_sha256 = pins.policy;
-        } else if (recipe.id == std::string_view{"selinux-hash-api30"}) {
-            recipe.output_sha256 = pins.hash_file;
-        }
-    }
-
-    return recipes;
-}
-
-inline constexpr auto qinggan11_original_navi_ui_observer_api30_file_recipes =
-        with_ui_observer_policy(qinggan11_original_navi_api30_file_recipes,
-                                qinggan11_original_navi_ui_observer_pins);
-inline constexpr auto qinggan11_ui_observer_api30_file_recipes =
-        with_ui_observer_policy(qinggan11_api30_file_recipes, qinggan11_ui_observer_pins);
-
-// The rooted observer uses a separately opted-in, exactly pinned development policy variant.
-bool qinggan11_ui_observer_policy_requested(const Json &profile);
-
-inline std::span<const Api30FileRecipe>
-api30_file_recipes_for(std::string_view platform, bool original_navi = false,
-                       bool ui_observer_root_accessibility = false) {
-    if (ui_observer_root_accessibility) {
-        if (platform != "qinggan11") {
-            throw VoyemuError("SELINUX_PATCH_SCOPE",
-                              "rooted UI observer requires the exact API30 Free policy baseline");
-        }
-
-        return original_navi
-                       ? std::span<const Api30FileRecipe>(
-                                 qinggan11_original_navi_ui_observer_api30_file_recipes)
-                       : std::span<const Api30FileRecipe>(qinggan11_ui_observer_api30_file_recipes);
-    }
-
+inline std::span<const Api30FileRecipe> api30_file_recipes_for(std::string_view platform,
+                                                               bool original_navi = false) {
     if (platform == "qinggan11") {
-        return original_navi ? std::span<const Api30FileRecipe>(
-                                       qinggan11_original_navi_api30_file_recipes)
-                             : std::span<const Api30FileRecipe>(qinggan11_api30_file_recipes);
+        return qinggan11_api30_file_recipes;
     }
 
     if (original_navi) {
@@ -195,8 +80,7 @@ api30_file_recipes_for(std::string_view platform, bool original_navi = false,
 
 inline std::span<const Api30FileRecipe> api30_file_recipes_for_profile(const Json &profile) {
     return api30_file_recipes_for(profile.value("platform", std::string{}),
-                                  profile_feature(profile, "original_navi"),
-                                  qinggan11_ui_observer_policy_requested(profile));
+                                  profile_feature(profile, "original_navi"));
 }
 
 struct BoundedCanbusPolicy {

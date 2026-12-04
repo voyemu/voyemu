@@ -27,7 +27,7 @@ The `x86` target needs hardware acceleration and prepares the x86_64 base on its
 
 ## OEM inputs
 
-Import the pinned inner firmware archive `update.zip` from a local path. `fetch` extracts the Android originals declared in `profile.json` and the QNX images `hyp_la.img`, `ifs2_la.img` and `system_la.img` from it. Preparation takes the `su` rules of the Android machine from the SELinux policies of the system_ext and vendor partitions, so `su` is restricted as in the vehicle.
+Import the pinned inner firmware archive `update.zip` from a local path. `fetch` extracts the Android originals declared in `profile.json` and the QNX images `hyp_la.img`, `ifs2_la.img` and `system_la.img` from it. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, so `su` is restricted as in the vehicle.
 
 ```sh
 ./voyemu deps free-11-russian-20260318-rc1

@@ -644,47 +644,17 @@ void verify_candidate_peak_formula() {
 
 void verify_offline_policy_pins() {
     const std::string policy = "2879712e7a6a12f262ab346fbe61b7f5b992e652e10d93edf8eb44a6c7b84a77",
-                      contexts = "8bd8062c3b8108bdc34573f78d403691e747298a986a3464ace94721b02ad1d7",
-                      api30_policy =
-                              "e8f3b8cb54b3ec09280cf5c630f495b3202f1c9994e796c5a1cf707a5dcd6cf6",
-                      api30_contexts =
-                              "873da6472b242a86d657900bdd90d4fa458dbde615c75ea406c6806f06ce8ecc",
-                      api30_properties =
-                              "3ba593c9e010284511a1433a599c345e89c115122059238cd3aa9842fb33cbcd";
+                      contexts = "8bd8062c3b8108bdc34573f78d403691e747298a986a3464ace94721b02ad1d7";
 
     android_candidate_offline_policy_pin("patched:can-early-policy-a9", policy);
     android_candidate_offline_policy_pin("patched:can-early-file-contexts-a9", contexts);
-    android_candidate_offline_policy_pin("patched:can-early-policy-api30", api30_policy,
-                                         Json{{"platform", "qinggan11"},
-                                              {"board", "8155"},
-                                              {"features", {{"original_navi", true}}}});
-    android_candidate_offline_policy_pin("patched:can-early-file-contexts-api30", api30_contexts);
-
-    for (const auto &id :
-         embedded_profile_names(ProfilePlatform::qinggan11, ProfileBoard::sa8155)) {
-        const auto &profile = embedded_profile(id).at("definition");
-        android_candidate_offline_policy_pin("patched:can-early-property-contexts-api30",
-                                             api30_properties, profile);
-        bool refused = false;
-        try {
-            android_candidate_offline_policy_pin(
-                    "patched:can-early-property-contexts-api30",
-                    "6618819c1a2cf856486d66e270459aeccfe03d8d7837c9cc946940cd5a104493", profile);
-        } catch (const VoyemuError &) {
-            refused = true;
-        }
-
-        check(refused);
-    }
 
     for (const auto &[artifact, hash] : std::vector<std::pair<std::string, std::string>>{
                  {"patched:can-early-policy-a9",
                   "d49353119542aea94026886c0301806b73c42949f66cfd6124edb7952b1e34a1"},
                  {"patched:can-early-policy-a9", contexts},
                  {"patched:can-early-file-contexts-a9", policy},
-                 {"patched:can-early-policy-api30", api30_contexts},
-                 {"patched:can-early-file-contexts-api30", api30_policy},
-                 {"patched:can-early-property-contexts-api30", policy},
+                 {"patched:can-early-policy-api30", policy},
                  {"other", policy}}) {
         bool refused = false;
         try {
@@ -912,7 +882,6 @@ void verify_candidate_storage() {
     auto qinggan11 = passion;
     qinggan11["id"] = "test-qinggan11";
     qinggan11["platform"] = "qinggan11";
-    qinggan11["android"]["offline_selinux_labels"] = "qinggan11-can-early-v1";
     qinggan11["android"]["clean_base"] = qinggan11_611.at("android").at("clean_base");
     const auto qinggan11_budget = android_candidate_build_budget(qinggan11, 3ULL << 30, 1ULL << 30);
     check(qinggan11_budget.reserve_bytes == 8ULL << 30 &&
@@ -980,9 +949,9 @@ void verify_candidate_storage() {
                   android_candidate_peak_extra_bytes(qinggan11_611, 3ULL << 30, 512ULL << 20,
                                                      "free-11-chinese-20250710-6.11.1"));
 
-    // The image pins live only in profile.json; the measured reserve follows the image package,
-    // the labels and the OEM system image.
-    for (unsigned mode = 0; mode < 3; ++mode) {
+    // The image pins live only in profile.json; the measured reserve follows the image package
+    // and the OEM system image.
+    for (unsigned mode = 0; mode < 2; ++mode) {
         auto bad = qinggan11_611;
 
         if (mode == 0) {
@@ -990,10 +959,6 @@ void verify_candidate_storage() {
         }
 
         if (mode == 1) {
-            bad["android"]["offline_selinux_labels"] = "other";
-        }
-
-        if (mode == 2) {
             bad["acquisition"]["images"]["system"]["sha256"] = std::string(64, '0');
         }
 
@@ -3337,30 +3302,15 @@ int main(int argc, char **argv) {
                   devices[0].second == "u:object_r:can_device:s0" &&
                   devices[1].first == "/dev/block/vdh" &&
                   devices[1].second == "u:object_r:vdh_device:s0");
-            files.clear();
-            devices.clear();
-            android_candidate_cold_label_plan("qinggan11-can-early-v1", files, devices);
-            check(files.size() == 6 &&
-                  files[0] == std::make_pair(std::string("/system/bin/voyemu-early-inputs"),
-                                             std::string("u:object_r:can_early_inputs_exec:s0")) &&
-                  files[4].first == "/system/etc/voyemu/hybrid-nvram.img" &&
-                  files[5] == std::make_pair(std::string("/vendor/overlay"),
-                                             std::string("u:object_r:vendor_overlay_file:s0")));
-            check(devices.size() == 3 && devices[0].first == "/dev/cis_can_model" &&
-                  devices[0].second == "u:object_r:can_simulator_device:s0" &&
-                  devices[1].first == "/dev/socket/voyemu_can_model" &&
-                  devices[1].second == "u:object_r:can_simulator_socket:s0" &&
-                  devices[2].first == "/dev/socket/voyemu_can_observe" &&
-                  devices[2].second == "u:object_r:can_simulator_observe_socket:s0");
             bool refused = false;
             try {
-                android_candidate_cold_label_plan("a10-can-early-v1", files, devices);
+                android_candidate_cold_label_plan("qinggan11-can-early-v1", files, devices);
             } catch (...) {
                 refused = true;
             }
 
             check(refused);
-            std::cout << "a9/a11 cold label plan and unknown-option rejection passed\n";
+            std::cout << "a9 cold label plan and unknown-option rejection passed\n";
 
             return 0;
         }
@@ -3425,9 +3375,8 @@ int main(int argc, char **argv) {
             check(android_candidate_overlay_scratch_bytes(original_profile, 512ULL << 20) >=
                   1280ULL << 20);
             check(android_candidate_api30_root_layout(original_profile).has_value());
-            auto older = read_private_json(source_root /
-                                           "profiles/free-11-chinese-20250710-6.11.1/profile.json");
-            older["android"]["offline_selinux_labels"] = "qinggan11-can-early-v1";
+            const auto older = read_private_json(
+                    source_root / "profiles/free-11-chinese-20250710-6.11.1/profile.json");
             check(android_candidate_api30_root_layout(older).has_value());
             check(android_candidate_overlay_scratch_bytes(older, 512ULL << 20) >= 1280ULL << 20);
             const auto older_budget = android_candidate_build_budget(
@@ -3481,16 +3430,6 @@ int main(int argc, char **argv) {
             }
 
             check(sdk_rejected);
-            auto wrong_older_labels = older;
-            wrong_older_labels["android"]["offline_selinux_labels"] = "other";
-            bool older_labels_rejected = false;
-            try {
-                android_candidate_overlay_scratch_bytes(wrong_older_labels, 512ULL << 20);
-            } catch (...) {
-                older_labels_rejected = true;
-            }
-
-            check(older_labels_rejected);
             auto foreign = original_profile;
             foreign["platform"] = "passion";
             check(!android_candidate_api30_root_layout(foreign));
@@ -3499,16 +3438,6 @@ int main(int argc, char **argv) {
             check(android_candidate_api30_root_layout(russian_profile).has_value());
             check(android_candidate_overlay_scratch_bytes(russian_profile, 512ULL << 20) >=
                   1280ULL << 20);
-            auto bad_labels = original_profile;
-            bad_labels["android"]["offline_selinux_labels"] = "other";
-            bool bad_label_rejected = false;
-            try {
-                android_candidate_api30_root_layout(bad_labels);
-            } catch (...) {
-                bad_label_rejected = true;
-            }
-
-            check(bad_label_rejected);
 #ifdef __APPLE__
             const auto held_file =
                     std::filesystem::canonical(std::filesystem::temp_directory_path()) /
@@ -4825,8 +4754,9 @@ int main(int argc, char **argv) {
         for (const auto &[name, expected_count] :
              {std::pair{"free-09-chinese-20260106-6.0.3", 5U},
               std::pair{"free-09-chinese-20221230-nxp-rc45", 3U},
-              std::pair{"free-11-chinese-20250710-6.11.1", 5U},
-              std::pair{"free-11-chinese-20260731-7.3.1", 6U},
+              // The car SELinux files of Free A11 are installed unchanged as trees.
+              std::pair{"free-11-chinese-20250710-6.11.1", 0U},
+              std::pair{"free-11-chinese-20260731-7.3.1", 0U},
               std::pair{"passion-11-russian-20260403-2.1.4.80", 6U}}) {
             const auto actual = read_private_json(root / "profiles" / name / "profile.json",
                                                   4 << 20);
@@ -4848,7 +4778,7 @@ int main(int argc, char **argv) {
 
             check(policies.size() == expected_count);
             Json checks = Json::array();
-            std::size_t contents = 0, modes = 0, labels = 0, roots = 0;
+            std::size_t contents = 0, modes = 0, roots = 0;
             bool changed_boot = false;
             const auto passion = actual.at("platform") == "passion";
             const auto read_policy = [&](const std::vector<std::string> &command) {
@@ -4862,9 +4792,7 @@ int main(int argc, char **argv) {
                                                  });
                 check(policy != policies.end());
                 const bool restricted =
-                        policy->artifact == "patched:original-navi-selinux" ||
-                        (passion &&
-                         policy->target == "/system/etc/selinux/plat_hwservice_contexts");
+                        passion && policy->target == "/system/etc/selinux/plat_hwservice_contexts";
                 check((roots == 1) == restricted);
 
                 if (command.front() == "sha256sum") {
@@ -4873,18 +4801,10 @@ int main(int argc, char **argv) {
                     return policy->sha256 + "  " + policy->target;
                 }
 
-                if (command.front() == "stat") {
-                    check(command.at(2) == "%a");
-                    ++modes;
+                check(command.front() == "stat" && command.at(2) == "%a");
+                ++modes;
 
-                    return std::string("644");
-                }
-
-                check(command.front() == "ls" &&
-                      policy->artifact == "patched:original-navi-selinux");
-                ++labels;
-
-                return std::string("u:object_r:mac_perms_file:s0 ") + policy->target;
+                return std::string("644");
             };
             const auto rooted_adb = [&] {
                 ++roots;
@@ -4892,8 +4812,7 @@ int main(int argc, char **argv) {
             machine_preparation_detail::verify_cold_policy_files(actual, policies, checks,
                                                                  read_policy, rooted_adb);
             check(contents == expected_count && modes == expected_count);
-            check(labels == (original_navi_requested(actual) ? 1U : 0U));
-            check(roots == (passion || original_navi_requested(actual) ? 1U : 0U));
+            check(roots == (passion ? 1U : 0U));
 
             if (roots) {
                 roots = 0;
@@ -4912,7 +4831,7 @@ int main(int argc, char **argv) {
                 check(rejected && roots == 1 && contents == expected_count - 1);
             }
 
-            check(checks.size() == 2 * static_cast<std::size_t>(expected_count) + labels);
+            check(checks.size() == 2 * static_cast<std::size_t>(expected_count));
 
             for (const auto &policy : policies) {
                 check(machine_preparation_detail::cold_policy_verified(actual, policy, checks,
@@ -4922,24 +4841,6 @@ int main(int argc, char **argv) {
                         [&](const std::vector<std::string> &) -> std::string {
                             throw std::runtime_error("root policy read forbidden");
                         });
-            }
-
-            if (labels) {
-                auto bad_label = checks;
-
-                for (auto &row : bad_label) {
-                    if (row.at("id") == "navi-mac-label") {
-                        row["actual"] = "u:object_r:system_file:s0";
-                    }
-                }
-
-                const auto mac =
-                        std::find_if(policies.begin(), policies.end(), [](const auto &item) {
-                            return item.artifact == "patched:original-navi-selinux";
-                        });
-                check(mac != policies.end());
-                check(!machine_preparation_detail::cold_policy_verified(actual, *mac, bad_label,
-                                                                        "sibling-cold"));
             }
         }
 
@@ -5497,7 +5398,7 @@ int main(int argc, char **argv) {
         const auto acquired_plan = android_candidate_install_plan(acquired_api30,
                                                                   acquired_artifacts);
         check(acquired_plan.at("apks").size() == 18 && acquired_plan.at("data").empty() &&
-              acquired_plan.at("system").size() == 46);
+              acquired_plan.at("system").size() == 44);
         std::set<std::string> acquired_apks;
 
         for (const auto &entry : acquired_plan.at("apks")) {
@@ -5514,7 +5415,7 @@ int main(int argc, char **argv) {
                                      "patched:Ivoka", "patched:Camera", "component:bootstrap"}));
         check(acquired_plan.at("system").size() + acquired_plan.at("data").size() +
                       acquired_plan.at("apks").size() ==
-              64);
+              62);
         const Json expected_vendor_overlay = {{"artifact", "files:vendor-overlay"},
                                               {"type", "directory"},
                                               {"target", "/vendor/overlay"},
@@ -5546,7 +5447,6 @@ int main(int argc, char **argv) {
                                                         "original:QGMOD",
                                                         "original:android.car",
                                                         "patched:original-navi-vehicle",
-                                                        "patched:can-early-file-contexts-api30",
                                                         "component:qg-runtime",
                                                         "patched:public-qg-runtime-api30",
                                                         "files:qinggan-framework",
@@ -5557,10 +5457,6 @@ int main(int argc, char **argv) {
                                                         "patched:Launcher",
                                                         "patched:Setting",
                                                         "original:theme",
-                                                        "patched:can-early-policy-api30",
-                                                        "patched:keymanager-contexts-api30",
-                                                        "patched:can-early-property-contexts-api30",
-                                                        "patched:selinux-hash-api30",
                                                         "patched:Hiboard",
                                                         "patched:ThirdScreen",
                                                         "patched:QGMedia",
@@ -5568,7 +5464,6 @@ int main(int argc, char **argv) {
                                                         "component:oem-power",
                                                         "patched:api30-stock-statusbar",
                                                         "original:Navi",
-                                                        "patched:original-navi-selinux",
                                                         "component:can-model-observer",
                                                         "files:can-simulator-fixture",
                                                         "files:can-simulator-init",
@@ -5582,7 +5477,11 @@ int main(int argc, char **argv) {
                                                         "files:usb-drive-fstab",
                                                         "files:vendor-overlay",
                                                         "patched:QGBus",
-                                                        "patched:SystemPolicy"}));
+                                                        "patched:SystemPolicy",
+                                                        "original:PlatSelinux",
+                                                        "original:SystemExtSelinux",
+                                                        "original:ProductSelinux",
+                                                        "original:VendorSelinux"}));
         const Json expected_stock_statusbar = {
                 {"artifact", "patched:api30-stock-statusbar"},
                 {"type", "file"},
@@ -6168,25 +6067,24 @@ int main(int argc, char **argv) {
                 home_priorities, "com.qinggan.app.launcher/.activity.MainActivity\n"));
         check(!android_candidate_home_priorities_ready(home_priorities,
                                                        "priority=0\n" + priorities));
-        std::set<std::string> native_policies;
-        unsigned keymanager_contexts = 0;
+        // The car SELinux files are installed unchanged; no patched SELinux file remains.
+        std::set<std::string> selinux_trees;
 
         for (const auto &entry : acquired_plan.at("system")) {
-            const auto ref = entry.at("artifact").get<std::string>();
+            const auto target = entry.at("target").get<std::string>();
+            check(!(entry.at("type") == "file" &&
+                    target.find("/etc/selinux/") != std::string::npos));
 
-            if (ref.starts_with("patched:selinux-")) {
-                check(native_policies.insert(ref).second);
-            }
-
-            if (ref == "patched:keymanager-contexts-api30") {
-                ++keymanager_contexts;
-                check(entry.at("type") == "file" &&
-                      entry.at("target") == "/system/etc/selinux/plat_service_contexts");
+            if (target.ends_with("/etc/selinux")) {
+                check(entry.at("type") == "tree" &&
+                      entry.at("artifact").get<std::string>().starts_with("original:"));
+                selinux_trees.insert(target);
             }
         }
 
-        check(native_policies == std::set<std::string>({"patched:selinux-hash-api30"}) &&
-              keymanager_contexts == 1);
+        check(selinux_trees ==
+              std::set<std::string>({"/system/etc/selinux", "/system/system_ext/etc/selinux",
+                                     "/system/product/etc/selinux", "/vendor/etc/selinux"}));
 
         for (const auto &field : {"package", "revision", "url", "sha256"}) {
             auto invalid_api = api30;

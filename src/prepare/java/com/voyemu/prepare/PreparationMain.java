@@ -90,22 +90,14 @@ public final class PreparationMain {
         }
     }
 
-    // The policy node that the last native file node uses besides the mapping.
-    private static int nativePolicyIndex(List<Api30NativeFiles.Spec> specs, boolean passion) {
-        int policyIndex = passion ? 0 : 1;
-
-        for (int i = 0; i < specs.size(); i++) {
-            if (specs.get(i).id().equals("can-early-policy-api30")) {
-                policyIndex = i;
-            }
-        }
-
-        return policyIndex;
+    // The policy hash node hashes the first, policy node together with the mapping.
+    private static boolean nativePolicyHash(Api30NativeFiles.Spec spec) {
+        return spec.target().equals("/system/etc/selinux/plat_sepolicy_and_mapping.sha256");
     }
 
     // The registered patch node of native file spec i.
     private static Map<String, Object> expectedNativeNode(
-            List<Api30NativeFiles.Spec> specs, int policyIndex, int i, boolean bounded) {
+            List<Api30NativeFiles.Spec> specs, int i) {
         var spec = specs.get(i);
         Map<String, Object> expected =
                 new java.util.LinkedHashMap<>(
@@ -115,40 +107,15 @@ public final class PreparationMain {
                                 "input",
                                 "android:" + spec.target(),
                                 "steps",
-                                Api30NativeFiles.nodeSteps(spec.id())));
+                                List.of(spec.step())));
 
-        if (i == specs.size() - 1) {
+        if (nativePolicyHash(spec)) {
             expected.put(
                     "uses",
-                    List.of(
-                            "patched:" + specs.get(policyIndex).id(),
-                            "android:" + Api30NativeFiles.MAPPING));
-        }
-
-        if (bounded) {
-            expected.put("uses", List.of("original:SystemExtSepolicy", "original:VendorSepolicy"));
+                    List.of("patched:" + specs.get(0).id(), "android:" + Api30NativeFiles.MAPPING));
         }
 
         return expected;
-    }
-
-    // Only the original Navi SELinux output names its certificate source.
-    private static void requireNativeCertificate(
-            Map<String, Object> request,
-            ProfileRegistry.Profile profile,
-            PinnedInput pinned,
-            String id,
-            Map<String, Object> output)
-            throws Exception {
-        if (id.equals("original-navi-selinux")) {
-            requireNaviCertificate(request, profile, pinned, output);
-        } else {
-            Failure.require(
-                    !output.containsKey("certificate_source"),
-                    "PREPARATION_NATIVE_FILE",
-                    "Unexpected certificate provenance",
-                    3);
-        }
     }
 
     static Map<String, Path> nativeFileOutputs(
@@ -165,7 +132,6 @@ public final class PreparationMain {
         boolean passion = "passion".equals(profile.data().get("platform")),
                 qinggan11 = "qinggan11".equals(profile.data().get("platform"));
         var specs = Api30NativeFiles.forProfile(profile);
-        int policyIndex = nativePolicyIndex(specs, passion);
         long fileNodes =
                 Json.obj(profile.data(), "patches").values().stream()
                         .filter(v -> "file".equals(Json.object(v).get("type")))
@@ -208,13 +174,9 @@ public final class PreparationMain {
         for (int i = 0; i < fileNodes; ++i) {
             var spec = specs.get(i);
             String id = spec.id(), target = spec.target();
-            boolean bounded =
-                    qinggan11
-                            && (id.equals("can-simulator-policy-api30")
-                                    || id.equals("can-early-policy-api30"));
             Failure.require(
                     Json.object(Json.obj(profile.data(), "patches").get(id))
-                                    .equals(expectedNativeNode(specs, policyIndex, i, bounded))
+                                    .equals(expectedNativeNode(specs, i))
                             && sourcePins.containsKey(spec.step()),
                     "PREPARATION_NATIVE_FILE",
                     "Native node/source differs",
@@ -241,7 +203,7 @@ public final class PreparationMain {
                     "Native extraction binding differs",
                     3);
             var output = Json.object(Json.list(receipt.get("files")).get(i));
-            requireNativeOutputProfile(profile, id, output, passion, qinggan11);
+            requireNativeOutputProfile(profile, output, passion, qinggan11);
             Path source = android.get(target);
             requireNativeFileBinding(spec, id, source, output);
             pinned.verify(source, spec.inputPin());
@@ -255,11 +217,8 @@ public final class PreparationMain {
                     "Bounded native output required",
                     3);
 
-            if (id.equals(specs.get(specs.size() - 1).id())) {
-                requireNativeMapping(
-                        request, android, pinned, specs.get(policyIndex), extractionPin, output);
-            } else if (bounded) {
-                requireNativePolicyDonors(request, profile, pinned, output);
+            if (nativePolicyHash(spec)) {
+                requireNativeMapping(request, android, pinned, specs.get(0), extractionPin, output);
             } else {
                 Failure.require(
                         !output.containsKey("donor")
@@ -270,7 +229,6 @@ public final class PreparationMain {
                         3);
             }
 
-            requireNativeCertificate(request, profile, pinned, id, output);
             outputs.put("patched:" + id, file);
         }
 
@@ -334,24 +292,11 @@ public final class PreparationMain {
 
     private static void requireNativeOutputProfile(
             ProfileRegistry.Profile profile,
-            String id,
             Map<String, Object> output,
             boolean passion,
             boolean qinggan11) {
         Failure.require(
-                (passion
-                                || (qinggan11
-                                        && (id.equals("selinux-services-api30")
-                                                || id.equals("selinux-hash-api30")
-                                                || id.equals("can-simulator-contexts-api30")
-                                                || id.equals("can-early-file-contexts-api30")
-                                                || id.equals("can-simulator-policy-api30")
-                                                || id.equals("can-early-policy-api30")
-                                                || id.equals("can-early-property-contexts-api30")))
-                                || id.equals("public-qg-runtime-api30")
-                                || id.equals("property-contexts-api30")
-                                || id.equals("keymanager-contexts-api30")
-                                || id.equals("original-navi-selinux"))
+                (passion || qinggan11)
                         ? profile.referenceProfile().equals(output.get("profile"))
                         : !output.containsKey("profile"),
                 "PREPARATION_NATIVE_FILE",
@@ -387,74 +332,6 @@ public final class PreparationMain {
                 "PREPARATION_NATIVE_FILE",
                 "Native policy/mapping dependency differs",
                 3);
-    }
-
-    // The bounded su of the Free A11 policy comes from the OEM system_ext and vendor policies.
-    private static void requireNativePolicyDonors(
-            Map<String, Object> request,
-            ProfileRegistry.Profile profile,
-            PinnedInput pinned,
-            Map<String, Object> output)
-            throws Exception {
-        Path originals =
-                absolute(Json.str(request, "root"))
-                        .resolve(".local/profiles")
-                        .resolve(profile.id())
-                        .resolve("originals");
-        Map<String, Object> declared = Json.obj(profile.data(), "original");
-
-        for (var donor :
-                List.of(
-                        List.of("donor", "SystemExtSepolicy"),
-                        List.of("vendor_donor", "VendorSepolicy"))) {
-            var original = Json.object(declared.get(donor.get(1)));
-            Path file = originals.resolve(Json.str(original, "file"));
-            String pin = Json.str(original, "sha256");
-            Failure.require(
-                    Json.obj(output, donor.get(0))
-                                    .equals(Map.of("input", file.toString(), "sha256", pin))
-                            && !output.containsKey("patched_dependency"),
-                    "PREPARATION_NATIVE_FILE",
-                    "Native OEM policy donor differs",
-                    3);
-            pinned.verify(file, pin);
-        }
-    }
-
-    private static void requireNaviCertificate(
-            Map<String, Object> request,
-            ProfileRegistry.Profile profile,
-            PinnedInput pinned,
-            Map<String, Object> output)
-            throws Exception {
-        Failure.require(
-                profile.originalNavi(),
-                "PREPARATION_NATIVE_FILE",
-                "Original Navi policy requires the original_navi feature",
-                3);
-        String pin = Json.str(Json.obj(Json.obj(profile.data(), "original"), "Navi"), "sha256");
-        Path apk =
-                absolute(Json.str(request, "root"))
-                        .resolve(".local/profiles")
-                        .resolve(profile.id())
-                        .resolve("originals/Navi.apk");
-
-        Failure.require(
-                Json.obj(output, "certificate_source")
-                        .equals(
-                                Map.of(
-                                        "source",
-                                        "certificate-from-original:Navi",
-                                        "apk",
-                                        apk.toString(),
-                                        "apk_sha256",
-                                        pin,
-                                        "certificate_sha256",
-                                        "b2e962ed163aed0831d6d08ee41ca9406ae970032aa4df8a4c3b41d222b201d3")),
-                "PREPARATION_NATIVE_FILE",
-                "Original Navi certificate provenance differs",
-                3);
-        pinned.verify(apk, pin);
     }
 
     static Map<String, Path> nativeComponentOutputs(

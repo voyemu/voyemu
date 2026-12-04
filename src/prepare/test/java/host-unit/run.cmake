@@ -20,7 +20,7 @@ set(ROOT_TESTS
     ComponentInstallTest)
 # Classes that take no arguments and read the repository from the working directory.
 set(PLAIN_TESTS
-    SdkJavaCliClosureTest Api30OriginalNaviNativeSelectionTest Api30ReceiptTest CameraRecipeTest DexEditsTest
+    SdkJavaCliClosureTest Api30ReceiptTest CameraRecipeTest DexEditsTest
     HiboardRecipeTest OriginalNaviRecipesTest MultiDisplayStartupTest
     PassionMusicInsetsRecipeTest ProfilePropertiesTest RecipesTest StorageJsonTest VdexQuickeningTest
     ViewDumpPatchTest DownloadsTest)

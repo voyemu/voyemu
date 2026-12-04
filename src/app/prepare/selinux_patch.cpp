@@ -1,6 +1,5 @@
 #include "selinux_patch.hpp"
 #include "error.hpp"
-#include "portable_runtime.hpp"
 #include "process.hpp"
 #include <array>
 #include <regex>
@@ -10,7 +9,6 @@
 namespace voyemu {
 namespace {
 constexpr ProfileScope qinggan09_scope{ProfilePlatform::qinggan09, ProfileBoard::sa8155},
-        qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155},
         passion_scope{ProfilePlatform::passion, ProfileBoard::sa8155};
 constexpr std::array<std::string_view, 7> services = {
         "qg.canbus u:object_r:voyemu_canbus_service:s0",
@@ -26,7 +24,7 @@ constexpr std::array<std::string_view, 5> properties = {
         "persist.media.metrics.enabled u:object_r:system_prop:s0",
         "ignoreActivation u:object_r:system_prop:s0"};
 
-// The CIL of the CAN simulator domain, appended to the bounded policy of A9 and of A11.
+// The CIL of the CAN simulator domain, appended to the bounded A9 policy.
 constexpr std::string_view can_simulator_policy =
         R"CANPOLICY(; candidate CAN simulator policy: subject to secilc and AVC validation
 (type can_simulator)
@@ -266,265 +264,10 @@ std::string apply_can_simulator_context_patch(ProfileScope scope, unsigned api,
     return output;
 }
 
-// A11 API30 CAN simulator/early-input transforms; addition bytes mirror the A9 recipes.
-std::string apply_qinggan11_can_simulator_context_patch(ProfileScope scope, unsigned api,
-                                                        std::string_view input) {
-    if (scope != qinggan11_scope || api != 30 ||
-        sha256_bytes(input) != "cf0a4db0a9962781c83e6d1430c23276ebd406c404a54ab2226a1dfa4ac2844c") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH", "exact API30 platform file contexts required");
-    }
-
-    auto base = std::string(input);
-
-    while (base.ends_with('\n')) {
-        base.pop_back();
-    }
-
-    auto output = base + R"QINGGAN11CTX(
-/system/bin/voyemu-can-model u:object_r:can_simulator_exec:s0
-/system/etc/voyemu/can-model\.fixture u:object_r:can_simulator_fixture:s0
-/dev/cis_can u:object_r:can_device:s0
-/dev/cis_can_model u:object_r:can_simulator_device:s0
-/dev/socket/voyemu_can_model u:object_r:can_simulator_socket:s0
-/dev/socket/voyemu_can_observe u:object_r:can_simulator_observe_socket:s0
-)QINGGAN11CTX";
-
-    if (sha256_bytes(output) !=
-        "7fc4c203185a6036dafacc401472a152111b9d313702f28befb1327b5dab1f5e") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH", "API30 simulator contexts output differs");
-    }
-
-    return output;
-}
-
-std::string apply_qinggan11_can_early_context_patch(ProfileScope scope, unsigned api,
-                                                    std::string_view input) {
-    if (scope != qinggan11_scope || api != 30 ||
-        sha256_bytes(input) != "7fc4c203185a6036dafacc401472a152111b9d313702f28befb1327b5dab1f5e") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH",
-                          "exact patched API30 simulator contexts required");
-    }
-
-    auto base = std::string(input);
-
-    while (base.ends_with('\n')) {
-        base.pop_back();
-    }
-
-    auto output = base + R"QINGGAN11ECTX(
-/system/bin/voyemu-early-inputs u:object_r:can_early_inputs_exec:s0
-/system/etc/voyemu/qg-settings-guest\.db u:object_r:can_early_input_file:s0
-/system/etc/voyemu/hybrid-nvram\.img u:object_r:can_early_input_file:s0
-/data/user_de/0/com\.qinggan\.providers\.settings/files/databases(/.*)? u:object_r:can_early_data_file:s0
-/private u:object_r:can_early_token_dir:s0
-/private/configs u:object_r:can_early_token_dir:s0
-/private/configs/token u:object_r:can_early_token_dir:s0
-)QINGGAN11ECTX";
-
-    if (sha256_bytes(output) !=
-        "873da6472b242a86d657900bdd90d4fa458dbde615c75ea406c6806f06ce8ecc") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH", "API30 early contexts output differs");
-    }
-
-    return output;
-}
-
-std::string apply_qinggan11_can_simulator_policy_patch(ProfileScope scope, unsigned api,
-                                                       std::string_view input) {
-    if (scope != qinggan11_scope || api != 30 ||
-        sha256_bytes(input) != "5aa168a2fbb99353449d52a1d05c6baf5a900b4244de381e66173de7ef2028f9") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH",
-                          "exact bounded API30 Free A11 service policy required");
-    }
-
-    auto base = std::string(input);
-
-    while (base.ends_with('\n')) {
-        base.pop_back();
-    }
-
-    auto output = base + "\n" + std::string(can_simulator_policy);
-
-    if (sha256_bytes(output) !=
-        "da0a10c128b5c52c67e52795090755fd97fc5d02999c26d150bd9afa27d6fdb1") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH", "API30 simulator policy output differs");
-    }
-
-    return output;
-}
-
-bool qinggan11_ui_observer_policy_requested(const Json &profile) {
-    const auto features = profile.value("features", Json::object());
-
-    if (!features.is_object() || !features.contains("ui_observer_root_accessibility")) {
-        return false;
-    }
-
-    const auto &enabled = features.at("ui_observer_root_accessibility");
-
-    if (!enabled.is_boolean()) {
-        throw VoyemuError("SELINUX_PATCH_SCOPE", "rooted UI observer feature must be boolean");
-    }
-
-    if (!enabled.get<bool>()) {
-        return false;
-    }
-
-    const auto android = profile.value("android", Json::object());
-
-    if (profile_scope(profile) != qinggan11_scope || !android.is_object() ||
-        android_package_identity(android.value("package", std::string{})).api != 30 ||
-        !profile_feature(profile, "ui_observer_required") ||
-        portable_development_kernel(profile).is_null()) {
-        throw VoyemuError(
-                "SELINUX_PATCH_SCOPE",
-                "rooted UI observer requires the exact API30 Free development policy baseline");
-    }
-
-    return true;
-}
-
-std::string apply_qinggan11_can_early_policy_patch(ProfileScope scope, unsigned api,
-                                                   std::string_view input, bool original_navi) {
-    if (scope != qinggan11_scope || api != 30 ||
-        sha256_bytes(input) != "da0a10c128b5c52c67e52795090755fd97fc5d02999c26d150bd9afa27d6fdb1") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH",
-                          "exact patched API30 simulator policy required");
-    }
-
-    auto output =
-            std::string(input) +
-            R"QINGGAN11ECIL(; candidate early input domain: compile and runtime validation required
-(type can_early_inputs)
-(type can_early_inputs_exec)
-(type can_early_input_file)
-(type can_early_data_file)
-(type can_early_token_dir)
-(type can_early_ready_prop)
-(roletype object_r can_early_inputs)
-(roletype object_r can_early_inputs_exec)
-(roletype object_r can_early_input_file)
-(roletype object_r can_early_data_file)
-(roletype object_r can_early_token_dir)
-(roletype object_r can_early_ready_prop)
-(typeattributeset domain (can_early_inputs))
-(typeattributeset coredomain (can_early_inputs))
-(typeattributeset file_type (can_early_inputs_exec can_early_input_file can_early_data_file can_early_token_dir))
-(typeattributeset data_file_type (can_early_data_file))
-(typeattributeset core_data_file_type (can_early_data_file))
-(typeattributeset exec_type (can_early_inputs_exec))
-(typeattributeset property_type (can_early_ready_prop))
-(typeattributeset extended_core_property_type (can_early_ready_prop))
-(allow init can_early_inputs_exec (file (read getattr map execute open)))
-(allow init can_early_inputs (process (transition siginh rlimitinh)))
-(typetransition init can_early_inputs_exec process can_early_inputs)
-(allow can_early_inputs can_early_inputs_exec (file (read getattr map execute entrypoint open)))
-(allow can_early_inputs self (capability (chown)))
-(allow can_early_inputs can_early_input_file (file (read getattr open)))
-(allow can_early_inputs system_app_data_file (dir (getattr search write add_name)))
-(typetransition can_early_inputs system_app_data_file dir "files" can_early_data_file)
-(typetransition can_early_inputs system_app_data_file dir "databases" can_early_data_file)
-(typetransition can_early_inputs can_early_data_file dir "databases" can_early_data_file)
-(allow can_early_inputs can_early_token_dir (dir (getattr search)))
-(allow can_early_inputs can_early_data_file (dir (create open read getattr setattr search write add_name remove_name)))
-(allow can_early_inputs can_early_data_file (file (create open read write getattr setattr link unlink)))
-(allow system_app can_early_data_file (dir (open read getattr search write add_name remove_name)))
-(allow system_app can_early_data_file (file (create open read write append map getattr setattr link unlink rename lock)))
-(allow can_early_inputs property_socket (sock_file (write)))
-(allow can_early_inputs init (unix_stream_socket (connectto)))
-(allow can_early_inputs can_early_ready_prop (property_service (set)))
-(allow can_simulator can_early_ready_prop (file (read open getattr map)))
-(allow can_simulator exported3_system_prop (file (read open getattr map)))
-; Fixed init-created CAN sockets and read-only simulator inspection.
-(allow init can_simulator_socket (unix_stream_socket (create bind)))
-(allow init can_simulator_observe_socket (unix_stream_socket (create bind)))
-(allow can_simulator can_simulator_socket (unix_stream_socket (listen accept read write getattr getopt setopt shutdown)))
-(allow can_simulator can_simulator_observe_socket (unix_stream_socket (listen accept read write getattr getopt setopt shutdown)))
-(allow system_app can_simulator_socket (unix_stream_socket (connectto)))
-(allow su can_simulator_observe_socket (unix_stream_socket (connectto)))
-(allow su can_early_inputs_exec (file (read open getattr)))
-(allow su can_simulator_exec (file (read open getattr)))
-(allow su can_simulator_fixture (file (read open getattr)))
-(allow su can_early_input_file (file (read open getattr)))
-(allow su can_early_ready_prop (file (read open getattr map)))
-(allow su can_early_data_file (dir (getattr search)))
-(allow su can_early_data_file (file (read open getattr map)))
-(allow system_app can_early_token_dir (dir (getattr search)))
-(allow can_early_inputs can_early_ready_prop (file (read open getattr map)))
-(allow su can_device (chr_file (open read write getattr ioctl)))
-(allowx su can_device (ioctl chr_file (0x0001)))
-(allow system_app can_device (chr_file (open read write getattr ioctl)))
-(allowx system_app can_device (ioctl chr_file (0x0001)))
-(allow installd can_early_data_file (dir (getattr search open read)))
-(allow installd can_early_data_file (file (getattr)))
-(allow su adbd (unix_stream_socket (accept)))
-(allow su can_simulator_device (chr_file (getattr)))
-(allow su can_simulator_socket (sock_file (getattr)))
-(allow su can_simulator_observe_socket (sock_file (getattr)))
-)QINGGAN11ECIL";
-
-    if (original_navi) {
-        output += "(allow su mac_perms_file (file (getattr open read)))\n";
-    }
-
-    if (sha256_bytes(output) !=
-        (original_navi ? "e8f3b8cb54b3ec09280cf5c630f495b3202f1c9994e796c5a1cf707a5dcd6cf6"
-                       : "50e7563396d73b053a36a9022d31807121731ecc0ce51b695df65ec7d6838db6")) {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH", "API30 early policy output differs");
-    }
-
-    return output;
-}
-
-std::string apply_qinggan11_can_early_property_patch(ProfileScope scope, unsigned api,
-                                                     std::string_view input) {
-    if (scope != qinggan11_scope || api != 30 ||
-        sha256_bytes(input) != "50c13ef43f195b1b94c5e1ed85f3a33578220e6074d9d244414ae73c9837d2db" ||
-        input.find("qinggan.thirdscreen.standby") != std::string::npos) {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH",
-                          "exact patched API30 Free A11 7.3.1 property contexts required");
-    }
-
-    // The rear-screen standby bool keeps the OEM system_app write path: the vendor policy of the
-    // original firmware allowed system_app to set its own qinggan property types, and the clean
-    // platform system_prop keeps that exact grant for the system_app domain of the app.
-    auto output =
-            std::string(input) +
-            "qinggan.thirdscreen.standby u:object_r:system_prop:s0 exact bool\n"
-            "sys.voyemu.early.ready u:object_r:can_early_ready_prop:s0 exact string\nsys.voyemu.early.probe u:object_r:exported3_system_prop:s0 exact string\n";
-
-    if (sha256_bytes(output) !=
-        "3ba593c9e010284511a1433a599c345e89c115122059238cd3aa9842fb33cbcd") {
-        throw VoyemuError("SELINUX_PATCH_MISMATCH", "API30 early property output differs");
-    }
-
-    return output;
-}
-
-std::string apply_selinux_context_patch(std::string_view id, unsigned api, std::string_view input,
-                                        bool qinggan11, std::string_view dependency,
-                                        bool original_navi, bool ui_observer_root_accessibility) {
-    if (ui_observer_root_accessibility && (api != 30 || id != "selinux-hash-api30" || !qinggan11 ||
-                                           dependency != "can-early-policy-api30")) {
-        throw VoyemuError("SELINUX_PATCH_SCOPE",
-                          "rooted UI observer hash has a different policy scope");
-    }
-
+std::string apply_selinux_context_patch(std::string_view id, unsigned api, std::string_view input) {
     if (api == 30 && id == "selinux-hash-api30") {
-        auto pin = std::string_view{
-                "f1e41e034fbb8e72dbafd180f86188cee6e04facde570982f199160079bfe04f"};
-
-        if (qinggan11) {
-            if (dependency == "can-early-policy-api30") {
-                pin = ui_observer_root_accessibility
-                              ? qinggan11_ui_observer_pins_for(original_navi).mapping
-                      : original_navi
-                              ? "8b7d6819e4429cec7a98a86d31366d6b7fc75ae03033d418b15f84ec1f9161c3"
-                              : "38be4a4cdae3f201ae05de187700538cb460ff7958025ac1066208018c388387";
-            } else {
-                pin = "d312218f439e3f970934791cdfa572078b5d78b21a3d5eeddff3f2a1c5b6e364";
-            }
-        }
+        constexpr std::string_view pin =
+                "f1e41e034fbb8e72dbafd180f86188cee6e04facde570982f199160079bfe04f";
 
         if (sha256_bytes(input) != pin) {
             throw VoyemuError("SELINUX_PATCH_MISMATCH",
@@ -532,25 +275,6 @@ std::string apply_selinux_context_patch(std::string_view id, unsigned api, std::
         }
 
         return std::string(pin) + "\n";
-    }
-
-    if (api == 30 && id == "keymanager-contexts-api30") {
-        if (sha256_bytes(input) !=
-            "e4a9f3406dc9c3ff5a03c4b478941e02bede17ee95798bdbce1a31cc33f40959") {
-            throw VoyemuError("SELINUX_PATCH_MISMATCH",
-                              "exact API30 KeyManager context input required");
-        }
-
-        auto output = apply_selinux_context_patch("selinux-service-contexts-api30", api, input);
-        output +=
-                "qg.key_manager u:object_r:voyemu_cockpit_service:s0\nqg.power_manager u:object_r:voyemu_cockpit_service:s0\nqg.cluster.service u:object_r:voyemu_cockpit_service:s0\nqg.system_policy u:object_r:voyemu_cockpit_service:s0\nqg.qgbus_service u:object_r:voyemu_cockpit_service:s0\nqg.carsignal u:object_r:voyemu_cockpit_service:s0\nqg.audio_policy u:object_r:voyemu_cockpit_service:s0\ndls_tbox_service u:object_r:voyemu_cockpit_service:s0\n";
-
-        if (sha256_bytes(output) !=
-            "8ab6442c858f19120c1d2dfd8fc51c41bcf10ca517cc788c4682aa6c375cfe20") {
-            throw VoyemuError("SELINUX_PATCH_MISMATCH", "KeyManager context output differs");
-        }
-
-        return output;
     }
 
     if (api == 30 && (id == "selinux-services-api30" || id == "selinux-service-contexts-api30")) {
@@ -578,16 +302,9 @@ qg.display_manager u:object_r:voyemu_cockpit_service:s0
 multidisplay u:object_r:voyemu_cockpit_service:s0
 multiwindow u:object_r:voyemu_cockpit_service:s0
 )CONTEXTS";
-        auto output = std::string(input) + std::string(addition);
-
-        if (policy && qinggan11) {
-            output += "(allow platform_app voyemu_cockpit_service (service_manager (find)))\n";
-        }
-
+        const auto output = std::string(input) + std::string(addition);
         const std::string_view output_pin =
-                policy ? (qinggan11
-                                  ? "b07971ed43c0ccfb97e69af4b251f58a0e021cb93c1e68d3ccbfc664845bb55d"
-                                  : "ff445a22bb8718bed947ca97f05d091d0e62a87bb309165cc2c67945e7bd2d14")
+                policy ? "ff445a22bb8718bed947ca97f05d091d0e62a87bb309165cc2c67945e7bd2d14"
                        : "ac366650a5d9e011d299845155d1319a1f35ec92e107cc1cded0973fa945f1b5";
 
         if (sha256_bytes(output) != output_pin) {

@@ -175,136 +175,6 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        if (argc == 3 && std::string_view(argv[1]) == "--api30-early-property") {
-            // The real extracted API30 plat_property_contexts of the Free A11 base drives the
-            // pinned chain: the cluster/Hiboard step output feeds the early property step.
-            std::ifstream f(argv[2], std::ios::binary);
-            check(bool(f), "API30 property context input required");
-            const std::string source{std::istreambuf_iterator<char>(f), {}};
-            check(sha256_bytes(source) ==
-                          "a49213f01ea1f8ec19b41311116bc9324c682af1482297e4bbbc05265dfd623e",
-                  "exact clean API30 platform property contexts required");
-            const auto after_cluster =
-                    source + "persist.clusterCardInfo u:object_r:system_prop:s0 exact string\n"
-                             "ignoreActivation u:object_r:system_prop:s0 exact bool\n";
-            check(sha256_bytes(after_cluster) ==
-                          "50c13ef43f195b1b94c5e1ed85f3a33578220e6074d9d244414ae73c9837d2db",
-                  "cluster and Hiboard step output remains exact");
-            const auto output = apply_qinggan11_can_early_property_patch(qinggan11_scope, 30,
-                                                                         after_cluster);
-            check(output.substr(0, after_cluster.size()) == after_cluster &&
-                          output.substr(after_cluster.size()) ==
-                                  "qinggan.thirdscreen.standby u:object_r:system_prop:s0 exact bool\n"
-                                  "sys.voyemu.early.ready u:object_r:can_early_ready_prop:s0 exact string\n"
-                                  "sys.voyemu.early.probe u:object_r:exported3_system_prop:s0 exact string\n" &&
-                          sha256_bytes(output) ==
-                                  "3ba593c9e010284511a1433a599c345e89c115122059238cd3aa9842fb33cbcd",
-                  "all platform bytes preserved with the exact rear-screen standby and early properties");
-
-            for (int i = 0; i < 5; ++i) {
-                bool denied = false;
-                try {
-                    const auto bytes =
-                            i == 0   ? source
-                            : i == 1 ? after_cluster + "qinggan.thirdscreen.standby "
-                                                       "u:object_r:system_prop:s0 exact bool\n"
-                            : i == 2 ? after_cluster + "qinggan.thirdscreen.standby "
-                                                       "u:object_r:default_prop:s0 exact bool\n"
-                            : i == 3 ? after_cluster + "qinggan.thirdscreen.standby "
-                                                       "u:object_r:system_prop:s0 exact string\n"
-                                     : after_cluster;
-                    apply_qinggan11_can_early_property_patch(i == 4 ? passion_scope
-                                                                    : qinggan11_scope,
-                                                             30, i == 4 ? after_cluster : bytes);
-                } catch (...) {
-                    denied = true;
-                }
-
-                check(denied, "standby baseline/duplicate/label/type/scope guards");
-            }
-
-            std::cout
-                    << "actual API30 early property contexts with the rear-screen standby passed\n";
-
-            return 0;
-        }
-
-        if (argc == 3 && std::string_view(argv[1]) == "--api30-standby-grant") {
-            // The OEM rear-screen app runs as system_app and sets qinggan.thirdscreen.standby to
-            // true or false whenever its lock window shows or hides, starting at its first start;
-            // Android 11 throws from SystemProperties.set on a denied write, so the persistent app
-            // crashes. The prepared property contexts must give the key one exact bool label that
-            // the clean API30 platform policy lets system_app set.
-            const std::filesystem::path extracted = std::filesystem::path(argv[2]) /
-                                                    ".local/profiles/common/android-extracted";
-            std::filesystem::path selinux;
-            std::error_code ignored;
-
-            for (const auto &entry : std::filesystem::directory_iterator(extracted, ignored)) {
-                const auto candidate = entry.path() / "system/etc/selinux";
-
-                if (std::filesystem::exists(candidate / "plat_property_contexts") &&
-                    sha256_file(candidate / "plat_property_contexts") ==
-                            "a49213f01ea1f8ec19b41311116bc9324c682af1482297e4bbbc05265dfd623e") {
-                    selinux = candidate;
-                }
-            }
-
-            if (selinux.empty()) {
-                std::cout << "skipped: the extracted API30 base is not imported\n";
-
-                return 77;
-            }
-
-            auto read = [](const std::filesystem::path &path) {
-                std::ifstream f(path, std::ios::binary);
-                check(bool(f), "API30 SELinux input required");
-
-                return std::string{std::istreambuf_iterator<char>(f), {}};
-            };
-            const auto contexts = apply_qinggan11_can_early_property_patch(
-                    qinggan11_scope, 30,
-                    read(selinux / "plat_property_contexts") +
-                            "persist.clusterCardInfo u:object_r:system_prop:s0 exact string\n"
-                            "ignoreActivation u:object_r:system_prop:s0 exact bool\n");
-            std::string type;
-            int entries = 0;
-            std::istringstream lines(contexts);
-
-            for (std::string line; std::getline(lines, line);) {
-                std::istringstream words(line);
-                std::string key, context, match, kind;
-                words >> key >> context >> match >> kind;
-
-                // An exact entry or any prefix entry of the key could decide its label.
-                if (!key.empty() && key[0] != '#' &&
-                    std::string_view("qinggan.thirdscreen.standby").starts_with(key)) {
-                    ++entries;
-                    check(match == "exact" && kind == "bool",
-                          "the standby key is an exact bool, so true and false are accepted");
-                    std::smatch label;
-                    check(std::regex_match(context, label,
-                                           std::regex("u:object_r:([a-z0-9_]+):s0")),
-                          "standby context is a plain object label");
-                    type = label[1].str();
-                }
-            }
-
-            check(entries == 1, "exactly one context entry decides the standby label");
-            const auto policy = read(selinux / "plat_sepolicy.cil");
-            check(policy.find("(allow system_app " + type + " (property_service (set)))") !=
-                          std::string::npos,
-                  "the platform policy lets system_app set the standby label");
-            check(policy.find("(allow system_app default_prop (property_service (set)))") ==
-                          std::string::npos,
-                  "the unlabeled fallback stays unsettable, so the label is what grants the "
-                  "write");
-            std::cout << "API30 rear-screen standby label " << type
-                      << " is settable by system_app\n";
-
-            return 0;
-        }
-
         bool passion_unpinned = false;
         try {
             apply_passion_selinux_patch(passion_scope, 30, "services", "unverified fixture");
@@ -428,24 +298,13 @@ int main(int argc, char **argv) {
                 return std::string{std::istreambuf_iterator<char>(source), {}};
             };
             const auto input = read(argv[2]), contexts = read(argv[3]);
-            const auto generic = apply_selinux_context_patch("selinux-services-api30", 30, input);
-            const auto output = apply_selinux_context_patch("selinux-services-api30", 30, input,
-                                                            true);
-            check(generic.find(
-                          "(allow platform_app voyemu_cockpit_service (service_manager (find)))") ==
-                          std::string::npos,
-                  "generic policy remains unchanged");
+            const auto output = apply_selinux_context_patch("selinux-services-api30", 30, input);
             const auto mapped = apply_selinux_context_patch("selinux-service-contexts-api30", 30,
                                                             contexts);
             check(output.starts_with(input) && mapped.starts_with(contexts),
                   "API30 append preserves all original policy/context bytes");
-            check(output.find(
-                          "(allow platform_app voyemu_cockpit_service (service_manager (find)))") !=
-                          std::string::npos,
-                  "Navi platform application can discover real cockpit services");
-            check(output.find("(allow platform_app voyemu_cockpit_service (service_manager (add") ==
-                          std::string::npos,
-                  "Navi cannot publish cockpit services");
+            check(output.find("(allow platform_app voyemu_cockpit_service") == std::string::npos,
+                  "platform applications gain no cockpit service rule");
 
             for (const std::string name :
                  {"qg.canbus", "qg.setting", "qg.display_manager", "multidisplay", "multiwindow"}) {
@@ -454,18 +313,6 @@ int main(int argc, char **argv) {
                       "each proven published service mapped");
             }
 
-            const auto keymapped = apply_selinux_context_patch("keymanager-contexts-api30", 30,
-                                                               contexts);
-            check(keymapped ==
-                          mapped +
-                                  "qg.key_manager u:object_r:voyemu_cockpit_service:s0\nqg.power_manager u:object_r:voyemu_cockpit_service:s0\nqg.cluster.service u:object_r:voyemu_cockpit_service:s0\nqg.system_policy u:object_r:voyemu_cockpit_service:s0\nqg.qgbus_service u:object_r:voyemu_cockpit_service:s0\nqg.carsignal u:object_r:voyemu_cockpit_service:s0\nqg.audio_policy u:object_r:voyemu_cockpit_service:s0\ndls_tbox_service u:object_r:voyemu_cockpit_service:s0\n",
-                  "Free adds only genuine KeyManager, PowerManager, SystemPolicy, QGBus, car signal,"
-                  " AudioPolicy and TBox service names");
-            check(mapped.find("qg.key_manager") == std::string::npos &&
-                          rejects("keymanager-contexts-api30", 28, contexts) &&
-                          rejects("keymanager-contexts-api30", 30, keymapped) &&
-                          rejects("keymanager-contexts-api30", 30, contexts + " "),
-                  "generic context unchanged; wrong API/source/reapply rejected");
             check(output.find(
                           "(allow system_app voyemu_cockpit_service (service_manager (add find)))") !=
                           std::string::npos,
@@ -484,8 +331,8 @@ int main(int argc, char **argv) {
                   "API30 whole source pins required");
             const auto mapping = read(argv[4]);
             const auto hash = apply_selinux_context_patch("selinux-hash-api30", 30,
-                                                          output + mapping, true);
-            check(hash == "d312218f439e3f970934791cdfa572078b5d78b21a3d5eeddff3f2a1c5b6e364\n",
+                                                          output + mapping);
+            check(hash == "f1e41e034fbb8e72dbafd180f86188cee6e04facde570982f199160079bfe04f\n",
                   "API30 hash includes actual unchanged mapping");
             check(rejects("selinux-hash-api30", 30, output) &&
                           rejects("selinux-hash-api30", 30, input + mapping) &&
@@ -605,50 +452,6 @@ int main(int argc, char **argv) {
         }
 
         check(wrong_api, "only API 28 and 30 policies can be bounded");
-        const auto observer_profile = [](std::string_view abi, unsigned api) {
-            const auto sha = std::string(64, 'a');
-
-            return Json{
-                    {"platform", "qinggan11"},
-                    {"board", "8155"},
-                    {"features",
-                     {{"ui_observer_required", true}, {"ui_observer_root_accessibility", true}}},
-                    {"android",
-                     {{"package", "system-images;android-" + std::to_string(api) + ";default;" +
-                                          std::string(abi)},
-                      {"development_kernel",
-                       {{"url", "https://github.com/voyemu/voyemu/releases/download/"
-                                "kernel-fixture-" +
-                                        sha.substr(0, 8) + "/Image"},
-                        {"sha256", sha},
-                        {"abi", abi},
-                        {"provenance",
-                         {{"source_revision", "fixture"},
-                          {"source_content_sha256", std::string(64, '1')},
-                          {"normalized_config_sha256", std::string(64, '2')},
-                          {"toolchain", "fixture"},
-                          {"configuration_deviations", Json::array()}}}}}}}};
-        };
-        const auto observer_scope_rejected = [](const Json &profile) {
-            try {
-                (void)qinggan11_ui_observer_policy_requested(profile);
-            } catch (const VoyemuError &error) {
-                return error.code() == "SELINUX_PATCH_SCOPE";
-            }
-
-            return false;
-        };
-
-        // The ARM64 and x86_64 API30 bases share the platform policy the observer rule extends.
-        check(qinggan11_ui_observer_policy_requested(observer_profile("arm64-v8a", 30)) &&
-                      qinggan11_ui_observer_policy_requested(observer_profile("x86_64", 30)),
-              "rooted observer accepts the API30 base of either guest ABI");
-        check(observer_scope_rejected(observer_profile("arm64-v8a", 28)),
-              "rooted observer rejects another API");
-        auto without_kernel = observer_profile("x86_64", 30);
-        without_kernel["android"].erase("development_kernel");
-        check(observer_scope_rejected(without_kernel),
-              "rooted observer requires a development kernel");
         check(rejects("unknown", 28, ""), "unknown policy transform rejected");
         std::cout << "five native SELinux file recipes passed\n";
 

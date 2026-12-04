@@ -1,10 +1,8 @@
 #include "file_patch.hpp"
-#include "apk_base.hpp"
 #include "check.hpp"
 #include "codec_timing.hpp"
 #include "init_patch.hpp"
 #include "model.hpp"
-#include "original_navi_selinux.hpp"
 #include "os/fs.hpp"
 #include "process.hpp"
 #include "selinux_patch.hpp"
@@ -64,10 +62,6 @@ std::string read_pinned(const std::filesystem::path &path, const std::string &pi
 } // namespace
 
 std::vector<std::string> native_file_patch_steps(std::string_view id) {
-    if (id == "original-navi-selinux") {
-        return {"original-navi-selinux.json"};
-    }
-
     if (id == "ccodec-allocation-a9") {
         return {"ccodec-allocation-a9.json"};
     }
@@ -89,29 +83,8 @@ std::vector<std::string> native_file_patch_steps(std::string_view id) {
         return {std::string(id) + ".json"};
     }
 
-    if (id == "keymanager-contexts-api30" || id == "public-qg-runtime-api30") {
+    if (id == "public-qg-runtime-api30") {
         return {std::string(id) + ".json"};
-    }
-
-    if (id == "can-simulator-contexts-api30") {
-        return {"can-simulator-contexts-api30.json"};
-    }
-
-    if (id == "can-early-file-contexts-api30") {
-        return {"can-simulator-contexts-api30.json", "can-early-file-contexts-api30.json"};
-    }
-
-    if (id == "can-simulator-policy-api30") {
-        return {"selinux-services-api30.json", "can-simulator-policy-api30.json"};
-    }
-
-    if (id == "can-early-policy-api30") {
-        return {"selinux-services-api30.json", "can-simulator-policy-api30.json",
-                "can-early-policy-api30.json"};
-    }
-
-    if (id == "can-early-property-contexts-api30") {
-        return {"property-contexts-api30.json", "can-early-property-contexts-api30.json"};
     }
 
     if (id == "can-early-policy-a9") {
@@ -189,38 +162,13 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                              patch.id == "passion-hwservice-contexts" ||
                              patch.id == "passion-file-contexts" ||
                              patch.id == "passion-policy-hash";
-        const bool free_public = patch.id == "public-qg-runtime-api30",
-                   free_property = patch.id == "property-contexts-api30",
-                   free_key = patch.id == "keymanager-contexts-api30",
-                   navi_selinux = patch.id == "original-navi-selinux";
-        const bool qinggan11_can = (patch.id == "can-simulator-contexts-api30" ||
-                                    patch.id == "can-early-file-contexts-api30" ||
-                                    patch.id == "can-simulator-policy-api30" ||
-                                    patch.id == "can-early-policy-api30" ||
-                                    patch.id == "can-early-property-contexts-api30");
-        const bool free_policy = (patch.id == "selinux-services-api30" ||
-                                  patch.id == "selinux-hash-api30") &&
-                                 patch.scope.has_value();
+        const bool free_public = patch.id == "public-qg-runtime-api30";
         const bool codec = patch.id == "ccodec-allocation-a9";
-
-        if (patch.certificate_apk && !navi_selinux) {
-            throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                              "certificate APK is restricted to original Navi SELinux");
-        }
-
         const bool bounded = patch.id == "selinux-canbus-a9" ||
                              patch.id == "can-simulator-policy-a9" ||
                              patch.id == "can-early-policy-a9";
-        const bool bounded_api30 = patch.id == "can-simulator-policy-api30" ||
-                                   patch.id == "can-early-policy-api30";
 
-        if (patch.ui_observer_root_accessibility &&
-            (patch.api != 30 || patch.scope != qinggan11_scope ||
-             (patch.id != "can-early-policy-api30" && patch.id != "selinux-hash-api30"))) {
-            throw VoyemuError("FILE_PATCH_PROFILE", "rooted UI observer policy scope differs");
-        }
-
-        if (patch.vendor_donor && !bounded && !bounded_api30) {
+        if (patch.vendor_donor && !bounded) {
             throw VoyemuError("FILE_PATCH_DEPENDENCY",
                               "vendor donor is restricted to the bounded su policies");
         }
@@ -235,20 +183,10 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             if (patch.scope != qinggan09_scope || patch.api != 28) {
                 throw VoyemuError("FILE_PATCH_PROFILE", "exact A9 API28 codec profile required");
             }
-        } else if (navi_selinux) {
-            if (!patch.original_navi || patch.api != 30) {
-                throw VoyemuError("FILE_PATCH_PROFILE",
-                                  "API30 profile with the original_navi feature required");
-            }
-        } else if (free_public || free_property || free_key || free_policy) {
+        } else if (free_public) {
             if (patch.scope != qinggan11_scope || patch.api != 30) {
                 throw VoyemuError("FILE_PATCH_PROFILE",
                                   "exact Free A11 API30 file profile required");
-            }
-        } else if (qinggan11_can) {
-            if (patch.scope != qinggan11_scope || patch.api != 30) {
-                throw VoyemuError("FILE_PATCH_PROFILE",
-                                  "exact Free A11 API30 can-early profile required");
             }
         } else if (passion ? (patch.scope != passion_scope || patch.api != 30)
                            : patch.scope.has_value()) {
@@ -299,107 +237,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                             patch.output_sha256 !=
                                     "36da952afee36f4e768ec74080aa157e92ba29881718dd9d65c8a5a8401b166a")
                             .bytes;
-        } else if (patch.id == "original-navi-selinux") {
-            if (!patch.original_navi || patch.api != 30 ||
-                bool(patch.donor) == bool(patch.certificate_apk) ||
-                patch.input_sha256 !=
-                        "34309b705a40fbc6a52a96cfc6713c90a683223e0652b936b7227584546169d8" ||
-                patch.output_sha256 !=
-                        "c5c361ff9623c3c3798f60210684ae10b5eec48bed7e9e43a3b275f2b36db392" ||
-                !patch.patched_dependency.empty() || !patch.dependency_sha256.empty()) {
-                throw VoyemuError("QINGGAN11_ORIGINAL_NAVI_SELINUX",
-                                  "exact disabled recipe contract required");
-            }
-
-            std::string cert;
-
-            if (patch.certificate_apk) {
-                if (patch.certificate_apk->sha256 !=
-                    "dceddff70db38bacb50ebffa46d36da76f70e5596c6184bca51c48c3ed562a05") {
-                    throw VoyemuError("QINGGAN11_ORIGINAL_NAVI_SELINUX",
-                                      "original APK pin differs");
-                }
-
-                cert = pinned_apk_v2_certificate(patch.certificate_apk->input,
-                                                 patch.certificate_apk->sha256);
-            } else {
-                if (patch.donor->sha256 !=
-                    "b2e962ed163aed0831d6d08ee41ca9406ae970032aa4df8a4c3b41d222b201d3") {
-                    throw VoyemuError("QINGGAN11_ORIGINAL_NAVI_SELINUX", "donor pin differs");
-                }
-
-                cert = read_pinned(patch.donor->input, patch.donor->sha256, 64 * 1024);
-            }
-
-            if (sha256_bytes(cert) !=
-                "b2e962ed163aed0831d6d08ee41ca9406ae970032aa4df8a4c3b41d222b201d3") {
-                throw VoyemuError("QINGGAN11_ORIGINAL_NAVI_SELINUX", "derived certificate differs");
-            }
-
-            output = apply_original_navi_selinux(patch.api, input, cert);
-        } else if (patch.id == "can-simulator-contexts-api30") {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "unexpected API30 simulator context dependency");
-            }
-
-            output = apply_qinggan11_can_simulator_context_patch(*patch.scope, patch.api, input);
-        } else if (patch.id == "can-early-file-contexts-api30") {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "unexpected API30 early context dependency");
-            }
-
-            output = apply_qinggan11_can_early_context_patch(
-                    *patch.scope, patch.api,
-                    apply_qinggan11_can_simulator_context_patch(*patch.scope, patch.api, input));
-        } else if (bounded_api30) {
-            if (!patch.donor || !patch.vendor_donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError(
-                        "FILE_PATCH_DEPENDENCY",
-                        "bounded API30 policy requires only pinned OEM system_ext and vendor donors");
-            }
-
-            const auto system_ext = read_pinned(patch.donor->input, patch.donor->sha256,
-                                                32 * 1024 * 1024),
-                       vendor = read_pinned(patch.vendor_donor->input, patch.vendor_donor->sha256,
-                                            32 * 1024 * 1024);
-            output = apply_qinggan11_can_simulator_policy_patch(
-                    *patch.scope, patch.api,
-                    apply_bounded_canbus_policy(
-                            patch.api,
-                            apply_selinux_context_patch("selinux-services-api30", patch.api, input,
-                                                        true),
-                            system_ext, vendor)
-                            .cil);
-
-            if (patch.id == "can-early-policy-api30") {
-                output = apply_qinggan11_can_early_policy_patch(*patch.scope, patch.api, output,
-                                                                patch.original_navi);
-
-                if (patch.ui_observer_root_accessibility) {
-                    output += "(allow su accessibility_service (service_manager (find)))\n";
-                }
-            }
-        } else if (patch.id == "can-early-property-contexts-api30") {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "unexpected API30 early property dependency");
-            }
-
-            if (patch.input_sha256 !=
-                "a49213f01ea1f8ec19b41311116bc9324c682af1482297e4bbbc05265dfd623e") {
-                throw VoyemuError("FILE_PATCH_INPUT",
-                                  "exact API30 property context baseline required");
-            }
-
-            output = apply_qinggan11_can_early_property_patch(
-                    *patch.scope, patch.api,
-                    input + "persist.clusterCardInfo u:object_r:system_prop:s0 exact string\nignoreActivation u:object_r:system_prop:s0 exact bool\n");
         } else if (free_public) {
             if (patch.input_sha256 !=
                         "34c43bf7099fc57daf2db5de07891eb20f76eafa6d9d8a4f4f01e0cefb48c070" ||
@@ -417,27 +254,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             }
 
             output = input + "libqg_runtime.so 64\n";
-        } else if (free_property) {
-            if (patch.input_sha256 !=
-                        "a49213f01ea1f8ec19b41311116bc9324c682af1482297e4bbbc05265dfd623e" ||
-                patch.output_sha256 !=
-                        "50c13ef43f195b1b94c5e1ed85f3a33578220e6074d9d244414ae73c9837d2db" ||
-                input.size() != 46954 || input.back() != '\n' ||
-                input.find("persist.clusterCardInfo") != std::string::npos ||
-                input.find("ignoreActivation") != std::string::npos) {
-                throw VoyemuError("FILE_PATCH_INPUT",
-                                  "exact API30 property context baseline required");
-            }
-
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "unexpected Free A11 7.3.1 property context dependency");
-            }
-
-            output =
-                    input +
-                    "persist.clusterCardInfo u:object_r:system_prop:s0 exact string\nignoreActivation u:object_r:system_prop:s0 exact bool\n";
         } else if (passion) {
             if (patch.id == "passion-policy-hash") {
                 if (!patch.donor ||
@@ -510,8 +326,7 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                         "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60" ||
                 patch.input_sha256 !=
                         "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766" ||
-                !(patch.patched_dependency == "can-early-policy-api30" ||
-                  patch.patched_dependency == "selinux-services-api30")) {
+                patch.patched_dependency != "selinux-services-api30") {
                 throw VoyemuError("FILE_PATCH_DEPENDENCY",
                                   "exact API30 CIL/mapping/hash provenance required");
             }
@@ -530,9 +345,7 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             }
 
             const auto mapping = read_pinned(patch.donor->input, patch.donor->sha256, 1024 * 1024);
-            output = apply_selinux_context_patch(patch.id, patch.api, cil + mapping, free_policy,
-                                                 patch.patched_dependency, patch.original_navi,
-                                                 patch.ui_observer_root_accessibility);
+            output = apply_selinux_context_patch(patch.id, patch.api, cil + mapping);
         } else if (patch.id == "selinux-hash-a9") {
             if (patch.donor || patch.patched_dependency.empty() ||
                 !valid_pin(patch.dependency_sha256)) {
@@ -561,7 +374,7 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
             }
 
             output = init ? apply_init_patch(patch.id, patch.api, input)
-                          : apply_selinux_context_patch(patch.id, patch.api, input, free_policy);
+                          : apply_selinux_context_patch(patch.id, patch.api, input);
         }
 
         if (sha256_bytes(output) != patch.output_sha256) {
@@ -589,15 +402,6 @@ Json file_patch_receipt_entry(const PinnedFilePatch &patch) {
 
     if (!patch.profile.empty()) {
         item["profile"] = patch.profile;
-    }
-
-    if (patch.certificate_apk) {
-        item["certificate_source"] = {
-                {"source", "certificate-from-original:Navi"},
-                {"apk", patch.certificate_apk->input.string()},
-                {"apk_sha256", patch.certificate_apk->sha256},
-                {"certificate_sha256",
-                 "b2e962ed163aed0831d6d08ee41ca9406ae970032aa4df8a4c3b41d222b201d3"}};
     }
 
     if (patch.donor) {

@@ -2192,7 +2192,6 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
     // The exact 6.11.1 definition keeps the measured 8 GiB reserve instead of the 20 GiB one of an
     // unregistered profile, so the fixture does not depend on the free disk of the host.
     if (older) {
-        profile["android"]["offline_selinux_labels"] = "qinggan11-can-early-v1";
         profile["acquisition"]["images"]["system"]["sha256"] =
                 "ee0c8241b7293b9cd9f936f622c556ac11ab3f92a0f60733e92dca1c1610f5c4";
     }

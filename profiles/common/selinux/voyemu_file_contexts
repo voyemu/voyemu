@@ -1,0 +1,9 @@
+/system/bin/voyemu-can-model u:object_r:can_simulator_exec:s0
+/system/etc/voyemu/can-model\.fixture u:object_r:can_simulator_fixture:s0
+/dev/cis_can_model u:object_r:can_simulator_device:s0
+/dev/socket/voyemu_can_model u:object_r:can_simulator_socket:s0
+/dev/socket/voyemu_can_observe u:object_r:can_simulator_observe_socket:s0
+/system/bin/voyemu-early-inputs u:object_r:can_early_inputs_exec:s0
+/system/etc/voyemu/qg-settings-guest\.db u:object_r:can_early_input_file:s0
+/system/etc/voyemu/hybrid-nvram\.img u:object_r:can_early_input_file:s0
+/data/user_de/0/com\.qinggan\.providers\.settings/files/databases(/.*)? u:object_r:can_early_data_file:s0

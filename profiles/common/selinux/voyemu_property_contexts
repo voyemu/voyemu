@@ -1,0 +1,2 @@
+sys.voyemu.early.ready u:object_r:can_early_ready_prop:s0 exact string
+sys.voyemu.early.probe u:object_r:exported3_system_prop:s0 exact string

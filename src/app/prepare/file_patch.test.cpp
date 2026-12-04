@@ -23,176 +23,6 @@ static void check(bool ok, const char *text) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc == 7 && (std::string_view(argv[1]) == "--api30-early-policy" ||
-                          std::string_view(argv[1]) == "--api30-early-policy-611")) {
-            const bool older = std::string_view(argv[1]) == "--api30-early-policy-611";
-            const auto cil = std::filesystem::canonical(argv[2]),
-                       mapping = std::filesystem::canonical(argv[3]),
-                       hash = std::filesystem::canonical(argv[4]),
-                       system_ext = std::filesystem::canonical(argv[5]),
-                       vendor = std::filesystem::canonical(argv[6]);
-            const auto recipes = older ? api30_file_recipes_for("qinggan11")
-                                       : api30_file_recipes_for("qinggan11", true);
-            const auto &policy = recipes[older ? 5 : 6];
-            const auto &hash_spec = recipes.back();
-            check(policy.id == "can-early-policy-api30" && hash_spec.id == "selinux-hash-api30",
-                  "registered early policy dependency order required");
-            PinnedFilePatch early{std::string(policy.id), 30, cil, std::string(policy.input_sha256),
-                                  std::string(policy.output_sha256)};
-            early.profile = "test-qinggan11";
-            early.scope = qinggan11_scope;
-            // Only the original_navi feature adds the su read of mac_perms_file.
-            early.original_navi = !older;
-            early.donor = PinnedFileDependency{system_ext, sha256_file(system_ext)};
-            early.vendor_donor = PinnedFileDependency{vendor, sha256_file(vendor)};
-            const auto policy_bytes =
-                    prepare_file_patches(std::vector<PinnedFilePatch>{early}).front();
-            check(policy_bytes.find("(allow su adbd (unix_stream_socket (accept)))\n") !=
-                                  std::string::npos &&
-                          policy_bytes.find(
-                                  "(allow su can_simulator_device (chr_file (getattr)))\n") !=
-                                  std::string::npos &&
-                          (policy_bytes.ends_with(
-                                   "(allow su mac_perms_file (file (getattr open read)))\n") !=
-                           older) &&
-                          policy_bytes.find("(typepermissive su)") == std::string::npos,
-                  "rooted adbd may accept on its inherited Unix socket with su still enforcing");
-            check(sha256_bytes(policy_bytes) ==
-                                  (older ? "50e7563396d73b053a36a9022d31807121731ecc0ce51b695df65ec7d6838db6"
-                                         : "e8f3b8cb54b3ec09280cf5c630f495b3202f1c9994e796c5a1cf707a5dcd6cf6") &&
-                          sha256_file(mapping) ==
-                                  "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60",
-                  "early policy and unchanged mapping bytes remain exact");
-            std::ifstream input(mapping, std::ios::binary);
-            const std::string mapping_bytes{std::istreambuf_iterator<char>(input), {}};
-            const auto combined = sha256_bytes(policy_bytes + mapping_bytes),
-                       expected_file = combined + "\n";
-            check(combined == (older ? "38be4a4cdae3f201ae05de187700538cb460ff7958025ac1066208018c388387"
-                                     : "8b7d6819e4429cec7a98a86d31366d6b7fc75ae03033d418b15f84ec1f9161c3") &&
-                          sha256_bytes(expected_file) ==
-                                  (older ? "2f158789774a59073cf85bf2c91272416b0da948eea037f9e13586187338f2c9"
-                                         : "7293ab8b5ff6f3890a7f60b158e6bf28c882896c755edf1e996c9231519c37de"),
-                  "independent combined digest and hash-file SHA are distinct");
-            PinnedFilePatch hashed{
-                    std::string(hash_spec.id),
-                    30,
-                    hash,
-                    std::string(hash_spec.input_sha256),
-                    std::string(hash_spec.output_sha256),
-                    PinnedFileDependency{
-                            mapping,
-                            "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60"},
-                    std::string(policy.id),
-                    std::string(policy.output_sha256)};
-            hashed.profile = early.profile;
-            hashed.scope = early.scope;
-            hashed.original_navi = early.original_navi;
-            const std::vector<PinnedFilePatch> nodes{early, hashed};
-            const auto output = prepare_file_patches(nodes);
-            check(output.size() == 2 && output[1] == expected_file,
-                  "registered early graph publishes exact derived hash-file bytes");
-
-            {
-                const auto &pins = qinggan11_ui_observer_pins_for(!older);
-                auto observed = nodes;
-                observed[0].ui_observer_root_accessibility = true;
-                observed[0].output_sha256 = pins.policy;
-                observed[1].ui_observer_root_accessibility = true;
-                observed[1].output_sha256 = pins.hash_file;
-                observed[1].dependency_sha256 = pins.policy;
-                const auto output_observer = prepare_file_patches(observed);
-                check(output_observer[0] ==
-                                      policy_bytes +
-                                              "(allow su accessibility_service (service_manager (find)))\n" &&
-                              output_observer[1] == std::string(pins.mapping) + "\n",
-                      "rooted observer adds only one service lookup and its derived digest");
-
-                for (unsigned variant = 0; variant < 5; ++variant) {
-                    auto invalid = observed;
-
-                    if (variant == 0) {
-                        // The pins of one Navi graph do not admit the other graph.
-                        invalid[0].original_navi = older;
-                    } else if (variant == 1) {
-                        invalid[0].scope = passion_scope;
-                    } else if (variant == 2) {
-                        invalid[1].donor.value().sha256 = std::string(64, '0');
-                    } else if (variant == 3) {
-                        invalid[0].api = 28;
-                    } else {
-                        invalid[0].input_sha256 = pins.policy;
-                    }
-
-                    bool rejected = false;
-                    try {
-                        (void)prepare_file_patches(invalid);
-                    } catch (const VoyemuError &) {
-                        rejected = true;
-                    }
-
-                    check(rejected, "observer policy rejects foreign scope and changed inputs");
-                }
-            }
-
-            for (unsigned variant = 0; variant < 11; ++variant) {
-                auto bad = nodes;
-
-                switch (variant) {
-                case 0:
-                    bad[1].output_sha256 = combined;
-                    break;
-                case 1:
-                    bad[1].donor.reset();
-                    break;
-                case 2:
-                    bad[1].donor.value().sha256 = std::string(64, '0');
-                    break;
-                case 3:
-                    bad[1].dependency_sha256 = std::string(64, '0');
-                    break;
-                case 4:
-                    bad[1].patched_dependency = "missing";
-                    break;
-                case 5:
-                    bad[1].api = 28;
-                    break;
-                case 6:
-                    bad[1].scope.reset();
-                    break;
-                case 7:
-                    bad[0].scope = passion_scope;
-                    break;
-                case 8:
-                    bad[0].vendor_donor.reset();
-                    break;
-                case 9:
-                    bad[0].donor.value().sha256 = std::string(64, '0');
-                    break;
-                case 10:
-                    bad[1].original_navi = older;
-                    break;
-                default:
-                    break;
-                }
-
-                bool denied = false;
-                try {
-                    prepare_file_patches(bad);
-                } catch (...) {
-                    denied = true;
-                }
-
-                check(denied,
-                      "early hash graph preserves profile/API/donor/dependency/input/content-SHA "
-                      "boundaries");
-            }
-
-            std::cout
-                    << "early policy, unchanged mapping, exact hash and eleven negative cases passed\n";
-
-            return 0;
-        }
-
         if (argc == 5 && std::string_view(argv[1]) == "--can-simulator-policy") {
             const auto source = std::filesystem::canonical(argv[2]),
                        plat = std::filesystem::canonical(argv[3]),
@@ -505,130 +335,6 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        if (argc == 3 && std::string_view(argv[1]) == "--qinggan11-731-cluster-property") {
-            const auto source = std::filesystem::canonical(argv[2]);
-            const std::string
-                    pin = "a49213f01ea1f8ec19b41311116bc9324c682af1482297e4bbbc05265dfd623e",
-                    after_pin = "50c13ef43f195b1b94c5e1ed85f3a33578220e6074d9d244414ae73c9837d2db";
-            check(sha256_file(source) == pin,
-                  "exact native-extracted API30 platform property context required");
-            std::ifstream input(source, std::ios::binary);
-            const std::string baseline((std::istreambuf_iterator<char>(input)), {});
-            PinnedFilePatch node{"property-contexts-api30", 30, source, pin, after_pin};
-            node.scope = qinggan11_scope;
-            const auto output = prepare_file_patches(std::vector<PinnedFilePatch>{node});
-            check(output.size() == 1 && baseline.size() == 46954 && output[0].size() == 47071 &&
-                          output[0].substr(0, baseline.size()) == baseline &&
-                          output[0].substr(baseline.size()) ==
-                                  "persist.clusterCardInfo u:object_r:system_prop:s0 exact string\nignoreActivation u:object_r:system_prop:s0 exact bool\n",
-                  "all existing platform bytes preserved with exact cluster-card and Hiboard activation properties");
-            const auto scratch =
-                    std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                    ("qinggan11-731-cluster-property-" + random_token());
-            ensure_private_directory(scratch);
-            struct Cleanup {
-                std::filesystem::path p;
-
-                ~Cleanup() {
-                    std::error_code error;
-                    std::filesystem::remove_all(p, error);
-                }
-            } cleanup{scratch};
-
-            for (unsigned mode = 0; mode < 16; ++mode) {
-                auto bad = node;
-                std::vector<PinnedFilePatch> nodes;
-
-                if (mode == 0) {
-                    bad.api = 28;
-                }
-
-                if (mode == 1) {
-                    bad.scope = nxp_scope;
-                }
-
-                if (mode == 2) {
-                    bad.scope.reset();
-                }
-
-                if (mode == 3) {
-                    bad.input_sha256 = std::string(64, '0');
-                }
-
-                if (mode == 4) {
-                    bad.output_sha256 = std::string(64, '0');
-                }
-
-                if (mode == 5) {
-                    bad.donor = PinnedFileDependency{source, pin};
-                }
-
-                if (mode == 6) {
-                    bad.patched_dependency = "unexpected";
-                }
-
-                if (mode == 7) {
-                    bad.dependency_sha256 = pin;
-                }
-
-                if (mode >= 8 && mode <= 10) {
-                    const std::string bytes =
-                            mode == 8 ? output[0]
-                            : mode == 9
-                                    ? baseline +
-                                              "persist.unrelated u:object_r:system_prop:s0 exact string\n"
-                                    : baseline +
-                                              "persist.clusterCardInfo u:object_r:system_prop:s0 exact string\npersist.clusterCardInfo u:object_r:system_prop:s0 exact string\n";
-                    bad.input = scratch / ("input-" + std::to_string(mode));
-                    std::ofstream file(bad.input, std::ios::binary);
-                    file << bytes;
-                    file.close();
-                    bad.input_sha256 = sha256_bytes(bytes);
-                }
-
-                if (mode >= 12 && mode <= 14) {
-                    const std::string bytes =
-                            baseline +
-                            (mode == 12
-                                     ? "ignoreActivation u:object_r:system_prop:s0 exact bool\nignoreActivation u:object_r:system_prop:s0 exact bool\n"
-                             : mode == 13
-                                     ? "ignoreActivation u:object_r:default_prop:s0 exact bool\n"
-                                     : "ignoreActivation u:object_r:system_prop:s0 exact string\n");
-                    bad.input = scratch / ("input-" + std::to_string(mode));
-                    std::ofstream file(bad.input, std::ios::binary);
-                    file << bytes;
-                    file.close();
-                    bad.input_sha256 = sha256_bytes(bytes);
-                }
-
-                if (mode == 15) {
-                    bad.output_sha256 =
-                            "72107797ea47a13d8d3404b77c4d842390a712c81c4ceacaaeb787afba67c1b8";
-                }
-
-                nodes.push_back(bad);
-
-                if (mode == 11) {
-                    nodes.push_back(bad);
-                }
-
-                bool denied = false;
-                try {
-                    prepare_file_patches(nodes);
-                } catch (const std::exception &) {
-                    denied = true;
-                }
-
-                check(denied, "unsupported cluster/Hiboard property graph accepted");
-            }
-
-            check(sha256_file(source) == pin, "platform list input unchanged");
-            std::cout
-                    << "actual platform property context bytes/exact cluster-card string/Hiboard bool entries and sixteen negatives passed\n";
-
-            return 0;
-        }
-
         if (argc == 9 && std::string_view(argv[1]) == "--passion-api30-policy") {
             const auto cil = std::filesystem::canonical(argv[2]),
                        contexts = std::filesystem::canonical(argv[3]),
@@ -765,7 +471,7 @@ int main(int argc, char **argv) {
             const std::string
                     cil_pin = "f6d5316e443b6830d5331e6586cc0fc1df2ea8a59853ae3b0870945990145a17",
                     patched_pin =
-                            "b07971ed43c0ccfb97e69af4b251f58a0e021cb93c1e68d3ccbfc664845bb55d";
+                            "ff445a22bb8718bed947ca97f05d091d0e62a87bb309165cc2c67945e7bd2d14";
             std::vector<PinnedFilePatch> nodes{
                     {"selinux-services-api30", 30, cil, cil_pin, patched_pin},
                     {"selinux-service-contexts-api30", 30, contexts,
@@ -773,77 +479,14 @@ int main(int argc, char **argv) {
                      "ac366650a5d9e011d299845155d1319a1f35ec92e107cc1cded0973fa945f1b5"},
                     {"selinux-hash-api30", 30, hash,
                      "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766",
-                     "b6b92bac4f3fd25f844993319fdee6401d62ff395d9a44b3c474109d40cf5998",
+                     "99c1b908750a0a1320e160aa9b20dc0129c332e5667dbdb3c29f33982a55561a",
                      PinnedFileDependency{
                              mapping,
                              "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60"},
                      "selinux-services-api30", patched_pin}};
-            nodes[0].scope = qinggan11_scope;
-            nodes[2].scope = qinggan11_scope;
-            PinnedFilePatch key{"keymanager-contexts-api30", 30, contexts,
-                                "e4a9f3406dc9c3ff5a03c4b478941e02bede17ee95798bdbce1a31cc33f40959",
-                                "8ab6442c858f19120c1d2dfd8fc51c41bcf10ca517cc788c4682aa6c375cfe20"};
-            key.scope = qinggan11_scope;
-            const auto keyoutput = prepare_file_patches(std::vector<PinnedFilePatch>{key});
-            const auto legacy_context =
-                    prepare_file_patches(std::vector<PinnedFilePatch>{nodes[1]})[0];
-            check(keyoutput[0] ==
-                          legacy_context +
-                                  "qg.key_manager u:object_r:voyemu_cockpit_service:s0\nqg.power_manager u:object_r:voyemu_cockpit_service:s0\nqg.cluster.service u:object_r:voyemu_cockpit_service:s0\nqg.system_policy u:object_r:voyemu_cockpit_service:s0\nqg.qgbus_service u:object_r:voyemu_cockpit_service:s0\nqg.carsignal u:object_r:voyemu_cockpit_service:s0\nqg.audio_policy u:object_r:voyemu_cockpit_service:s0\ndls_tbox_service u:object_r:voyemu_cockpit_service:s0\n",
-                  "Free OEM key, power, cluster, SystemPolicy, QGBus, car signal, AudioPolicy and TBox"
-                  " service contexts only; generic context preserved");
-
-            for (unsigned mode = 0; mode < 8; ++mode) {
-                auto bad = key;
-
-                if (mode == 0) {
-                    bad.scope.reset();
-                }
-
-                if (mode == 1) {
-                    bad.scope = passion_scope;
-                }
-
-                if (mode == 2) {
-                    bad.api = 28;
-                }
-
-                if (mode == 3) {
-                    bad.input_sha256 = std::string(64, '0');
-                }
-
-                if (mode == 4) {
-                    bad.output_sha256 = std::string(64, '0');
-                }
-
-                if (mode == 5) {
-                    bad.donor = PinnedFileDependency{
-                            mapping,
-                            "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60"};
-                }
-
-                if (mode == 6) {
-                    bad.patched_dependency = "selinux-services-api30";
-                }
-
-                if (mode == 7) {
-                    bad.dependency_sha256 = patched_pin;
-                }
-
-                bool denied = false;
-                try {
-                    prepare_file_patches(std::vector<PinnedFilePatch>{bad});
-                } catch (...) {
-                    denied = true;
-                }
-
-                check(denied,
-                      "Free KeyManager context scope/API/pin/dependency negatives must reject");
-            }
 
             for (int i : {0, 2}) {
-                for (const auto scope :
-                     {std::optional<ProfileScope>(), std::optional<ProfileScope>(passion_scope)}) {
+                for (const auto scope : {qinggan11_scope, passion_scope}) {
                     auto bad = nodes;
                     bad[i].scope = scope;
                     bool denied = false;
@@ -853,14 +496,14 @@ int main(int argc, char **argv) {
                         denied = true;
                     }
 
-                    check(denied, "Free policy and hash reject missing or foreign scope");
+                    check(denied, "generic API30 policy and hash reject a profile scope");
                 }
             }
 
             const auto output = prepare_file_patches(nodes);
             check(output.size() == 3 &&
                           output[2] ==
-                                  "d312218f439e3f970934791cdfa572078b5d78b21a3d5eeddff3f2a1c5b6e364\n",
+                                  "f1e41e034fbb8e72dbafd180f86188cee6e04facde570982f199160079bfe04f\n",
                   "actual API30 native graph derives correct combined hash");
 
             for (unsigned variant = 0; variant < 7; ++variant) {

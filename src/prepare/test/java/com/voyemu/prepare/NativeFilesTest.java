@@ -21,44 +21,21 @@ public final class NativeFilesTest {
 
     public static void main(String[] args) throws Exception {
         var graph611 = Api30NativeFiles.forProfile(qinggan11(FREE_611, Map.of()));
-        var graphWithoutNavi = Api30NativeFiles.forPlatform("qinggan11", false);
-        var graph731 = Api30NativeFiles.forPlatform("qinggan11", true);
 
+        // The car SELinux files stay unchanged; the graph only exposes libqg_runtime.so.
         require(
-                graph611.size() == 8 && graph731.size() == 9,
-                "Exact Free native graph sizes required");
-        require(graphWithoutNavi.equals(graph611), "qinggan11 non-Navi graph differs");
-
-        for (var graph : List.of(graph611, graph731)) {
-            require(
-                    graph.stream()
-                            .filter(spec -> spec.id().equals("can-early-property-contexts-api30"))
-                            .map(Api30NativeFiles.Spec::outputPin)
-                            .toList()
-                            .equals(
-                                    List.of(
-                                            "3ba593c9e010284511a1433a599c345e89c115122059238cd3aa9842fb33cbcd")),
-                    "Rear screen standby property output must match the native producer");
-        }
-
-        require(
-                graph731.stream()
-                        .filter(spec -> !graph611.contains(spec))
+                graph611.stream()
                         .map(Api30NativeFiles.Spec::id)
                         .toList()
-                        .equals(
-                                List.of(
-                                        "original-navi-selinux",
-                                        "can-early-policy-api30",
-                                        "selinux-hash-api30")),
-                "Only the Navi SELinux node, the policy pin and sidecar may differ");
+                        .equals(List.of("public-qg-runtime-api30")),
+                "Exact Free native graph required");
         require(
-                graph731.stream()
-                        .map(Api30NativeFiles.Spec::id)
-                        .filter(id -> !id.equals("original-navi-selinux"))
-                        .toList()
-                        .equals(graph611.stream().map(Api30NativeFiles.Spec::id).toList()),
-                "qinggan11 non-Navi node order differs");
+                graph611.get(0).target().equals("/system/etc/public.libraries.txt")
+                        && graph611.get(0)
+                                .outputPin()
+                                .equals(
+                                        "61307bd17de318871f19ed5effede9e65204d7c510e246d91155cc7162744763"),
+                "Public library output must match the native producer");
         require(
                 Api30NativeFiles.forProfile(qinggan11(FREE_RC1, Map.of())).equals(graph611),
                 "RC1 must select the common graph");
@@ -72,46 +49,28 @@ public final class NativeFilesTest {
                                 "board",
                                 "8155",
                                 "features",
-                                Map.of("original_navi", true),
+                                Map.of(
+                                        "original_navi",
+                                        true,
+                                        "ui_observer_required",
+                                        true,
+                                        "ui_observer_root_accessibility",
+                                        true),
                                 "patches",
                                 Map.of()),
                         "");
         require(
-                Api30NativeFiles.forProfile(featured).equals(graph731),
-                "The original_navi feature must select the original Navi SELinux graph");
-        require(
-                Api30NativeFiles.forProfile(
-                                qinggan11(
-                                        TestProfiles.SYNTHETIC,
-                                        Map.of("original-navi-selinux", Map.of("type", "file"))))
-                        .equals(graph611),
-                "A step name without the original_navi feature must not select Navi");
-        require(
-                graph611.stream().noneMatch(spec -> spec.id().equals("original-navi-selinux")),
-                "qinggan11 without original Navi must not select Navi SELinux");
-        require(
-                Api30NativeFiles.nodeSteps("can-early-policy-api30")
-                        .equals(
-                                List.of(
-                                        "selinux-services-api30.json",
-                                        "can-simulator-policy-api30.json",
-                                        "can-early-policy-api30.json")),
-                "Early policy step order differs");
-        require(
-                Api30NativeFiles.nodeSteps("can-early-property-contexts-api30")
-                        .equals(
-                                List.of(
-                                        "property-contexts-api30.json",
-                                        "can-early-property-contexts-api30.json")),
-                "Early property step order differs");
-        checkObserverPolicy(featured, graph731);
+                Api30NativeFiles.forProfile(featured).equals(graph611),
+                "Original Navi and the rooted observer must not change the native graph");
         boolean denied;
 
-        for (int count : List.of(0, 1, 7)) {
+        for (int count : List.of(0, 2)) {
             var patches = new LinkedHashMap<String, Object>();
 
             for (int i = 0; i < count; ++i) {
-                patches.put(graph611.get(i).id(), Map.of("type", "file"));
+                patches.put(
+                        i == 0 ? graph611.get(0).id() : "original-navi-selinux",
+                        Map.of("type", "file"));
             }
 
             var data =
@@ -127,120 +86,12 @@ public final class NativeFilesTest {
                 denied = "PREPARATION_NATIVE_FILE".equals(expected.code);
             }
 
-            require(denied, "qinggan11 accepted incomplete native graph of size " + count);
+            require(denied, "qinggan11 accepted a native graph of size " + count);
         }
 
         require(
-                !Api30NativeFiles.forPlatform("qinggan09", false).equals(graph611),
+                !Api30NativeFiles.forPlatform("qinggan09").equals(graph611),
                 "Another platform selected the qinggan11 graph");
         System.out.println("qinggan11 native graph and negative selection checks passed");
-    }
-
-    private static void checkObserverPolicy(
-            ProfileRegistry.Profile featured, List<Api30NativeFiles.Spec> graph731) {
-        var observerData = new LinkedHashMap<String, Object>(featured.data());
-
-        observerData.put(
-                "features",
-                Map.of(
-                        "original_navi",
-                        true,
-                        "ui_observer_required",
-                        true,
-                        "ui_observer_root_accessibility",
-                        true));
-        observerData.put(
-                "android",
-                Map.of(
-                        "package",
-                        "system-images;android-30;default;arm64-v8a",
-                        "development_kernel",
-                        Map.of("abi", "arm64-v8a")));
-        var observerProfile =
-                new ProfileRegistry.Profile(TestProfiles.SYNTHETIC, "test", observerData, "");
-        var observerGraph = Api30NativeFiles.forProfile(observerProfile);
-        require(observerGraph.size() == graph731.size(), "Observer graph changed node inventory");
-        require(
-                observerGraph.stream()
-                        .filter(spec -> !graph731.contains(spec))
-                        .map(Api30NativeFiles.Spec::id)
-                        .toList()
-                        .equals(List.of("can-early-policy-api30", "selinux-hash-api30")),
-                "Observer graph changes only policy and derived digest");
-
-        var sharedData = new LinkedHashMap<>(observerData);
-        sharedData.put(
-                "features",
-                Map.of("ui_observer_required", true, "ui_observer_root_accessibility", true));
-        var sharedGraph =
-                Api30NativeFiles.forProfile(
-                        new ProfileRegistry.Profile(
-                                TestProfiles.SYNTHETIC, "test", sharedData, ""));
-        var sharedBase = Api30NativeFiles.forPlatform("qinggan11", false);
-        require(
-                sharedGraph.size() == sharedBase.size()
-                        && sharedGraph.stream()
-                                .filter(spec -> !sharedBase.contains(spec))
-                                .map(spec -> spec.id() + "=" + spec.outputPin())
-                                .toList()
-                                .equals(
-                                        List.of(
-                                                "can-early-policy-api30=c09fa9c2a848de40939c87fbeed8391d6fd9c423f7949fdf8909714cbb2c9df4",
-                                                "selinux-hash-api30=9dab355e3fb59473af8c70e6a26541b7e8f646a77d5e35bc375daacdc4d391ad")),
-                "Observer graph without Navi changes only its policy and derived digest");
-
-        var x86Data = new LinkedHashMap<>(sharedData);
-        x86Data.put(
-                "android",
-                Map.of(
-                        "package",
-                        "system-images;android-30;default;x86_64",
-                        "development_kernel",
-                        Map.of("abi", "x86_64")));
-        require(
-                Api30NativeFiles.forProfile(
-                                new ProfileRegistry.Profile(
-                                        TestProfiles.SYNTHETIC, "test", x86Data, ""))
-                        .equals(sharedGraph),
-                "Observer graph of the x86_64 API30 base differs");
-
-        for (int mutation = 0; mutation < 6; mutation++) {
-            var changed = new LinkedHashMap<>(observerData);
-
-            switch (mutation) {
-                case 0 -> changed.put("platform", "passion");
-                case 1 -> changed.put("board", "nxp");
-                case 2 ->
-                        changed.put(
-                                "features",
-                                Map.of(
-                                        "ui_observer_root_accessibility",
-                                        true,
-                                        "original_navi",
-                                        true));
-                case 3 -> changed.put("android", Map.of("package", "other"));
-                case 4 ->
-                        changed.put(
-                                "android",
-                                Map.of(
-                                        "package",
-                                        "system-images;android-28;default;x86_64",
-                                        "development_kernel",
-                                        Map.of("abi", "x86_64")));
-                default ->
-                        changed.put("features", Map.of("ui_observer_root_accessibility", "true"));
-            }
-
-            boolean rejected = false;
-
-            try {
-                Api30NativeFiles.forProfile(
-                        new ProfileRegistry.Profile(TestProfiles.SYNTHETIC, "test", changed, ""));
-            } catch (Failure failure) {
-                rejected = "SELINUX_PATCH_SCOPE".equals(failure.code);
-            }
-
-            require(rejected, "Observer graph accepted another scope or malformed opt-in");
-        }
     }
 }
