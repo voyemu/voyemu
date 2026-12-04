@@ -702,13 +702,15 @@ final class NativeCanKernel {
                                     + prefixMaps(work, compiler),
                             "CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"));
         } else if (!api30) {
-            // The A9 kernels link with the lld emulation of their own machine.
+            // The API 28 kernels link with the lld emulation of their own machine. The arm64
+            // kernel keeps -z notext for its text relocations; on x86_64 it would mark the vDSO
+            // TEXTREL, which vdso2c rejects.
             args.add(
                     "LD="
                             + compiler.resolve("ld.lld")
                             + " -m "
-                            + (abi.equals("x86_64") ? "elf_x86_64" : "aarch64linux")
-                            + " -z notext --threads="
+                            + (abi.equals("x86_64") ? "elf_x86_64" : "aarch64linux -z notext")
+                            + " --threads="
                             + jobs);
         }
 
@@ -1085,8 +1087,10 @@ final class NativeCanKernel {
                     new ArrayList<>(
                             List.of(
                                     "development ECU only; not physical CAN",
-                                    "unchanged linker -z notext; ELF layout is not proof of runtime"
-                                            + " page protections",
+                                    abi.equals("arm64-v8a")
+                                            ? "unchanged linker -z notext; ELF layout is not proof"
+                                                    + " of runtime page protections"
+                                            : "ELF layout is not proof of runtime page protections",
                                     "machine boot/native RX/cold-boundary acceptance still"
                                             + " required"));
 
