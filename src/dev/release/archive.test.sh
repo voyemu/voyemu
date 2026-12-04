@@ -103,8 +103,10 @@ printf '%s  %s\n' "$sha" "$linux.tar.xz" "${sha//[0-9]/0}" "voyemu-$version-maco
 "$project/src/dev/release/homebrew.sh" "$version" voyemu/voyemu "$work/SHA256SUMS" "$work/voyemu.rb"
 grep -qx "      url \"https://github.com/voyemu/voyemu/releases/download/v$version/$linux.tar.xz\"" "$work/voyemu.rb" ||
     fail "formula Linux URL"
-grep -qx "      sha256 \"$sha\"" "$work/voyemu.rb" && grep -qx "      sha256 \"${sha//[0-9]/0}\"" "$work/voyemu.rb" &&
-    grep -qx "  version \"$version\"" "$work/voyemu.rb" || fail "formula version and SHA-256"
+grep -qx "      url \"https://github.com/voyemu/voyemu/releases/download/v$version/voyemu-$version-macos-arm64.tar.xz\"" \
+    "$work/voyemu.rb" || fail "formula macOS URL"
+grep -qx "      sha256 \"$sha\"" "$work/voyemu.rb" && grep -qx "      sha256 \"${sha//[0-9]/0}\"" "$work/voyemu.rb" ||
+    fail "formula SHA-256"
 if "$project/src/dev/release/homebrew.sh" "$version" voyemu/voyemu /dev/null "$work/missing.rb" 2> /dev/null; then
     fail "formula without SHA256SUMS entries"
 fi
