@@ -326,4 +326,50 @@ SelinuxLayer odm_contexts_layer(SelinuxContexts kind, std::string_view emulator,
 
     return result;
 }
+
+std::string machine_contexts_without(SelinuxContexts kind, std::string_view machine,
+                                     const std::vector<std::string> &excluded_keys) {
+    std::map<std::string, std::size_t> excluded;
+
+    for (const auto &key : excluded_keys) {
+        excluded.emplace(key, 0);
+    }
+
+    std::string result;
+    std::istringstream in{std::string(machine)};
+
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream words{line};
+        std::vector<std::string> fields;
+
+        for (std::string field; words >> field;) {
+            fields.push_back(field);
+        }
+
+        if (!fields.empty() && !fields.front().starts_with('#') && kind != SelinuxContexts::seapp) {
+            auto key = fields.front();
+
+            if (kind == SelinuxContexts::file && fields.size() == 3) {
+                key += " " + fields[1];
+            }
+
+            if (const auto found = excluded.find(key); found != excluded.end()) {
+                ++found->second;
+                continue;
+            }
+        }
+
+        result += line;
+        result += '\n';
+    }
+
+    for (const auto &[key, count] : excluded) {
+        if (count == 0) {
+            throw VoyemuError("SELINUX_ASSEMBLY_EXCLUSION",
+                              "machine contexts exclusion matches no entry: " + key);
+        }
+    }
+
+    return result;
+}
 } // namespace voyemu

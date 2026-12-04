@@ -137,6 +137,22 @@ int main() {
                                    {machine_platform, machine_vendor, cil});
         check(seapp.text == "user=_app name=b domain=kernel type=qemu_device\n",
               "seapp contexts layer");
+        // A profile can drop a machine key, such as a virtual disk with another role in the
+        // emulator; then the ODM layer carries the emulator entry.
+        const std::string disks = "/dev/block/vda u:object_r:kernel:s0\n"
+                                  "/dev/block/vdc u:object_r:kernel:s0\n";
+        const auto without = machine_contexts_without(SelinuxContexts::file, disks,
+                                                      {"/dev/block/vdc"});
+        check(without == "/dev/block/vda u:object_r:kernel:s0\n", "machine key excluded");
+        check(odm_contexts_layer(SelinuxContexts::file,
+                                 "/dev/block/vdc u:object_r:qemu_device:s0\n", {without},
+                                 {machine_platform, cil})
+                              .text == "/dev/block/vdc u:object_r:qemu_device:s0\n",
+              "emulator entry for an excluded key");
+        check(rejected([&] {
+                  (void)machine_contexts_without(SelinuxContexts::file, disks, {"/dev/block/vdz"});
+              }),
+              "unmatched machine exclusion rejected");
         std::cout << "selinux_assembly: PASS\n";
 
         return 0;

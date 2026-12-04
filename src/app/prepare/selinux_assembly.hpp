@@ -35,4 +35,11 @@ enum class SelinuxContexts {
 SelinuxLayer odm_contexts_layer(SelinuxContexts kind, std::string_view emulator,
                                 const std::vector<std::string_view> &machine_contexts,
                                 const std::vector<std::string_view> &policies);
+
+// Returns a machine contexts file without the entries of excluded_keys. A profile excludes a
+// machine key only where the guest cannot work with the machine label, such as a virtual disk
+// whose role differs between the car and the emulator; the emulator entry for the key then comes
+// through the ODM layer. A key that matches no entry is rejected.
+std::string machine_contexts_without(SelinuxContexts kind, std::string_view machine,
+                                     const std::vector<std::string> &excluded_keys);
 } // namespace voyemu
