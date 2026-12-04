@@ -23,6 +23,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Profiles
 
+- Free RC1: `fetch` imports the inner firmware archive `update.zip` instead of the partition snapshot, so a new RC1 machine needs this archive. The profile pins the QNX images of the archive; the cluster is not prepared yet.
 - QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
 
 ### Known limitations
