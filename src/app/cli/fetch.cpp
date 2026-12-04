@@ -2266,6 +2266,15 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
     const auto original_result = verify_original_inputs(root, profile, inputs);
 
+    // A live import of a published profile that declares a cluster survey records it read-only
+    // beside the pinned originals, without rewriting profile.json; the originals stay equivalent to
+    // the update-archive import. The archive path has no vehicle to survey.
+    Json survey;
+
+    if (!serial.empty() && profile_declares_survey(profile_directory)) {
+        survey = survey_vehicle_inputs(root, profile, serial, offline);
+    }
+
     if (definition.contains("targets")) {
         Json result{{"schema", 1},
                     {"profile", profile},
@@ -2276,6 +2285,10 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
         if (!imported.is_null()) {
             result["owner_update"] = imported;
+        }
+
+        if (!survey.is_null()) {
+            result["survey"] = survey;
         }
 
         return result;
@@ -2324,6 +2337,10 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                    {"vehicle_modified", false},
                    {"native", true},
                    {"preparation_ready", false}};
+
+    if (!survey.is_null()) {
+        result["survey"] = survey;
+    }
 
     // Development kernels are CI-built release assets pinned by URL and SHA-256.
     if (const auto development = portable_development_kernel(definition); !development.is_null()) {

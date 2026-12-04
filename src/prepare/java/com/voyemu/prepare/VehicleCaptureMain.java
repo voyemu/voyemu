@@ -16,10 +16,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
-/**
- * Owner-requested acquisition only: adb reads/pull, read-only qconn file service and the read-only
- * survey of the link to the cluster.
- */
+/** Owner-requested acquisition only: adb reads/pull and read-only qconn file service. */
 public final class VehicleCaptureMain {
     static void require(boolean value, String message) {
         Failure.require(value, "VEHICLE_CAPTURE", message, 3);
@@ -86,18 +83,6 @@ public final class VehicleCaptureMain {
                         source.size() == 1 && remote(Json.str(source, "path")),
                         "Explicit system source required");
             }
-        }
-
-        require(
-                spec.containsKey("qnx") || spec.containsKey("survey"),
-                "Capture of a cluster or of its survey required");
-
-        if (spec.containsKey("survey")) {
-            VehicleSurvey.validate(Json.obj(spec, "survey"));
-        }
-
-        if (!spec.containsKey("qnx")) {
-            return;
         }
 
         Map<String, Object> qnx = Json.obj(spec, "qnx");
@@ -326,30 +311,12 @@ public final class VehicleCaptureMain {
             require(
                     ready.stdout().strip().equals("device"),
                     "Selected physical vehicle is not ready");
-            // The survey runs first, so a failed acquisition still leaves its record in the stage.
-            Map<String, Object> survey = null;
-
-            if (spec.containsKey("survey")) {
-                survey =
-                        VehicleSurvey.run(
-                                Json.obj(spec, "survey"),
-                                adb,
-                                serial,
-                                root,
-                                stage.resolve("survey"),
-                                stage.resolve("cluster"),
-                                reserve);
-                receipt.put("survey", "survey-" + token);
-                receipt.put("cluster_packages", survey.get("packages"));
-            }
-
             Path originals = stage.resolve("originals");
             Files.createDirectory(originals);
             captureAndroid(spec, adb, serial, root, originals, android, reserve);
             Path partitions = stage.resolve("qnx");
             Files.createDirectory(partitions);
-            Map<String, Object> endpoint =
-                    spec.containsKey("qnx") ? Json.obj(spec, "qnx") : Map.of("images", List.of());
+            Map<String, Object> endpoint = Json.obj(spec, "qnx");
 
             for (Object value : Json.list(endpoint.get("images"))) {
                 Map<String, Object> item = Json.object(value);
@@ -371,36 +338,48 @@ public final class VehicleCaptureMain {
             Path output = local.resolve("profiles/" + profile);
             Storage.directory(output);
 
-            publishStage(stage, output, token, survey != null);
+            for (String group : List.of("originals", "qnx")) {
+                validateImport(stage.resolve(group), output.resolve(group));
+            }
+
+            for (String group : List.of("originals", "qnx")) {
+                publishImport(stage.resolve(group), output.resolve(group));
+            }
 
             Path receiptFile = output.resolve("import-" + token + ".json");
             Files.move(stage.resolve("import-receipt.json"), receiptFile);
             updateDraftProfile(draft, directory, token, android);
             fresh(
                     output.resolve("capture-cluster-" + token + ".json"),
-                    clusterRecord(profile, token, qnx, missing, survey));
-
-            // Only a QNX cluster has images to pin; a survey alone declares no cluster.
-            if (spec.containsKey("qnx")) {
-                updateQnxProfile(directory, token, qnx);
-            }
-
+                    Map.of(
+                            "schema",
+                            1,
+                            "profile",
+                            profile,
+                            "preferredSource",
+                            "vehicle",
+                            "images",
+                            qnx,
+                            "missing_qnx_roles",
+                            missing));
+            updateQnxProfile(directory, token, qnx);
             Files.delete(stage);
 
-            Map<String, Object> result = new LinkedHashMap<>();
-            result.put("schema", 1);
-            result.put("profile", profile);
-            result.put("inputs", output.toString());
-            result.put("receipt", receiptFile.toString());
-            result.put("vehicle_modified", false);
-            result.put("runtime_accepted", false);
-            result.put("missing_qnx_roles", missing);
-
-            if (survey != null) {
-                result.put("survey", output.resolve("survey-" + token).toString());
-            }
-
-            return result;
+            return Map.of(
+                    "schema",
+                    1,
+                    "profile",
+                    profile,
+                    "inputs",
+                    output.toString(),
+                    "receipt",
+                    receiptFile.toString(),
+                    "vehicle_modified",
+                    false,
+                    "runtime_accepted",
+                    false,
+                    "missing_qnx_roles",
+                    missing);
         } catch (Throwable error) {
             // checkstyle-allow IllegalCatch: rollback, then rethrow unchanged
             fresh(stage.resolve("partial-receipt.json"), receipt);
@@ -417,47 +396,6 @@ public final class VehicleCaptureMain {
             Files.deleteIfExists(lock.resolve("owner.json"));
             Files.deleteIfExists(lock);
         }
-    }
-
-    /** Publishes the groups of a finished stage beside earlier inputs and keeps its survey. */
-    private static void publishStage(Path stage, Path output, String token, boolean surveyed)
-            throws Exception {
-        List<String> groups =
-                surveyed ? List.of("originals", "qnx", "cluster") : List.of("originals", "qnx");
-
-        for (String group : groups) {
-            validateImport(stage.resolve(group), output.resolve(group));
-        }
-
-        for (String group : groups) {
-            publishImport(stage.resolve(group), output.resolve(group));
-        }
-
-        if (surveyed) {
-            Files.move(stage.resolve("survey"), output.resolve("survey-" + token));
-        }
-    }
-
-    private static Map<String, Object> clusterRecord(
-            String profile,
-            String token,
-            List<Object> qnx,
-            List<Object> missing,
-            Map<String, Object> survey) {
-        Map<String, Object> cluster = new LinkedHashMap<>();
-
-        cluster.put("schema", 1);
-        cluster.put("profile", profile);
-        cluster.put("preferredSource", "vehicle");
-        cluster.put("images", qnx);
-        cluster.put("missing_qnx_roles", missing);
-
-        if (survey != null) {
-            cluster.put("survey", "survey-" + token);
-            cluster.put("packages", survey.get("packages"));
-        }
-
-        return cluster;
     }
 
     private static void captureAndroid(

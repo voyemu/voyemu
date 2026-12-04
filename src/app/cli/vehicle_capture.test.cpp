@@ -4,6 +4,8 @@
 #include "qnx_qinggan11.hpp"
 #include <fstream>
 #include <iostream>
+#include <tuple>
+#include <vector>
 using namespace voyemu;
 namespace {
 void word(std::string &bytes, std::uint64_t value, unsigned width) {
@@ -124,6 +126,24 @@ int main(int argc, char **argv) {
 
         if (!failed) {
             throw std::runtime_error("relative capture allowed");
+        }
+
+        // The read-only survey refuses the same unsafe arguments before any device or tool contact.
+        for (const auto &[bad_root, serial, offline] :
+             std::vector<std::tuple<std::string, std::string, bool>>{
+                     {"relative", "physical", false},
+                     {".", "emulator-5554", false},
+                     {".", "physical", true}}) {
+            bool rejected = false;
+            try {
+                survey_vehicle_inputs(bad_root, "fixture", serial, offline);
+            } catch (...) {
+                rejected = true;
+            }
+
+            if (!rejected) {
+                throw std::runtime_error("survey accepted an unsafe argument");
+            }
         }
 
         const auto root = std::filesystem::path(__FILE__)
@@ -583,6 +603,17 @@ int main(int argc, char **argv) {
                            {{"schema", 1}, {"profile", "selection"}, {"android", android}});
         expect(!vehicle_capture_selected(selection),
                "ready profile without a declared cluster capture captured");
+        expect(!profile_declares_survey(selection), "profile without a survey declared one");
+        // A ready profile that declares only a read-only survey keeps its ordinary pinned-originals
+        // import; a survey must never route it into the draft-capture path that rewrites its
+        // profile.json.
+        write_private_json(selection / "capture.json",
+                           {{"schema", 1},
+                            {"profile", "selection"},
+                            {"android", android},
+                            {"survey", {{"commands", Json::array({"properties"})}}}});
+        expect(profile_declares_survey(selection) && !vehicle_capture_selected(selection),
+               "ready profile with a survey routed into the draft-capture path");
         write_private_json(selection / "capture.json",
                            {{"schema", 1},
                             {"profile", "selection"},
@@ -594,22 +625,6 @@ int main(int argc, char **argv) {
                                                        {"vehiclePath", "/dev/disk/hyp_a"}}})}}}});
         expect(!profile_declares_cluster(selection) && vehicle_capture_selected(selection),
                "ready profile without a cluster skipped its declared cluster capture");
-        write_private_json(selection / "capture.json",
-                           {{"schema", 1},
-                            {"profile", "selection"},
-                            {"android", android},
-                            {"survey", {{"commands", Json::array({"properties"})}}}});
-        expect(!profile_declares_cluster(selection) && vehicle_capture_selected(selection),
-               "ready profile without a cluster skipped the survey of its cluster link");
-        write_private_json(selection / "capture.json",
-                           {{"schema", 1},
-                            {"profile", "selection"},
-                            {"android", android},
-                            {"qnx",
-                             {{"host", "172.16.100.22"},
-                              {"port", 8000},
-                              {"images", Json::array({{{"file", "hyp_la.img"},
-                                                       {"vehiclePath", "/dev/disk/hyp_a"}}})}}}});
         write_private_json(
                 selection / "profile-qnx.json",
                 {{"schema", 1},

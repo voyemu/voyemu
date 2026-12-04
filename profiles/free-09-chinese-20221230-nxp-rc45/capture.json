@@ -248,20 +248,6 @@
    "source": {
     "path": "/system/fonts/DFPKingGothicGB-Semibold-Regular.ttf"
    }
-  },
-  {
-   "name": "IpkUpdateService",
-   "file": "ipkupdateservice.apk",
-   "source": {
-    "path": "/system/priv-app/IpkUpdateService-release/IpkUpdateService-release.apk"
-   }
-  },
-  {
-   "name": "InstrumentCard",
-   "file": "instrumentcard.apk",
-   "source": {
-    "path": "/system/priv-app/InstrumentCard-release-signed/InstrumentCard-release-signed.apk"
-   }
   }
  ],
  "survey": {
@@ -323,6 +309,14 @@
    {
     "directory": "/storage/emulated/0/update",
     "prefix": "h97-cluster-"
+   },
+   {
+    "directory": "/system/priv-app/IpkUpdateService-release",
+    "prefix": "IpkUpdateService"
+   },
+   {
+    "directory": "/system/priv-app/InstrumentCard-release-signed",
+    "prefix": "InstrumentCard"
    }
   ]
  }

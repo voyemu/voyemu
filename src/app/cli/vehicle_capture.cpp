@@ -178,9 +178,7 @@ bool vehicle_capture_selected(const std::filesystem::path &directory) {
         return true;
     }
 
-    const auto manifest = read_private_json(capture, 128 * 1024);
-
-    return (manifest.contains("qnx") || manifest.contains("survey")) &&
+    return read_private_json(capture, 128 * 1024).contains("qnx") &&
            !profile_declares_cluster(directory);
 }
 
@@ -494,6 +492,90 @@ Json capture_vehicle_inputs(const std::filesystem::path &root, std::string_view 
         response.at("vehicle_modified") != false || response.at("runtime_accepted") != false) {
         throw VoyemuError("VEHICLE_CAPTURE_RESPONSE", "bounded capture result required");
     }
+
+    return response;
+}
+
+bool profile_declares_survey(const std::filesystem::path &directory) {
+    const auto capture = directory / "capture.json";
+
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(capture)) ||
+        std::filesystem::file_size(capture) > 512 * 1024) {
+        return false;
+    }
+
+    return read_private_json(capture, 512 * 1024).contains("survey");
+}
+
+Json survey_vehicle_inputs(const std::filesystem::path &root, std::string_view profile,
+                           const std::string &serial, bool offline) {
+    if (!root.is_absolute() || std::filesystem::canonical(root) != root ||
+        !valid_profile_name(profile) || offline || serial.starts_with("emulator-") ||
+        !std::regex_match(serial, std::regex(R"(^[A-Za-z0-9][A-Za-z0-9_.:-]*$)"))) {
+        throw VoyemuError("VEHICLE_SURVEY_ARGUMENT",
+                          "canonical root and explicit physical serial required");
+    }
+
+    const auto directory = root / "profiles" / std::string(profile),
+               capture = directory / "capture.json";
+
+    if (std::filesystem::is_symlink(capture) || !std::filesystem::is_regular_file(capture) ||
+        std::filesystem::file_size(capture) > 512 * 1024) {
+        throw VoyemuError("VEHICLE_SURVEY_PROFILE", "bounded capture.json required");
+    }
+
+    const auto capture_pin = sha256_file(capture);
+    install_native_dependencies(root, offline);
+    const auto tools = ensure_java_preparation_tools(root, offline);
+    const auto classpath = java_preparation_classpath(root, tools.runtime);
+    const std::string suffix(os::executable_suffix);
+    const auto adb = tools.sdk / "platform-tools" / ("adb" + suffix),
+               java = tools.runtime.jdk / "bin" / ("java" + suffix),
+               stage = root / ".local/build/tmp" / ("vehicle-survey-transport-" + random_token());
+    ensure_private_directory(stage);
+
+    if (sha256_file(java) != tools.runtime.java_sha256) {
+        throw VoyemuError("VEHICLE_SURVEY_JAVA", "installed JDK changed");
+    }
+
+    const auto adb_pin = sha256_file(adb);
+    write_private_json(stage / "request.json", {{"schema", 1},
+                                                {"root", root.string()},
+                                                {"profile", profile},
+                                                {"serial", serial},
+                                                {"adb", adb.string()},
+                                                {"adb_sha256", adb_pin},
+                                                {"capture_sha256", capture_pin}});
+    ProcessSpec command;
+    command.executable = java;
+    command.directory = root;
+    command.arguments = {"-Xmx1g",
+                         "-Djava.io.tmpdir=" + stage.string(),
+                         "-cp",
+                         classpath,
+                         "com.voyemu.prepare.VehicleSurveyMain",
+                         (stage / "request.json").string(),
+                         (stage / "result.json").string()};
+    command.environment = {{"JDK_JAVA_OPTIONS", ""},   {"JAVA_TOOL_OPTIONS", ""},
+                           {"_JAVA_OPTIONS", ""},      {"CLASSPATH", ""},
+                           {"TMPDIR", stage.string()}, {"ANDROID_TMP", stage.string()}};
+    detail::run_vehicle_capture_helper(command, stage);
+
+    if (sha256_file(java) != tools.runtime.java_sha256 ||
+        java_preparation_classpath(root, tools.runtime) != classpath ||
+        sha256_file(adb) != adb_pin || sha256_file(capture) != capture_pin) {
+        throw VoyemuError("VEHICLE_SURVEY_CHANGED", "survey tools/manifest changed");
+    }
+
+    const auto response = read_private_json(stage / "result.json", 128 * 1024);
+
+    if (response.at("schema") != 1 || response.at("profile") != profile ||
+        response.at("source") != "vehicle-survey" || response.at("vehicle_modified") != false) {
+        throw VoyemuError("VEHICLE_SURVEY_RESPONSE", "bounded read-only survey result required");
+    }
+
+    std::error_code ignored;
+    std::filesystem::remove_all(stage, ignored);
 
     return response;
 }

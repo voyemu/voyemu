@@ -14,8 +14,8 @@ void run_vehicle_capture_helper(const ProcessSpec &command, const std::filesyste
 // regular file stays declared, so the checks of the cluster reject it.
 bool profile_declares_cluster(const std::filesystem::path &directory);
 // Whether fetch --source=adb captures the inputs that capture.json lists instead of pulling the
-// pinned originals: the profile is incomplete, or capture.json declares a qnx section or a
-// survey of the link to the cluster for a profile that declares no cluster yet.
+// pinned originals: the profile is incomplete, or capture.json declares a qnx section for a profile
+// that declares no cluster yet.
 bool vehicle_capture_selected(const std::filesystem::path &directory);
 // Materializes only missing profile-pinned IMG files from a local owner update.zip.
 Json materialize_qnx_originals(const std::filesystem::path &root, std::string_view profile,
@@ -23,4 +23,12 @@ Json materialize_qnx_originals(const std::filesystem::path &root, std::string_vi
 // Explicit physical serial; captures draft owner inputs and SHA without changing the vehicle.
 Json capture_vehicle_inputs(const std::filesystem::path &root, std::string_view profile,
                             const std::string &serial, bool offline = false);
+// Whether the capture.json of a profile declares a read-only cluster survey. A ready profile keeps
+// its pinned originals and ordinary adb import; the survey is recorded beside them and never
+// rewrites profile.json.
+bool profile_declares_survey(const std::filesystem::path &directory);
+// Explicit physical serial; records the read-only cluster survey of a published profile beside its
+// imported originals without contacting the vehicle for a write and without touching profile.json.
+Json survey_vehicle_inputs(const std::filesystem::path &root, std::string_view profile,
+                           const std::string &serial, bool offline = false);
 } // namespace voyemu
