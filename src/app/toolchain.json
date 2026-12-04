@@ -321,167 +321,199 @@
     },
     "androidNativeComponents": {
         "free-09-chinese-20221230-nxp-rc45/qg-runtime": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20221230-nxp-rc45-qg-runtime-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20221230-nxp-rc45-qg-runtime-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-09-chinese-20221230-nxp-rc45/multidisplay-jni": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20221230-nxp-rc45-multidisplay-jni-libemulator_multidisplay_jni.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20221230-nxp-rc45-multidisplay-jni-libemulator_multidisplay_jni.so",
             "sha256": "4ac14e818f813bc73a87e06275aa0291c007c322f9c56eec5adde9cb112083dc"
         },
         "free-09-chinese-20221230-nxp-rc45/multidisplay-shim": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20221230-nxp-rc45-multidisplay-shim-libemulator_md_shim.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20221230-nxp-rc45-multidisplay-shim-libemulator_md_shim.so",
             "sha256": "c947b51dbe077e3d01cded595a3f041089dc85e788ea319dad6d17dfbf4f47bd"
         },
         "free-09-chinese-20221230-nxp-rc45/qgime-handwrite": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20221230-nxp-rc45-qgime-handwrite-libjni_qgHandWrite.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20221230-nxp-rc45-qgime-handwrite-libjni_qgHandWrite.so",
             "sha256": "3fbec5cb99c106d685ee5cc3d15067b8646cd54a726cd7981356b111f3ae664c"
         },
         "free-09-chinese-20221230-nxp-rc45/qgime-pinyin": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20221230-nxp-rc45-qgime-pinyin-libjni_qgime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20221230-nxp-rc45-qgime-pinyin-libjni_qgime.so",
             "sha256": "841f52334cdd55340a75dc7e11ce3f331843312a358e65e695811e390e9b0ae8"
         },
         "free-09-chinese-20260106-6.0.3/qg-runtime": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-qg-runtime-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-qg-runtime-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-09-chinese-20260106-6.0.3/can-simulator": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-can-simulator-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-can-simulator-voyemu-can-model",
             "sha256": "6e4c6f68bd3734c30f359845089bfd5503ba4ff2074afc9187df71892426d65e"
         },
         "free-09-chinese-20260106-6.0.3/early-inputs": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-early-inputs-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-early-inputs-voyemu-early-inputs",
             "sha256": "60917b81d8c0f87db2ad80ff7983d766b13590b072950df9554805e81bf63df3"
         },
         "free-09-chinese-20260106-6.0.3/multidisplay-shim": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-multidisplay-shim-libemulator_md_shim.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-multidisplay-shim-libemulator_md_shim.so",
             "sha256": "c947b51dbe077e3d01cded595a3f041089dc85e788ea319dad6d17dfbf4f47bd"
         },
         "free-09-chinese-20260106-6.0.3/multidisplay-jni": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-multidisplay-jni-libemulator_multidisplay_jni.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-multidisplay-jni-libemulator_multidisplay_jni.so",
             "sha256": "4ac14e818f813bc73a87e06275aa0291c007c322f9c56eec5adde9cb112083dc"
         },
         "free-09-chinese-20260106-6.0.3/qgime-handwrite": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-qgime-handwrite-libjni_qgHandWrite.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-qgime-handwrite-libjni_qgHandWrite.so",
             "sha256": "3fbec5cb99c106d685ee5cc3d15067b8646cd54a726cd7981356b111f3ae664c"
         },
         "free-09-chinese-20260106-6.0.3/qgime-pinyin": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-qgime-pinyin-libjni_qgime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-qgime-pinyin-libjni_qgime.so",
             "sha256": "841f52334cdd55340a75dc7e11ce3f331843312a358e65e695811e390e9b0ae8"
         },
         "free-09-chinese-20260106-6.0.3/can-model-observer": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-09-chinese-20260106-6.0.3-can-model-observer-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-09-chinese-20260106-6.0.3-can-model-observer-voyemu-can-model-observer",
             "sha256": "6fec6e83351938a496e57bba98afc53ed7637781acbbe2b05b2ada1ba35d4151"
         },
         "free-11-chinese-20250710-6.11.1/early-inputs": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-early-inputs-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-early-inputs-voyemu-early-inputs",
             "sha256": "e8a9c96a9697e9a6c82707add9712818cb70c09d0f5e6122b92d52604eb9b879"
         },
         "free-11-chinese-20250710-6.11.1/can-model-observer": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-can-model-observer-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-can-model-observer-voyemu-can-model-observer",
             "sha256": "ee12141dd0156b47f32b823d91bc1db36ca5d236ae7b51735f64e8b4bb8326f2"
         },
         "free-11-chinese-20250710-6.11.1/can-simulator": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-can-simulator-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-can-simulator-voyemu-can-model",
             "sha256": "9c99379ac09399d06bffd8a5be1073988704b04919a8c2b0776c1a3dd1eec86c"
         },
         "free-11-chinese-20250710-6.11.1/qg-runtime": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-qg-runtime-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-qg-runtime-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-11-chinese-20250710-6.11.1/can-model-observer/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-can-model-observer-x86_64-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-can-model-observer-x86_64-voyemu-can-model-observer",
             "sha256": "13cf446a1e37815488d31d9be109be0b4db083be1ddd677b9c3ac5f7be0f62c0"
         },
         "free-11-chinese-20250710-6.11.1/can-simulator/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-can-simulator-x86_64-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-can-simulator-x86_64-voyemu-can-model",
             "sha256": "7d8bc19e181ee0219a0fab3b54be8a50d22d5d67fff8a44e7eca71799e8cabe6"
         },
         "free-11-chinese-20250710-6.11.1/early-inputs/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-early-inputs-x86_64-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-early-inputs-x86_64-voyemu-early-inputs",
             "sha256": "573e6c02820812e558cd4c3b06be122f36a12dba1446af77b04545f26a8dd9fc"
         },
         "free-11-chinese-20250710-6.11.1/qg-runtime-arm64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-qg-runtime-arm64-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-qg-runtime-arm64-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-11-chinese-20250710-6.11.1/qg-runtime/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20250710-6.11.1-qg-runtime-x86_64-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20250710-6.11.1-qg-runtime-x86_64-libqg_runtime.so",
             "sha256": "5f8bb0f61f1e7e0d8658df46c794c750041fbf15d5563618473197ecca783f88"
         },
         "free-11-chinese-20260731-7.3.1/qg-runtime": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-qg-runtime-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-qg-runtime-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-11-chinese-20260731-7.3.1/can-simulator": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-can-simulator-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-can-simulator-voyemu-can-model",
             "sha256": "9c99379ac09399d06bffd8a5be1073988704b04919a8c2b0776c1a3dd1eec86c"
         },
         "free-11-chinese-20260731-7.3.1/early-inputs": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-early-inputs-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-early-inputs-voyemu-early-inputs",
             "sha256": "e8a9c96a9697e9a6c82707add9712818cb70c09d0f5e6122b92d52604eb9b879"
         },
         "free-11-chinese-20260731-7.3.1/can-model-observer": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-can-model-observer-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-can-model-observer-voyemu-can-model-observer",
             "sha256": "ee12141dd0156b47f32b823d91bc1db36ca5d236ae7b51735f64e8b4bb8326f2"
         },
         "free-11-chinese-20260731-7.3.1/can-model-observer/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-can-model-observer-x86_64-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-can-model-observer-x86_64-voyemu-can-model-observer",
             "sha256": "13cf446a1e37815488d31d9be109be0b4db083be1ddd677b9c3ac5f7be0f62c0"
         },
         "free-11-chinese-20260731-7.3.1/can-simulator/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-can-simulator-x86_64-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-can-simulator-x86_64-voyemu-can-model",
             "sha256": "7d8bc19e181ee0219a0fab3b54be8a50d22d5d67fff8a44e7eca71799e8cabe6"
         },
         "free-11-chinese-20260731-7.3.1/early-inputs/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-early-inputs-x86_64-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-early-inputs-x86_64-voyemu-early-inputs",
             "sha256": "573e6c02820812e558cd4c3b06be122f36a12dba1446af77b04545f26a8dd9fc"
         },
         "free-11-chinese-20260731-7.3.1/qg-runtime-arm64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-qg-runtime-arm64-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-qg-runtime-arm64-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-11-chinese-20260731-7.3.1/qg-runtime/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-chinese-20260731-7.3.1-qg-runtime-x86_64-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-chinese-20260731-7.3.1-qg-runtime-x86_64-libqg_runtime.so",
             "sha256": "5f8bb0f61f1e7e0d8658df46c794c750041fbf15d5563618473197ecca783f88"
         },
+        "free-11-russian-20250510-rc7.1/can-model-observer": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20250510-rc7.1-can-model-observer-voyemu-can-model-observer",
+            "sha256": "ee12141dd0156b47f32b823d91bc1db36ca5d236ae7b51735f64e8b4bb8326f2"
+        },
+        "free-11-russian-20250510-rc7.1/can-simulator": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20250510-rc7.1-can-simulator-voyemu-can-model",
+            "sha256": "9c99379ac09399d06bffd8a5be1073988704b04919a8c2b0776c1a3dd1eec86c"
+        },
+        "free-11-russian-20250510-rc7.1/early-inputs": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20250510-rc7.1-early-inputs-voyemu-early-inputs",
+            "sha256": "e8a9c96a9697e9a6c82707add9712818cb70c09d0f5e6122b92d52604eb9b879"
+        },
+        "free-11-russian-20250510-rc7.1/qg-runtime": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20250510-rc7.1-qg-runtime-libqg_runtime.so",
+            "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
+        },
+        "free-11-russian-20251113-rc13.1/can-model-observer": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20251113-rc13.1-can-model-observer-voyemu-can-model-observer",
+            "sha256": "ee12141dd0156b47f32b823d91bc1db36ca5d236ae7b51735f64e8b4bb8326f2"
+        },
+        "free-11-russian-20251113-rc13.1/can-simulator": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20251113-rc13.1-can-simulator-voyemu-can-model",
+            "sha256": "9c99379ac09399d06bffd8a5be1073988704b04919a8c2b0776c1a3dd1eec86c"
+        },
+        "free-11-russian-20251113-rc13.1/early-inputs": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20251113-rc13.1-early-inputs-voyemu-early-inputs",
+            "sha256": "e8a9c96a9697e9a6c82707add9712818cb70c09d0f5e6122b92d52604eb9b879"
+        },
+        "free-11-russian-20251113-rc13.1/qg-runtime": {
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20251113-rc13.1-qg-runtime-libqg_runtime.so",
+            "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
+        },
         "free-11-russian-20260318-rc1/can-model-observer": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-can-model-observer-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-can-model-observer-voyemu-can-model-observer",
             "sha256": "ee12141dd0156b47f32b823d91bc1db36ca5d236ae7b51735f64e8b4bb8326f2"
         },
         "free-11-russian-20260318-rc1/can-simulator": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-can-simulator-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-can-simulator-voyemu-can-model",
             "sha256": "9c99379ac09399d06bffd8a5be1073988704b04919a8c2b0776c1a3dd1eec86c"
         },
         "free-11-russian-20260318-rc1/early-inputs": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-early-inputs-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-early-inputs-voyemu-early-inputs",
             "sha256": "e8a9c96a9697e9a6c82707add9712818cb70c09d0f5e6122b92d52604eb9b879"
         },
         "free-11-russian-20260318-rc1/qg-runtime": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-qg-runtime-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-qg-runtime-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-11-russian-20260318-rc1/can-model-observer/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-can-model-observer-x86_64-voyemu-can-model-observer",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-can-model-observer-x86_64-voyemu-can-model-observer",
             "sha256": "13cf446a1e37815488d31d9be109be0b4db083be1ddd677b9c3ac5f7be0f62c0"
         },
         "free-11-russian-20260318-rc1/can-simulator/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-can-simulator-x86_64-voyemu-can-model",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-can-simulator-x86_64-voyemu-can-model",
             "sha256": "7d8bc19e181ee0219a0fab3b54be8a50d22d5d67fff8a44e7eca71799e8cabe6"
         },
         "free-11-russian-20260318-rc1/early-inputs/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-early-inputs-x86_64-voyemu-early-inputs",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-early-inputs-x86_64-voyemu-early-inputs",
             "sha256": "573e6c02820812e558cd4c3b06be122f36a12dba1446af77b04545f26a8dd9fc"
         },
         "free-11-russian-20260318-rc1/qg-runtime-arm64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-qg-runtime-arm64-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-qg-runtime-arm64-libqg_runtime.so",
             "sha256": "17ca298e3db09d06303f6a0d392f6bb4c199311a6367dca61ed79caff91cdd9d"
         },
         "free-11-russian-20260318-rc1/qg-runtime/x86_64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/free-11-russian-20260318-rc1-qg-runtime-x86_64-libqg_runtime.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/free-11-russian-20260318-rc1-qg-runtime-x86_64-libqg_runtime.so",
             "sha256": "5f8bb0f61f1e7e0d8658df46c794c750041fbf15d5563618473197ecca783f88"
         },
         "passion-11-russian-20260403-2.1.4.80/hab-socket": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-1781e55d/passion-11-russian-20260403-2.1.4.80-hab-socket-libuhab.so",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-native-e0cd6dcc/passion-11-russian-20260403-2.1.4.80-hab-socket-libuhab.so",
             "sha256": "d51c5ef6aaa539c4fcec725cd73edc7c5773984641a342805d17dae5489a7e06"
         }
     },
