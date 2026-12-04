@@ -5,7 +5,6 @@
 class Voyemu < Formula
   desc "Emulator of the multimedia and cluster of Android-based Voyah vehicles"
   homepage "https://voyemu.com"
-  version "@VERSION@"
   license "MIT"
 
   on_macos do
