@@ -1,0 +1,255 @@
+# Profile files and directories that still hold a copy of a file of another profile directory,
+# checked by src/dev/checks/CheckProfileDuplicates.java: "path reason", one line each; a directory
+# path ends with /. The list only shrinks: remove a line when its copies move to profiles/common*,
+# and the lines of a branch when that branch lands.
+profiles/free-09-chinese-20221230-nxp-rc45/components/audiopolicy/ beta7-dedup: shared sources of qinggan09 components
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-am/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.hidl.base-v1.0-java/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.hidl.manager-v1.0-java/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.test.base/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.test.runner/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-apache-xml/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-bmgr/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-bouncycastle/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-bu/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-conscrypt/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-content/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-core-libart/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-core-oj/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-dpm/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-ext/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-framework/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-framework-oahl-backward-compatibility/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-ims-common/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-input/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-monkey/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-okhttp/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-requestsync/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-sm/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-svc/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-telephony-common/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-uiautomator/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/base-voip-common/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/canbus/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-09-chinese-20221230-nxp-rc45/components/qgime-handwrite/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/qgime-pinyin/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/qg-runtime/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-com.android.location.provider/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-wifi-service/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20221230-nxp-rc45/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-09-chinese-20221230-nxp-rc45/components/wheel/ beta7-dedup: shared sources of qinggan09 components
+profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/files/voyemu-secondary-display.xml after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20221230-nxp-rc45/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/patches/nxp-phone-provider.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/patches/qgapi-use-libraries.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20221230-nxp-rc45/patches/usercenter-network/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-09-chinese-20260106-6.0.3/components/base-am/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-android.hidl.base-v1.0-java/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-android.hidl.manager-v1.0-java/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-android.test.base/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-android.test.runner/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-apache-xml/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-bmgr/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-bouncycastle/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-bu/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-conscrypt/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-content/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-core-libart/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-core-oj/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-dpm/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-ext/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-framework/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-framework-oahl-backward-compatibility/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-ims-common/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-input/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-monkey/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-okhttp/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-requestsync/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-sm/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-svc/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-telephony-common/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-uiautomator/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/base-voip-common/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/canbus/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-09-chinese-20260106-6.0.3/components/can-model-observer/ after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/components/can-simulator/ after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/components/login-provider/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/media/ beta7-dedup: shared sources of qinggan09 components
+profiles/free-09-chinese-20260106-6.0.3/components/multidisplay/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/qgime-handwrite/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/qgime-pinyin/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/qg-runtime/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/qgsettings/ beta7-dedup: shared sources of qinggan09 components
+profiles/free-09-chinese-20260106-6.0.3/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/components/systemserver-com.android.location.provider/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/systemserver-wifi-service/ after task/spike-base-603: base system swap
+profiles/free-09-chinese-20260106-6.0.3/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-09-chinese-20260106-6.0.3/files/can-simulator.rc after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/files/hybrid-nvram.img after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/files/qg-settings-guest.db after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/files/voyemu-can-model.fixture after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/files/voyemu-secondary-display.xml after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player/ after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/media-card-music-fix.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/phone-provider.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/qgapi-use-libraries.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/selinux-hash.json after task/beta7-selinux: SELinux patches
+profiles/free-09-chinese-20260106-6.0.3/patches/systemui-display-routing.json after task/beta7-selinux: profile.json references
+profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-11-chinese-20250710-6.11.1/components/bluetooth/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/bootstrap/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/canbus/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/dvr-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/early-inputs/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/gallery-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/oem-power/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime-arm64/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-11-chinese-20250710-6.11.1/components/wheel-input/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/components/wheel-platform/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/files/can-simulator.rc after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/files/early-inputs.rc after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/files/fstab.ranchu after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/files/voyemu-can-model.fixture after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/files/voyemu-secondary-display.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-camera-virtual/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-hiboard-routing/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-launcher-dvr/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-thirdscreen-rear/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-usb-player/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/public-qg-runtime-api30.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20250710-6.11.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20250710-6.11.1/patches/systemui-routing/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/bluetooth/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/bootstrap/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/canbus/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/can-model-observer/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/can-simulator/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/dvr-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/early-inputs/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/gallery-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/oem-power/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime-arm64/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-11-chinese-20260731-7.3.1/components/wheel/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/wheel-input/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/components/wheel-platform/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/can-simulator.rc after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/early-inputs.rc after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/fstab.ranchu after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/nvram-active.txt after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/qg-settings-guest.db after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/voyemu-privapp.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/voyemu-qinggan-framework.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/files/voyemu-secondary-display.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-routing/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-top-gesture/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-launcher-dvr/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-egl.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vehicle.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-version.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vin/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-navi-vin.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-original-navi-identity/ after task/beta7-car-framework: services.jar patches
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-thirdscreen-rear/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-usb-player/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/original-navi-egl/ after task/beta7-car-framework: services.jar patches
+profiles/free-11-chinese-20260731-7.3.1/patches/original-navi-libraries/ after task/beta7-car-framework: services.jar patches
+profiles/free-11-chinese-20260731-7.3.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/public-qg-runtime-api30.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-chinese-20260731-7.3.1/patches/selinux-service-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-chinese-20260731-7.3.1/patches/systemui-routing/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/bluetooth/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/bootstrap/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/canbus/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/can-model-observer/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/can-simulator/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/early-inputs/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/gallery-arm64-libraries/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/oem-power/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/qg-runtime/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/qg-runtime-arm64/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/free-11-russian-20260318-rc1/components/wheel/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/wheel-input/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/components/wheel-platform/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/can-simulator.rc after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/early-inputs.rc after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/fstab.ranchu after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/hybrid-nvram.img after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/nvram-active.txt after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/nvram.txt after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/qg-settings-guest.db after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/voyemu-can-model.fixture after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/voyemu-privapp.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/voyemu-qinggan-framework.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/files/voyemu-secondary-display.xml after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-camera-virtual/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-routing/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-top-gesture/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-egl.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-vehicle.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-version.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-vin/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-navi-vin.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-original-navi-identity/ after task/beta7-car-framework: services.jar patches
+profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-thirdscreen-rear/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/api30-usb-player/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/original-navi-egl/ after task/beta7-car-framework: services.jar patches
+profiles/free-11-russian-20260318-rc1/patches/original-navi-libraries/ after task/beta7-car-framework: services.jar patches
+profiles/free-11-russian-20260318-rc1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/public-qg-runtime-api30.json after task/beta7-a11: common-qinggan-11 sharing
+profiles/free-11-russian-20260318-rc1/patches/selinux-service-contexts-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
+profiles/free-11-russian-20260318-rc1/patches/systemui-routing/ after task/beta7-a11: common-qinggan-11 sharing
+profiles/passion-11-russian-20260403-2.1.4.80/components/phone/ after task/beta7-selinux: profile.json references
+profiles/passion-11-russian-20260403-2.1.4.80/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
+profiles/passion-11-russian-20260403-2.1.4.80/components/view-observation/ after task/beta7-car-framework: view-observation component
+profiles/passion-11-russian-20260403-2.1.4.80/components/wheel-input/ after task/beta7-a11: shared with qinggan11 copies

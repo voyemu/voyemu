@@ -11,6 +11,7 @@ Static checks run before every commit and in [CI](ci.md). Each uses a pinned too
 | Documentation | `java src/dev/checks/CheckDocs.java .` | Page pairs, links, glossary terms and decision records |
 | Platform macros | `java src/dev/checks/CheckPlatformMacros.java .` | Host and architecture conditions and per-host file names outside `src/app/os/`, with the remaining files in `config/config-platform-macros.txt` and `config/config-platform-files.txt` |
 | Profile ids | `java src/dev/checks/CheckProfileIds.java .` | No profile directory name in the code of `src/` and the workflows of `.github/` |
+| Profile duplicates | `java src/dev/checks/CheckProfileDuplicates.java .` | No file of a profile directory with the bytes of a file in another directory of `profiles/`, with the remaining paths in `config/config-profile-duplicates.txt` |
 | Pins | `java src/dev/checks/CheckPins.java .` | Every external pin names an asset of the current mirror release with the SHA-256 of `src/app/mirror.json`, or starts with a prefix of `config/config-upstream-pins.txt` |
 
 ## lint and lint-fix
@@ -62,6 +63,14 @@ java src/dev/checks/CheckDocs.java
 
 ```sh
 java src/dev/checks/CheckProfileIds.java
+```
+
+## Profile duplicate check
+
+`CheckProfileDuplicates` keeps a shared file in one copy under `profiles/common*`: a profile holds only its originals, pins and properties, and its components take shared sources through [sourceFiles](../how/components.md). The check fails when a tracked non-empty file in a profile directory has the same bytes as a tracked file in another directory of `profiles/`, common or not. Copies inside one profile and copies among the common directories pass. `config/config-profile-duplicates.txt` lists the files and directories that still hold copies, one path and its reason per line; a directory path ends with `/`. The check fails on a copy outside the list and on a listed path without copies, so the list only shrinks. It reads the tracked files with `git ls-files`, so a local profile that is not tracked stays outside the rule. Its own test on synthetic git trees runs in CTest.
+
+```sh
+java src/dev/checks/CheckProfileDuplicates.java .
 ```
 
 ## Platform macro check

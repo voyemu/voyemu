@@ -11,6 +11,7 @@
 | Документация | `java src/dev/checks/CheckDocs.java .` | Пары страниц, ссылки, термины глоссария и записи о решениях |
 | Платформенные макросы | `java src/dev/checks/CheckPlatformMacros.java .` | Условия по хосту и архитектуре и имена файлов отдельных хостов вне `src/app/os/`, оставшиеся файлы перечислены в `config/config-platform-macros.txt` и `config/config-platform-files.txt` |
 | Идентификаторы профилей | `java src/dev/checks/CheckProfileIds.java .` | Ни одного имени каталога профиля в коде `src/` и рабочих процессах `.github/` |
+| Копии в профилях | `java src/dev/checks/CheckProfileDuplicates.java .` | Ни одного файла каталога профиля с байтами файла из другого каталога `profiles/`, оставшиеся пути перечислены в `config/config-profile-duplicates.txt` |
 | Пины | `java src/dev/checks/CheckPins.java .` | Каждый внешний пин называет файл текущего релиза зеркала с SHA-256 из `src/app/mirror.json` или начинается с префикса из `config/config-upstream-pins.txt` |
 
 ## lint и lint-fix
@@ -62,6 +63,14 @@ java src/dev/checks/CheckDocs.java
 
 ```sh
 java src/dev/checks/CheckProfileIds.java
+```
+
+## Проверка копий в профилях
+
+`CheckProfileDuplicates` держит общий файл в одной копии в `profiles/common*`: профиль содержит только свои оригиналы, пины и свойства, а его компоненты берут общие исходники через [sourceFiles](../how/components.ru.md). Проверка завершается ошибкой, если отслеживаемый непустой файл в каталоге профиля совпадает побайтно с отслеживаемым файлом другого каталога `profiles/`, общего или нет. Копии внутри одного профиля и копии между общими каталогами допустимы. `config/config-profile-duplicates.txt` перечисляет файлы и каталоги, в которых ещё есть копии, по одному пути с причиной в строке; путь каталога оканчивается на `/`. Проверка завершается ошибкой при копии вне списка и при перечисленном пути без копий, поэтому список только сокращается. Она читает отслеживаемые файлы через `git ls-files`, поэтому неотслеживаемый локальный профиль в проверку не входит. Её собственный тест на синтетических git-деревьях запускается в CTest.
+
+```sh
+java src/dev/checks/CheckProfileDuplicates.java .
 ```
 
 ## Проверка платформенных макросов
