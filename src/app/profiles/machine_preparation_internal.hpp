@@ -808,6 +808,10 @@ Json read_candidate_ui(const Json &connection, int timeout_ms,
                        const std::function<Json(const Json &, int)> &exchange);
 Json capture_candidate_ui(Candidate &c, const Json &profile);
 std::pair<Json, Json> data_install_phases(const Json &entries);
+// Whether the probe lines of the guest files of a tree, "<sha256> <mode> <uid> <gid>" or "-" for
+// a missing file in the order of the artifact, show every file with its bytes, mode and owner.
+bool android_candidate_tree_present(const std::string &probe, const Json &entry,
+                                    const Json &artifact);
 // Installs the planned entries into the candidate; meter counts the bytes of their files.
 void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
                      const std::filesystem::path &aapt2, std::vector<Installed> &installed,

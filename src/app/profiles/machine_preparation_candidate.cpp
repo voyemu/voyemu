@@ -766,6 +766,27 @@ std::string privileged_apk_target(const Json &entry) {
     return target;
 }
 
+bool android_candidate_tree_present(const std::string &probe, const Json &entry,
+                                    const Json &artifact) {
+    const auto mode = std::stoul(entry.value("mode", std::string("0644")), nullptr, 8);
+    const auto owner = std::to_string(entry.value("uid", 0U)) + " " +
+                       std::to_string(entry.value("gid", 0U));
+    const auto found = lines(probe);
+    std::size_t index = 0;
+
+    for (auto it = artifact.at("files").begin(); it != artifact.at("files").end(); ++it, ++index) {
+        std::ostringstream expected;
+        expected << it.value().at("sha256").get<std::string>() << ' ' << std::oct << mode << ' '
+                 << owner;
+
+        if (index >= found.size() || found[index] != expected.str()) {
+            return false;
+        }
+    }
+
+    return index == found.size();
+}
+
 std::pair<Json, Json> data_install_phases(const Json &entries) {
     Json immutable = Json::array(), mutable_seeds = Json::array();
 
@@ -900,11 +921,32 @@ void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
             }
         } else {
             const std::filesystem::path folder = artifact.at("directory").get<std::string>();
+            const auto target = entry.at("target").get<std::string>();
+            // A base that already carries the tree keeps its files as they are.
+            std::vector<std::string> probe = {
+                    "sh", "-c",
+                    "for f in \"$@\"; do if [ -f \"$f\" ]; then s=$(sha256sum \"$f\") && "
+                    "echo \"${s%% *} $(stat -c '%a %u %g' \"$f\")\"; else echo -; fi; done",
+                    "sh"};
 
             for (auto it = artifact.at("files").begin(); it != artifact.at("files").end(); ++it) {
-                installed.push_back(install_file(
-                        c, entry, folder / it.key(), it.value().at("sha256").get<std::string>(),
-                        entry.at("target").get<std::string>() + "/" + it.key()));
+                probe.push_back(target + "/" + it.key());
+            }
+
+            const bool present = android_candidate_tree_present(c.shell(probe, 60000), entry,
+                                                                artifact);
+
+            for (auto it = artifact.at("files").begin(); it != artifact.at("files").end(); ++it) {
+                const auto sha = it.value().at("sha256").get<std::string>();
+
+                installed.push_back(present ? Installed{entry.at("artifact").get<std::string>(),
+                                                        target + "/" + it.key(),
+                                                        sha,
+                                                        {},
+                                                        entry.value("mode", std::string("0644")),
+                                                        false}
+                                            : install_file(c, entry, folder / it.key(), sha,
+                                                           target + "/" + it.key()));
             }
         }
 

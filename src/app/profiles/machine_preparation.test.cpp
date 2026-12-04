@@ -149,6 +149,38 @@ void verify_candidate_apk_package_probe(const std::filesystem::path &self) {
     std::filesystem::remove_all(stage);
 }
 
+// A base that already carries a tree with its bytes, mode and owner keeps it; any other guest
+// state installs the tree.
+void verify_candidate_tree_presence() {
+    using machine_preparation_detail::android_candidate_tree_present;
+    const std::string first(64, 'a'), second(64, 'b');
+    const Json entry = {{"type", "tree"}, {"artifact", "car"}, {"target", "/system/etc/selinux"}};
+    const Json artifact = {{"directory", "/fixture"},
+                           {"files",
+                            {{"a.cil", {{"sha256", first}, {"bytes", 1}}},
+                             {"mapping/30.0.cil", {{"sha256", second}, {"bytes", 1}}}}}};
+    const auto line = [](const std::string &sha, const char *meta) {
+        return sha + " " + meta + "\n";
+    };
+
+    check(android_candidate_tree_present(line(first, "644 0 0") + line(second, "644 0 0"), entry,
+                                         artifact));
+    check(!android_candidate_tree_present(line(first, "644 0 0") + "-\n", entry, artifact));
+    check(!android_candidate_tree_present(line(first, "644 0 0") + line(first, "644 0 0"), entry,
+                                          artifact));
+    check(!android_candidate_tree_present(line(first, "755 0 0") + line(second, "644 0 0"), entry,
+                                          artifact));
+    check(!android_candidate_tree_present(line(first, "644 0 2000") + line(second, "644 0 0"),
+                                          entry, artifact));
+    check(!android_candidate_tree_present(line(first, "644 0 0"), entry, artifact));
+
+    auto owned = entry;
+    owned["mode"] = "0750";
+    owned["gid"] = 2000;
+    check(android_candidate_tree_present(line(first, "750 0 2000") + line(second, "750 0 2000"),
+                                         owned, artifact));
+}
+
 void verify_candidate_apk_timeout(const std::filesystem::path &self) {
     ProcessSpec probe;
 
@@ -2996,6 +3028,7 @@ int main(int argc, char **argv) {
 
         if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--apk-package-probe")) {
             verify_candidate_apk_package_probe(std::filesystem::canonical(argv[0]));
+            verify_candidate_tree_presence();
 
             if (argc == 2) {
                 return 0;
