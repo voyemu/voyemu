@@ -3,8 +3,8 @@
 #include <string>
 #include <string_view>
 namespace voyemu {
-// Exact A11-family layout guards; this helper never mutates OEM inputs.
-void qnx_a11_console_layout_guard(std::string_view original);
+// Exact hypervisor console layout guards; this helper never mutates OEM inputs.
+void qnx_console_layout_guard(std::string_view original);
 // Opt-in after source assembly for the qinggan11 and Passion adapters; original is the pinned host
 // image of the adapter. The caller supplies our pinned LLVM-built blob.
 std::string adapt_qnx_pl011_console(QnxGuestAdapter adapter, std::string_view original,

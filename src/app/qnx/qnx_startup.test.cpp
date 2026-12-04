@@ -23,7 +23,7 @@ void cpu_name_fixture(std::string_view original, std::string_view changed) {
         return n;
     };
 
-    qnx_a11_cpu_name_guard(original);
+    qnx_cpu_name_guard(original);
     const auto branch = word(changed, 0x4f34), load = word(changed, 0x4f38);
     need(branch == 0xb40001d6 && load == 0x582dead4 && (branch & 31) == 22 && (load & 31) == 20);
     auto offset = [](std::uint32_t w) {
@@ -77,7 +77,7 @@ void cpu_name_fixture(std::string_view original, std::string_view changed) {
         bad[at] ^= 1;
         bool rejected = false;
         try {
-            qnx_a11_cpu_name_guard(bad);
+            qnx_cpu_name_guard(bad);
         } catch (...) {
             rejected = true;
         }
@@ -89,7 +89,7 @@ void cpu_name_fixture(std::string_view original, std::string_view changed) {
     twice.replace(0x4f34, 8, changed.substr(0x4f34, 8));
     bool rejected = false;
     try {
-        qnx_a11_cpu_name_guard(twice);
+        qnx_cpu_name_guard(twice);
     } catch (...) {
         rejected = true;
     }
@@ -117,7 +117,7 @@ void gic_device_fixture(std::string_view original, std::string_view changed) {
             s[at + i] = static_cast<char>(n >> (8 * i));
         }
     };
-    const auto descriptor = qnx_a11_gic_device_mapping(original);
+    const auto descriptor = qnx_gic_device_mapping(original);
 
     need(get(changed, 0x45000) == descriptor && descriptor == 0x0060000008000401ULL);
     need((descriptor & 3) == 1 && ((descriptor >> 2) & 7) == 0 && ((descriptor >> 6) & 3) == 0 &&
@@ -170,7 +170,7 @@ void gic_device_fixture(std::string_view original, std::string_view changed) {
         bad[at] ^= 1;
         bool rejected = false;
         try {
-            qnx_a11_gic_device_mapping(bad);
+            qnx_gic_device_mapping(bad);
         } catch (...) {
             rejected = true;
         }
@@ -182,7 +182,7 @@ void gic_device_fixture(std::string_view original, std::string_view changed) {
     put(twice, 0x45000, descriptor);
     bool rejected = false;
     try {
-        qnx_a11_gic_device_mapping(twice);
+        qnx_gic_device_mapping(twice);
     } catch (...) {
         rejected = true;
     }
@@ -233,7 +233,7 @@ void boot_query_fixture() {
         put(raw, at, value, 8);
     }
 
-    qnx_a11_boot_storage_query_guard(raw);
+    qnx_boot_storage_query_guard(raw);
 
     for (const auto &[at, word] : guards) {
         (void)word;
@@ -241,7 +241,7 @@ void boot_query_fixture() {
         bad[at] ^= 1;
         bool rejected = false;
         try {
-            qnx_a11_boot_storage_query_guard(bad);
+            qnx_boot_storage_query_guard(bad);
         } catch (...) {
             rejected = true;
         }
@@ -254,7 +254,7 @@ void boot_query_fixture() {
         bad[at] ^= 1;
         bool rejected = false;
         try {
-            qnx_a11_boot_storage_query_guard(bad);
+            qnx_boot_storage_query_guard(bad);
         } catch (...) {
             rejected = true;
         }
@@ -266,7 +266,7 @@ void boot_query_fixture() {
     put(twice, 0x60938, 0x8a000080, 8);
     bool rejected = false;
     try {
-        qnx_a11_boot_storage_query_guard(twice);
+        qnx_boot_storage_query_guard(twice);
     } catch (...) {
         rejected = true;
     }
@@ -330,7 +330,7 @@ void ram_mapping_fixture() {
     put(original, 0x43e00, 0x8000041d, 8);
     put(original, 0x43f58, 0x8560041d, 8);
     put(original, 0x44600, 0xa000041d, 8);
-    const auto descriptor = qnx_a11_ram_identity_mapping(original);
+    const auto descriptor = qnx_ram_identity_mapping(original);
     check(descriptor == 0x4000041d && (descriptor & 3) == 1 && ((descriptor >> 2) & 7) == 7 &&
           ((descriptor >> 6) & 3) == 0 && ((descriptor >> 8) & 3) == 0 &&
           ((descriptor >> 10) & 1) == 1);
@@ -387,7 +387,7 @@ void ram_mapping_fixture() {
         bad[at] ^= 1;
         bool rejected = false;
         try {
-            qnx_a11_ram_identity_mapping(bad);
+            qnx_ram_identity_mapping(bad);
         } catch (...) {
             rejected = true;
         }
@@ -399,7 +399,7 @@ void ram_mapping_fixture() {
     put(duplicate, 0x63e08, descriptor, 8);
     bool rejected = false;
     try {
-        qnx_a11_ram_identity_mapping(duplicate);
+        qnx_ram_identity_mapping(duplicate);
     } catch (...) {
         rejected = true;
     }
@@ -407,7 +407,7 @@ void ram_mapping_fixture() {
     check(rejected);
     rejected = false;
     try {
-        qnx_a11_ram_identity_mapping(original.substr(0, 0x63e08));
+        qnx_ram_identity_mapping(original.substr(0, 0x63e08));
     } catch (...) {
         rejected = true;
     }
@@ -451,7 +451,7 @@ void misc_failure_fixture() {
         put(raw, at, value);
     }
 
-    const auto branch = qnx_a11_misc_failure_guard(raw);
+    const auto branch = qnx_misc_failure_guard(raw);
     check((branch & 0xff00001f) == 0xb4000014);
     const auto displacement = static_cast<std::int32_t>(branch << 8) >> 13;
     check(0x13178 + displacement * 4 == 0x131c8);
@@ -487,7 +487,7 @@ void misc_failure_fixture() {
         bad[at] ^= 1;
         bool rejected = false;
         try {
-            qnx_a11_misc_failure_guard(bad);
+            qnx_misc_failure_guard(bad);
         } catch (...) {
             rejected = true;
         }
@@ -499,7 +499,7 @@ void misc_failure_fixture() {
     put(duplicate, 0x13178, branch);
     bool rejected = false;
     try {
-        qnx_a11_misc_failure_guard(duplicate);
+        qnx_misc_failure_guard(duplicate);
     } catch (...) {
         rejected = true;
     }
@@ -507,7 +507,7 @@ void misc_failure_fixture() {
     check(rejected);
     rejected = false;
     try {
-        qnx_a11_misc_failure_guard(raw.substr(0, 0x14c60));
+        qnx_misc_failure_guard(raw.substr(0, 0x14c60));
     } catch (...) {
         rejected = true;
     }
