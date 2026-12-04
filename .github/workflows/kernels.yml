@@ -41,8 +41,8 @@ jobs:
                   INPUT_KERNEL: ${{ github.event.inputs.kernel }}
                   INPUT_ABI: ${{ github.event.inputs.abi }}
               run: bash src/dev/ci/kernel-select.sh
-            # Restores or installs the JDK, Zig, the NDK host toolchain, the kernel source and the API 30 emulator
-            # images of the ABI, and restores the host tools and clang that the build stage installs.
+            # Restores or installs the JDK, Zig, the NDK host toolchain, the kernel source and the
+            # emulator images of the ABI, and restores the host tools and clang that the build stage installs.
             - uses: ./.github/actions/toolchains
               with:
                   set: ${{ steps.select.outputs.set }}
@@ -52,8 +52,10 @@ jobs:
                   for tool in bash perl bc cpio; do command -v "$tool"; done
                   recipe="profiles/common-${{ steps.select.outputs.kernel }}/components/kernel"
                   work="$PWD/.local/build/kernel/work"
+                  # The stock base names the guest ABI of API 30 recipes and of another ABI than
+                  # that of an API 28 recipe; the API 28 recipe builds its own ABI without one.
                   base=()
-                  if [[ "${{ steps.select.outputs.kernel }}" != qinggan-09 ]]; then
+                  if [[ "${{ steps.select.outputs.kernel }}" != qinggan-09 || "${{ steps.select.outputs.abi }}" == x86_64 ]]; then
                       base=("$PWD/.local/build/kernel/base")
                   fi
                   src/prepare/kernel/kernel-tool.sh "$recipe" prepare "$PWD" "$work" "${base[@]}"

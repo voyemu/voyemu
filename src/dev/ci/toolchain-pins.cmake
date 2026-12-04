@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 if(NOT MODE MATCHES "^(install|env|suffix)$" OR
-   NOT SET_NAME MATCHES "^(lint|linux|tidy-windows|windows-cross|uncrustify|macos|kernel-qinggan-09|kernel-qinggan-11|kernel-passion|kernel-qinggan-11-x86_64|kernel-passion-x86_64)$" OR
+   NOT SET_NAME MATCHES "^(lint|linux|tidy-windows|windows-cross|uncrustify|macos|kernel-qinggan-09|kernel-qinggan-11|kernel-passion|kernel-qinggan-09-x86_64|kernel-qinggan-11-x86_64|kernel-passion-x86_64)$" OR
    (MODE STREQUAL "suffix" AND NOT SET_NAME MATCHES "^kernel-"))
     message(FATAL_ERROR "Expected a supported toolchain bootstrap invocation")
 endif()
@@ -147,8 +147,8 @@ function(fixture_inputs)
     sdk_archive(ndk fixture-ndk)
 endfunction()
 
-# The API 30 image of the stock kernel and ramdisk of ABI: the Android base of the first profile of
-# the platform that pins a development kernel of ABI, or that of its build target with one.
+# The emulator image of the stock kernel and ramdisk of ABI: the Android base of the first profile
+# of the platform that pins a development kernel of ABI, or that of its build target with one.
 function(kernel_base platform abi)
     # The shell supplies the profile glob in LC_ALL=C order.
     set(profiles FALSE)

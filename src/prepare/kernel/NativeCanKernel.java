@@ -23,7 +23,8 @@ final class NativeCanKernel {
             Pattern.compile("^(?:(CONFIG_[A-Z0-9_]+)=(.*)|# (CONFIG_[A-Z0-9_]+) is not set)$");
     private static final Pattern WHITELIST =
             Pattern.compile("(?m)^CONFIG_UNUSED_KSYMS_WHITELIST=.*$");
-    private static final Pattern RELOCATION = Pattern.compile("R_AARCH64_[A-Z0-9_]+");
+    private static final Pattern RELOCATION = Pattern.compile("R_(?:AARCH64|X86_64)_[A-Z0-9_]+");
+    private static final String A9_RELATIVE = "R_AARCH64_RELATIVE";
 
     /**
      * Kbuild settings of one guest ABI: the KMI lists of build.config.gki.KMI_ARCH, the make goal
@@ -157,10 +158,15 @@ final class NativeCanKernel {
 
         switch (args[1]) {
             case "prepare" -> {
+                // The stock base names the guest ABI: API 30 always takes it, and an API 28 recipe
+                // builds the ABI of its component without one.
                 require(
-                        args.length == (tool.api30 ? 5 : 4),
+                        args.length == 4 || args.length == 5,
+                        "Expected RECIPE prepare PROJECT WORKSPACE [STOCK_ANDROID_BASE]");
+                require(
+                        args.length == 5 || !tool.api30,
                         "Expected PROJECT WORKSPACE and API 30 STOCK_ANDROID_BASE");
-                tool.prepare(path(args[2]), path(args[3]), tool.api30 ? path(args[4]) : null);
+                tool.prepare(path(args[2]), path(args[3]), args.length == 5 ? path(args[4]) : null);
             }
             case "build" -> {
                 require(args.length == 5, "Expected PROJECT WORKSPACE JOBS");
@@ -177,6 +183,29 @@ final class NativeCanKernel {
 
     private static Path path(String value) {
         return Path.of(value).toAbsolutePath().normalize();
+    }
+
+    /**
+     * The ABI the recipe builds for the stock base given to prepare, or its own without one, with
+     * the stock configuration, release name and enabled options of that ABI: the selection of
+     * prepare without a source tree.
+     */
+    static Map<String, Object> describe(Path directory, Path base) throws Exception {
+        var tool = new NativeCanKernel(directory);
+
+        tool.checkFrozen();
+
+        if (base != null) {
+            tool.selectAbi(base);
+        }
+
+        var described = new LinkedHashMap<String, Object>();
+        described.put("abi", tool.abi);
+        described.put("stock_config", tool.recipe.relativize(tool.stockConfig()).toString());
+        described.put("release_name", tool.releaseName());
+        described.put("enable", tool.enabled());
+
+        return described;
     }
 
     private static Map<String, Object> read(Path file) throws IOException {
@@ -240,25 +269,38 @@ final class NativeCanKernel {
         return TARGETS.get(abi);
     }
 
-    /** Stock pins and configuration of the build ABI of an API 30 recipe. */
+    /** Stock pins and configuration of the build ABI. */
     private Map<String, Object> stock() {
         return Json.obj(Json.obj(component, "stock"), abi);
     }
 
+    /** The configuration embedded in the stock kernel of the build ABI. */
     private Path stockConfig() {
-        return api30
-                ? Storage.confined(recipe, Json.str(stock(), "config"))
-                : recipe.resolve("stock-embedded.config");
+        return Storage.confined(recipe, Json.str(stock(), "config"));
+    }
+
+    /** Options the recipe enables over the stock configuration of the build ABI. */
+    private List<String> enabled() {
+        var options = new ArrayList<String>();
+
+        for (Object option : Json.list(stock().getOrDefault("enable", List.of()))) {
+            options.add((String) option);
+        }
+
+        return options;
     }
 
     /** Reads the ABI that prepare recorded. */
     private void readAbi(Path work) throws IOException {
-        if (api30) {
-            abi = Json.str(read(work.resolve("source-inputs.json")), "abi");
-            require(
-                    TARGETS.containsKey(abi) && Json.obj(component, "stock").containsKey(abi),
-                    "Unknown kernel ABI " + abi);
+        var recorded = read(work.resolve("source-inputs.json"));
+
+        if (api30 || recorded.containsKey("abi")) {
+            abi = Json.str(recorded, "abi");
         }
+
+        require(
+                TARGETS.containsKey(abi) && Json.obj(component, "stock").containsKey(abi),
+                "Unknown kernel ABI " + abi);
     }
 
     /** Kconfig values the variant sets over the stock configuration, as y, m or n. */
@@ -345,7 +387,7 @@ final class NativeCanKernel {
     private void prepare(Path project, Path work, Path base) throws Exception {
         checkFrozen();
 
-        if (api30) {
+        if (api30 || base != null) {
             selectAbi(base);
         }
 
@@ -475,29 +517,35 @@ final class NativeCanKernel {
                             + " KMI symbols, stock vendor modules retained");
         } else {
             Files.copy(config, output.resolve(".config"));
+            receipt.put("abi", abi);
             receipt.put("source_revision", Json.str(inputs, "commit"));
             receipt.put("recipe", recipeHashes());
             write(work.resolve("source-inputs.json"), receipt);
             System.out.println(
-                    "Prepared pinned Linux4.4 goldfish source and development transport");
+                    "Prepared pinned Linux4.4 goldfish source and development transport for "
+                            + abi);
         }
     }
 
     /** The pinned stock kernel of the base names the guest ABI of the build. */
     private void selectAbi(Path base) throws Exception {
         String kernel = FilesSupport.hash(base.resolve("kernel-ranchu"));
+        String found = null;
 
         for (var entry : Json.obj(component, "stock").entrySet()) {
             if (Json.str(Json.object(entry.getValue()), "kernel_sha256").equals(kernel)) {
-                abi = entry.getKey();
+                found = entry.getKey();
             }
         }
 
-        require(abi != null && TARGETS.containsKey(abi), "Stock kernel differs: " + kernel);
-        pin(
-                base.resolve("ramdisk.img"),
-                Json.str(stock(), "ramdisk_sha256"),
-                "Stock ramdisk differs");
+        require(found != null && TARGETS.containsKey(found), "Stock kernel differs: " + kernel);
+        abi = found;
+        // API 30 inventories the vendor modules of the stock ramdisk; API 28 needs none.
+        Object ramdisk = stock().get("ramdisk_sha256");
+
+        if (ramdisk != null) {
+            pin(base.resolve("ramdisk.img"), ramdisk, "Stock ramdisk differs");
+        }
     }
 
     private String releaseSuffix() {
@@ -654,10 +702,13 @@ final class NativeCanKernel {
                                     + prefixMaps(work, compiler),
                             "CROSS_COMPILE_COMPAT=arm-linux-gnueabi-"));
         } else if (!api30) {
+            // The A9 kernels link with the lld emulation of their own machine.
             args.add(
                     "LD="
                             + compiler.resolve("ld.lld")
-                            + " -m aarch64linux -z notext --threads="
+                            + " -m "
+                            + (abi.equals("x86_64") ? "elf_x86_64" : "aarch64linux")
+                            + " -z notext --threads="
                             + jobs);
         }
 
@@ -702,6 +753,10 @@ final class NativeCanKernel {
             }
         } else {
             options.addAll(A9_CONFIG_OPTIONS);
+
+            for (String option : enabled()) {
+                options.addAll(List.of("--enable", option));
+            }
         }
 
         // scripts/config fails without a command.
@@ -780,12 +835,16 @@ final class NativeCanKernel {
         }
     }
 
-    // Every stock option keeps its value except A9_DEVIATIONS; options that the deviations make
-    // visible stay unset unless listed there.
-    private static void verifyA9Config(Map<String, String> stock, Map<String, String> actual) {
+    // Every stock option keeps its value except A9_DEVIATIONS and the options the recipe enables
+    // for the ABI; options that these make visible stay unset unless listed there.
+    private void verifyA9Config(Map<String, String> stock, Map<String, String> actual) {
         var expected = new LinkedHashMap<>(stock);
 
         expected.putAll(A9_DEVIATIONS);
+
+        for (String option : enabled()) {
+            expected.put("CONFIG_" + option, "y");
+        }
 
         for (var entry : actual.entrySet()) {
             expected.putIfAbsent(entry.getKey(), "n");
@@ -794,25 +853,36 @@ final class NativeCanKernel {
         require(actual.equals(expected), "Unexpected A9 configuration change");
     }
 
-    private static int verifyRelocations(Path file) throws IOException {
-        int count = 0;
+    /**
+     * The relocation types of the A9 vmlinux with their counts; arm64 permits only relative ones.
+     */
+    private Map<String, Integer> verifyRelocations(Path file) throws IOException {
+        var counts = new LinkedHashMap<String, Integer>();
 
         try (var lines = Files.lines(file)) {
             for (String line : (Iterable<String>) lines::iterator) {
                 var matches = RELOCATION.matcher(line);
 
                 while (matches.find()) {
-                    require(
-                            matches.group().equals("R_AARCH64_RELATIVE"),
-                            "Unsupported A9 relocation " + matches.group());
-                    ++count;
+                    counts.merge(matches.group(), 1, Integer::sum);
                 }
             }
         }
 
-        require(count > 0, "Missing A9 kernel relocations");
+        require(!counts.isEmpty(), "Missing A9 kernel relocations");
 
-        return count;
+        // The x86_64 audit records its types until a first build shows which the ABI keeps.
+        if (abi.equals("arm64-v8a")) {
+            require(
+                    counts.keySet().equals(Set.of(A9_RELATIVE)),
+                    "Unsupported A9 relocation: " + counts.keySet());
+        }
+
+        return counts;
+    }
+
+    private static int relocationCount(Map<String, Integer> types) {
+        return types.values().stream().mapToInt(Integer::intValue).sum();
     }
 
     private void verifyModuleAbi(Path work) throws Exception {
@@ -886,7 +956,7 @@ final class NativeCanKernel {
         var sourceInputs = read(work.resolve("source-inputs.json"));
         String release = Files.readString(output.resolve("include/config/kernel.release")).strip();
         String normalized;
-        int relocations = 0;
+        Map<String, Integer> relocations = null;
 
         if (api30) {
             verifyModuleAbi(work);
@@ -988,24 +1058,45 @@ final class NativeCanKernel {
                     FilesSupport.hash(
                             Storage.confined(recipe, Json.str(hostPins, "clang_manifest"))));
         } else {
-            provenance.put(
-                    "configuration_deviations",
-                    List.of(
-                            "CONFIG_CRYPTO_USER=n for development CAN netlink protocol21; unchanged"
-                                    + " from previously accepted custom A9 kernel",
-                            "CONFIG_SCSI=y, CONFIG_BLK_DEV_SD=y and CONFIG_USB_STORAGE=y for the"
-                                    + " USB drive on the PCI EHCI controller; olddefconfig adds"
-                                    + " CONFIG_SCSI_DMA, CONFIG_SCSI_LOWLEVEL and"
-                                    + " CONFIG_SCSI_PROC_FS"));
-            receipt.put("relocation_types", List.of("R_AARCH64_RELATIVE"));
-            receipt.put("relocation_count", relocations);
-            receipt.put(
-                    "limitations",
-                    List.of(
-                            "development ECU only; not physical CAN",
-                            "unchanged linker -z notext; ELF layout is not proof of runtime page"
-                                    + " protections",
-                            "machine boot/native RX/cold-boundary acceptance still required"));
+            var deviations =
+                    new ArrayList<>(
+                            List.of(
+                                    "CONFIG_CRYPTO_USER=n for development CAN netlink protocol21;"
+                                            + " unchanged from previously accepted custom A9"
+                                            + " kernel",
+                                    "CONFIG_SCSI=y, CONFIG_BLK_DEV_SD=y and CONFIG_USB_STORAGE=y"
+                                            + " for the USB drive on the PCI EHCI controller;"
+                                            + " olddefconfig adds CONFIG_SCSI_DMA,"
+                                            + " CONFIG_SCSI_LOWLEVEL and CONFIG_SCSI_PROC_FS"));
+
+            for (String option : enabled()) {
+                deviations.add(
+                        "CONFIG_"
+                                + option
+                                + "=y: the stock kernel of this ABI lacks an option the arm64"
+                                + " stock kernel has");
+            }
+
+            provenance.put("configuration_deviations", deviations);
+            receipt.put("relocation_types", List.copyOf(relocations.keySet()));
+            receipt.put("relocation_count", relocationCount(relocations));
+
+            var limitations =
+                    new ArrayList<>(
+                            List.of(
+                                    "development ECU only; not physical CAN",
+                                    "unchanged linker -z notext; ELF layout is not proof of runtime"
+                                            + " page protections",
+                                    "machine boot/native RX/cold-boundary acceptance still"
+                                            + " required"));
+
+            if (!abi.equals("arm64-v8a")) {
+                limitations.add(
+                        "x86_64 relocation audit records its types; the first build decides which"
+                                + " the ABI keeps");
+            }
+
+            receipt.put("limitations", limitations);
         }
 
         String relative = project.relativize(publishedImage).toString();

@@ -74,6 +74,7 @@ set(ARGS_PassionStatusBarWindowTest
     "${PASSION}/patches/passion-api30-statusbar/src/com/voyemu/output/PassionStatusBarWindow.java"
     "${WORK}/PassionStatusBarWindowTest")
 set(ARGS_ResourceLinkTest "${ROOT}" "${AAPT2}" "${PLATFORM}")
+set(ARGS_KernelAbiTest "${ROOT}" "${WORK}/KernelAbiTest")
 set(ARGS_SignaturesTest "${PLATFORM}")
 set(ARGUMENT_TESTS Api28ViewObservationTest NxpSettingsRecipeDispatchTest NetworkSetupReadinessTest FreeStartupAudioHostTest
     HiboardTopGestureHostTest PassionPowerHelperHostTest PassionPowerHelperContractTest
@@ -81,7 +82,7 @@ set(ARGUMENT_TESTS Api28ViewObservationTest NxpSettingsRecipeDispatchTest Networ
     PhoneDexTest PhoneRecipeTest OriginalNaviHelperCompileTest
     StockStatusBarAndroidDexTest StockStatusBarWindowTest JavaDexCompileOnlyTest
     JavaSourcesTest GuestJavaTest GuestJavaRecipeTest PassionSidebarWindowTest PassionStatusBarAndroidDexTest PassionStatusBarWindowTest
-    ResourceLinkTest SignaturesTest)
+    ResourceLinkTest SignaturesTest KernelAbiTest)
 file(MAKE_DIRECTORY "${WORK}/classes" "${WORK}/tmp")
 set(SOURCES)
 foreach(NAME IN LISTS ROOT_TESTS WORK_TESTS ARGUMENT_TESTS PLAIN_TESTS)

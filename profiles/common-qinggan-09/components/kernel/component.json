@@ -13,6 +13,19 @@
     "archive_file": ".local/toolchains/downloads/sources/goldfish-cc24b0a8f68af21e7fc2a6480646866d3ccdf83e.tar.gz"
   },
   "stock_kernel_sha256": "92b3c23e83e4fdf2204b946ca8015d5007993615d60f5ca6e924c24a3ec0a900",
+  "stock": {
+    "arm64-v8a": {
+      "kernel_sha256": "92b3c23e83e4fdf2204b946ca8015d5007993615d60f5ca6e924c24a3ec0a900",
+      "config": "stock-embedded.config"
+    },
+    "x86_64": {
+      "kernel_sha256": "acc6e7cdb9e7344b367d22e5bed604d57e384f92ed9fe3f0af99bb9e908e5857",
+      "config": "stock-embedded-x86_64.config",
+      "enable": [
+        "VIRTIO_INPUT"
+      ]
+    }
+  },
   "toolchain": {
     "version": "NDK29.0.14206865 Android clang21.0.0 r563880c; not stock compiler",
     "kbuild_timestamp": "2023-03-16 16:57:48",

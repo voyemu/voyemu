@@ -213,3 +213,19 @@ reject target-pin-drift
 reset
 INPUT_ABI=mips
 reject unknown-abi
+# The Android 9 generation selects its x86_64 image the same way, once a build target pins it.
+reset
+INPUT_KERNEL=qinggan-09 INPUT_ABI=x86_64
+reject 09-x86_64-without-pin
+reset
+write_both_profile "$p09" qinggan09 "$sha09" "${base}kernel-qinggan-09-aaaaaaaa/Image" "$shax86" "${base}kernel-qinggan-09-x86_64-dddddddd/Image"
+INPUT_KERNEL=qinggan-09 INPUT_ABI=x86_64
+accept qinggan-09 "$shax86" manual-09-x86_64 x86_64
+reset
+write_both_profile "$p09" qinggan09 "$sha09" "${base}kernel-qinggan-09-aaaaaaaa/Image" "$shax86" "${base}kernel-qinggan-09-x86_64-dddddddd/Image"
+INPUT_KERNEL=qinggan-09
+accept qinggan-09 "$sha09" 09-target-kernel-keeps-arm64-pin
+reset
+write_both_profile "$p09" qinggan09 "$sha09" "${base}kernel-qinggan-09-aaaaaaaa/Image" "$shax86" "${base}kernel-qinggan-09-dddddddd/Image"
+INPUT_KERNEL=qinggan-09 INPUT_ABI=x86_64
+reject 09-x86_64-url-without-abi

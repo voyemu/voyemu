@@ -1,5 +1,8 @@
 #include "native_component.hpp"
+#include "base_image.hpp"
+#include "cli_messages.hpp"
 #include "download.hpp"
+#include "native_bridge.hpp"
 #include "native_ndk_fixture.hpp"
 #include "os/https.hpp"
 #include "process.hpp"
@@ -13,12 +16,235 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <map>
+#include <set>
 using namespace voyemu;
 
 static void check(bool value, const char *message) {
     if (!value) {
         throw std::runtime_error(message);
     }
+}
+
+// What an x86_64 build target needs beyond the generic contract, as the gaps of a resolved target:
+// the Native Bridge of its base for the Android generation of the OEM firmware, the ARM64 ABI kept
+// for the OEM recipes, and the pinned build of every native component for the guest, which is an
+// x86_64 build or the ARM64 library of the OEM process that the bridge translates.
+static std::vector<std::string> translated_target_gaps(const std::filesystem::path &root,
+                                                       const std::string &id, const Json &original,
+                                                       const Json &resolved) {
+    std::vector<std::string> gaps;
+    const auto oem =
+            android_package_identity(original.at("android").at("package").get<std::string>());
+    const auto base =
+            android_package_identity(resolved.at("android").at("package").get<std::string>());
+
+    if (base.abi != "x86_64") {
+        gaps.emplace_back("guest ABI");
+    }
+
+    if (base.api != oem.api) {
+        gaps.emplace_back("Android generation");
+    }
+
+    if (!native_bridge_descriptor(root, resolved).is_object()) {
+        gaps.emplace_back("Native Bridge");
+    }
+
+    if (resolved.at("target").value("oemRecipeAbi", std::string{}) != oem.abi) {
+        gaps.emplace_back("OEM recipe ABI");
+    }
+
+    const auto &pins = embedded_toolchain_manifest().at("androidNativeComponents");
+
+    for (const auto &[name, path] : resolved.at("components").items()) {
+        const auto file = root / "profiles" / id / path.get<std::string>() / "component.json";
+
+        if (!std::filesystem::is_regular_file(file)) {
+            continue;
+        }
+
+        const auto component = read_private_json(file);
+
+        if (component.value("type", std::string{}) != "native") {
+            continue;
+        }
+
+        try {
+            const auto abi = native_component_abi(component, "x86_64");
+            (void)native_component_origin(pins, native_component_pin(id, name, abi), component);
+        } catch (const VoyemuError &error) {
+            if (error.code() != "COMPONENT_RECIPE" && error.code() != "COMPONENT_PIN") {
+                throw;
+            }
+
+            gaps.push_back("native component " + name);
+        }
+    }
+
+    return gaps;
+}
+
+// The x86_64 build targets of the bundled catalogue have their published inputs. A profile without
+// targets keeps its machine and refuses --target. For the Android 9 generation the two ways of
+// declaring a translated target without inputs, the stock Android 9 x86_64 base and an Android 11
+// target copied from another profile, resolve through the generic contract and show their gaps.
+static void verify_catalog_targets(const std::filesystem::path &profiles) {
+    const auto root = profiles.parent_path();
+    const auto refused = [](const auto &call) {
+        const auto code = [](const auto &error) {
+            return error.code() == "PROFILE_TARGET";
+        };
+
+        try {
+            call();
+        } catch (const cli::LocalizedError &error) {
+            return code(error);
+        } catch (const VoyemuError &error) {
+            return code(error);
+        }
+
+        return false;
+    };
+    const auto joined = [](const std::vector<std::string> &gaps) {
+        std::string text;
+
+        for (const auto &gap : gaps) {
+            text += (text.empty() ? "" : ", ") + gap;
+        }
+
+        return text;
+    };
+    unsigned translated = 0, single = 0;
+
+    for (const auto &item : embedded_profile_catalog()) {
+        const auto &original = item.at("definition");
+        const auto id = item.at("id").get<std::string>();
+
+        // --target names the profile by its id, so every bundled profile declares its own.
+        check(original.at("id") == id, "a bundled profile declares its own id");
+
+        if (!original.contains("targets")) {
+            ++single;
+            check(select_profile_target(original, "", "x86_64").name.empty() &&
+                          select_profile_target(original, "", "arm64-v8a").name.empty() &&
+                          refused([&] {
+                              (void)select_profile_target(original, "x86", "x86_64");
+                          }),
+                  "a profile without build targets keeps its machine and refuses --target");
+            continue;
+        }
+
+        for (const auto &[name, entry] : original.at("targets").items()) {
+            if (entry.at("guestAbi") != "x86_64") {
+                continue;
+            }
+
+            ++translated;
+            const auto gaps = translated_target_gaps(root, id, original,
+                                                     authoring_profile(root, id, name));
+            check(gaps.empty(),
+                  ("translated target " + id + "/" + name + " lacks " + joined(gaps)).c_str());
+        }
+    }
+
+    check(translated > 0 && single > 0,
+          "the catalogue holds translated targets and profiles without targets");
+
+    const auto read_real = [](const std::filesystem::path &file) {
+        std::ifstream input(file, std::ios::binary);
+        check(input.good(), "authoring file readable");
+
+        return std::string{std::istreambuf_iterator<char>(input), {}};
+    };
+    struct Scenario {
+        const char *name;
+        Json target;
+        std::map<std::string, Json> bases;
+        std::set<std::string> gaps;
+    };
+    const Json synthetic_kernel = {
+            {"url", "https://example.invalid/kernel-synthetic-x86_64-00000000/Image"},
+            {"sha256", std::string(64, '0')},
+            {"abi", "x86_64"}};
+    const std::vector<Scenario> scenarios = {
+            {"an Android 11 target copied into the profile",
+             {{"guestAbi", "x86_64"},
+              {"preparation", "sdk"},
+              {"androidBase", "android-30-x86_64"},
+              {"developmentKernel", synthetic_kernel}},
+             {},
+             {"Android generation", "OEM recipe ABI"}},
+            {"the stock Android 9 x86_64 base without a translator",
+             {{"guestAbi", "x86_64"},
+              {"preparation", "sdk"},
+              {"androidBase", "synthetic-api28-x86"},
+              {"developmentKernel", nullptr}},
+             {{"synthetic-api28-x86.json",
+               {{"package", "system-images;android-28;default;x86_64"},
+                {"clean_base", Json::object()}}}},
+             {"Native Bridge", "OEM recipe ABI"}}};
+    unsigned android9 = 0;
+
+    for (const auto board : {ProfileBoard::sa8155, ProfileBoard::nxp}) {
+        for (const auto &id : embedded_profile_names(ProfilePlatform::qinggan09, board)) {
+            const auto original = embedded_profile(id).at("definition");
+            check(!original.contains("targets") &&
+                          android_package_identity(
+                                  original.at("android").at("package").get<std::string>())
+                                          .api == 28,
+                  "an Android 9 profile of the catalogue declares no build target");
+            ++android9;
+            std::set<std::string> components;
+
+            for (const auto &[name, path] : original.at("components").items()) {
+                const auto file = root / "profiles" / id / path.get<std::string>() /
+                                  "component.json";
+
+                if (std::filesystem::is_regular_file(file) &&
+                    read_private_json(file).value("type", std::string{}) == "native") {
+                    components.insert("native component " + name);
+                }
+            }
+
+            check(!components.empty(), "an Android 9 profile holds native components");
+
+            for (const auto &scenario : scenarios) {
+                auto copied = original;
+                copied["targets"] = {{"arm", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}},
+                                     {"x86", scenario.target}};
+                const auto read = [&](const std::filesystem::path &file) {
+                    const auto base = scenario.bases.find(file.filename().string());
+
+                    if (base != scenario.bases.end()) {
+                        return base->second.dump();
+                    }
+
+                    if (file == root / "profiles" / id / "profile.json") {
+                        return copied.dump();
+                    }
+
+                    return read_real(file);
+                };
+
+                const auto gaps = translated_target_gaps(
+                        root, id, original,
+                        Json::parse(authoring_profile_bytes(root, id, read, "x86")));
+                auto expected = scenario.gaps;
+                expected.insert(components.begin(), components.end());
+                const std::set<std::string> actual(gaps.begin(), gaps.end());
+                check(actual == expected,
+                      (std::string(scenario.name) + " into " + id + " lacks " + joined(gaps) +
+                       " instead of " + joined({expected.begin(), expected.end()}))
+                              .c_str());
+                std::cout << id << ": " << scenario.name << " lacks " << joined(gaps) << '\n';
+            }
+        }
+    }
+
+    check(android9 > 0, "the catalogue holds Android 9 profiles");
+    std::cout << translated << " translated targets with their inputs; " << android9
+              << " Android 9 profiles without a translated target\n";
 }
 
 int main(int argc, char **argv) {
@@ -175,6 +401,14 @@ int main(int argc, char **argv) {
             }
 
             write_private_json(std::filesystem::absolute(argv[4]), handoff);
+
+            return 0;
+        }
+
+        // The x86_64 build targets of the bundled catalogue against their published inputs.
+        if (argc == 3 && std::string_view(argv[1]) == "--catalog-targets") {
+            verify_catalog_targets(std::filesystem::canonical(argv[2]));
+            std::cout << "x86_64 build targets of the bundled catalogue have their inputs\n";
 
             return 0;
         }

@@ -40,13 +40,13 @@ read_plan() (
 
 if $cache_key_only; then
     case "$set_name" in
-        kernel-qinggan-09 | kernel-qinggan-11 | kernel-passion | kernel-qinggan-11-x86_64 | kernel-passion-x86_64) ;;
+        kernel-qinggan-09 | kernel-qinggan-11 | kernel-passion | kernel-qinggan-09-x86_64 | kernel-qinggan-11-x86_64 | kernel-passion-x86_64) ;;
         *) exit 0 ;;
     esac
 else
     case "$set_name" in
         lint | linux | tidy-windows | windows-cross | uncrustify | macos | \
-        kernel-qinggan-09 | kernel-qinggan-11 | kernel-passion | kernel-qinggan-11-x86_64 | kernel-passion-x86_64) ;;
+        kernel-qinggan-09 | kernel-qinggan-11 | kernel-passion | kernel-qinggan-09-x86_64 | kernel-qinggan-11-x86_64 | kernel-passion-x86_64) ;;
         *) echo "Unknown toolchain set: $set_name" >&2; exit 2 ;;
     esac
     if [[ "$fixture_inputs" == true ]] && ! $env_only; then

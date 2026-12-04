@@ -95,22 +95,65 @@ public final class OemRecipeAbiTest {
                 throw expected;
             }
         }
+
+        // The Android 9 generation has no stock x86_64 image with a translator: the contract admits
+        // an ARM64 OEM recipe on an Android 11 x86_64 guest only, and an Android 9 x86_64 guest
+        // that the generic target contract resolves without that recipe stops at the ARM64 archive.
+        try {
+            artifacts(
+                    profile(
+                            Map.of(
+                                    "package",
+                                    "system-images;android-28;default;x86_64",
+                                    "native_bridge",
+                                    "android-30-x86_64"),
+                            Map.of(
+                                    "name", "x86",
+                                    "guestAbi", "x86_64",
+                                    "oemRecipeAbi", "arm64-v8a")),
+                    storage,
+                    recipe,
+                    work.resolve("android9-bridged"));
+            throw new AssertionError("An Android 9 x86_64 guest accepted an ARM64 OEM recipe");
+        } catch (Failure expected) {
+            if (!expected.code.equals("PROFILE_INVALID")) {
+                throw expected;
+            }
+        }
+
+        var untranslated =
+                artifacts(
+                        profile(
+                                Map.of("package", "system-images;android-28;default;x86_64"),
+                                Map.of("name", "x86", "guestAbi", "x86_64")),
+                        storage,
+                        recipe,
+                        work.resolve("android9-stock"));
+
+        try {
+            untranslated.resolve(ref);
+            throw new AssertionError(
+                    "An Android 9 x86_64 guest without a translator accepted an ARM64 component");
+        } catch (Failure expected) {
+            if (!expected.code.equals("GALLERY_ARM64")) {
+                throw expected;
+            }
+        }
     }
 
     private static ProfileRegistry.Profile profile(Map<String, Object> android) {
+        return profile(
+                android, Map.of("name", "x86", "guestAbi", "x86_64", "oemRecipeAbi", "arm64-v8a"));
+    }
+
+    private static ProfileRegistry.Profile profile(
+            Map<String, Object> android, Map<String, Object> target) {
         return new ProfileRegistry.Profile(
                 "fixture",
                 "",
                 Map.of(
                         "android", android,
-                        "target",
-                                Map.of(
-                                        "name",
-                                        "x86",
-                                        "guestAbi",
-                                        "x86_64",
-                                        "oemRecipeAbi",
-                                        "arm64-v8a"),
+                        "target", target,
                         "components", Map.of("gallery-arm64-libraries", "components/gallery")),
                 "");
     }
