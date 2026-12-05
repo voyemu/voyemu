@@ -946,7 +946,13 @@ Json build_android_candidate(const std::filesystem::path &root,
     need(profile.at("emulator").value("memory", 4096) >= 512 &&
                  profile.at("emulator").value("memory", 4096) <= 16384,
          "candidate RAM bound");
-    const auto plan = android_candidate_install_plan(profile, artifacts);
+    // A profile that declares its machine system partition as the base uses the image fetch
+    // published for it in place of the stock system role, and installs only what it lacks.
+    const auto system_base = resolve_android_system_base(root, request.profile, profile);
+    const auto plan =
+            android_candidate_install_plan(profile, artifacts,
+                                           system_base ? android_system_base_files(*system_base)
+                                                       : std::map<std::string, std::string>{});
     const auto [early_data, late_data] = data_install_phases(plan.at("data"));
     validate_android_candidate_artifacts(root, request, result);
 
@@ -1016,9 +1022,6 @@ Json build_android_candidate(const std::filesystem::path &root,
     Candidate candidate(root, destination, request.sdk, adb,
                         android_sdk_program(request.sdk, !exe.empty(), abi), qemu_img, request.port,
                         request.overall_timeout_ms, request.cancelled, request.capture_frames);
-    // A profile that declares its machine system partition as the base uses the image fetch
-    // published for it in place of the stock system role.
-    const auto system_base = resolve_android_system_base(root, request.profile, profile);
     std::uint64_t base_bytes_total = 0;
 
     for (auto it = clean.at("files").begin(); it != clean.at("files").end(); ++it) {

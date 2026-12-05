@@ -3,9 +3,13 @@
 #include "error.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
+#include "process.hpp"
 #include "profile_identity.hpp"
+#include <fstream>
+#include <map>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <vector>
 namespace voyemu {
 // android.system_base of profile.json declares that the machine's own system partition becomes the
@@ -110,5 +114,49 @@ resolve_android_system_base(const std::filesystem::path &root, std::string_view 
     return AndroidSystemBase{image, receipt.at("image_sha256").get<std::string>(),
                              declaration.at("manifest_sha256").get<std::string>(),
                              declaration.at("removed_services").get<std::vector<std::string>>()};
+}
+
+// The regular files of a fetched base by guest path with their SHA-256, read from the manifest
+// fetch published beside its image. The manifest must carry the pin of the profile.
+inline std::map<std::string, std::string> android_system_base_files(const AndroidSystemBase &base) {
+    const auto file = base.image.parent_path() / "manifest.tsv";
+
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(file)) ||
+        std::filesystem::file_size(file) > 64ULL << 20) {
+        throw VoyemuError("SYSTEM_BASE", "bounded system base manifest required");
+    }
+
+    std::ifstream in(file, std::ios::binary);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+
+    if (!in.good() && !in.eof()) {
+        throw VoyemuError("SYSTEM_BASE", "system base manifest unreadable");
+    }
+
+    if (sha256_bytes(text) != base.manifest_sha256) {
+        throw VoyemuError("SYSTEM_BASE", "system base manifest differs from the profile pin");
+    }
+
+    std::map<std::string, std::string> files;
+    std::istringstream lines(text);
+
+    for (std::string line; std::getline(lines, line);) {
+        std::vector<std::string> fields;
+        std::istringstream row(line);
+
+        for (std::string field; std::getline(row, field, '\t');) {
+            fields.push_back(field);
+        }
+
+        if (fields.size() != 9) {
+            throw VoyemuError("SYSTEM_BASE", "invalid system base manifest row");
+        }
+
+        if (fields[0] == "FILE" && !files.emplace(fields[8], fields[7]).second) {
+            throw VoyemuError("SYSTEM_BASE", "duplicate system base manifest path");
+        }
+    }
+
+    return files;
 }
 } // namespace voyemu

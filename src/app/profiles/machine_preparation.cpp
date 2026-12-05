@@ -1129,7 +1129,8 @@ bool android_candidate_home_priorities_ready(const Json &wanted, const std::stri
     return !priority && actual == expected;
 }
 
-Json android_candidate_install_plan(const Json &profile, const Json &artifacts) {
+Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
+                                    const std::map<std::string, std::string> &base_files) {
     need(profile.at("install").is_array() && profile.at("install").size() <= 4096 &&
                  artifacts.is_object(),
          "bounded install graph required");
@@ -1182,7 +1183,50 @@ Json android_candidate_install_plan(const Json &profile, const Json &artifacts) 
         }
     }
 
-    return {{"system", system}, {"data", data}, {"apks", apks}};
+    if (base_files.empty()) {
+        return {{"system", system}, {"data", data}, {"apks", apks}};
+    }
+
+    // The base is the system partition of the vehicle: what it holds stays as the vehicle has it.
+    Json installed = Json::array(), contained = Json::array();
+
+    for (const auto &entry : system) {
+        if (entry.at("type") == "directory") {
+            installed.push_back(entry);
+            continue;
+        }
+
+        const auto ref = entry.at("artifact").get<std::string>(),
+                   target = entry.at("target").get<std::string>();
+        const auto &artifact = artifacts.at(ref);
+        std::vector<std::pair<std::string, std::string>> files;
+
+        if (artifact.contains("file")) {
+            files.emplace_back(target, artifact.value("sha256", std::string{}));
+        } else {
+            for (const auto &[member, pin] : artifact.at("files").items()) {
+                files.emplace_back(target + "/" + member, pin.value("sha256", std::string{}));
+            }
+        }
+
+        bool held = !files.empty();
+
+        for (const auto &[path, sha256] : files) {
+            const auto found = base_files.find(path);
+            const bool same = found != base_files.end() && found->second == sha256;
+
+            if (ref.starts_with("original:") && found != base_files.end() && !same) {
+                throw VoyemuError("SYSTEM_BASE",
+                                  "pinned original differs from the system base at " + path);
+            }
+
+            held = held && same;
+        }
+
+        (held ? contained : installed).push_back(entry);
+    }
+
+    return {{"system", installed}, {"data", data}, {"apks", apks}, {"contained", contained}};
 }
 
 std::vector<std::string> android_candidate_boot_cache_paths(const Json &profile) {

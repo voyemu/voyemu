@@ -836,6 +836,78 @@ void verify_system_base_resolution() {
     check(rejected([&] {
         (void)resolve_android_system_base(root, profile, definition);
     }));
+    // The files of the base come from the manifest beside its image, which carries the pin.
+    const std::string same(64, '1'), base_only(64, '2'), changed(64, '3'), added(64, '4');
+    const auto row = [](const std::string &type, const std::string &sha256,
+                        const std::string &path) {
+        return type + "\t644\t0\t0\tu:object_r:system_file:s0\t\t\t" + sha256 + "\t" + path + "\n";
+    };
+    const auto manifest = row("DIRECTORY", "", "/system") + row("FILE", same, "/system/bin/tool") +
+                          row("FILE", base_only, "/system/etc/oem.conf") +
+                          row("FILE", same, "/system/theme/a.png") +
+                          row("FILE", same, "/system/theme/b.png") +
+                          row("FILE", same, "/system/app/Oem/Oem.apk") +
+                          row("FILE", base_only, "/system/etc/init/oem.rc");
+    {
+        std::ofstream out(directory / "manifest.tsv", std::ios::binary);
+        out << manifest;
+    }
+    receipt(sha256_bytes(manifest), 4096);
+    auto declared = definition;
+    declared["android"]["system_base"]["manifest_sha256"] = sha256_bytes(manifest);
+    const auto base = resolve_android_system_base(root, profile, declared);
+    check(base.has_value());
+    const auto files = android_system_base_files(*base);
+    check(files.size() == 6 && files.at("/system/bin/tool") == same && !files.contains("/system"));
+    check(rejected([&] {
+        auto other_base = *base;
+        other_base.manifest_sha256 = other;
+        (void)android_system_base_files(other_base);
+    }));
+    // On the base, a system entry the base already holds is contained and not installed; a patched
+    // or added file installs over the base; a pinned original that differs from the base is
+    // rejected; data and plain APK entries stay as on the stock base.
+    const Json artifacts = {
+            {"original:tool", {{"file", "/fixture/tool"}, {"sha256", same}}},
+            {"original:theme",
+             {{"directory", "/fixture/theme"},
+              {"files", {{"a.png", {{"sha256", same}}}, {"b.png", {{"sha256", same}}}}}}},
+            {"original:app", {{"file", "/fixture/Oem.apk"}, {"sha256", same}}},
+            {"patched:oem-rc", {{"file", "/fixture/oem.rc"}, {"sha256", changed}}},
+            {"component:new", {{"file", "/fixture/new"}, {"sha256", added}}},
+            {"files:state", {{"file", "/fixture/state"}, {"sha256", added}}},
+            {"patched:Media", {{"file", "/fixture/Media.apk"}, {"sha256", changed}}}};
+    Json install = {
+            {{"type", "file"}, {"artifact", "original:tool"}, {"target", "/system/bin/tool"}},
+            {{"type", "tree"}, {"artifact", "original:theme"}, {"target", "/system/theme"}},
+            {{"type", "file"},
+             {"artifact", "patched:oem-rc"},
+             {"target", "/system/etc/init/oem.rc"}},
+            {{"type", "file"}, {"artifact", "component:new"}, {"target", "/system/bin/new"}},
+            {{"type", "file"}, {"artifact", "files:state"}, {"target", "/data/state"}},
+            {{"type", "apk"}, {"artifact", "patched:Media"}, {"package", "oem.media"}}};
+    const Json stock_plan = android_candidate_install_plan({{"install", install}}, artifacts);
+    check(stock_plan.at("system").size() == 4 && !stock_plan.contains("contained"));
+    const auto plan = android_candidate_install_plan({{"install", install}}, artifacts, files);
+    const auto targets = [&](const char *part) {
+        std::vector<std::string> found;
+
+        for (const auto &entry : plan.at(part)) {
+            found.push_back(entry.value("target", entry.at("artifact").get<std::string>()));
+        }
+
+        return found;
+    };
+    check(targets("contained") == std::vector<std::string>{"/system/bin/tool", "/system/theme"});
+    check(targets("system") ==
+          std::vector<std::string>{"/system/etc/init/oem.rc", "/system/bin/new"});
+    check(targets("data") == std::vector<std::string>{"/data/state"} &&
+          targets("apks") == std::vector<std::string>{"patched:Media"});
+    install.push_back(
+            {{"type", "file"}, {"artifact", "original:app"}, {"target", "/system/etc/oem.conf"}});
+    check(rejected([&] {
+        (void)android_candidate_install_plan({{"install", install}}, artifacts, files);
+    }));
 #ifndef _WIN32
     receipt(pin, 4096);
     std::filesystem::rename(directory / "system.img", directory / "real.img");

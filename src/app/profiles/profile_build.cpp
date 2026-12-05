@@ -1271,7 +1271,10 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
             base_bytes += bytes;
         }
 
-        const auto plan = android_candidate_install_plan(definition, produced);
+        const auto plan =
+                android_candidate_install_plan(definition, produced,
+                                               system_base ? android_system_base_files(*system_base)
+                                                           : std::map<std::string, std::string>{});
         const auto add_payload = [&](const std::filesystem::path &file) {
             const auto bytes = std::filesystem::file_size(file);
             need(bytes <= 2ULL << 30 && payload_bytes <= (2ULL << 30) - bytes,

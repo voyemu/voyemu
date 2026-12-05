@@ -156,7 +156,12 @@ void validate_android_candidate_cache_image(std::string_view header, std::uint64
 Json android_candidate_privileged_apk_check(const Json &entry, const std::string &package,
                                             const std::string &effective, const std::string &dump);
 bool android_candidate_home_priorities_ready(const Json &wanted, const std::string &query);
-Json android_candidate_install_plan(const Json &profile, const Json &artifacts);
+// Splits the install graph of profile into system, data and APK entries. On a machine system base,
+// base_files holds the regular files of the base by guest path with their SHA-256: a system entry
+// whose content the base already holds at its targets moves to contained and is not installed, and
+// a pinned original that differs from the base file at its target is rejected.
+Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
+                                    const std::map<std::string, std::string> &base_files = {});
 // Reuse the producer manifest boundary before consuming artifact files.
 void validate_android_candidate_artifacts(const std::filesystem::path &root,
                                           const AndroidCandidateRequest &, const Json &result);
