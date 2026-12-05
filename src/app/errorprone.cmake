@@ -52,7 +52,6 @@ set(voyemu_errorprone_test_units
     "src/prepare/test/java/com/voyemu/prepare/PassionOneKeyMuteTest.java|src/prepare/test/fixtures/passion-onekey-mute|profiles/passion-11-russian-20260403-2.1.4.80/components/window-compat/src/com/voyemu/window/PassionOneKeyMute.java"
     "src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerTest.java|profiles/common/components/bluetooth/src/SyntheticPhonePeer.java"
     "src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerJournalConcurrencyTest.java|profiles/common/components/bluetooth/src/SyntheticPhonePeer.java"
-    "src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerJournalConcurrencyTest.java|profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth/src/SyntheticPhonePeer.java"
     "src/prepare/test/java/com/voyemu/prepare/HomePreferenceTest.java|src/prepare/test/fixtures/qinggan09-home-preferred|profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/src/com/voyemu/oem/HomePreference.java"
     "src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerCallbacksTest.java|src/prepare/test/fixtures/phone-peer-process/android|src/prepare/test/fixtures/phone-peer-process/com|src/prepare/test/fixtures/phone-peer-process/org|src/prepare/test/fixtures/phone-pbap-race/com|profiles/common/components/bluetooth/src"
     "src/prepare/test/java/com/qinggan/canbus/service/CanBusAccStatusTest.java|src/prepare/test/fixtures/canbus-model|profiles/common/components/canbus/src/com/qinggan/canbus/service/CanModelBridge.java|profiles/common/components/canbus/src/com/qinggan/canbus/service/CanModelClient.java"
@@ -236,6 +235,7 @@ foreach(voyemu_unit IN LISTS voyemu_guest_units)
     # The shared Java sources that component.json maps into a component resolve from their source
     # roots; their own units check them.
     set(voyemu_roots)
+    set(voyemu_shared_files)
     if(EXISTS "${voyemu_root}/${voyemu_unit}/component.json")
         file(READ "${voyemu_root}/${voyemu_unit}/component.json" voyemu_component)
         string(JSON voyemu_shared ERROR_VARIABLE voyemu_no_shared GET "${voyemu_component}" sourceFiles)
@@ -256,9 +256,13 @@ foreach(voyemu_unit IN LISTS voyemu_guest_units)
                     math(EXPR voyemu_root_length "${voyemu_prefix_length} - 7")
                     string(SUBSTRING "${voyemu_shared_root}" 0 ${voyemu_root_length} voyemu_shared_root)
                     if(voyemu_suffix STREQUAL voyemu_key AND voyemu_source MATCHES "^voyemu/")
-                        # compile-only declarations keep their packages below src/compile-only.
-                        if(voyemu_key MATCHES "^src/compile-only/")
-                            list(APPEND voyemu_roots "${voyemu_root}/${voyemu_shared_root}src/compile-only")
+                        # Compile-only declarations keep their packages below src/compile-only or
+                        # src/stub-cls. A source directly in src declares a package that its path
+                        # does not follow, so it compiles with the unit.
+                        if(voyemu_key MATCHES "^src/(compile-only|stub-cls)/")
+                            list(APPEND voyemu_roots "${voyemu_root}/${voyemu_shared_root}src/${CMAKE_MATCH_1}")
+                        elseif(voyemu_key MATCHES "^src/[^/]+$")
+                            list(APPEND voyemu_shared_files "${voyemu_shared_root}${voyemu_key}")
                         else()
                             list(APPEND voyemu_roots "${voyemu_root}/${voyemu_shared_root}src")
                         endif()
@@ -275,6 +279,7 @@ foreach(voyemu_unit IN LISTS voyemu_guest_units)
     endif()
     list(FILTER voyemu_files EXCLUDE REGEX "/(test|host-tests)/")
     if(voyemu_files)
+        list(APPEND voyemu_files ${voyemu_shared_files})
         voyemu_errorprone("${voyemu_unit}" 8 "" "${voyemu_extra}" "${voyemu_files}")
     endif()
 endforeach()

@@ -33,7 +33,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/components/canbus/ after task/beta7-a
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
 profiles/free-09-chinese-20221230-nxp-rc45/components/qgime-handwrite/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/qgime-pinyin/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/qg-runtime/ after task/beta7-selinux: profile.json references

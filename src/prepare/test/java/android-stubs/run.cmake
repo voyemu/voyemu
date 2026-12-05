@@ -81,8 +81,6 @@ check(com.voyemu.prepare.SyntheticPhonePeerTest
     FILES "${COMMON}/components/bluetooth/src/SyntheticPhonePeer.java")
 check(com.voyemu.prepare.SyntheticPhonePeerJournalConcurrencyTest
     FILES "${COMMON}/components/bluetooth/src/SyntheticPhonePeer.java")
-check(com.voyemu.prepare.SyntheticPhonePeerJournalConcurrencyTest
-    FILES "${ROOT}/profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth/src/SyntheticPhonePeer.java")
 # The OEM-shaped test bases of fixture/oem replace the stub-cls declarations they double.
 file(GLOB_RECURSE COMMON_BLUETOOTH "${COMMON}/components/bluetooth/src/*.java")
 list(FILTER COMMON_BLUETOOTH EXCLUDE REGEX "/stub-cls/com/qinggan/bluetooth/(profile/(BTAdapter|BluetoothCall|A2dp|BTDevice|SimpleHfpCallback|SimplePbapCallback)|BTDeviceManager|bean/(BTContactItem|BTPhoneNumber))\\.java$")

@@ -247,6 +247,7 @@ class Run {
                         "NxpVoiceNativeTest",
                         "NxpVoiceInputsTest",
                         "NxpPhoneAbiTest",
+                        "ComponentTree",
                         "NxpSeatDependencyTest",
                         "NxpSystemPolicyDependencyTest",
                         "NxpSystemPolicyHardwareTest",
@@ -316,13 +317,20 @@ class Run {
         work = source(".local/build/jobs/nxp-phone-tests-" + UUID.randomUUID());
         Files.createDirectories(work);
         String profile = "profiles/free-09-chinese-20221230-nxp-rc45/";
-        Path component = source(profile + "components/phone-bluetooth"),
+        String hcp = helperClasspath();
+        // The adapter tests compile the component as the build materializes it.
+        Path component = work.resolve("phone-bluetooth"),
                 provider = source(profile + "patches/nxp-phone-provider");
+        run(
+                hcp,
+                "com.voyemu.prepare.ComponentTree",
+                root.toString(),
+                source(profile + "components/phone-bluetooth").toString(),
+                component.toString());
         Path adapterStubs = work.resolve("adapter-stubs");
         prepareAdapterStubs(adapterStubs);
         runAdapterTests(profile, component, provider, adapterStubs);
         runProviderTests(provider);
-        String hcp = helperClasspath();
         run(hcp, "com.voyemu.prepare.NxpPhoneRecipeTest", root.toString());
         run(hcp, "com.voyemu.prepare.NxpPhoneConnectAnrTest", root.toString());
         run(

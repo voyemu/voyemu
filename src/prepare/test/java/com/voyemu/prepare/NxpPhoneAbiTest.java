@@ -50,8 +50,12 @@ public final class NxpPhoneAbiTest {
                         new ArrayList<>(owner.values()),
                         work.resolve("oem-owner-compile-only.jar"));
         Path source =
-                root.resolve(
-                        "profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth/src");
+                ComponentTree.materialize(
+                                root,
+                                root.resolve(
+                                        "profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth"),
+                                work.resolve("phone-bluetooth"))
+                        .resolve("src");
         List<Path> own;
 
         try (var files = Files.list(source)) {
