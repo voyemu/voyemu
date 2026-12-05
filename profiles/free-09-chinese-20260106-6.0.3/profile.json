@@ -2008,7 +2008,7 @@
       "file": "early-inputs.rc"
     },
     "qg-settings-guest": {
-      "file": "qg-settings-guest.db"
+      "file": "voyemu/profiles/common/files/qg-settings-guest.db"
     },
     "hybrid-nvram": {
       "file": "nvram.txt",

@@ -1242,7 +1242,7 @@
       "file": "voyemu/profiles/common-qinggan-11/files/early-inputs.rc"
     },
     "qg-settings-guest": {
-      "file": "qg-settings-guest.db"
+      "file": "voyemu/profiles/common/files/qg-settings-guest.db"
     },
     "hybrid-nvram": {
       "file": "hybrid-nvram.img"
