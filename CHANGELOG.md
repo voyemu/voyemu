@@ -28,7 +28,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - QNX cluster: every hardware adapter is named by the ID of its profile. Machines with a cluster prepared with beta6 or earlier stop with `MACHINE_OUTDATED` and must be prepared again with `build`.
 
 - New Free 6.11.1, 7.3.1, RC1, RC7.1 and RC13.1 machines carry the OEM `busybox` at `/vendor/bin/busybox` with the mode, owner and SELinux label it has in the car.
-- New Free 6.0.3 and NXP RC45 machines carry the OEM `busybox` at `/system/bin/busybox` with the mode, owner and SELinux label it has in the car. The car also has a copy at `/sbin/busybox`, which the machines do not carry yet.
+- New Free 6.0.3 and NXP RC45 machines carry the OEM `busybox` at `/system/bin/busybox` with the mode, owner and SELinux label it has in the car.
 - New Free 6.11.1, 7.3.1, RC1, RC7.1 and RC13.1 and Passion 2.1.4.80 machines install the SELinux files of the car system, system_ext, product and vendor partitions unchanged; the emulator and Voyemu policy is added in a separate ODM layer. Before, preparation patched the car policy files.
 - New Free 6.11.1, 7.3.1, RC1, RC7.1 and RC13.1 machines label `/private/configs/token` and its parents with the label of the car file contexts. Before, preparation gave them a type that the car policy does not define.
 - New Free 6.0.3 and NXP RC45 machines install the SELinux files of the car system and vendor partitions unchanged; the emulator and Voyemu policy is added in a separate ODM layer. Before, preparation patched the car policy files.
