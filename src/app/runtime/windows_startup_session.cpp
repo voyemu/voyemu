@@ -453,12 +453,16 @@ Session::poll_windows_android_action(const std::vector<std::string> &arguments, 
         }
 
         const bool native_diagnostic = android_spec_.contains("diagnostic_native");
-        const auto name = adb({"emu", "avd", "name"},
-                              windows_startup_avd_timeout(native_diagnostic, budget.count(), true));
+        const auto fence_timeout = windows_startup_avd_timeout(native_diagnostic, budget.count(),
+                                                               true);
+        const auto name = adb({"emu", "avd", "name"}, fence_timeout);
         guard_windows_android_transaction();
 
         if (name.timed_out || name.exit_code) {
-            throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "transaction SDK AVD unavailable");
+            throw VoyemuError(windows_avd_fence_failure(native_diagnostic, fence_timeout,
+                                                        name.timed_out,
+                                                        transaction.public_operation),
+                              "transaction SDK AVD unavailable");
         }
 
         if (name.output.substr(0, name.output.find_first_of("\r\n")) !=

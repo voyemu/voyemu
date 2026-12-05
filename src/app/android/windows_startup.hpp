@@ -46,6 +46,17 @@ inline int windows_startup_avd_timeout(bool native_diagnostic, std::int64_t rema
     return static_cast<int>(std::min<std::int64_t>(fence, available));
 }
 
+// The code of an unanswered AVD identity fence before a framed guest action. When the remaining
+// budget of a public operation cut the fence below its full bound, the timeout spent the request
+// budget and says nothing about the SDK identity.
+inline const char *windows_avd_fence_failure(bool native_diagnostic, int fence_timeout_ms,
+                                             bool timed_out, bool public_operation) {
+    return public_operation && timed_out &&
+                           fence_timeout_ms < windows_startup_avd_fence_ms(native_diagnostic)
+                   ? "ANDROID_STARTUP_DEADLINE"
+                   : "ANDROID_IDENTITY_NOT_READY";
+}
+
 inline int
 windows_android_identity_timeout(std::chrono::steady_clock::time_point now,
                                  std::chrono::steady_clock::time_point request_deadline = {},
