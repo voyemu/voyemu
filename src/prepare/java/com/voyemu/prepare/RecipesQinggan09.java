@@ -232,14 +232,6 @@ final class RecipesQinggan09 {
         target.guardApi28UsbPlayer();
     }
 
-    static void systemServiceFramework(Recipes.Target target) throws Exception {
-        for (String lib : List.of("qgapi", "qgmod", "qgvehicle")) {
-            Recipes.use(target, "component:framework-" + lib);
-        }
-
-        target.useLibraries(List.of("QGAPI", "QGMOD", "QGVehicle"));
-    }
-
     private static void require(boolean condition, String message) {
         Recipes.require(condition, message);
     }

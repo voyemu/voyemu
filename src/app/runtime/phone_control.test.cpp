@@ -16,8 +16,7 @@ int main() try {
     const std::string id = "synthetic-qinggan09-a";
     const auto prepared = bluetooth_profile(
             id, "d5a7417be79e2e4bfd70e643df85ae76e1a8a15332a345f126ccc5781f5ba8a3",
-            Json::array({"systemservice-framework.json", "add-qg-runtime.json",
-                         "phone-provider.json"}));
+            Json::array({"add-qg-runtime.json", "phone-provider.json"}));
     const auto capability = phone_adapter_for_profile(prepared);
 
     assert(capability == synthetic_phone_adapter(id));
@@ -53,7 +52,7 @@ int main() try {
     }
     {
         auto old = prepared;
-        old["patches"]["BluetoothPhone"]["steps"].erase(2);
+        old["patches"]["BluetoothPhone"]["steps"].erase(1);
         assert(phone_adapter_for_profile(old).empty());
     }
     // The profile pin of the original is the only expected SHA-256.

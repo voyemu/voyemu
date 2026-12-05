@@ -1132,7 +1132,7 @@ int main(int argc, char **argv) {
 
         const auto metadata = profile_patch_metadata(root, qinggan09_profile());
 
-        if (metadata.size() != 33 || !metadata.contains("systemservice-network.json")) {
+        if (metadata.size() != 31 || !metadata.contains("systemservice-network.json")) {
             throw std::runtime_error("JSON recipe coverage differs");
         }
 
@@ -1186,8 +1186,7 @@ int main(int argc, char **argv) {
             phone_definition.at("patches").at("BluetoothPhone").at("input") !=
                     "original:BluetoothPhone" ||
             phone_definition.at("patches").at("BluetoothPhone").at("steps") !=
-                    Json::array({"systemservice-framework.json", "add-qg-runtime.json",
-                                 "phone-provider.json"})) {
+                    Json::array({"add-qg-runtime.json", "phone-provider.json"})) {
             throw std::runtime_error(
                     "A9 own-code phone provider must retain its exact source pin, original APK and ordered preparation steps");
         }

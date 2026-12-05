@@ -3436,8 +3436,7 @@ int main(int argc, char **argv) {
                       {{"BluetoothPhone",
                         {{"input", "original:BluetoothPhone"},
                          {"steps",
-                          Json::array({"systemservice-framework.json", "add-qg-runtime.json",
-                                       "phone-provider.json"})}}}}}});
+                          Json::array({"add-qg-runtime.json", "phone-provider.json"})}}}}}});
             write_private_json(app / "src/app/android-wheel-routes.json",
                                {{"routes", Json::array()}});
             Json images = Json::object();

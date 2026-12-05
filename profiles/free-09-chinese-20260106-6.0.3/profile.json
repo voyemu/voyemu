@@ -873,9 +873,6 @@
     "multidisplay-jni": "components/multidisplay-jni",
     "qgime-handwrite": "components/qgime-handwrite",
     "qgime-pinyin": "components/qgime-pinyin",
-    "framework-qgapi": "components/framework-qgapi",
-    "framework-qgmod": "components/framework-qgmod",
-    "framework-qgvehicle": "components/framework-qgvehicle",
     "can-model-observer": "components/can-model-observer"
   },
   "patches": {
@@ -1055,13 +1052,9 @@
       "type": "apk",
       "input": "original:SystemService",
       "uses": [
-        "component:qg-runtime",
-        "component:framework-qgapi",
-        "component:framework-qgmod",
-        "component:framework-qgvehicle"
+        "component:qg-runtime"
       ],
       "steps": [
-        "systemservice-framework.json",
         "systemservice-network.json",
         "add-qg-runtime.json"
       ],
@@ -1071,14 +1064,10 @@
       "type": "apk",
       "input": "original:SystemUI",
       "uses": [
-        "component:framework-qgapi",
-        "component:framework-qgmod",
-        "component:framework-qgvehicle",
         "component:qg-runtime"
       ],
       "steps": [
         "systemui-display-routing.json",
-        "systemservice-framework.json",
         "add-qg-runtime.json"
       ],
       "sign": "platform"
@@ -1101,13 +1090,9 @@
       "type": "apk",
       "input": "original:Ivoka",
       "uses": [
-        "component:qg-runtime",
-        "component:framework-qgapi",
-        "component:framework-qgmod",
-        "component:framework-qgvehicle"
+        "component:qg-runtime"
       ],
       "steps": [
-        "systemservice-framework.json",
         "add-qg-runtime.json",
         "ivoka-display-tasks.json",
         "ivoka-silent-foreground.json"
@@ -1118,13 +1103,9 @@
       "type": "apk",
       "input": "original:Camera",
       "uses": [
-        "component:qg-runtime",
-        "component:framework-qgapi",
-        "component:framework-qgmod",
-        "component:framework-qgvehicle"
+        "component:qg-runtime"
       ],
       "steps": [
-        "systemservice-framework.json",
         "add-qg-runtime.json",
         "camera-capabilities.json"
       ],
@@ -1160,13 +1141,9 @@
       "type": "apk",
       "input": "original:BluetoothPhone",
       "uses": [
-        "component:qg-runtime",
-        "component:framework-qgapi",
-        "component:framework-qgmod",
-        "component:framework-qgvehicle"
+        "component:qg-runtime"
       ],
       "steps": [
-        "systemservice-framework.json",
         "add-qg-runtime.json",
         "phone-provider.json"
       ],
@@ -1176,16 +1153,7 @@
       "type": "apk",
       "input": "original:SystemPolicy",
       "steps": [
-        "systempolicy-hardware.json",
-        "qgapi-use-libraries.json"
-      ],
-      "sign": "platform"
-    },
-    "QGBus": {
-      "type": "apk",
-      "input": "original:QGBus",
-      "steps": [
-        "qgapi-use-libraries.json"
+        "systempolicy-hardware.json"
       ],
       "sign": "platform"
     },
@@ -1254,13 +1222,9 @@
       "type": "apk",
       "input": "original:VoiceClone",
       "uses": [
-        "component:qg-runtime",
-        "component:framework-qgapi",
-        "component:framework-qgmod",
-        "component:framework-qgvehicle"
+        "component:qg-runtime"
       ],
       "steps": [
-        "systemservice-framework.json",
         "add-qg-runtime.json"
       ],
       "sign": "platform"
@@ -1415,12 +1379,6 @@
       "type": "apk"
     },
     {
-      "artifact": "patched:QGBus",
-      "type": "apk",
-      "target": "/system/priv-app/QGBus-release/QGBus-release.apk",
-      "package": "com.qinggan.QGBus"
-    },
-    {
       "artifact": "patched:SystemPolicy",
       "type": "apk",
       "target": "/system/priv-app/SystemPolicy-release/SystemPolicy-release.apk",
@@ -1542,12 +1500,6 @@
       "artifact": "component:qg-runtime",
       "type": "file",
       "target": "/system/lib64/libqg_runtime.so",
-      "mode": "0644"
-    },
-    {
-      "artifact": "files:qinggan-framework",
-      "type": "file",
-      "target": "/system/etc/permissions/voyemu-qinggan-framework.xml",
       "mode": "0644"
     },
     {
@@ -1727,9 +1679,6 @@
     },
     "nvram": {
       "file": "nvram.txt"
-    },
-    "qinggan-framework": {
-      "file": "voyemu-qinggan-framework.xml"
     },
     "usb-drive-fstab": {
       "file": "fstab.ranchu"

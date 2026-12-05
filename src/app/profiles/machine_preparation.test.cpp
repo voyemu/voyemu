@@ -5116,9 +5116,9 @@ int main(int argc, char **argv) {
         }
 
         // The OEM services and Launcher keep their system placement; the CAN adapter is privileged.
-        check(oem_privileged ==
-              std::set<std::string>{"com.qinggan.QGBus", "com.qinggan.app.launcher",
-                                    "com.qinggan.canbus.service", "com.qinggan.systempolicy"});
+        check(oem_privileged == std::set<std::string>{"com.qinggan.app.launcher",
+                                                      "com.qinggan.canbus.service",
+                                                      "com.qinggan.systempolicy"});
         // The Launcher HOME declarations of the Mac candidate that installed it as a data APK.
         check(!android_candidate_home_priorities_ready(
                 profile.at("verify").at("homePriorities"),

@@ -49,7 +49,6 @@ final class Recipes {
                     "setting-display-tasks.json",
                     "setting-framework-gaps.json",
                     "settingnetwork-framework-gaps.json",
-                    "systemservice-framework.json",
                     "systemservice-network.json",
                     "systemui-display-routing.json",
                     "usercenter-network/usercenter-network.json");
@@ -66,7 +65,6 @@ final class Recipes {
                     "launcher-display-routing/launcher-display-routing.json",
                     "media-card-music-fix.json",
                     "usercenter-network/usercenter-network.json",
-                    "systemservice-framework.json",
                     "systemservice-network.json",
                     "systemui-display-routing.json",
                     "settingnetwork-framework-gaps.json",
@@ -615,7 +613,6 @@ final class Recipes {
             case "api28-usb-player.json" -> RecipesQinggan09.usbPlayer(metadata, constants, target);
             case "camera-capabilities.json" -> CameraRecipe.apply(target);
             case "api28-gallery-arm64.json" -> target.guardGalleryArm64(true);
-            case "systemservice-framework.json" -> RecipesQinggan09.systemServiceFramework(target);
             default -> literalCalls(name, metadata, target);
         }
     }

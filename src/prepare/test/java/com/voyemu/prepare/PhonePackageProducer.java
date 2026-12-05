@@ -21,10 +21,8 @@ public final class PhonePackageProducer {
     static final String PROFILE = "free-09-chinese-20260106-6.0.3",
             PACKAGE = "com.qinggan.bluetoothphone";
     static final String CERT = "c8a2e9bccf597c2fb6dc66bee293fc13f2fc47ec77bc6b2b0d52c11f51192ab8";
-    static final List<String> COMPONENTS =
-            List.of("qg-runtime", "framework-qgapi", "framework-qgmod", "framework-qgvehicle");
-    static final List<String> STEPS =
-            List.of("systemservice-framework.json", "add-qg-runtime.json", "phone-provider.json");
+    static final List<String> COMPONENTS = List.of("qg-runtime");
+    static final List<String> STEPS = List.of("add-qg-runtime.json", "phone-provider.json");
 
     static void need(boolean value, String message) {
         Failure.require(value, "QINGGAN09_PHONE_PACKAGE", message, 3);
@@ -504,10 +502,7 @@ public final class PhonePackageProducer {
 
         need(
                 Arrays.equals(
-                        PhoneManifest.add(
-                                ManifestLibraries.add(
-                                        originalEntries.get("AndroidManifest.xml"),
-                                        List.of("QGAPI", "QGMOD", "QGVehicle"))),
+                        PhoneManifest.add(originalEntries.get("AndroidManifest.xml")),
                         preparedEntries.get("AndroidManifest.xml")),
                 "Only exact production manifest additions permitted");
         need(
