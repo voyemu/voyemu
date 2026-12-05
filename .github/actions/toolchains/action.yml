@@ -22,7 +22,10 @@ runs:
           run: |
               suffix=$(bash src/dev/ci/toolchains.sh --cache-key-suffix "$TOOLCHAIN_SET")
               printf 'suffix=%s\n' "$suffix" >> "$GITHUB_OUTPUT"
-        - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # A key that misses restores the latest entry of the set; the installers below check every pin
+        # and install only what changed. Pull requests only restore, so their pins never displace
+        # the entries of main.
+        - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           id: toolchains
           with:
               path: |
@@ -31,6 +34,7 @@ runs:
                   !.local/toolchains/kernel-clang
                   .local/build/kernel/base
               key: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-${{ hashFiles('src/app/toolchain.json', 'src/prepare/toolchain.json', 'src/prepare/libraries.json', 'src/app/dependencies.lock.json', 'src/app/platform/component.json', 'src/app/api/component.json', 'src/guest/qnx/component.json', 'profiles/common-*/components/kernel/component.json', 'src/dev/ci/toolchains.sh', 'src/dev/toolchains/install.cmake', 'src/dev/format/uncrustify.cmake', 'src/dev/ci/toolchain-pins.cmake', 'src/dev/ci/asset-pin-json.cmake', 'src/dev/toolchains/download.cmake', 'src/dev/toolchains/pinned-download.cmake', '.github/actions/toolchains/action.yml') }}${{ steps.kernel-base.outputs.suffix }}
+              restore-keys: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-
         - if: startsWith(inputs.set, 'kernel-')
           uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
@@ -106,6 +110,15 @@ runs:
                   & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $destination --strip-components=1
                   if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
               }
+        - if: steps.toolchains.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
+          uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: |
+                  .local/toolchains
+                  !.local/toolchains/kernel-host
+                  !.local/toolchains/kernel-clang
+                  .local/build/kernel/base
+              key: ${{ steps.toolchains.outputs.cache-primary-key }}
         - if: runner.os == 'Windows'
           shell: pwsh
           run: |

@@ -81,6 +81,16 @@ plan=$(read_plan install)
 mkdir -p "$downloads/sources"
 while IFS=$'\t' read -r kind url sha destination binary; do
     archive="$downloads/${url##*/}"
+    # A row that unpacks an archive records its SHA-256 once it is installed, so a toolchain cache
+    # restored from an older key installs only the rows whose pins changed and replaces their
+    # earlier content.
+    marker=
+    case "$kind" in
+        lint-* | fixture-* | kernel-ndk | kernel-base)
+            marker="$downloads/installed/ci-$kind-$sha"
+            [[ -f "$marker" ]] && continue
+            ;;
+    esac
     case "$kind" in
         dev-tools)
             # The developer tool installer of every checkout; $url holds its tool list.
@@ -98,13 +108,14 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             fetch "$url" "$sha" "$archive"
             mkdir -p "$destination"
             if [[ "$kind" == lint-build-tools ]]; then
-                unzip -j -q "$archive" '*/lib/d8.jar' '*/lib/apksigner.jar' -d "$destination"
+                unzip -j -o -q "$archive" '*/lib/d8.jar' '*/lib/apksigner.jar' -d "$destination"
             else
-                unzip -j -q "$archive" '*/android.jar' -d "$destination"
+                unzip -j -o -q "$archive" '*/android.jar' -d "$destination"
             fi
             ;;
         fixture-build-tools | fixture-ndk)
             fetch "$url" "$sha" "$archive"
+            rm -rf "$destination"
             mkdir -p "$destination"
             if [[ "$kind" == fixture-build-tools ]]; then
                 stage=.local/build/tmp/ci-fixture-build-tools
@@ -127,6 +138,7 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             ;;
         kernel-ndk)
             fetch "$url" "$sha" "$archive"
+            rm -rf "$destination" .local/build/tmp/ndk
             mkdir -p "$(dirname "$destination")" .local/build/tmp/ndk
             unzip -q "$archive" '*/source.properties' '*/toolchains/llvm/prebuilt/linux-x86_64/*' \
                 '*/prebuilt/linux-x86_64/*' -d .local/build/tmp/ndk
@@ -140,9 +152,13 @@ while IFS=$'\t' read -r kind url sha destination binary; do
         kernel-base)
             fetch "$url" "$sha" "$archive"
             mkdir -p .local/build/kernel/base
-            unzip -j -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/build/kernel/base
+            unzip -j -o -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/build/kernel/base
             rm "$archive"
             ;;
         *) echo "Invalid toolchain bootstrap record: $kind" >&2; exit 2 ;;
     esac
+    if [[ -n "$marker" ]]; then
+        mkdir -p "$downloads/installed"
+        : > "$marker"
+    fi
 done <<< "$plan"

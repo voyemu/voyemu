@@ -13,7 +13,7 @@ cp "$project"/src/dev/ci/{toolchains.sh,toolchain-pins.cmake,asset-pin-json.cmak
 printf 'file(APPEND "$ENV{CALLS}" "install ${TOOLS}\\n")\n' > src/dev/toolchains/install.cmake
 printf 'file(APPEND "$ENV{CALLS}" "download ${URL} ${SHA256} ${FILE}\\n")\nfile(WRITE "${FILE}" "synthetic archive bytes\\n")\n' \
     > src/dev/toolchains/pinned-download.cmake
-for tool in cmake dirname mkdir mv rmdir shasum base64; do
+for tool in cmake dirname mkdir mv rm rmdir shasum base64; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 if PATH="$work/bin" command -v jq >/dev/null; then
@@ -82,6 +82,14 @@ for set in macos linux; do
     [[ "$set" == linux ]] && expected=build,test,package,clangTidy
     test "$(head -n 1 "$CALLS")" == "install $expected"
     test ! -e .local/build/tmp/ci-fixture-ndk
+    # A restored cache with the same pins unpacks nothing again.
+    > "$CALLS"
+    run "$set" true > "$set-again.log"
+    if grep -q '^unzip' "$CALLS"; then
+        echo "Unpacked an installed archive again for $set" >&2
+        exit 1
+    fi
+    test -d .local/toolchains/native-sdk/ndk/29.0/toolchains
     rm -rf .local
 done
 
