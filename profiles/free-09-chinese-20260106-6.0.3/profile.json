@@ -1538,7 +1538,6 @@
     },
     "properties": {
       "persist.app.kuwo.support": "false",
-      "persist.sys.locale": "en-US",
       "persist.sys.qg.default.theme_path": "/system/resc/defaulttheme/",
       "persist.clusterCardInfo": "[7,9,10]",
       "persist.app.feature.leavecar": "false",
