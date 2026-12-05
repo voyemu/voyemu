@@ -471,6 +471,8 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
               "segmented import did not publish the system base");
         const auto base_image = published.value().image;
         check(ordered(text, {"\n\nAndroid system image (", "\n  Files extracted: 4",
+                             "\n\nChecking the content of the system base (",
+                             "\nThe system base matches the " + base_profile + " profile\n",
                              "\n\nOriginals saved: 5 Android files and 4 QNX images in "}),
               ("system base import lines differ: " + text).c_str());
         const auto base_cache = root / ".local/profiles" / base_profile;

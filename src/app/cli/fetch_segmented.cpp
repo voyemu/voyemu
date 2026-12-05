@@ -4,6 +4,7 @@
 #include "error.hpp"
 #include "ext4_image.hpp"
 #include "fetch.hpp"
+#include "fetch_system_base.hpp"
 #include "ordinary_path.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
@@ -445,31 +446,17 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             std::filesystem::remove_all(extracted);
         }
 
+        progress::report("fetch_extracted",
+                         {{"count", std::to_string(missing.size() + (base ? 1 : 0))}});
+
         if (base) {
-            const auto file = image_dir / image.at("file").get<std::string>();
-            const auto manifest = system_base_manifest_text(
-                    read_pinned_ext4_tree(file, image.at("sha256").get<std::string>()));
-            need(sha256_bytes(manifest) == system_base.at("manifest_sha256").get<std::string>(),
-                 "fetched system base differs from the profile pin");
-            const auto published = stage / "publish/system-base";
-            ensure_private_directory(published);
-            std::filesystem::rename(file, published / "system.img");
-            {
-                std::ofstream out(published / "manifest.tsv", std::ios::binary);
-                out << manifest;
-                need(bool(out), "system base manifest write failed");
-            }
-            write_private_json(published / "receipt.json",
-                               {{"schema", 1},
-                                {"source", "owner-update"},
-                                {"image_sha256", image.at("sha256")},
-                                {"image_bytes", image.at("bytes")},
-                                {"manifest_sha256", system_base.at("manifest_sha256")}});
+            stage_system_base(definition, profile_name,
+                              image_dir / image.at("file").get<std::string>(),
+                              image.at("sha256").get<std::string>(), "owner-update",
+                              stage / "publish/system-base");
         }
 
         std::filesystem::remove_all(image_dir);
-        progress::report("fetch_extracted",
-                         {{"count", std::to_string(missing.size() + (base ? 1 : 0))}});
     }
 
     bool missing_qnx = false;
@@ -562,34 +549,8 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
 
         // The base is published last, and a retained one moves aside until the new one resolves.
         if (base_missing) {
-            const auto target = android_system_base_directory(root, profile),
-                       aside = stage / "retained-system-base";
-            ordinary(target);
-            const bool retained_target = std::filesystem::exists(target);
-            bool published_target = false;
-
-            if (retained_target) {
-                publish(target, aside);
-            }
-
-            try {
-                publish(stage / "publish/system-base", target);
-                published_target = true;
-                need(resolve_android_system_base(root, profile, definition).has_value(),
-                     "published system base missing");
-            } catch (...) {
-                std::error_code ignored;
-
-                if (published_target) {
-                    std::filesystem::remove_all(target, ignored);
-                }
-
-                if (retained_target) {
-                    std::filesystem::rename(aside, target, ignored);
-                }
-
-                throw;
-            }
+            publish_system_base(root, profile, definition, stage / "publish/system-base",
+                                stage / "retained-system-base");
         }
     } catch (...) {
         for (const auto &[file, identity] : moved) {

@@ -401,6 +401,25 @@ int main(int argc, char **argv) {
         const std::string expected_text((std::istreambuf_iterator<char>(expected_stream)), {});
         check(!expected_text.empty() && manifest == expected_text,
               "ext4 tree manifest differs from the live capture manifest");
+        // The walk announces its total once and advances by exactly that many bytes; without a
+        // pin it accepts the image and returns its digest.
+        std::uint64_t total = 0, advanced = 0;
+        unsigned lengths = 0;
+        std::string computed;
+        const auto measured = system_base_manifest_text(read_pinned_ext4_tree(
+                tree_file, {},
+                {[&](std::uint64_t bytes) {
+                     total = bytes;
+                     ++lengths;
+                 },
+                 [&](std::uint64_t bytes) {
+                     check(lengths == 1, "tree walk advanced before its total");
+                     advanced += bytes;
+                 }},
+                &computed));
+        check(measured == manifest && computed == sha256_bytes(tree) && lengths == 1 &&
+                      total == advanced && total > 2 * tree.size(),
+              "tree walk progress or computed digest differs");
         std::map<std::string, Ext4Inode> labelled;
         (void)extract_pinned_ext4_files(tree_file, sha256_bytes(tree), {"/init", "/system/logd"},
                                         root / "labelled", 0, {}, &labelled);

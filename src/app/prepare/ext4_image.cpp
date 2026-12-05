@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -328,8 +329,9 @@ struct Image {
     }
 
     // The SHA-256 of a regular file of any size, read in bounded chunks; holes and unwritten
-    // extents read as zeros.
-    std::string hash(const std::string &record) {
+    // extents read as zeros. advance receives the byte count of each hashed chunk.
+    std::string hash(const std::string &record,
+                     const std::function<void(std::uint64_t)> &advance = {}) {
         const auto size = number(record, 4, 4) | (number(record, 108, 4) << 32);
         os::Sha256 digest;
         const std::string zeros(1 << 20, '\0');
@@ -339,6 +341,10 @@ struct Image {
                 const auto count = std::min<std::uint64_t>(until - done, zeros.size());
                 digest.update(zeros.data(), static_cast<std::size_t>(count));
                 done += count;
+
+                if (advance) {
+                    advance(count);
+                }
             }
         };
 
@@ -362,6 +368,11 @@ struct Image {
                 const auto payload = read(offset + item.physical * block_size + (at - start),
                                           count);
                 digest.update(payload.data(), payload.size());
+
+                if (advance) {
+                    advance(payload.size());
+                }
+
                 at += count;
                 done = at;
             }
@@ -794,21 +805,23 @@ std::string normalized_file_capability(std::string_view value) {
 }
 
 std::vector<SystemBaseEntry> read_pinned_ext4_tree(const std::filesystem::path &image,
-                                                   const std::string &pin) {
-    if (!sha256_text(pin) || !image.is_absolute() ||
+                                                   const std::string &pin,
+                                                   const Ext4TreeProgress &progress,
+                                                   std::string *computed_sha256) {
+    if (!(sha256_text(pin) || (pin.empty() && computed_sha256)) || !image.is_absolute() ||
         !std::filesystem::is_regular_file(std::filesystem::symlink_status(image)) ||
         std::filesystem::hard_link_count(image) != 1) {
         bad("ordinary pinned image required");
     }
 
+    // The metadata walk runs first so the meter knows its total; the bounded reader fails closed on
+    // any layout, and nothing is returned unless the image matches its pin before and after.
     const auto epoch = cache_file_identity(image);
-
-    if (sha256_file(image) != pin) {
-        bad("image differs from SHA pin");
-    }
-
+    const auto image_bytes = std::filesystem::file_size(image);
     Image filesystem(image);
     std::vector<SystemBaseEntry> result;
+    std::vector<std::pair<std::size_t, std::uint32_t>> files;
+    std::uint64_t file_bytes = 0;
     std::set<std::uint32_t> directories;
     std::vector<std::pair<std::string, std::uint32_t>> pending{{"/", 2}};
 
@@ -852,7 +865,8 @@ std::vector<SystemBaseEntry> read_pinned_ext4_tree(const std::filesystem::path &
             break;
         case 0100000:
             entry.kind = SystemBaseEntry::Kind::file;
-            entry.sha256 = filesystem.hash(record);
+            files.emplace_back(result.size(), id);
+            file_bytes += number(record, 4, 4) | (number(record, 108, 4) << 32);
             break;
         case 0120000:
             entry.kind = SystemBaseEntry::Kind::symlink;
@@ -865,8 +879,30 @@ std::vector<SystemBaseEntry> read_pinned_ext4_tree(const std::filesystem::path &
         result.push_back(std::move(entry));
     }
 
-    if (cache_file_identity(image) != epoch || sha256_file(image) != pin) {
+    const auto advance = progress.advance
+                                 ? progress.advance
+                                 : std::function<void(std::uint64_t)>([](std::uint64_t) {});
+
+    if (progress.length) {
+        progress.length(2 * image_bytes + file_bytes);
+    }
+
+    const auto digest = sha256_file(image, advance);
+
+    if (!pin.empty() && digest != pin) {
+        bad("image differs from SHA pin");
+    }
+
+    for (const auto &[index, id] : files) {
+        result[index].sha256 = filesystem.hash(filesystem.inode(id), advance);
+    }
+
+    if (cache_file_identity(image) != epoch || sha256_file(image, advance) != digest) {
         bad("source changed during the tree walk");
+    }
+
+    if (computed_sha256) {
+        *computed_sha256 = digest;
     }
 
     std::sort(result.begin(), result.end(), [](const auto &a, const auto &b) {

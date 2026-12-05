@@ -1,5 +1,6 @@
 #pragma once
 #include "model.hpp"
+#include <functional>
 #include <map>
 namespace voyemu {
 // The permission bits, owner and SELinux label (empty when absent) of an extracted inode.
@@ -34,11 +35,20 @@ struct SystemBaseEntry {
     unsigned perms{}, uid{}, gid{};
     std::string link, sha256, label, capability;
 };
+// The byte progress of a tree walk: length receives the total once before advance receives the
+// byte count of each hashed block.
+struct Ext4TreeProgress {
+    std::function<void(std::uint64_t)> length, advance;
+};
 // Walks the whole tree of a pinned raw ext4 image without mounting it: the metadata of every
 // entry, its security.selinux and security.capability attributes, symlink targets and file
-// hashes, sorted by the bytes of the path. Fails with EXT4_IMAGE on an unsupported layout.
+// hashes, sorted by the bytes of the path. The image is hashed before and after the walk; an empty
+// image_sha256 with computed_sha256 accepts any image and stores its digest there. Fails with
+// EXT4_IMAGE on an unsupported layout.
 std::vector<SystemBaseEntry> read_pinned_ext4_tree(const std::filesystem::path &image,
-                                                   const std::string &image_sha256);
+                                                   const std::string &image_sha256,
+                                                   const Ext4TreeProgress &progress = {},
+                                                   std::string *computed_sha256 = nullptr);
 // The canonical manifest text, one line per entry with the tab-separated kind, permission bits,
 // uid, gid, label, capability, symlink target, SHA-256 and path; equal texts are the same base.
 std::string system_base_manifest_text(const std::vector<SystemBaseEntry> &entries);
