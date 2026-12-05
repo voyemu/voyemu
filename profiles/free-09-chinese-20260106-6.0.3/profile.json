@@ -933,7 +933,6 @@
       ],
       "steps": [
         "navi-gles-msaa.json",
-        "navi-silent-foreground.json",
         "add-qg-runtime.json"
       ],
       "sign": "platform"
@@ -1070,8 +1069,7 @@
       ],
       "steps": [
         "add-qg-runtime.json",
-        "ivoka-display-tasks.json",
-        "ivoka-silent-foreground.json"
+        "ivoka-display-tasks.json"
       ],
       "sign": "platform"
     },

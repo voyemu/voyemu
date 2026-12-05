@@ -110,17 +110,5 @@ public final class RecipeCoverageTest {
         if (Files.exists(profile.resolve("patches/media-runtime/contract.json"))) {
             throw new AssertionError("obsolete media contract sidecar remains");
         }
-
-        if (Recipes.hasRegisteredCoverage(
-                "ivoka-silent-foreground.json",
-                Map.of(
-                        "sourceSha256",
-                        Json.str(
-                                Json.object(metadata.get("ivoka-silent-foreground.json")),
-                                "sourceSha256"),
-                        "calls",
-                        java.util.List.of()))) {
-            throw new AssertionError("empty silent recipe falsely covered");
-        }
     }
 }
