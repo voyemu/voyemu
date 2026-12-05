@@ -1,6 +1,7 @@
 #include "fetch_segmented.hpp"
 #include "cli_messages.hpp"
 #include "ext4_fixture.hpp"
+#include "ext4_image.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
 #include "progress.hpp"
@@ -8,6 +9,7 @@
 #include "qnx_qinggan11.hpp"
 #include "quickboot.hpp"
 #include "startup_animation_fixture.hpp"
+#include "system_base.hpp"
 #include <array>
 #include <fstream>
 #include <iostream>
@@ -426,6 +428,80 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
           "an added original did not refresh the retained cache");
     check(import_segmented_profile_inputs(root, profile, update, 0).at("cached") == true,
           "the refreshed segmented cache was imported again");
+    // A profile whose base is its own system partition publishes the system image with a receipt
+    // of its manifest pin and counts it among the extracted and saved files. A rerun hashes the
+    // retained image inside the check of the originals, and a corrupted image is fetched again.
+    {
+        const std::string base_profile = "base-qinggan09";
+        const auto image_file = root / "system-base-fixture.img";
+        {
+            std::ofstream out(image_file, std::ios::binary);
+            out << system;
+            check(bool(out), "could not write the system base fixture");
+        }
+        const auto manifest =
+                system_base_manifest_text(read_pinned_ext4_tree(image_file, sha256_bytes(system)));
+        std::filesystem::remove(image_file);
+        auto based = definition;
+        based["android"]["system_base"] = {{"manifest_sha256", sha256_bytes(manifest)},
+                                           {"removed_services", Json::array()}};
+        write_private_json(root / "profiles" / base_profile / "profile.json", based);
+        write_private_json(root / "profiles" / base_profile / "profile-qnx.json", qnx);
+        const auto run = [&](std::string &text) {
+            std::ostringstream lines;
+            auto *previous = std::cerr.rdbuf(lines.rdbuf());
+            Json result;
+            try {
+                result = import_segmented_profile_inputs(root, base_profile, update, 0);
+            } catch (...) {
+                std::cerr.rdbuf(previous);
+                throw;
+            }
+
+            std::cerr.rdbuf(previous);
+            text = lines.str();
+
+            return result;
+        };
+        std::string text;
+        const auto fresh = run(text);
+        const auto published = resolve_android_system_base(root, base_profile, based);
+        check(fresh.at("cached") == false && published &&
+                      sha256_file(published->image) == sha256_bytes(system),
+              "segmented import did not publish the system base");
+        const auto base_image = published.value().image;
+        check(ordered(text, {"\n\nAndroid system image (", "\n  Files extracted: 4",
+                             "\n\nOriginals saved: 5 Android files and 4 QNX images in "}),
+              ("system base import lines differ: " + text).c_str());
+        const auto base_cache = root / ".local/profiles" / base_profile;
+        std::uint64_t retained_bytes = std::filesystem::file_size(base_image);
+
+        for (const auto *name : {"originals/media/bootanimation.zip",
+                                 "originals/media/bootanimation1.zip", "originals/One.apk"}) {
+            retained_bytes += std::filesystem::file_size(base_cache / name);
+        }
+
+        for (const auto &[name, item] : qnx_originals.items()) {
+            retained_bytes += std::filesystem::file_size(base_cache / "qnx" / name);
+        }
+
+        check(run(text).at("cached") == true &&
+                      ordered(text,
+                              {"\n\nChecking the " + base_profile + " originals (" +
+                               progress::size_text(retained_bytes, cli::Language::english) + ")"}),
+              ("system base rerun lines differ: " + text).c_str());
+        {
+            std::fstream image(base_image, std::ios::in | std::ios::out | std::ios::binary);
+            image.seekp(2000);
+            image.put('X');
+            check(bool(image), "could not corrupt the system base");
+        }
+        check(run(text).at("cached") == false && sha256_file(base_image) == sha256_bytes(system) &&
+                      ordered(text, {"\n  Files extracted: 1",
+                                     "\n\nOriginals saved: 5 Android files and 4 QNX images in "}),
+              ("corrupted system base was not fetched again: " + text).c_str());
+    }
+
     const auto pinned_bytes = std::filesystem::file_size(update);
     startup_fixture::zip(update, {{"foreign.bin", "foreign"}});
     bool denied = false;

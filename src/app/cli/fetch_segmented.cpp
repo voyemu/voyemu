@@ -196,21 +196,20 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
     const auto destination = root / ".local/profiles" / std::string(profile);
     ordinary(destination);
     // A profile whose base is its own system partition keeps the whole image with the canonical
-    // manifest of its content; a retained image is checked against its receipt.
+    // manifest of its content; a retained image is hashed against its receipt with the originals.
     const auto system_base = android_system_base(definition);
-    bool base_missing = false;
+    std::optional<AndroidSystemBase> retained_base;
 
     if (!system_base.is_null()) {
         try {
-            const auto retained = resolve_android_system_base(root, profile, definition);
-            base_missing = !retained || sha256_file(retained->image) != retained->image_sha256;
-        } catch (const VoyemuError &) {
-            base_missing = true;
+            retained_base = resolve_android_system_base(root, profile, definition);
+        } catch (const VoyemuError &) { /* Ignored: an invalid retained base is fetched again. */
         }
     }
 
+    bool base_missing = !system_base.is_null() && !retained_base;
     // An import that writes announces itself; a rerun checks the archive and the originals.
-    bool present = true;
+    bool present = !base_missing;
 
     for (const auto &record : plan.at("originals")) {
         present = present && std::filesystem::exists(destination / "originals" /
@@ -280,6 +279,10 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         retained += present_bytes(destination / "qnx" / it.key());
     }
 
+    if (retained_base) {
+        retained += present_bytes(retained_base->image);
+    }
+
     std::unique_ptr<progress::Meter> checking;
 
     if (retained) {
@@ -296,6 +299,13 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             checking->advance(block);
         }
     };
+
+    if (retained_base) {
+        const auto epoch = cache_file_identity(retained_base->image);
+        base_missing = sha256_file(retained_base->image, checked) != retained_base->image_sha256 ||
+                       cache_file_identity(retained_base->image) != epoch;
+    }
+
     bool cached = !base_missing;
 
     for (const auto &input : inputs) {
@@ -458,7 +468,8 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         }
 
         std::filesystem::remove_all(image_dir);
-        progress::report("fetch_extracted", {{"count", std::to_string(missing.size())}});
+        progress::report("fetch_extracted",
+                         {{"count", std::to_string(missing.size() + (base ? 1 : 0))}});
     }
 
     bool missing_qnx = false;
@@ -576,7 +587,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
                                  .count();
     progress::block();
     progress::report("fetch_saved",
-                     {{"android", std::to_string(inputs.size())},
+                     {{"android", std::to_string(inputs.size() + (base_missing ? 1 : 0))},
                       {"qnx", std::to_string(qnx.at("originals").size())},
                       {"time", progress::duration_text(static_cast<std::uint64_t>(seconds),
                                                        progress::language())}});
