@@ -894,7 +894,6 @@
       "type": "apk",
       "input": "original:Setting",
       "steps": [
-        "setting-framework-gaps.json",
         "network-ap-host-stub.json",
         "setting-display-tasks.json",
         "add-qg-runtime.json"
@@ -1043,7 +1042,6 @@
         "component:qg-runtime"
       ],
       "steps": [
-        "settingnetwork-framework-gaps.json",
         "add-qg-runtime.json"
       ],
       "sign": "platform"

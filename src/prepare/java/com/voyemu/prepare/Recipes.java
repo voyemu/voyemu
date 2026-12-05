@@ -47,8 +47,6 @@ final class Recipes {
                     "network-ap-host-stub.json",
                     "qgime-arm64-natives.json",
                     "setting-display-tasks.json",
-                    "setting-framework-gaps.json",
-                    "settingnetwork-framework-gaps.json",
                     "systemservice-network.json",
                     "systemui-display-routing.json",
                     "usercenter-network/usercenter-network.json");
@@ -67,7 +65,6 @@ final class Recipes {
                     "usercenter-network/usercenter-network.json",
                     "systemservice-network.json",
                     "systemui-display-routing.json",
-                    "settingnetwork-framework-gaps.json",
                     "media-runtime.json",
                     "api28-usb-player.json",
                     "camera-capabilities.json");
@@ -607,8 +604,6 @@ final class Recipes {
             case "usercenter-network/usercenter-network.json" ->
                     RecipesQinggan09.usercenterNetwork(target);
             case "systemui-display-routing.json" -> systemUi(target);
-            case "settingnetwork-framework-gaps.json" ->
-                    RecipesQinggan09.settingNetworkGaps(name, metadata, target);
             case "media-runtime.json" -> media(metadata, target);
             case "api28-usb-player.json" -> RecipesQinggan09.usbPlayer(metadata, constants, target);
             case "camera-capabilities.json" -> CameraRecipe.apply(target);
@@ -812,27 +807,6 @@ final class Recipes {
                                 "move-result v0",
                                 "sput-boolean v0, " + owner + "->mLastNetConnected:Z",
                                 "return v0")));
-    }
-
-    /** Wraps one call in a try block whose NoSuchMethodError handler continues after it. */
-    static DexEdits.Edit guardedCall(String call, String name) {
-        String start = ":try_start_voyemu_" + name,
-                end = ":try_end_voyemu_" + name,
-                handler = ":catch_voyemu_" + name;
-
-        return DexEdits.Edit.replace(
-                List.of(call),
-                List.of(
-                        start,
-                        call,
-                        end,
-                        ".catch Ljava/lang/NoSuchMethodError; {"
-                                + start
-                                + " .. "
-                                + end
-                                + "} "
-                                + handler,
-                        handler));
     }
 
     /** Line edits of the text output of a file node. */

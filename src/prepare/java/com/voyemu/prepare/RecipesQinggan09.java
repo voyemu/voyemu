@@ -195,30 +195,6 @@ final class RecipesQinggan09 {
                                         + add.substring(1))));
     }
 
-    static void settingNetworkGaps(String name, Map<String, Object> metadata, Recipes.Target target)
-            throws Exception {
-        Recipes.literalCalls(name, metadata, target);
-        String manager = "Lcom/qinggan/setting/netlib/utils/NetworkMgr;->",
-                wifi = "Landroid/net/wifi/WifiManager;->";
-        Recipes.method(
-                target,
-                manager + "<clinit>()V",
-                Recipes.guardedCall(
-                        "invoke-virtual {v1, v3, v2}, "
-                                + wifi
-                                + "registerSoftApCallback(Landroid/net/wifi/WifiManager$SoftApCallback;"
-                                + "Landroid/os/Handler;)V",
-                        "register"));
-        Recipes.method(
-                target,
-                manager + "destroy()V",
-                Recipes.guardedCall(
-                        "invoke-virtual {v0, v1}, "
-                                + wifi
-                                + "unregisterSoftApCallback(Landroid/net/wifi/WifiManager$SoftApCallback;)V",
-                        "unregister"));
-    }
-
     static void usbPlayer(
             Map<String, Object> metadata, Map<String, Object> constants, Recipes.Target target)
             throws Exception {
