@@ -114,7 +114,8 @@ int main() try {
                           "profiles";
     unsigned definitions = 0;
 
-    // Each bundled cluster profile declares exactly the originals of its adapter layout.
+    // Each bundled cluster profile declares exactly the originals of its adapter layout; a draft
+    // that names no adapter only pins its images.
     for (const auto &name : embedded_profile_names()) {
         const auto file = profiles / name / "profile-qnx.json";
 
@@ -124,6 +125,17 @@ int main() try {
 
         std::ifstream input(file);
         const auto definition = Json::parse(input);
+
+        if (!definition.contains("hardware_adapter")) {
+            assert(definition.at("status") == "incomplete" && !definition.at("originals").empty());
+
+            for (const auto &item : definition.at("originals")) {
+                assert(item.at("sha256").get<std::string>().size() == 64);
+            }
+
+            continue;
+        }
+
         const auto declared = qnx_profile_originals(definition);
 
         assert(definition.at("originals").size() == declared.size());
