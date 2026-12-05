@@ -1195,22 +1195,6 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
-    public void guardPassionStartupVolume(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes.dex",
-                    PassionStartupVolumeGuard.apply(
-                            profile.referenceProfile(), api, input, entries.get("classes.dex")));
-        } else if (planValidation) {
-            PassionStartupVolumeGuard.validateOriginalChain(
-                    profile.referenceProfile(), api, input, entries.get("classes.dex"));
-        } else {
-            PassionStartupVolumeGuard.validate(
-                    profile.referenceProfile(), api, input, entries.get("classes.dex"));
-        }
-    }
-
-    @Override
     public void guardPassionVehicleAnimation(boolean apply) throws Exception {
         if (apply) {
             entries.put(
@@ -1471,17 +1455,6 @@ final class PatchTarget implements Recipes.Target {
                             helper));
         } else {
             HiboardTopGestureGuard.validateOriginal(profile.referenceProfile(), api, input, source);
-        }
-    }
-
-    @Override
-    public void guardStartupVolume(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes.dex",
-                    StartupVolumeGuard.apply(constants, api, input, entries.get("classes.dex")));
-        } else {
-            StartupVolumeGuard.validate(constants, api, input, entries.get("classes.dex"));
         }
     }
 

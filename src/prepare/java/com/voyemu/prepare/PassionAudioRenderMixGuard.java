@@ -12,7 +12,7 @@ import java.util.List;
 /** Reconcile RENDER entries by the address and type used by the native policy registry. */
 final class PassionAudioRenderMixGuard {
     static final String NAME = "passion-api30-audio-render-mix", DEX = "classes.dex";
-    static final String PIN = PassionStartupVolumeGuard.PIN;
+    static final String PIN = "c6992cdc2a3e23d5aeb6ab77e7a7f6889cfcf5c262c6ed86825e6fcbf601681d";
 
     private static final String OWNER = "Lcom/android/server/audio/AudioService$AudioPolicyProxy;";
     private static final String LIST = "Ljava/util/ArrayList;";

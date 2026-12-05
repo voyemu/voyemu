@@ -103,10 +103,6 @@ public final class PassionWheelProvider extends ContentProvider {
         boolean same = id.equals(storage.getString("session", null));
         validateStoredSession(id, token, same);
 
-        if (!same || !boot.equals(storage.getString("boot", null))) {
-            PassionStartupAudioPolicy.zero(getContext());
-        }
-
         long sequence = same ? session.sequence() : 0;
         Map<String, String> holds =
                 same && boot.equals(storage.getString("boot", null))
@@ -173,16 +169,13 @@ public final class PassionWheelProvider extends ContentProvider {
             throw new IllegalStateException("passion-wheel-save-held-input");
         }
 
-        PassionStartupAudioPolicy.zero(getContext());
-
         return new JSONObject()
                 .put("schema", 1)
                 .put("status", "presave-ready")
                 .put("session_id", session.session)
                 .put("boot_id", boot)
                 .put("sequence", session.sequence())
-                .put("save_nonce", nonce)
-                .put("acoustic_zero", true);
+                .put("save_nonce", nonce);
     }
 
     private JSONObject input(Bundle extras) throws Exception {

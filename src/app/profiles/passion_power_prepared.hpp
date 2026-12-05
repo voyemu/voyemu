@@ -113,35 +113,26 @@ inline std::string passion_power_file(const std::filesystem::path &root,
 inline std::string passion_power_sdk_hook_pin(const Json &definition) {
     const auto &steps =
             definition.at("patches").at("passion-api30-secondary-navigation").at("steps");
-    const bool audio = passion_car_audio_requested(definition);
+    const std::string power = "96df9b766b226c67f138232e1716a7d372dd1adf4d691b5ae471f2c31deb83e7";
 
-    if (std::find(steps.begin(), steps.end(), Json("passion-api30-startup-volume.json")) ==
-        steps.end()) {
-        power_need(!audio, "automotive audio requires the composed SDK hook");
+    if (!passion_car_audio_requested(definition)) {
+        power_need(std::find(steps.begin(), steps.end(),
+                             Json("passion-api30-audio-render-mix.json")) == steps.end(),
+                   "the render-mix SDK hook requires automotive audio");
 
-        return "96df9b766b226c67f138232e1716a7d372dd1adf4d691b5ae471f2c31deb83e7";
+        return power;
     }
 
-    const auto composed =
-            Json::array({"passion-api30-secondary-navigation.json",
-                         "passion-api30-display-power.json", "passion-api30-startup-volume.json"});
-    auto with_audio = composed;
-    with_audio.push_back("passion-api30-audio-render-mix.json");
-    power_need(steps == (audio ? with_audio : composed),
-               "exact composed navigation/power/startup-volume order required");
+    power_need(steps == Json::array({"passion-api30-secondary-navigation.json",
+                                     "passion-api30-display-power.json",
+                                     "passion-api30-audio-render-mix.json"}),
+               "exact navigation/power/render-mix order required");
+    const auto &target = definition.at("target");
+    const auto pin = target.at("carAudio").at("sdkHookDexSha256").get<std::string>();
+    power_need(power_pin(pin), "car audio SDK hook digest required");
 
-    if (audio) {
-        const auto &target = definition.at("target");
-        const auto pin = target.at("carAudio").at("sdkHookDexSha256").get<std::string>();
-        power_need(power_pin(pin), "car audio SDK hook digest required");
-
-        // The shared render-mix step changes the SDK hook only on x86.
-        if (target.at("guestAbi") == "x86_64") {
-            return pin;
-        }
-    }
-
-    return "b8d882888bd7575d78db9797a9b8f81e1897f786b0687d59ac79dffb40eba558";
+    // The shared render-mix step changes the SDK hook only on x86.
+    return target.at("guestAbi") == "x86_64" ? pin : power;
 }
 
 inline void passion_power_helper_receipt(const std::string &reference, const std::string &archive,

@@ -46,7 +46,6 @@ set(CASES_qinggan11_611
     "CameraVirtualGuardTest ${F611} ORIGINAL:${F611}/Camera.apk ORIGINAL:${F611}/Camera.apk ORIGINAL:${F731}/Camera.apk"
     "LauncherCanbusRecomputedTest ORIGINAL:${F611}/Launcher.apk ORIGINAL:${F731}/Launcher.apk"
     "InterguestStartupGuardTest ANDROID:${F611}/system/system/framework/services.jar"
-    "StartupVolumeGuardTest ${F611} ANDROID:${F611}/system/system/framework/services.jar NEW"
     "Api30SystemPolicyCarLibraryTest ROOT ANDROID:${F611}/system/system/framework/framework.jar ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/framework/QGAPI.jar ORIGINAL:${F611}/framework/QGMOD.jar ORIGINAL:${F611}/framework/android.car.jar ORIGINAL:${F611}/framework/framework.jar ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/framework/QGMOD.jar ORIGINAL:${F731}/framework/android.car.jar ORIGINAL:${F731}/framework/framework.jar")
 set(CASES_qinggan11_731
     "CanbusSeatBeltTest --oem ROOT ORIGINAL:${F731}/CanBusService-release.apk"
@@ -78,8 +77,7 @@ set(CASES_qinggan11_731
     "MediaCloudManifestGuardTest ORIGINAL:${F731}/QGMedia.apk ORIGINAL:${F611}/QGMedia.apk WORK"
     "OriginalNaviVinChainTest ORIGINAL:${F731}/framework/QGAPI.jar"
     "InterguestStartupGuardTest ANDROID:${F731}/system/system/framework/services.jar"
-    "SecondaryNavigationGuardTest ANDROID:${F731}/system/system/framework/services.jar NEW"
-    "StartupVolumeGuardTest ${F731} ANDROID:${F731}/system/system/framework/services.jar NEW")
+    "SecondaryNavigationGuardTest ANDROID:${F731}/system/system/framework/services.jar NEW")
 set(CASES_launcher_apps
     "OemArm64LibrariesTest ROOT WORK"
     "OemStockApksTest ROOT WORK")
@@ -105,5 +103,4 @@ set(CASES_passion
     "PassionDisplayPowerGuardTest ANDROID:${PASSION}/system/system/framework/services.jar NEW"
     "PassionLegacyActivityResumeTest ROOT ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "PassionNavigationReadyGuardTest ROOT WORK NEEDS:${PASSION}"
-    "PassionStartupVolumeGuardTest ANDROID:${PASSION}/system/system/framework/services.jar NEW"
     "PassionStatusBarInsetsPolicyTest ROOT ANDROID:${PASSION}/system/system/framework/services.jar")

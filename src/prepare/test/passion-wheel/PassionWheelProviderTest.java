@@ -65,16 +65,16 @@ public final class PassionWheelProviderTest {
         void refused(String id, String token, String error) {
             need(error.equals(bootstrap(id, token).getString("error")), "refusal classification");
             need(storage.edits == 0, "validation precedes storage");
-            need(provider.context.audio.levels[3] == 6, "validation precedes audio reset");
+            need(provider.context.audio.levels[3] == 6, "refusal keeps the stream volume");
         }
 
-        void ready(String id, long sequence, boolean reset) {
+        void ready(String id, long sequence) {
             JSONObject receipt = new JSONObject(bootstrap(id, TOKEN).getString("json"));
 
             need(id.equals(receipt.getString("session_id")), "receipt session");
             need(((Number) receipt.get("sequence")).longValue() == sequence, "sequence retained");
             need(storage.edits == 1, "one bootstrap persistence");
-            need(provider.context.audio.levels[3] == (reset ? 0 : 6), "audio reset gate");
+            need(provider.context.audio.levels[3] == 6, "bootstrap keeps the stream volume");
             need(Boolean.FALSE.equals(storage.values.get("pending_submission")), "pending reset");
             need(BOOT.equals(storage.values.get("boot")), "boot persisted");
         }
@@ -94,11 +94,11 @@ public final class PassionWheelProviderTest {
                 .refused(ID, "ffffffffffffffffffffffffffffffff", "authentication");
         new Fixture(true, true, false, true).refused("session_b", TOKEN, "invalid-command");
         new Fixture(true, true, true, false).refused("session_b", TOKEN, "storage-or-submission");
-        new Fixture(false, true, false, false).ready(ID, 0, true);
-        new Fixture(true, true, false, true).ready(ID, 7, false);
-        new Fixture(true, true, false, false).ready("session_b", 0, true);
-        new Fixture(true, false, true, true).ready(ID, 7, true);
-        new Fixture(true, false, true, true).ready("session_b", 0, true);
+        new Fixture(false, true, false, false).ready(ID, 0);
+        new Fixture(true, true, false, true).ready(ID, 7);
+        new Fixture(true, true, false, false).ready("session_b", 0);
+        new Fixture(true, false, true, true).ready(ID, 7);
+        new Fixture(true, false, true, true).ready("session_b", 0);
         System.out.println(
                 "Passion provider bootstrap validation, rotation, cold boot and side-effect order"
                         + " PASS");

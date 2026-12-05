@@ -3,7 +3,6 @@ package com.voyemu.output;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.hardware.display.DisplayManager;
 import android.os.Bundle;
 import android.os.Handler;
@@ -25,13 +24,8 @@ public final class NxpBootstrapTest {
             return displays;
         }
 
-        public SharedPreferences getSharedPreferences(String name, int mode) {
-            throw new AssertionError("audio boundary not isolated");
-        }
-
         public ComponentName startService(Intent intent) {
             starts++;
-            need(StartupAudioPolicy.calls > 0, "SystemUI precedes audio gate");
             ComponentName c = intent.getComponent();
             need(
                     c != null
@@ -93,8 +87,6 @@ public final class NxpBootstrapTest {
 
     static Owner fresh() {
         Handler.QUEUE.clear();
-        StartupAudioPolicy.calls = 0;
-        StartupAudioPolicy.failures = 0;
 
         return new Owner();
     }
@@ -140,13 +132,12 @@ public final class NxpBootstrapTest {
             need(
                     unavailable.starts == SecondScreenService.MAX_TRIES
                             && unavailable.stops == 1
-                            && unavailable.activities == 0
-                            && StartupAudioPolicy.calls == 1,
+                            && unavailable.activities == 0,
                     "SystemUI retry budget/exhaustion drift");
         }
     }
 
-    static void serviceAndAudioRecovery() {
+    static void serviceRecovery() {
         Owner retry = fresh();
 
         retry.failures = 2;
@@ -157,29 +148,11 @@ public final class NxpBootstrapTest {
         need(retry.starts == 3 && retry.activities == 1, "transient failure did not recover");
         drain();
         need(retry.stops == 1 && retry.starts == 3, "recovery repeated start");
-        Owner audio = fresh();
-        StartupAudioPolicy.failures = 2;
-        audio.start();
-        need(audio.starts == 0, "failed audio gate leaked service start");
-        next(1000);
-        need(audio.starts == 0, "audio retry leaked service start");
-        next(1000);
-        need(audio.starts == 1 && StartupAudioPolicy.calls == 3, "audio recovery order");
-        drain();
     }
 
-    static void audioBudgetAndDisplays() {
-        Owner failedAudio = fresh();
-
-        StartupAudioPolicy.failures = 1000;
-        failedAudio.start();
-        drain();
-        need(
-                failedAudio.starts == 0
-                        && failedAudio.stops == 1
-                        && StartupAudioPolicy.calls == SecondScreenService.MAX_TRIES,
-                "audio retry budget drift");
+    static void displayRecovery() {
         Owner displays = fresh();
+
         displays.displays.available = false;
         displays.start();
         next(1000);
@@ -267,12 +240,12 @@ public final class NxpBootstrapTest {
 
     public static void main(String[] arguments) {
         successAndExhaustion();
-        serviceAndAudioRecovery();
-        audioBudgetAndDisplays();
+        serviceRecovery();
+        displayRecovery();
         launcherAndLostDisplay();
         generationLifecycle();
         System.out.println(
-                "PASS NXP bootstrap: success/null/throw/bounded exhaustion/transient recovery/audio"
-                        + " order/display delay/stale generation/destroy/duplicate");
+                "PASS NXP bootstrap: success/null/throw/bounded exhaustion/transient"
+                        + " recovery/display delay/stale generation/destroy/duplicate");
     }
 }

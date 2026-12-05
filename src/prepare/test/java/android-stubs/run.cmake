@@ -91,11 +91,11 @@ check(com.voyemu.prepare.SyntheticPhonePeerCallbacksTest
         "${T}/fixtures/phone-peer-process/org" "${T}/fixtures/phone-pbap-race/com"
         "${T}/fixtures/phone-peer-process/fixture/oem" ${COMMON_BLUETOOTH})
 check(com.voyemu.input.FreeKeyInputSessionTest
-    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
+    SOURCEPATH "${T}/free-key-input" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeKeySubmissionTest
-    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
-check(com.voyemu.input.FreeStartupAudioProviderTest
-    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
+    SOURCEPATH "${T}/free-key-input" "${COMMON11}/components/wheel-input/src")
+check(com.voyemu.input.FreeKeyInputProviderTest
+    SOURCEPATH "${T}/free-key-input" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeWheelCancellationPolicyTest
     SOURCEPATH "${T}/free-wheel-reflection" "${COMMON11}/components/wheel-platform/src")
 check(com.voyemu.input.FreeWheelVolumeTest

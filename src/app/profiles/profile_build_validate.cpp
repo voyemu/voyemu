@@ -667,9 +667,7 @@ static void validate_owned_package_session_proof(const std::filesystem::path &ro
                  proof.at("artifact_result_sha256") == result_pin &&
                  proof.at("installed_package_sha256") == package_pin,
          "actual owned Session proof lineage differs");
-    need(proof.at("full_audio_startup_acceptance") == true &&
-                 proof.at("positive_control_restored") == true &&
-                 proof.at("same_boot_sdk_restore") == true,
+    need(proof.at("positive_control_restored") == true && proof.at("same_boot_sdk_restore") == true,
          "complete actual cold/audio/restore proof required");
     const auto &seed = proof.at("seed");
     const auto &resume = proof.at("resume");
@@ -685,32 +683,11 @@ static void validate_owned_package_session_proof(const std::filesystem::path &ro
     need(saved.at("host_session_id") == session && saved.at("guest_boot_id") == boot &&
                  direct.at("schema") == 1 && direct.at("status") == "presave-ready" &&
                  direct.at("session_id") == session && direct.at("boot_id") == boot &&
-                 direct.at("sequence") == saved.at("input_sequence") &&
-                 direct.at("acoustic_zero") == true && hex_text(challenge, 32),
+                 direct.at("sequence") == saved.at("input_sequence") && hex_text(challenge, 32),
          "direct operation-bound preSAVE receipt required");
     need(proof.at("seed_stop").at("stopped") == true &&
                  proof.at("resume_stop").at("stopped") == true,
          "owned proof sessions must be stopped");
-
-    for (const char *key : {"seed_zero_streams", "resume_zero_streams"}) {
-        const auto &streams = proof.at(key);
-        need(streams.is_array() && streams.size() == 12,
-             "all twelve actual audio streams required");
-        std::set<unsigned> indices;
-
-        for (const auto &stream : streams) {
-            const auto index = stream.at("stream_index").get<unsigned>();
-            const auto &values = stream.at("current_indices");
-            need(index < 12 && indices.insert(index).second && values.is_array() &&
-                         !values.empty() && values.size() <= 64,
-                 "complete unambiguous audio readback required");
-
-            for (const auto &value : values) {
-                need(value.is_number_integer() && value == 0,
-                     "actual restored stream remains audible");
-            }
-        }
-    }
 
     auto count = [&](const Json &value, const char *key, std::uint64_t maximum) {
         need(value.at(key).is_number_integer(), "integer audio measurement required");
@@ -719,17 +696,6 @@ static void validate_owned_package_session_proof(const std::filesystem::path &ro
 
         return number;
     };
-
-    for (const char *key : {"startup_quiet_pcm", "resume_entire_startup_pcm"}) {
-        const auto &pcm = proof.at(key);
-        const auto bytes = count(pcm, "bytes", 1ULL << 30),
-                   samples = count(pcm, "samples", 1ULL << 29);
-        need(bytes >= samples * 2 && pcm.at("nonzero_samples").is_number_integer() &&
-                     pcm.at("nonzero_samples") == 0 && pcm.at("peak").is_number_integer() &&
-                     pcm.at("peak") == 0 && pcm.at("seconds").is_number() &&
-                     pcm.at("seconds").get<double>() > 0 && pcm.at("seconds").get<double>() <= 3600,
-             "measured whole startup silence required");
-    }
 
     const auto &positive = proof.at("positive_pcm");
     const auto samples = count(positive, "samples", 1ULL << 29),

@@ -9,8 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Runs the actual startup audio provider with controlled Android boundary doubles. */
-public final class FreeStartupAudioHostTest {
+/** Runs the actual wheel key input provider with controlled Android boundary doubles. */
+public final class FreeKeyInputProviderHostTest {
     public static void main(String[] args) throws Exception {
         if (args.length != 3) {
             throw new IllegalArgumentException("Expected ROOT WORK JDK");
@@ -27,18 +27,13 @@ public final class FreeStartupAudioHostTest {
         List<Path> sources =
                 new ArrayList<>(
                         HostTestRunner.javaSources(
-                                root.resolve("src/prepare/test/free-startup-audio")));
+                                root.resolve("src/prepare/test/free-key-input")));
         sources.add(production.resolve("FreeKeyInputProvider.java"));
         sources.add(production.resolve("FreeKeyInputSession.java"));
-        Path policy = production.resolve("FreeStartupAudioPolicy.java");
-
-        if (Files.isRegularFile(policy)) {
-            sources.add(policy);
-        }
 
         sources.add(
                 root.resolve(
-                        "src/prepare/test/java/com/voyemu/input/FreeStartupAudioProviderTest.java"));
+                        "src/prepare/test/java/com/voyemu/input/FreeKeyInputProviderTest.java"));
 
         Path java = HostTestRunner.jdkTool(jdk, "java");
         Path javac = HostTestRunner.jdkTool(jdk, "javac");
@@ -70,7 +65,7 @@ public final class FreeStartupAudioHostTest {
                         "-Xmx256m",
                         "-cp",
                         classes.toString(),
-                        "com.voyemu.input.FreeStartupAudioProviderTest");
+                        "com.voyemu.input.FreeKeyInputProviderTest");
         var commands = new ArrayList<Map<String, Object>>();
 
         for (List<String> command : List.of(compile, run)) {

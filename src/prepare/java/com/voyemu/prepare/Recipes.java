@@ -286,13 +286,6 @@ final class Recipes {
                     "PATCH_OPERATION_UNSUPPORTED", "Passion Bluetooth volume adapter missing", 5);
         }
 
-        default void guardPassionStartupVolume(boolean apply) throws Exception {
-            throw new Failure(
-                    "PATCH_OPERATION_UNSUPPORTED",
-                    "Passion startup volume channel adapter missing",
-                    5);
-        }
-
         default void guardPassionVehicleAnimation(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED",
@@ -371,10 +364,6 @@ final class Recipes {
         default void guardSecondaryNavigationSuppressed(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "Clean secondary navigation adapter missing", 5);
-        }
-
-        default void guardStartupVolume(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Startup volume adapter missing", 5);
         }
 
         default void guardHiboardTopGesture(boolean apply) throws Exception {

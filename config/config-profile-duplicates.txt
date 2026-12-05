@@ -188,7 +188,6 @@ profiles/free-11-russian-20250510-rc7.1/files/voyemu-qinggan-framework.xml profi
 profiles/free-11-russian-20250510-rc7.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-11-russian-20250510-rc7.1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
@@ -230,7 +229,6 @@ profiles/free-11-russian-20251113-rc13.1/files/voyemu-secondary-display.xml prof
 profiles/free-11-russian-20251113-rc13.1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-11-russian-20251113-rc13.1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
@@ -273,7 +271,6 @@ profiles/free-11-russian-20260318-rc1/files/voyemu-secondary-display.xml profile
 profiles/free-11-russian-20260318-rc1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-11-russian-20260318-rc1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory

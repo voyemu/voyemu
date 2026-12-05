@@ -856,13 +856,6 @@
       "steps": [
         "api30-qgbus-libraries.json"
       ]
-    },
-    "api30-startup-volume": {
-      "input": "android:/system/framework/services.jar",
-      "type": "jar",
-      "steps": [
-        "api30-startup-volume.json"
-      ]
     }
   },
   "install": [
@@ -1146,12 +1139,6 @@
       "type": "apk",
       "target": "/system/priv-app/SystemPolicy-release/SystemPolicy-release.apk",
       "package": "com.qinggan.systempolicy"
-    },
-    {
-      "artifact": "patched:api30-startup-volume",
-      "type": "file",
-      "target": "/system/framework/services.jar",
-      "mode": "0644"
     },
     {
       "artifact": "files:usb-drive-fstab",

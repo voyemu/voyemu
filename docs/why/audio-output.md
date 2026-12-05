@@ -6,7 +6,7 @@ When the multimedia has sound but the host cannot play it, Voyemu starts the And
 
 ## Context
 
-The emulator plays through a QEMU driver of the host: Core Audio, DirectSound or PulseAudio. A host can lack that output: on Linux no PulseAudio socket may exist, or `PULSE_SERVER` may name a server that QEMU cannot reach. `-no-audio` turns off the audio of the emulator configuration as a whole, so the sound device of the guest would depend on the state of the host at each start. A [checkpoint](../GLOSSARY.md) of Android RAM is keyed by the launch configuration, not by the host, and the startup volume check and the PCM acceptance read the guest audio service.
+The emulator plays through a QEMU driver of the host: Core Audio, DirectSound or PulseAudio. A host can lack that output: on Linux no PulseAudio socket may exist, or `PULSE_SERVER` may name a server that QEMU cannot reach. `-no-audio` turns off the audio of the emulator configuration as a whole, so the sound device of the guest would depend on the state of the host at each start. A [checkpoint](../GLOSSARY.md) of Android RAM is keyed by the launch configuration, not by the host, and the PCM acceptance reads the guest audio service.
 
 ## Alternatives
 

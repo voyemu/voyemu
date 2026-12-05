@@ -268,13 +268,12 @@ int main() try {
     }
 
     auto composed = definition;
-    composed["patches"]["passion-api30-secondary-navigation"]["steps"] =
-            Json::array({"passion-api30-secondary-navigation.json",
-                         "passion-api30-display-power.json", "passion-api30-startup-volume.json"});
+    composed["patches"]["passion-api30-secondary-navigation"]["steps"] = Json::array(
+            {"passion-api30-secondary-navigation.json", "passion-api30-display-power.json"});
     auto current = candidate;
     current["display_power"] = passion_power_contract(composed, current, pins, helpers);
     assert(current["display_power"]["sdk_hook_dex_sha256"] ==
-           "b8d882888bd7575d78db9797a9b8f81e1897f786b0687d59ac79dffb40eba558");
+           "96df9b766b226c67f138232e1716a7d372dd1adf4d691b5ae471f2c31deb83e7");
     assert(validate_passion_power_candidate(composed, current, images, std::string(64, 'c')) ==
            media::PassionPowerOwner::capability());
 
@@ -303,25 +302,17 @@ int main() try {
     rejects([&] {
         validate_passion_power_candidate(arm_render, wrong_arm_pin, images, std::string(64, 'c'));
     });
-    arm_render["patches"]["passion-api30-secondary-navigation"]["steps"].erase(3);
-    rejects([&] {
-        validate_passion_power_candidate(arm_render, current, images, std::string(64, 'c'));
-    });
-    rejects([&] {
-        validate_passion_power_candidate(definition, current, images, std::string(64, 'c'));
-    });
-    rejects([&] {
-        validate_passion_power_candidate(composed, candidate, images, std::string(64, 'c'));
-    });
 
-    for (int mode = 0; mode < 2; ++mode) {
-        auto bad = composed;
+    for (int mode = 0; mode < 3; ++mode) {
+        auto bad = arm_render;
         auto &steps = bad["patches"]["passion-api30-secondary-navigation"]["steps"];
 
         if (mode == 0) {
             std::swap(steps[1], steps[2]);
-        } else {
+        } else if (mode == 1) {
             steps.push_back("passion-api30-startup-volume.json");
+        } else {
+            steps.erase(2);
         }
 
         rejects([&] {
@@ -356,7 +347,7 @@ int main() try {
                                          std::string(64, 'c'));
     });
     auto &x86_steps = x86_render["patches"]["passion-api30-secondary-navigation"]["steps"];
-    std::swap(x86_steps[2], x86_steps[3]);
+    std::swap(x86_steps[1], x86_steps[2]);
     rejects([&] {
         passion_power_contract(x86_render, x86_candidate, pins, helpers);
     });

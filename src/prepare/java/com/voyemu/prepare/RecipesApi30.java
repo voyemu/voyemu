@@ -126,7 +126,6 @@ final class RecipesApi30 {
                                             "guardHiboardTopGesture",
                                             "args",
                                             List.of()),
-                                    Map.of("operation", "guardStartupVolume", "args", List.of()),
                                     Map.of(
                                             "operation",
                                             "guardInterguestStartup",
@@ -606,16 +605,6 @@ final class RecipesApi30 {
                         "Exact Passion hardware group mute operation required");
                 target.guardPassionAudioGroupMute(false);
             }
-            case "guardPassionStartupVolume" -> {
-                require(
-                        name.equals(PassionStartupVolumeGuard.NAME + ".json")
-                                && pins.size() == 1
-                                && pins.get(0).equals(PassionStartupVolumeGuard.PIN)
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Passion startup volume operation required");
-                target.guardPassionStartupVolume(false);
-            }
             default -> {
                 return false;
             }
@@ -986,22 +975,6 @@ final class RecipesApi30 {
                         "Exact interguest startup requires the Free A11 7.3.1 platform chain");
                 target.guardInterguestStartup(false);
             }
-            case "guardStartupVolume" -> {
-                if (name.equals(StartupVolumeGuard.NAME + ".json")) {
-                    require(
-                            args.isEmpty() && calls.size() == 1,
-                            "Exact clean startup-volume operation required");
-                } else {
-                    require(
-                            name.equals(SecondaryNavigationGuard.NAME + ".json")
-                                    && args.isEmpty()
-                                    && guardedSecondaryNavigation
-                                    && guardedTopGesture,
-                            "Exact startup volumes require the complete platform chain");
-                }
-
-                target.guardStartupVolume(false);
-            }
             default -> {
                 return false;
             }
@@ -1119,7 +1092,6 @@ final class RecipesApi30 {
                 case "guardSecondaryNavigationSuppressed" ->
                         target.guardSecondaryNavigationSuppressed(true);
                 case "guardHiboardTopGesture" -> target.guardHiboardTopGesture(true);
-                case "guardStartupVolume" -> target.guardStartupVolume(true);
                 case "guardInterguestStartup" -> target.guardInterguestStartup(true);
                 case "guardKeyManager" -> target.guardKeyManager(true);
                 case "guardSystemPolicyHardware" -> target.guardSystemPolicyHardware(true);
@@ -1154,7 +1126,6 @@ final class RecipesApi30 {
                 case "guardPassionAmbientLight" -> target.guardPassionAmbientLight(true);
                 case "guardPassionLauncherAudio" -> target.guardPassionLauncherAudio(true);
                 case "guardPassionBluetoothVolume" -> target.guardPassionBluetoothVolume(true);
-                case "guardPassionStartupVolume" -> target.guardPassionStartupVolume(true);
                 case "guardPassionAudioGroupMute" -> target.guardPassionAudioGroupMute(true);
                 case "guardPassionAudioRenderMix" -> target.guardPassionAudioRenderMix(true);
                 case "guardPassionVehicleAnimation" -> target.guardPassionVehicleAnimation(true);

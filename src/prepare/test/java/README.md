@@ -8,7 +8,7 @@ tests=src/prepare/test/java/com/voyemu/prepare
 mkdir -p "$classes"
 javac --release 25 -d "$classes" src/prepare/java/com/voyemu/prepare/Json.java \
   "$tests/HostTestRunner.java" \
-  "$tests/FreeStartupAudioHostTest.java" \
+  "$tests/FreeKeyInputProviderHostTest.java" \
   "$tests/NetworkSetupReadinessTest.java" "$tests/HiboardTopGestureHostTest.java" \
   "$tests/PassionMcuPropertyHostTest.java"
 ```
@@ -17,7 +17,7 @@ Use a fresh `WORK` path for each run. `JDK` is the JDK home containing `release`
 
 | Class in `com.voyemu.prepare` | Arguments after `java -cp "$classes" CLASS` |
 | --- | --- |
-| `FreeStartupAudioHostTest` | `ROOT WORK JDK` |
+| `FreeKeyInputProviderHostTest` | `ROOT WORK JDK` |
 | `NetworkSetupReadinessTest` | None from the repository root, or `--root ROOT` |
 | `HiboardTopGestureHostTest` | `--root ROOT --work WORK --jdk JDK` |
 | `PassionMcuPropertyHostTest` | `--root ROOT --work WORK --toolchain TOOLCHAIN --platform ANDROID_JAR --original OEM_APK` |

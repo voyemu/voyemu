@@ -3407,12 +3407,6 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
     ensure_private_directory(capsule);
     const std::string session(32, 'a'), boot = "12345678-1234-1234-1234-123456789abc",
                                         save_nonce(32, 'b');
-    Json streams = Json::array();
-
-    for (unsigned n = 0; n < 12; ++n) {
-        streams.push_back({{"stream_index", n}, {"current_indices", Json::array({0, 0})}});
-    }
-
     Json links = Json::array();
 
     for (unsigned n = 0; n < 6; ++n) {
@@ -3427,7 +3421,6 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
                   {"base_receipt_sha256", base_pin},
                   {"artifact_result_sha256", sha256_file(result_file)},
                   {"installed_package_sha256", sha256_file(new_apk)},
-                  {"full_audio_startup_acceptance", true},
                   {"positive_control_restored", true},
                   {"same_boot_sdk_restore", true},
                   {"seed",
@@ -3438,8 +3431,6 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
                     {"quickboot", {{"mode", "restored"}}}}},
                   {"seed_stop", {{"stopped", true}}},
                   {"resume_stop", {{"stopped", true}}},
-                  {"seed_zero_streams", streams},
-                  {"resume_zero_streams", streams},
                   {"saved_checkpoint",
                    {{"presave",
                      {{"host_session_id", session},
@@ -3451,20 +3442,7 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
                         {"session_id", session},
                         {"boot_id", boot},
                         {"sequence", 0},
-                        {"save_nonce", save_nonce},
-                        {"acoustic_zero", true}}}}}}},
-                  {"startup_quiet_pcm",
-                   {{"bytes", 100},
-                    {"samples", 50},
-                    {"nonzero_samples", 0},
-                    {"peak", 0},
-                    {"seconds", 0.5}}},
-                  {"resume_entire_startup_pcm",
-                   {{"bytes", 100},
-                    {"samples", 50},
-                    {"nonzero_samples", 0},
-                    {"peak", 0},
-                    {"seconds", 0.5}}},
+                        {"save_nonce", save_nonce}}}}}}},
                   {"positive_pcm", {{"samples", 50}, {"nonzero_samples", 10}, {"peak", 100}}},
                   {"evidence_links", links}};
     auto reference = [](const auto &path) {
@@ -3519,8 +3497,7 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
         }
     };
 
-    for (const auto *flag :
-         {"full_audio_startup_acceptance", "positive_control_restored", "same_boot_sdk_restore"}) {
+    for (const auto *flag : {"positive_control_restored", "same_boot_sdk_restore"}) {
         auto bad_proof = proof;
         bad_proof[flag] = false;
         write_private_json(proof_file, bad_proof);
@@ -3529,9 +3506,9 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
         reject_lineage(bad);
     }
 
-    for (const auto *counter : {"bytes", "samples"}) {
+    for (const auto *counter : {"samples", "nonzero_samples", "peak"}) {
         auto bad_proof = proof;
-        bad_proof["startup_quiet_pcm"][counter] = -1;
+        bad_proof["positive_pcm"][counter] = -1;
         write_private_json(proof_file, bad_proof);
         auto bad = lineage;
         bad["session_proof"] = reference(proof_file);
@@ -3539,7 +3516,7 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
     }
 
     auto malformed = proof;
-    malformed["full_audio_startup_acceptance"] = "true";
+    malformed["positive_control_restored"] = "true";
     write_private_json(proof_file, malformed);
     auto malformed_lineage = lineage;
     malformed_lineage["session_proof"] = reference(proof_file);
@@ -3558,12 +3535,6 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
     bad_proof["resume"]["boot_id"] = "12345678-1234-1234-1234-123456789abd";
     write_private_json(proof_file, bad_proof);
     auto bad = lineage;
-    bad["session_proof"] = reference(proof_file);
-    reject_lineage(bad);
-    bad_proof = proof;
-    bad_proof["resume_zero_streams"][0]["current_indices"][0] = 1;
-    write_private_json(proof_file, bad_proof);
-    bad = lineage;
     bad["session_proof"] = reference(proof_file);
     reject_lineage(bad);
     write_private_json(proof_file, proof);

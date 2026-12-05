@@ -723,57 +723,6 @@ static void verify_profile_target_hosts() {
           "a target never inherits a named kernel of another ABI");
 }
 
-static void verify_startup_volume_patch_plan() {
-    const auto *patch = "api30-startup-volume";
-    const auto *input = "android:/system/framework/services.jar";
-    const Json expected{{"id", patch}, {"type", "jar"}, {"dependencies", Json::array({input})}};
-
-    for (const auto *profile :
-         {"free-11-chinese-20250710-6.11.1", "free-11-russian-20260318-rc1"}) {
-        const auto plan = declared_patch_plan(embedded_profile(profile).at("definition"));
-        const auto &nodes = plan.at("patches");
-        check(std::count(nodes.begin(), nodes.end(), expected) == 1 && plan.at("schema") == 1 &&
-                      plan.at("scope") == "declared-patch-dependencies" &&
-                      plan.at("executable") == false,
-              "startup volume exposes one non-executable JAR dependency on services.jar");
-    }
-
-    // Isolate the actual declaration so an unrelated JAR cannot justify a negative case.
-    auto definition = embedded_profile("free-11-chinese-20250710-6.11.1").at("definition");
-    const auto declaration = definition.at("patches").at(patch);
-    definition["patches"] = {{patch, declaration}};
-    const auto rejected = [](const Json &candidate) {
-        try {
-            (void)declared_patch_plan(candidate);
-        } catch (const VoyemuError &error) {
-            return error.code() == "PREPARATION_SCHEMA";
-        }
-
-        return false;
-    };
-    auto wrong_input = definition;
-    wrong_input["patches"][patch]["input"] = "android:/system/framework/framework.jar";
-    check(rejected(wrong_input), "startup volume requires its exact services.jar declaration");
-    auto wrong_steps = definition;
-    wrong_steps["patches"][patch]["steps"].push_back("api30-audio-consumer.json");
-    check(rejected(wrong_steps), "startup volume rejects a different recipe sequence");
-    auto wrong_id = definition;
-    wrong_id["patches"] = {{"unregistered-jar", declaration}};
-    check(rejected(wrong_id), "the known recipe does not register arbitrary JAR ids");
-    auto wrong_type = definition;
-    wrong_type["patches"][patch]["type"] = "zip";
-    check(rejected(wrong_type), "unknown patch types still fail");
-    auto wrong_platform = definition;
-    wrong_platform["platform"] = "passion";
-    check(rejected(wrong_platform), "startup volume requires the qinggan11 platform");
-    auto wrong_board = definition;
-    wrong_board["board"] = "nxp";
-    check(rejected(wrong_board), "startup volume requires the SA8155 board");
-    auto wrong_api = definition;
-    wrong_api["android"]["package"] = "system-images;android-28;default;arm64-v8a";
-    check(rejected(wrong_api), "startup volume requires API 30");
-}
-
 static Json read_json(const std::filesystem::path &file) {
     std::ifstream source(file);
     Json value;
@@ -853,7 +802,6 @@ int main(int argc, char **argv) {
         verify_profile_properties();
         verify_profile_target_hosts();
         verify_can_model_binding();
-        verify_startup_volume_patch_plan();
 
         if (argc == 4 && std::string_view(argv[1]) == "--profile-parity") {
             verify_profile_pair(argv[2], argv[3]);
@@ -1379,8 +1327,7 @@ int main(int argc, char **argv) {
         check(passion_jars == 1, "Passion declares one clean navigation policy");
         check(passion.at("patches").at("passion-api30-secondary-navigation").at("steps") ==
                               Json::array({"passion-api30-secondary-navigation.json",
-                                           "passion-api30-display-power.json",
-                                           "passion-api30-startup-volume.json"}) &&
+                                           "passion-api30-display-power.json"}) &&
                       passion.at("patches").at("MegaNexusService").at("steps").back() ==
                               "passion-api30-nexus-power.json",
               "Power hooks bind exactly the SDK JAR and genuine Nexus package");
@@ -1412,27 +1359,10 @@ int main(int argc, char **argv) {
             check(denied, "Power JAR rejects reversed, extra and foreign recipe chains");
         }
 
-        for (unsigned mode = 0; mode < 4; ++mode) {
+        for (const auto *step :
+             {"passion-api30-startup-volume.json", "passion-api30-audio-render-mix.json"}) {
             auto bad = passion;
-            auto &steps = bad["patches"]["passion-api30-secondary-navigation"]["steps"];
-
-            if (mode == 0) {
-                std::swap(steps[1], steps[2]);
-            }
-
-            if (mode == 1) {
-                steps[2] = "foreign-startup-volume.json";
-            }
-
-            if (mode == 2) {
-                steps.push_back("passion-api30-startup-volume.json");
-            }
-
-            if (mode == 3) {
-                steps = Json::array({"passion-api30-secondary-navigation.json",
-                                     "passion-api30-startup-volume.json"});
-            }
-
+            bad["patches"]["passion-api30-secondary-navigation"]["steps"].push_back(step);
             bool denied = false;
             try {
                 (void)declared_patch_plan(bad);
@@ -1440,22 +1370,14 @@ int main(int argc, char **argv) {
                 denied = true;
             }
 
-            check(denied,
-                  "Passion startup-volume JAR rejects reordered, foreign, duplicate and incomplete chains");
+            check(denied, "Passion power JAR without car audio rejects extra SDK hook steps");
         }
 
-        auto legacy_volume_passion = passion;
-        legacy_volume_passion["android"] = audio_passion.at("android");
-        legacy_volume_passion["target"] = {
-                {"name", "x86"}, {"guestAbi", "x86_64"}, {"preparation", "sdk"}};
-        check(!declared_patch_plan(legacy_volume_passion).empty(),
-              "Legacy x86 exact three-step Passion power graph remains supported");
-        auto legacy_power_passion = passion;
-        legacy_power_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
-                Json::array({"passion-api30-secondary-navigation.json",
-                             "passion-api30-display-power.json"});
-        check(!declared_patch_plan(legacy_power_passion).empty(),
-              "Legacy exact two-step Passion power graph remains supported");
+        auto x86_passion = passion;
+        x86_passion["android"] = audio_passion.at("android");
+        x86_passion["target"] = {{"name", "x86"}, {"guestAbi", "x86_64"}, {"preparation", "sdk"}};
+        check(!declared_patch_plan(x86_passion).empty(),
+              "x86 Passion power graph without car audio remains supported");
         auto legacy_passion = passion;
         legacy_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
                 Json::array({"passion-api30-secondary-navigation.json"});

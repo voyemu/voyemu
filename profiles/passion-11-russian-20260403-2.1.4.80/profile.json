@@ -2816,8 +2816,7 @@
       "input": "android:/system/framework/services.jar",
       "steps": [
         "passion-api30-secondary-navigation.json",
-        "passion-api30-display-power.json",
-        "passion-api30-startup-volume.json"
+        "passion-api30-display-power.json"
       ]
     },
     "passion-api30-statusbar": {
@@ -4647,7 +4646,6 @@
         "steps": [
           "passion-api30-secondary-navigation.json",
           "passion-api30-display-power.json",
-          "passion-api30-startup-volume.json",
           "passion-api30-audio-render-mix.json"
         ]
       }
@@ -5092,7 +5090,7 @@
       }
     },
     "carAudio": {
-      "sdkHookDexSha256": "bd53930b4074ba5442a9f1c2d529be5dbdbc824a6e6e95ff2869aed9c449ab67"
+      "sdkHookDexSha256": "a78cba80e3a5bc38643f1633a48ba2fc7dab0aef36e53fec79af29f3c509a4b7"
     }
   }
 }
