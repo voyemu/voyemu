@@ -1652,7 +1652,7 @@
       "file": "hybrid-fixture.img"
     },
     "usb-drive-fstab": {
-      "file": "fstab.ranchu"
+      "file": "voyemu/profiles/common-qinggan-11/files/fstab.ranchu"
     }
   },
   "configure": {

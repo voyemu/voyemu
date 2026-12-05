@@ -112,7 +112,6 @@ profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime/ profile-relative
 profiles/free-11-chinese-20250710-6.11.1/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-11-chinese-20250710-6.11.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20250710-6.11.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
@@ -139,7 +138,6 @@ profiles/free-11-chinese-20260731-7.3.1/components/view-observation/ after task/
 profiles/free-11-chinese-20260731-7.3.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/wheel/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
@@ -177,7 +175,6 @@ profiles/free-11-russian-20250510-rc7.1/components/qg-runtime/ profile-relative:
 profiles/free-11-russian-20250510-rc7.1/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-11-russian-20250510-rc7.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20250510-rc7.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
@@ -215,7 +212,6 @@ profiles/free-11-russian-20251113-rc13.1/components/qg-runtime/ profile-relative
 profiles/free-11-russian-20251113-rc13.1/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-11-russian-20251113-rc13.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20251113-rc13.1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
@@ -255,7 +251,6 @@ profiles/free-11-russian-20260318-rc1/components/view-observation/ after task/be
 profiles/free-11-russian-20260318-rc1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/wheel/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20260318-rc1/files/fstab.ranchu profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory

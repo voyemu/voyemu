@@ -1254,7 +1254,7 @@
       "file": "voyemu-can-model.fixture"
     },
     "usb-drive-fstab": {
-      "file": "fstab.ranchu"
+      "file": "voyemu/profiles/common-qinggan-11/files/fstab.ranchu"
     }
   },
   "configure": {
