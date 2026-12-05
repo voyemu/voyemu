@@ -250,6 +250,13 @@
       "source": {
         "path": "/vendor/etc/selinux"
       }
+    },
+    {
+      "name": "Busybox",
+      "file": "bin/busybox",
+      "source": {
+        "path": "/vendor/bin/busybox"
+      }
     }
   ],
   "qnx": {

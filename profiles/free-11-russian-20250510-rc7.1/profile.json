@@ -740,6 +740,18 @@
         "image": "vendor",
         "path": "/vendor/etc/selinux"
       }
+    },
+    "Busybox": {
+      "file": "bin/busybox",
+      "bytes": 1914688,
+      "sha256": "2b063f1011c24f89b7f9da216bde330ff897e3d1fac9db9816af079258837b50",
+      "source": {
+        "path": "/vendor/bin/busybox"
+      },
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/bin/busybox"
+      }
     }
   },
   "components": {
@@ -1231,6 +1243,15 @@
       "artifact": "original:VendorSelinux",
       "type": "tree",
       "target": "/vendor/etc/selinux"
+    },
+    {
+      "artifact": "original:Busybox",
+      "type": "file",
+      "target": "/vendor/bin/busybox",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 2000,
+      "context": "u:object_r:vendor_file:s0"
     }
   ],
   "ownerUpdate": {

@@ -1100,6 +1100,28 @@ int main(int argc, char **argv) {
                   "API28 Free installs the car busybox with the car metadata");
         }
 
+        // Every Free API30 machine carries the car busybox at its car path and with its metadata.
+        for (const auto &name : names) {
+            const auto &definition = embedded_profile(name).at("definition");
+
+            if (profile_platform(definition) != ProfilePlatform::qinggan11) {
+                continue;
+            }
+
+            const auto &install = definition.at("install");
+            check(std::count(install.begin(), install.end(),
+                             Json{{"artifact", "original:Busybox"},
+                                  {"type", "file"},
+                                  {"target", "/vendor/bin/busybox"},
+                                  {"mode", "0755"},
+                                  {"uid", 0},
+                                  {"gid", 2000},
+                                  {"context", "u:object_r:vendor_file:s0"}}) == 1 &&
+                          definition.at("original").at("Busybox").at("acquisition") ==
+                                  Json{{"image", "vendor"}, {"path", "/vendor/bin/busybox"}},
+                  "every Free API30 profile installs the car busybox with the car metadata");
+        }
+
         std::ifstream passion_source(std::filesystem::path(argv[1]) / passion_id / "profile.json");
         Json passion;
         passion_source >> passion;
