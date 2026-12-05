@@ -48,11 +48,19 @@ jobs:
                   fixture-inputs: 'true'
             - if: runner.os == 'macOS'
               run: sudo xcode-select --switch /Library/Developer/CommandLineTools
-            - run: cmake -S src/app -B .local/build/source-fixtures -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-${{ matrix.host }}.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: source-fixtures-${{ matrix.host }}
+            - run: cmake -S src/app -B .local/build/source-fixtures -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-${{ matrix.host }}.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - run: cmake --build .local/build/source-fixtures --target native_component_test --parallel 1
             # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
             - run: ctest --test-dir .local/build/source-fixtures --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
             - run: cmake -DRESULT="$PWD/.local/build/source-fixtures/source-fixtures.xml" -P src/dev/ci/test-result.cmake
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: source-fixtures-${{ matrix.host }}
+                  save: 'true'
 
     lint:
         name: Lint
@@ -65,9 +73,17 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: lint
-            - run: cmake -S src/app -B .local/build/lint -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: lint
+            - run: cmake -S src/app -B .local/build/lint -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             # lint builds every checked target first, so generated headers exist; -k 0 reports every failing check.
             - run: cmake --build .local/build/lint --target lint --parallel 4 -- -k 0
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: lint
+                  save: 'true'
 
     linux:
         if: ${{ !inputs.macos_only }}
@@ -81,8 +97,16 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: linux
-            - run: cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: linux
+            - run: cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - run: cmake --build .local/build/linux --parallel 4
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: linux
+                  save: 'true'
             - run: ./.local/build/linux/voyemu --help
             # The size of the launcher and of its sections, to compare size changes between commits.
             - run: ls -l .local/build/linux/voyemu && size -A .local/build/linux/voyemu
@@ -119,9 +143,17 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: tidy-windows
-            - run: cmake -S src/app -B .local/build/tidy-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: tidy-windows
+            - run: cmake -S src/app -B .local/build/tidy-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             # The target first builds every checked target, so generated headers exist.
             - run: cmake --build .local/build/tidy-windows --target tidy-check --parallel 4
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: tidy-windows
+                  save: 'true'
 
     macos-native:
         if: ${{ !inputs.windows_only }}
@@ -140,8 +172,16 @@ jobs:
                   set: macos
             - run: sudo xcode-select --switch /Library/Developer/CommandLineTools && xcrun --sdk macosx --show-sdk-path
             # Graphics is on as in the release build; real ANGLE tests are labeled deps and need the pinned SDK.
-            - run: cmake -S src/app -B .local/build/native-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: macos
+            - run: cmake -S src/app -B .local/build/native-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
             - run: cmake --build .local/build/native-host --parallel 3
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: macos
+                  save: 'true'
             - run: ./.local/build/native-host/voyemu --help
             - run: codesign --verify --strict ./.local/build/native-host/voyemu
             - run: ls -l .local/build/native-host/voyemu && size -m .local/build/native-host/voyemu
@@ -166,8 +206,16 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: windows-cross
-            - run: cmake -S src/app -B .local/build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: windows-cross
+            - run: cmake -S src/app -B .local/build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - run: cmake --build .local/build/windows-cross --parallel 4
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: windows-cross
+                  save: 'true'
             # Cross-built binaries run through Wine below; no PDB may be produced.
             - run: test -f .local/build/windows-cross/voyemu.exe && test -z "$(find .local/build/windows-cross -name '*.pdb' -print -quit)"
             - run: ls -l .local/build/windows-cross/voyemu.exe && objdump -h .local/build/windows-cross/voyemu.exe
@@ -217,8 +265,16 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: windows
-            - run: cmake -S src/app -B .local/build/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+            - uses: ./.github/actions/compiler-cache
+              with:
+                  variant: windows
+            - run: cmake -S src/app -B .local/build/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - run: cmake --build .local/build/windows-native --parallel 4
+            - if: always()
+              uses: ./.github/actions/compiler-cache
+              with:
+                  variant: windows
+                  save: 'true'
             - run: .\.local\build\windows-native\voyemu.exe --help
             - run: (Get-Item .local/build/windows-native/voyemu.exe).Length
             # Host-only checks exclude dependency and OEM suites; missing inputs remain failures in strict suites.

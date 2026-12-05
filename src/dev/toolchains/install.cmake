@@ -9,7 +9,7 @@
 #   voyemu  - everything to build, check, test and package Voyemu: build, lint, test and package (the
 #             default)
 #   profile - the APK tools of profile authoring: apktool, smali and baksmali
-#   build   - zig, cmake, ninja and jdk
+#   build   - zig, cmake, ninja, jdk and ccache, the compiler cache of config/config-ccache.conf
 #   lint    - clangFormat, clangTidy, googleJavaFormat, checkstyle, errorProne and uncrustify
 #   test    - ksh on Linux
 #   package - sevenZip on Linux, the 7-Zip of src/dev/package/zip.cmake that packs every published ZIP
@@ -135,12 +135,12 @@ function(install_wheel tool)
 endfunction()
 
 function(install_tool tool)
-    if(tool MATCHES "^(zig|cmake|ninja|jdk)$")
+    if(tool MATCHES "^(zig|cmake|ninja|jdk|ccache)$")
         pin(directory developerTools ${build} ${tool} directory)
         install_archive("${tool}" "${directory}" developerTools ${build} ${tool})
-        if(tool STREQUAL "ninja")
+        if(tool MATCHES "^(ninja|ccache)$")
             if(NOT CMAKE_HOST_WIN32)
-                executable("${root}/${directory}/ninja")
+                executable("${root}/${directory}/${tool}")
             endif()
         endif()
     elseif(tool MATCHES "^(clangFormat|clangTidy)$")
@@ -244,12 +244,12 @@ string(REPLACE "," ";" TOOLS "${TOOLS}")
 set(selected)
 foreach(entry IN LISTS TOOLS)
     if(entry STREQUAL "voyemu")
-        list(APPEND selected zig cmake ninja jdk clangFormat clangTidy googleJavaFormat checkstyle errorProne
+        list(APPEND selected zig cmake ninja jdk ccache clangFormat clangTidy googleJavaFormat checkstyle errorProne
              uncrustify ksh sevenZip)
     elseif(entry STREQUAL "profile")
         list(APPEND selected apktool smali baksmali)
     elseif(entry STREQUAL "build")
-        list(APPEND selected zig cmake ninja jdk)
+        list(APPEND selected zig cmake ninja jdk ccache)
     elseif(entry STREQUAL "lint")
         list(APPEND selected clangFormat clangTidy googleJavaFormat checkstyle errorProne uncrustify)
     elseif(entry STREQUAL "test")

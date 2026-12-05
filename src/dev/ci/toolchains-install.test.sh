@@ -32,9 +32,9 @@ host_tool() {
     printf '{"url":"https://fixture.invalid/%s","sha256":"%s","directory":".local/toolchains/%s"}' \
         "$1" "$sha" "$2"
 }
-host=$(printf '{"zig":%s,"cmake":%s,"ninja":%s,"jdk":%s}' \
+host=$(printf '{"zig":%s,"cmake":%s,"ninja":%s,"jdk":%s,"ccache":%s}' \
     "$(host_tool zig.tar.xz zig)" "$(host_tool cmake.tar.gz cmake)" \
-    "$(host_tool ninja.zip ninja)" "$(host_tool jdk.tar.gz jdk)")
+    "$(host_tool ninja.zip ninja)" "$(host_tool jdk.tar.gz jdk)" "$(host_tool ccache.tar.gz ccache)")
 sdk=$(printf '{"buildTools":%s,"platform":%s,"ndk":%s,"cmake":%s}' \
     "$(pin build-tools.zip)" "$(pin platform.zip)" "$(pin ndk.zip)" "$(pin sdk-cmake.zip)")
 printf '{"developerTools":{"linuxBuild":%s,"macosBuild":%s},"sdk":{"buildTools":"36.1.0","compileSdk":34,"archives":{"linux":%s,"darwin":%s}},"native":{"ndk":"29.0","cmake":"3.22.1"},"signing":{"platform":{"key":%s,"cert":%s}}}\n' \
@@ -89,7 +89,8 @@ export GITHUB_PATH="$work/github-path" GITHUB_ENV="$work/github-env"
 > "$CALLS"
 run --env macos
 printf '%s\n' "$PWD/.local/toolchains/cmake/CMake.app/Contents/bin" \
-    "$PWD/.local/toolchains/ninja" "$PWD/.local/toolchains/jdk/Contents/Home/bin" | cmp - "$GITHUB_PATH"
+    "$PWD/.local/toolchains/ninja" "$PWD/.local/toolchains/ccache" \
+    "$PWD/.local/toolchains/jdk/Contents/Home/bin" | cmp - "$GITHUB_PATH"
 printf 'JAVA_HOME=%s\n' "$PWD/.local/toolchains/jdk/Contents/Home" | cmp - "$GITHUB_ENV"
 test ! -s "$CALLS"
 

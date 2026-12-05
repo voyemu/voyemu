@@ -962,6 +962,12 @@
                 "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-6/68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb-OpenJDK25U-jdk_x64_linux_hotspot_25.0.5_8.tar.gz",
                 "sha256": "68982529869257d0ee6b824ec5aa270ff8b118bb438670da0b97ebdab178d7fb"
             },
+            "ccache": {
+                "version": "4.14.4",
+                "directory": ".local/toolchains/ccache-4.14.4",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-f/fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b-ccache-4.14.4-linux-x86_64-musl-static.tar.xz",
+                "sha256": "fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b"
+            },
             "sevenZip": {
                 "version": "26.06",
                 "directory": ".local/toolchains/7zip-26.06",
@@ -994,6 +1000,12 @@
                 "directory": ".local/toolchains/jdk-25.0.5+8",
                 "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-6/636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42-OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_8.zip",
                 "sha256": "636bdc13dc649ddc7d5921c5c7d23cca6e44fd19d662b45cc9c02135a6c96c42"
+            },
+            "ccache": {
+                "version": "4.14.4",
+                "directory": ".local/toolchains/ccache-4.14.4",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-e/e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e-ccache-4.14.4-windows-x86_64.zip",
+                "sha256": "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e"
             }
         },
         "macosBuild": {
@@ -1020,6 +1032,12 @@
                 "directory": ".local/toolchains/jdk-25.0.5+8",
                 "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-3/36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857-OpenJDK25U-jdk_aarch64_mac_hotspot_25.0.5_8.tar.gz",
                 "sha256": "36dc14d797aaff6d89aab302cd053fdba6207dfdcf772052fa7b023a94b0e857"
+            },
+            "ccache": {
+                "version": "4.14.4",
+                "directory": ".local/toolchains/ccache-4.14.4",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-d/de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72-ccache-4.14.4-darwin.tar.gz",
+                "sha256": "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72"
             }
         },
         "kernelBuild": {

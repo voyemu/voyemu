@@ -25,6 +25,10 @@ The glibc 2.34 baseline is the oldest glibc of the supported Linux distributions
 
 The toolchain files turn off debug information and PDB files. Diagnose with [logs](../how/logs.md), not a debugger.
 
+### Compiler cache
+
+`install.cmake` also installs ccache 4.14.4, pinned under the same `developerTools` entries. Configure with `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`, on macOS also with `-DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache`, put the ccache directory on `PATH` and set `CCACHE_CONFIGPATH` to `config/config-ccache.conf`. The file tells ccache that the Zig wrappers run clang and makes it hash the content of a wrapper, which names the pinned Zig, instead of its modification time. ccache keys an object by the compiler, its arguments and the preprocessed source, so it reuses an object only for the same input. `CCACHE_DIR` selects one cache for several checkouts, and `CCACHE_BASEDIR` set to their common parent keeps their different absolute paths out of the key. [CI](ci.md#tool-caches) uses these settings.
+
 ## Optimization
 
 Release compiles every target with `-Os`, the pinned third-party sources included; `src/app/CMakeLists.txt` sets the flags. Every function and data object gets its own section (`-ffunction-sections -fdata-sections`), so the linkers drop what nothing references: ld.lld through the `--gc-sections` that Zig always passes, lld-link through its default `/OPT:REF`, and the Zig Mach-O linker per symbol. lld-link also folds identical functions by default (`/OPT:ICF`). On Linux and macOS the C sources, which are only the pinned SDL3, curl, nghttp2, Mbed TLS and miniz, compile without unwind tables (`-fno-asynchronous-unwind-tables -fno-unwind-tables`): no exception may unwind through them, so every C++ callback that they call is `noexcept` or catches its exceptions.
