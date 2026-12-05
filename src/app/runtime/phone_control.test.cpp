@@ -13,10 +13,10 @@ static Json bluetooth_profile(std::string_view id, std::string_view sha256, cons
 }
 
 int main() try {
-    const std::string id = "synthetic-qinggan09-a";
+    const std::string id = "synthetic-qinggan11-a";
     const auto prepared = bluetooth_profile(
             id, "d5a7417be79e2e4bfd70e643df85ae76e1a8a15332a345f126ccc5781f5ba8a3",
-            Json::array({"add-qg-runtime.json", "phone-provider.json"}));
+            Json::array({"api30-phone-provider.json"}));
     const auto capability = phone_adapter_for_profile(prepared);
 
     assert(capability == synthetic_phone_adapter(id));
@@ -33,7 +33,7 @@ int main() try {
     }
 
     // The declared patch and its pinned original decide; any profile id takes the same phone.
-    for (const char *other : {"synthetic-qinggan11-b", "synthetic-passion-c"}) {
+    for (const char *other : {"synthetic-qinggan09-b", "synthetic-passion-c"}) {
         auto renamed = prepared;
         renamed["id"] = other;
         assert(phone_adapter_for_profile(renamed) == synthetic_phone_adapter(other));
@@ -52,7 +52,7 @@ int main() try {
     }
     {
         auto old = prepared;
-        old["patches"]["BluetoothPhone"]["steps"].erase(1);
+        old["patches"]["BluetoothPhone"]["steps"] = Json::array({"phone-provider.json"});
         assert(phone_adapter_for_profile(old).empty());
     }
     // The profile pin of the original is the only expected SHA-256.

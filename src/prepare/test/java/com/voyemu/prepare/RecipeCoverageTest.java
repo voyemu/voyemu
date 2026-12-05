@@ -54,10 +54,6 @@ public final class RecipeCoverageTest {
             throw new AssertionError("metadata source revision differs: " + step);
         }
 
-        if (step.equals("phone-provider.json")) {
-            checkPhoneProvider(profile, definition, step, data);
-        }
-
         for (Object value : Json.list(data.get("calls"))) {
             var call = Json.object(value);
             String operation = Json.str(call, "operation");
@@ -82,19 +78,6 @@ public final class RecipeCoverageTest {
             throw new AssertionError(
                     "recipe has neither explicit handler nor nonempty captured calls: " + step);
         }
-    }
-
-    static void checkPhoneProvider(
-            Path profile, Map<String, Object> definition, String step, Map<String, Object> data)
-            throws Exception {
-        if (!Json.list(Json.obj(Json.obj(definition, "patches"), "BluetoothPhone").get("steps"))
-                        .contains(step)
-                || !Json.list(data.get("calls")).isEmpty()
-                || !Json.obj(data, "constants").isEmpty()) {
-            throw new AssertionError("exact own-code phone provider recipe differs");
-        }
-
-        PhoneRecipeTest.main(new String[] {profile.resolve("patches").resolve(step).toString()});
     }
 
     static void checkMediaContract(Path profile, Map<String, Object> metadata) {

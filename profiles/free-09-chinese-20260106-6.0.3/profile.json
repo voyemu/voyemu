@@ -857,7 +857,6 @@
   },
   "components": {
     "qg-runtime": "components/qg-runtime",
-    "bluetooth": "components/bluetooth",
     "canbus": "components/canbus",
     "can-simulator": "components/can-simulator",
     "early-inputs": "components/early-inputs",
@@ -1116,8 +1115,7 @@
         "component:qg-runtime"
       ],
       "steps": [
-        "add-qg-runtime.json",
-        "phone-provider.json"
+        "add-qg-runtime.json"
       ],
       "sign": "platform"
     },
@@ -1274,12 +1272,6 @@
     {
       "artifact": "patched:QGIMESecond",
       "type": "apk"
-    },
-    {
-      "artifact": "component:bluetooth",
-      "type": "file",
-      "target": "/system/framework/Ivt8BluetoothAdapter.jar",
-      "mode": "0644"
     },
     {
       "artifact": "original:theme",

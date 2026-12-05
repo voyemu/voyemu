@@ -1131,7 +1131,7 @@ int main(int argc, char **argv) {
 
         const auto metadata = profile_patch_metadata(root, qinggan09_profile());
 
-        if (metadata.size() != 21 || !metadata.contains("systemservice-network.json")) {
+        if (metadata.size() != 20 || !metadata.contains("systemservice-network.json")) {
             throw std::runtime_error("JSON recipe coverage differs");
         }
 
@@ -1169,25 +1169,6 @@ int main(int argc, char **argv) {
                 throw std::runtime_error(
                         "A9 OEM USB browser/queue must not be replaced with a metadata stub");
             }
-        }
-
-        const auto &phone_recipe = metadata.at("phone-provider.json");
-        const auto phone_definition = read_private_json(
-                root / "profiles" / qinggan09_profile() / "profile.json", 512 * 1024);
-
-        if (phone_recipe.at("schema") != 1 || phone_recipe.at("api") != 28 ||
-            phone_recipe.at("sourceSha256") != sha256_file(root / "profiles" / qinggan09_profile() /
-                                                           "patches/phone-provider.json") ||
-            phone_recipe.at("calls") != Json::array() ||
-            phone_recipe.at("constants") != Json::object() ||
-            phone_definition.at("original").at("BluetoothPhone").at("sha256") !=
-                    "d5a7417be79e2e4bfd70e643df85ae76e1a8a15332a345f126ccc5781f5ba8a3" ||
-            phone_definition.at("patches").at("BluetoothPhone").at("input") !=
-                    "original:BluetoothPhone" ||
-            phone_definition.at("patches").at("BluetoothPhone").at("steps") !=
-                    Json::array({"add-qg-runtime.json", "phone-provider.json"})) {
-            throw std::runtime_error(
-                    "A9 own-code phone provider must retain its exact source pin, original APK and ordered preparation steps");
         }
 
         if (metadata.at("systemui-display-routing.json") !=

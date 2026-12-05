@@ -247,21 +247,6 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
-    public void addPhoneProvider() throws Exception {
-        Failure.require(
-                api == 28,
-                "PATCH_PROFILE_UNSUPPORTED",
-                "A9 Phone provider requires Android API 28",
-                5);
-        entries.put(
-                "classes.dex",
-                Api28PhoneCallWindowGuard.apply(
-                        profile.referenceProfile(), api, input, entries.get("classes.dex")));
-        entries.put("AndroidManifest.xml", PhoneManifest.add(entries.get("AndroidManifest.xml")));
-        addDex("phone-provider/src");
-    }
-
-    @Override
     public void useLibraries(List<String> names) throws Exception {
         entries.put(
                 "AndroidManifest.xml",

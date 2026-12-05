@@ -46,6 +46,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 ### Known issues
 
 - On Free 7.3.1, `session.ui` can return `TREE_REJECTED` instead of the current UI tree.
+- On Free 6.0.3, a Bluetooth phone does not connect: the machine has no Bluetooth controller yet. The synthetic phone scenario of earlier betas is removed from this profile, and the Phone application of the firmware runs with Bluetooth off.
 
 ## 1.0.0-beta6
 
