@@ -1147,13 +1147,6 @@
       ],
       "sign": "platform"
     },
-    "ccodec-allocation-a9": {
-      "type": "file",
-      "input": "android:/system/lib64/libstagefright_ccodec.so",
-      "steps": [
-        "ccodec-allocation-a9.json"
-      ]
-    },
     "SystemPolicy": {
       "type": "apk",
       "input": "original:SystemPolicy",
@@ -1557,12 +1550,6 @@
     {
       "artifact": "patched:BluetoothPhone",
       "type": "apk"
-    },
-    {
-      "artifact": "patched:ccodec-allocation-a9",
-      "type": "file",
-      "target": "/system/lib64/libstagefright_ccodec.so",
-      "mode": "0644"
     },
     {
       "artifact": "component:can-model-observer",

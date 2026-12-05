@@ -469,7 +469,6 @@ int main(int argc, char **argv) {
         if (paths.size() != unique.size() ||
             !unique.contains("/system/framework/framework-res.apk") ||
             !unique.contains("/system/lib64/libandroid_runtime.so") ||
-            !unique.contains("/system/lib64/libstagefright_ccodec.so") ||
             !unique.contains("/vendor/etc/init/rild.rc") ||
             !unique.contains("/system/etc/init/incidentd.rc")) {
             throw std::runtime_error("profile Android extraction plan omitted required inputs");
@@ -1133,7 +1132,7 @@ int main(int argc, char **argv) {
 
         const auto metadata = profile_patch_metadata(root, qinggan09_profile());
 
-        if (metadata.size() != 34 || !metadata.contains("systemservice-network.json")) {
+        if (metadata.size() != 33 || !metadata.contains("systemservice-network.json")) {
             throw std::runtime_error("JSON recipe coverage differs");
         }
 

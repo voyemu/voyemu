@@ -125,16 +125,13 @@ public final class PreparationMain {
             Map<String, Path> android,
             PinnedInput pinned)
             throws Exception {
-        if (Api28CodecNativeFile.selected(profile)) {
-            return Api28CodecNativeFile.outputs(request, profile, sourcePins, android, pinned);
-        }
-
         boolean qinggan11 = "qinggan11".equals(profile.data().get("platform"));
         var specs = Api30NativeFiles.forProfile(profile);
         long fileNodes =
                 Json.obj(profile.data(), "patches").values().stream()
                         .filter(v -> "file".equals(Json.object(v).get("type")))
                         .count();
+
         Failure.require(
                 !qinggan11 || fileNodes == specs.size(),
                 "PREPARATION_NATIVE_FILE",

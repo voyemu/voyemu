@@ -5,7 +5,7 @@ include("${ROOT}/src/prepare/test/jdk.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../java_source_dependencies.cmake")
 # Classes that take the repository root as their only argument.
 set(ROOT_TESTS
-    Api28WrapperCodecTest Api30RecipesTest ArchivesTest ArgumentsTest CarAvailabilityTest
+    Api30RecipesTest ArchivesTest ArgumentsTest CarAvailabilityTest
     FontCyrillicFixTest FrameworkBridgeVerifierTest FrameworkDexMaterializerTest BluetoothComponentProducerTest
     OwnAudioComponentsProducerTest PhonePackageProducerTest HiboardNormalizationTest
     NativeFilesTest SettingsVoiceMuteRecipeTest KeyManagerIngressRecipeTest

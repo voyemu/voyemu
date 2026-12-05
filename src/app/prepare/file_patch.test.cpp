@@ -10,8 +10,7 @@
 #include <thread>
 using namespace voyemu;
 
-constexpr ProfileScope qinggan09_scope{ProfilePlatform::qinggan09, ProfileBoard::sa8155},
-        nxp_scope{ProfilePlatform::qinggan09, ProfileBoard::nxp},
+constexpr ProfileScope nxp_scope{ProfilePlatform::qinggan09, ProfileBoard::nxp},
         qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155},
         passion_scope{ProfilePlatform::passion, ProfileBoard::sa8155};
 
@@ -23,89 +22,6 @@ static void check(bool ok, const char *text) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc == 3 && std::string_view(argv[1]) == "--codec-input") {
-            const auto source = std::filesystem::canonical(argv[2]);
-            const std::string
-                    before = "2262964922a876a51c3b5186f094afb136ce9daae0678f9820f11e86e058e353",
-                    after = "11d1e2cb76995985aa319e08fca8a6286bc7c701ecb71ed5a7822b4816bce86f";
-            check(sha256_file(source) == before && std::filesystem::file_size(source) == 632488,
-                  "exact extracted A9 codec input required");
-            PinnedFilePatch node{"ccodec-allocation-a9", 28, source, before, after};
-            node.profile = "test-qinggan09";
-            node.scope = qinggan09_scope;
-            const auto output = prepare_file_patches(std::vector<PinnedFilePatch>{node});
-            check(output.size() == 1 && sha256_bytes(output[0]) == after,
-                  "native codec node must dispatch exact guarded transform");
-            std::ifstream input(source, std::ios::binary);
-            const std::string bytes((std::istreambuf_iterator<char>(input)), {});
-
-            for (std::size_t i = 0; i < bytes.size(); ++i) {
-                if ((i < 0x1bcf0 || i >= 0x1bcf8) && (i < 0x1646c || i >= 0x16470) &&
-                    (i < 0x16474 || i >= 0x16478)) {
-                    check(bytes[i] == output[0][i],
-                          "codec node changed bytes outside guarded extent");
-                }
-            }
-
-            for (unsigned which = 0; which < 6; ++which) {
-                auto invalid = node;
-
-                if (which == 0) {
-                    invalid.api = 30;
-                }
-
-                if (which == 1) {
-                    invalid.scope = passion_scope;
-                }
-
-                if (which == 2) {
-                    invalid.scope.reset();
-                }
-
-                if (which == 3) {
-                    invalid.output_sha256 = before;
-                }
-
-                if (which == 4) {
-                    invalid.donor = PinnedFileDependency{source, before};
-                }
-
-                if (which == 5) {
-                    invalid.input_sha256 = after;
-                }
-
-                bool refused = false;
-                try {
-                    prepare_file_patches(std::vector<PinnedFilePatch>{invalid});
-                } catch (...) {
-                    refused = true;
-                }
-
-                check(refused, "codec profile/API/dependency/pin boundary weakened");
-            }
-
-            const auto draft = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                               ("voyemu-codec-file-node-" + random_token());
-            struct Cleanup {
-                std::filesystem::path p;
-
-                ~Cleanup() {
-                    std::error_code e;
-                    std::filesystem::remove_all(p, e);
-                }
-            } cleanup{draft};
-            publish_file_patches(std::vector<PinnedFilePatch>{node}, draft);
-            const auto receipt = read_private_json(draft / "receipt.json");
-            check(receipt.at("files")[0].at("profile") == node.profile &&
-                          sha256_file(draft / "ccodec-allocation-a9.output") == after &&
-                          sha256_file(source) == before,
-                  "codec publication lost source/profile/output provenance");
-            std::cout
-                    << "pinned codec native node, publication, guarded extents and six strict negatives passed\n";
-
-            return 0;
-        }
-
         if (argc == 3 && std::string_view(argv[1]) == "--qinggan11-731-public-library") {
             const auto source = std::filesystem::canonical(argv[2]);
             const std::string

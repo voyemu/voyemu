@@ -97,20 +97,11 @@ final class Artifacts {
     }
 
     void useNativeFile(String reference, Path file) throws Exception {
-        if (Api28CodecNativeFile.accepts(profile, api, reference, file)) {
-            Failure.require(
-                    produced.putIfAbsent(reference, file) == null,
-                    "PREPARATION_NATIVE_FILE",
-                    "Duplicate codec native output",
-                    3);
-
-            return;
-        }
-
         var spec =
                 Api30NativeFiles.forProfile(profile).stream()
                         .filter(value -> reference.equals("patched:" + value.id()))
                         .findFirst();
+
         Failure.require(
                 api == 30
                         && spec.isPresent()

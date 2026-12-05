@@ -1,6 +1,5 @@
 #include "file_patch.hpp"
 #include "check.hpp"
-#include "codec_timing.hpp"
 #include "init_patch.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
@@ -12,8 +11,7 @@
 #include <set>
 namespace voyemu {
 namespace {
-constexpr ProfileScope qinggan09_scope{ProfilePlatform::qinggan09, ProfileBoard::sa8155},
-        qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155};
+constexpr ProfileScope qinggan11_scope{ProfilePlatform::qinggan11, ProfileBoard::sa8155};
 
 bool valid_pin(const std::string &pin) {
     return sha256_text(pin);
@@ -61,10 +59,6 @@ std::string read_pinned(const std::filesystem::path &path, const std::string &pi
 } // namespace
 
 std::vector<std::string> native_file_patch_steps(std::string_view id) {
-    if (id == "ccodec-allocation-a9") {
-        return {"ccodec-allocation-a9.json"};
-    }
-
     for (const auto &recipe : init_patch_recipes()) {
         if (recipe.id == id) {
             return {std::string(id) + ".json"};
@@ -116,13 +110,8 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
         }
 
         const bool free_public = patch.id == "public-qg-runtime-api30";
-        const bool codec = patch.id == "ccodec-allocation-a9";
 
-        if (codec) {
-            if (patch.scope != qinggan09_scope || patch.api != 28) {
-                throw VoyemuError("FILE_PATCH_PROFILE", "exact A9 API28 codec profile required");
-            }
-        } else if (free_public) {
+        if (free_public) {
             if (patch.scope != qinggan11_scope || patch.api != 30) {
                 throw VoyemuError("FILE_PATCH_PROFILE",
                                   "exact Free A11 API30 file profile required");
@@ -136,19 +125,7 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                                        init ? 1024 * 1024 : 32 * 1024 * 1024);
         std::string output;
 
-        if (codec) {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected codec dependency");
-            }
-
-            output =
-                    android_codec_timing_patch(
-                            input,
-                            patch.output_sha256 !=
-                                    "36da952afee36f4e768ec74080aa157e92ba29881718dd9d65c8a5a8401b166a")
-                            .bytes;
-        } else if (free_public) {
+        if (free_public) {
             if (patch.input_sha256 !=
                         "34c43bf7099fc57daf2db5de07891eb20f76eafa6d9d8a4f4f01e0cefb48c070" ||
                 patch.output_sha256 !=

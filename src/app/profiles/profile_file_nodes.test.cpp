@@ -33,43 +33,6 @@ void put(const std::filesystem::path &path, const std::string &bytes) {
 
 int main(int argc, char **argv) {
     try {
-        if (argc == 5 && std::string(argv[1]) == "--codec-wrapper") {
-            // A local copy of A9 named by argv[3] plans the current A9 codec node.
-            auto nodes = plan_profile_codec_file_node(std::filesystem::canonical(argv[2]), argv[3],
-                                                      std::filesystem::canonical(argv[4]));
-            check(nodes.patches.size() == 1 &&
-                          nodes.patches.front().output_sha256 ==
-                                  "11d1e2cb76995985aa319e08fca8a6286bc7c701ecb71ed5a7822b4816bce86f",
-                  "copied stable wrapper codec differs");
-            const auto output = prepare_file_patches(nodes.patches);
-            check(output.size() == 1 &&
-                          sha256_bytes(output.front()) == nodes.patches.front().output_sha256,
-                  "copied stable wrapper dispatch differs");
-            std::cout << "copied stable wrapper uses current codec\n";
-
-            return 0;
-        }
-
-        if (argc == 5 && std::string(argv[1]) == "--codec-publish") {
-            auto nodes = plan_profile_codec_file_node(std::filesystem::canonical(argv[2]),
-                                                      qinggan09_profile(),
-                                                      std::filesystem::canonical(argv[3]));
-            check(nodes.patches.size() == 1 && nodes.patches.front().id == "ccodec-allocation-a9",
-                  "codec-only publication must not replace existing Java file nodes");
-            publish_file_patches(nodes.patches, std::filesystem::path(argv[4]));
-            auto receipt = read_private_json(std::filesystem::path(argv[4]) / "receipt.json",
-                                             128 * 1024);
-            receipt["profile_provenance"] = nodes.provenance;
-            write_private_json(std::filesystem::path(argv[4]) / "receipt.json", receipt);
-            nodes.revalidate();
-            check(sha256_file(std::filesystem::path(argv[4]) / "ccodec-allocation-a9.output") ==
-                          "11d1e2cb76995985aa319e08fca8a6286bc7c701ecb71ed5a7822b4816bce86f",
-                  "codec published output differs");
-            std::cout << receipt.dump() << '\n';
-
-            return 0;
-        }
-
         if (argc == 7 && std::string(argv[1]) == "--plan-publish") {
             const auto nodes = plan_profile_file_nodes(std::filesystem::canonical(argv[2]), argv[3],
                                                        std::filesystem::canonical(argv[4]),
@@ -95,11 +58,8 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        const auto codec_input = argc == 3 && std::string(argv[1]) == "--codec-input"
-                                         ? std::filesystem::canonical(argv[2])
-                                         : std::filesystem::path{};
-        check(argc == 1 || !codec_input.empty(),
-              "usage: --codec-input PINNED_CODEC | --codec-publish ROOT SYSTEM DEST | --plan ROOT PROFILE SYSTEM_EXTRACTION VENDOR_EXTRACTION");
+        check(argc == 1,
+              "usage: --plan ROOT PROFILE SYSTEM_EXTRACTION VENDOR_EXTRACTION | --plan-publish ROOT PROFILE SYSTEM_EXTRACTION VENDOR_EXTRACTION DEST");
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                           ("voyemu-file-nodes-" + random_token());
         ensure_private_directory(root);
@@ -230,14 +190,6 @@ int main(int argc, char **argv) {
             const auto relative = is_vendor ? input.substr(8) : input.substr(1);
             std::string bytes = "old\n";
 
-            if (name == "ccodec-allocation-a9" && !codec_input.empty()) {
-                std::ifstream input(codec_input, std::ios::binary);
-                bytes.assign(std::istreambuf_iterator<char>(input), {});
-                check(sha256_bytes(bytes) ==
-                              "2262964922a876a51c3b5186f094afb136ce9daae0678f9820f11e86e058e353",
-                      "exact extracted codec fixture required");
-            }
-
             for (const auto &recipe : init_patch_recipes()) {
                 if (recipe.id == name) {
                     bytes.clear();
@@ -335,44 +287,10 @@ int main(int argc, char **argv) {
         }
 
         check(java_node_rejected,
-              "Java-owned shutdown route must not be promoted into the six-node native file planner");
-        auto missing_codec = definition;
-        missing_codec["patches"].erase("ccodec-allocation-a9");
-        write_private_json(directory / "profile.json", missing_codec);
-        bool codec_missing_rejected = false;
-        try {
-            plan_profile_file_nodes(root, profile, system, vendor);
-        } catch (...) {
-            codec_missing_rejected = true;
-        }
-
-        check(codec_missing_rejected, "A9 native graph must reject missing codec node");
+              "Java-owned shutdown route must not be promoted into the five-node native file planner");
         write_private_json(directory / "profile.json", definition);
-
-        if (codec_input.empty()) {
-            bool invalid_codec_rejected = false;
-            try {
-                plan_profile_file_nodes(root, profile, system, vendor);
-            } catch (const std::exception &e) {
-                invalid_codec_rejected = std::string(e.what()).find("ANDROID_CODEC_TIMING") !=
-                                         std::string::npos;
-            }
-
-            check(invalid_codec_rejected,
-                  "synthetic extraction cannot pass exact native pinned-input guards");
-            std::cout
-                    << "profile/API30 and missing/unregistered A9 native input guards passed; --codec-input exercises complete A9 graph\n";
-
-            return 0;
-        }
-
-        auto codec_only = plan_profile_codec_file_node(root, profile, system);
-        check(codec_only.patches.size() == 1 &&
-                      codec_only.provenance.at("native_scope") == "api28-codec-only" &&
-                      codec_only.provenance.at("nodes").size() == 1,
-              "native handoff must contain only codec, not old eleven Java transforms");
         const auto nodes = plan_profile_file_nodes(root, profile, system, vendor);
-        check(nodes.patches.size() == 6 && nodes.patches.back().id == "disable-statsd-a9" &&
+        check(nodes.patches.size() == 5 && nodes.patches.back().id == "disable-statsd-a9" &&
                       nodes.provenance.at("machine_ready") == false,
               "all file nodes/order/scope mismatch");
         nodes.revalidate();

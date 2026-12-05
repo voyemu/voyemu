@@ -3,7 +3,6 @@
 # with /. The list only shrinks: remove a line when its file names its code, steps and files by
 # mechanism or platform, and the lines of a branch when that branch lands.
 .github/workflows/e2fs-helpers.yml after task/beta7-selinux: offline SELinux labels and step suffixes
-profiles/free-09-chinese-20260106-6.0.3/patches/ccodec-allocation-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-broadcastradio-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-incidentd-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-mediametrics-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
@@ -29,7 +28,6 @@ src/app/profiles/portable_runtime.cpp after task/beta7-a11: file in its diff
 src/app/profiles/profile_build_validate.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/profile_catalog.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/profile_file_nodes.cpp after task/beta7-selinux: file in its diff
-src/app/profiles/profile_preparation.cpp after task/beta7-selinux: step suffixes
 src/app/project_files.cmake names the MCU catalog native_mcu_qinggan11_611.json
 src/app/qnx/qnx_guest_build.cpp after task/beta7-a11: file in its diff
 src/app/qnx/qnx_guest_build.hpp after task/beta7-a11: file in its diff
@@ -48,7 +46,6 @@ src/guest/qnx/native_mcu_qinggan11_611.json after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11_611.test.cpp after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11_entry.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/theme_relay.c after task/beta7-a11: file in its diff
-src/prepare/java/com/voyemu/prepare/Api28CodecNativeFile.java after task/beta7-selinux: step suffixes
 src/prepare/java/com/voyemu/prepare/Free731UsbGuard.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/NaviEglGuard.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/NaviVehicleGuard.java after task/beta7-car-framework: services.jar and Navi guards

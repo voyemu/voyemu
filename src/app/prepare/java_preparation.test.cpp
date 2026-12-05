@@ -692,10 +692,7 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        const auto codec_draft = argc == 3 && std::string_view(argv[1]) == "--codec-native"
-                                         ? std::filesystem::canonical(argv[2])
-                                         : std::filesystem::path{};
-        check(argc == 1 || !codec_draft.empty());
+        check(argc == 1);
 
         if (argc == 1) {
             const auto scratch =
@@ -1019,77 +1016,6 @@ int main(int argc, char **argv) {
         std::filesystem::remove(overlay_root / "src/app/toolchain.json");
         std::filesystem::copy_file(root / "src/app/toolchain.json",
                                    overlay_root / "src/app/toolchain.json");
-
-        if (!codec_draft.empty()) {
-            auto codec_build = build;
-            codec_build.build->tool_manifest_sha256 = sha256_file(root / "src/app/toolchain.json");
-            codec_build.profile = request.profile;
-            codec_build.profile_sha256 = request.profile_sha256;
-            auto &cb = *codec_build.build;
-            const auto native = codec_draft / "receipt.json";
-            const auto receipt = read_private_json(native, 128 * 1024);
-            const auto input =
-                    std::filesystem::path(receipt.at("files")[0].at("input").get<std::string>());
-            const auto extracted = input.parent_path().parent_path().parent_path() / "receipt.json";
-            cb.native_files_receipt = native;
-            cb.native_files_receipt_sha256 = sha256_file(native);
-            cb.android_inputs["/system/lib64/libstagefright_ccodec.so"] = {extracted,
-                                                                           sha256_file(extracted)};
-            const auto accepted = java_preparation_request(root, codec_build);
-            check(accepted.at("native_files") ==
-                          Json({{"receipt", native.string()},
-                                {"receipt_sha256", cb.native_files_receipt_sha256}}) &&
-                  !std::filesystem::exists(cb.work));
-
-            for (unsigned mode = 0; mode < 6; ++mode) {
-                auto changed = receipt;
-
-                if (mode == 0) {
-                    changed["profile_provenance"]["profile"] = "other";
-                }
-
-                if (mode == 1) {
-                    changed["files"][0]["api"] = 30;
-                }
-
-                if (mode == 2) {
-                    changed["files"][0]["profile"] = "other";
-                }
-
-                if (mode == 3) {
-                    changed["files"].push_back(changed["files"][0]);
-                }
-
-                if (mode == 4) {
-                    changed["files"][0]["donor"] = {{"input", "/outside"},
-                                                    {"sha256", std::string(64, '0')}};
-                }
-
-                const auto directory = fixture / ("codec-native-" + std::to_string(mode));
-                ensure_private_directory(directory);
-                std::filesystem::copy_file(codec_draft / "ccodec-allocation-a9.output",
-                                           directory / "ccodec-allocation-a9.output");
-
-                if (mode == 5) {
-                    file(directory / "ccodec-allocation-a9.output", "corrupt codec");
-                }
-
-                write_private_json(directory / "receipt.json", changed);
-                auto bad_codec = codec_build;
-                bad_codec.build->native_files_receipt = directory / "receipt.json";
-                bad_codec.build->native_files_receipt_sha256 =
-                        sha256_file(directory / "receipt.json");
-                reject(root, bad_codec);
-            }
-
-            auto absent = codec_build;
-            absent.build->native_files_receipt.clear();
-            absent.build->native_files_receipt_sha256.clear();
-            reject(root, absent);
-            check(!std::filesystem::exists(cb.work));
-            std::cout << "actual codec native receipt accepted by C++ request factory; "
-                         "seven malformed/missing handoffs refused, no helper/guest\n";
-        }
 
         auto invalid = build;
         invalid.build->platform_sha256 = std::string(64, '0');

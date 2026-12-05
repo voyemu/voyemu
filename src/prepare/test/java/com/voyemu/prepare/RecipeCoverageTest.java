@@ -54,12 +54,6 @@ public final class RecipeCoverageTest {
             throw new AssertionError("metadata source revision differs: " + step);
         }
 
-        if (step.equals(Api28CodecNativeFile.ID + ".json")) {
-            checkNativeCodec(definition, data);
-
-            return;
-        }
-
         if (step.equals("phone-provider.json")) {
             checkPhoneProvider(profile, definition, step, data);
         }
@@ -87,19 +81,6 @@ public final class RecipeCoverageTest {
         if (!Recipes.hasRegisteredCoverage(step, data)) {
             throw new AssertionError(
                     "recipe has neither explicit handler nor nonempty captured calls: " + step);
-        }
-    }
-
-    static void checkNativeCodec(Map<String, Object> definition, Map<String, Object> data) {
-        var nativeData = Json.obj(data, "native");
-
-        if (Json.integer(data, "api") != 28
-                || data.containsKey("calls")
-                || !Api28CodecNativeFile.node()
-                        .equals(Json.obj(definition, "patches").get(Api28CodecNativeFile.ID))
-                || !Api28CodecNativeFile.INPUT.equals(Json.str(nativeData, "input_sha256"))
-                || !Api28CodecNativeFile.OUTPUT.equals(Json.str(nativeData, "output_sha256"))) {
-            throw new AssertionError("exact native codec registration differs");
         }
     }
 

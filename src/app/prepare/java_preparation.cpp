@@ -317,42 +317,6 @@ Json java_preparation_native_files(const std::filesystem::path &root,
     const auto guest_api = native_base_api(profile.at("android"));
     const auto &b = request.build.value();
     Json result;
-    const bool codec = guest_api == 28 && profile.at("patches").contains("ccodec-allocation-a9");
-
-    if (codec) {
-        need(record_declares(profile, ProfilePlatform::qinggan09, ProfileBoard::sa8155) &&
-                     !b.native_files_receipt.empty() &&
-                     inside(b.native_files_receipt, root / ".local"),
-             "exact API28 codec handoff required");
-        const auto &extraction = b.android_inputs.at("/system/lib64/libstagefright_ccodec.so");
-        auto expected = plan_profile_codec_file_node(root, request.profile,
-                                                     extraction.receipt.parent_path());
-        need(expected.patches.size() == 1, "one planned codec output required");
-        const auto &patch = expected.patches.front();
-        pinned(b.native_files_receipt, b.native_files_receipt_sha256, 128 * 1024);
-        const auto receipt = read_private_json(b.native_files_receipt, 128 * 1024);
-        need(receipt.at("schema") == 1 && receipt.at("kind") == "native-file-draft" &&
-                     receipt.at("files").size() == 1 &&
-                     receipt.at("profile_provenance") == expected.provenance &&
-                     expected.provenance.at("extraction_receipt_sha256") ==
-                             extraction.receipt_sha256,
-             "codec native receipt provenance differs");
-        const auto &output = receipt.at("files")[0];
-        need(output == Json({{"id", patch.id},
-                             {"api", 28},
-                             {"input", patch.input.string()},
-                             {"input_sha256", patch.input_sha256},
-                             {"output", patch.id + ".output"},
-                             {"output_sha256", patch.output_sha256},
-                             {"profile", patch.profile}}),
-             "codec native output binding differs");
-        pinned(b.native_files_receipt.parent_path() / (patch.id + ".output"), patch.output_sha256,
-               632488);
-        expected.revalidate();
-        result = {{"receipt", b.native_files_receipt.string()},
-                  {"receipt_sha256", b.native_files_receipt_sha256}};
-    }
-
     const auto recipes = api30_file_recipes_for_profile(profile);
     std::size_t native_nodes = 0;
 
@@ -370,7 +334,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
                  (native_nodes == 0 || !b.native_files_receipt.empty()),
          "API30 native file receipt required");
 
-    if (!codec && !b.native_files_receipt.empty()) {
+    if (!b.native_files_receipt.empty()) {
         need(guest_api == 30 && native_nodes > 0 && inside(b.native_files_receipt, root / ".local"),
              "native file handoff scope differs");
         pinned(b.native_files_receipt, b.native_files_receipt_sha256, 128 * 1024);
@@ -413,7 +377,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
         expected.revalidate();
         result = {{"receipt", b.native_files_receipt.string()},
                   {"receipt_sha256", b.native_files_receipt_sha256}};
-    } else if (!codec) {
+    } else {
         need(b.native_files_receipt_sha256.empty(), "native file SHA without receipt");
     }
 

@@ -543,11 +543,6 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
 
     std::optional<ProfileFileNodes> native_files;
 
-    if (native_base_api(profile.at("android")) == 28 &&
-        profile.at("patches").contains("ccodec-allocation-a9")) {
-        native_files = plan_profile_codec_file_node(root, name, output.system_inputs);
-    }
-
     if (native_base_api(profile.at("android")) == 30) {
         bool has_files = false;
 

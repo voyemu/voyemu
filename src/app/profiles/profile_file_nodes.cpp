@@ -1,7 +1,6 @@
 #include "profile_file_nodes.hpp"
 #include "base_image.hpp"
 #include "check.hpp"
-#include "codec_timing.hpp"
 #include "error.hpp"
 #include "init_patch.hpp"
 #include "ordinary_path.hpp"
@@ -17,7 +16,6 @@
 namespace voyemu {
 namespace {
 constexpr Check need{"PROFILE_FILE"};
-constexpr ProfileScope qinggan09_scope{ProfilePlatform::qinggan09, ProfileBoard::sa8155};
 
 void ordinary(const std::filesystem::path &path) {
     ordinary_path(path, need, PathForm::Canonical, "canonical input required",
@@ -26,7 +24,6 @@ void ordinary(const std::filesystem::path &path) {
 
 const std::map<std::string, std::string> &input_paths() {
     static const std::map<std::string, std::string> value = {
-            {"ccodec-allocation-a9", "/system/lib64/libstagefright_ccodec.so"},
             {"disable-broadcastradio-a9",
              "/vendor/etc/init/android.hardware.broadcastradio@1.1-service.rc"},
             {"disable-incidentd-a9", "/system/etc/init/incidentd.rc"},
@@ -40,106 +37,10 @@ const std::map<std::string, std::string> &input_paths() {
 
 const std::set<std::string> &file_steps() {
     static const std::set<std::string> value = {
-            "ccodec-allocation-a9.json", "disable-broadcastradio-a9.json",
-            "disable-incidentd-a9.json", "disable-mediametrics-a9.json",
-            "disable-rild-a9.json",      "disable-statsd-a9.json"};
+            "disable-broadcastradio-a9.json", "disable-incidentd-a9.json",
+            "disable-mediametrics-a9.json", "disable-rild-a9.json", "disable-statsd-a9.json"};
 
     return value;
-}
-
-ProfileFileNodes plan_profile_codec_file_node(const std::filesystem::path &root,
-                                              std::string_view profile,
-                                              const std::filesystem::path &system) {
-    ordinary(root);
-    ordinary(system);
-    std::map<std::filesystem::path, std::pair<Json, std::string>> tracked;
-    auto read = [&](const std::filesystem::path &path, std::uint64_t maximum) {
-        ordinary(path);
-        need(std::filesystem::is_regular_file(path) &&
-                     std::filesystem::hard_link_count(path) == 1 &&
-                     std::filesystem::file_size(path) <= maximum,
-             "ordinary bounded codec source required");
-        const auto epoch = cache_file_identity(path);
-        std::ifstream input(path, std::ios::binary);
-        std::string bytes((std::istreambuf_iterator<char>(input)), {});
-        need(bytes.size() <= maximum && sha256_file(path) == sha256_bytes(bytes) &&
-                     cache_file_identity(path) == epoch,
-             "codec source changed during read");
-        tracked[path] = {epoch, sha256_bytes(bytes)};
-
-        return bytes;
-    };
-    const auto definition =
-            Json::parse(authoring_profile_bytes(root, profile, [&](const auto &path) {
-                return read(path, 512 * 1024);
-            }));
-    const auto directory = authoring_directory(root, profile);
-    need(profile_scope(definition) == qinggan09_scope && definition.at("schema") == 1 &&
-                 native_base_api(definition.at("android")) == 28,
-         "registered clean A9 codec base required");
-    const std::string id = "ccodec-allocation-a9",
-                      target = "/system/lib64/libstagefright_ccodec.so", step = id + ".json";
-    need(definition.at("patches").at(id) == Json({{"type", "file"},
-                                                  {"input", "android:" + target},
-                                                  {"steps", Json::array({step})}}),
-         "exact codec node declaration required");
-    unsigned installed = 0;
-
-    for (const auto &entry : definition.at("install")) {
-        if (entry.value("artifact", std::string{}) == "patched:" + id) {
-            need(entry == Json({{"artifact", "patched:" + id},
-                                {"type", "file"},
-                                {"target", target},
-                                {"mode", "0644"}}),
-                 "exact codec install required");
-            ++installed;
-        }
-    }
-
-    need(installed == 1, "one codec install required");
-    need(file_steps().contains(step), "codec step not registered");
-    (void)read(directory / "patches" / step, 128 * 1024);
-    const auto receipt_bytes = read(system / "receipt.json", 128 * 1024);
-    const auto receipt = Json::parse(receipt_bytes);
-    need(receipt.at("schema") == 1 && receipt.at("native") == true &&
-                 receipt.at("filesystem_mounted") == false &&
-                 receipt.at("image_sha256") ==
-                         native_base_pin(definition.at("android"), "images", "system.img") &&
-                 receipt.at("files").is_object() && receipt.at("files").size() <= 256,
-         "native pinned A9 codec extraction required");
-    const auto input = system / "system/lib64/libstagefright_ccodec.so";
-    const auto bytes = read(input, 632488);
-    const auto input_pin = sha256_bytes(bytes);
-    const auto &extracted = receipt.at("files").at("system/lib64/libstagefright_ccodec.so");
-    need(extracted.at("sha256") == input_pin && extracted.at("bytes") == bytes.size(),
-         "codec extraction entry differs");
-    const auto transformed = android_codec_timing_patch(bytes);
-    PinnedFilePatch patch{id, 28, input, input_pin, sha256_bytes(transformed.bytes)};
-    patch.profile = runtime_profile_reference(definition, profile);
-    patch.scope = profile_scope(definition);
-    ProfileFileNodes result;
-    result.patches.push_back(std::move(patch));
-    result.provenance = {{"schema", 1},
-                         {"profile", profile},
-                         {"native", true},
-                         {"native_scope", "api28-codec-only"},
-                         {"machine_ready", false},
-                         {"system_image_sha256", receipt.at("image_sha256")},
-                         {"extraction_receipt_sha256", sha256_bytes(receipt_bytes)},
-                         {"nodes",
-                          {{id,
-                            {{"input_sha256", input_pin},
-                             {"output_sha256", result.patches.front().output_sha256},
-                             {"target", target}}}}}};
-    result.revalidate = [tracked] {
-        for (const auto &[path, value] : tracked) {
-            need(cache_file_identity(path) == value.first && sha256_file(path) == value.second,
-                 "bound codec input changed");
-        }
-    };
-    result.revalidate();
-
-    return result;
 }
 
 ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
@@ -345,16 +246,7 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
         need(entry.at("sha256") == hash && entry.at("bytes") == bytes.size(),
              "extracted file differs from receipt");
         PinnedFilePatch patch{name, 28, extraction / relative, hash, {}};
-        std::string output;
-
-        if (name == "ccodec-allocation-a9") {
-            patch.profile = runtime_profile_reference(definition, profile);
-            patch.scope = profile_scope(definition);
-            need(profile_scope(definition) == qinggan09_scope, "exact A9 codec profile required");
-            output = android_codec_timing_patch(bytes).bytes;
-        } else {
-            output = apply_init_patch(name, 28, bytes);
-        }
+        const auto output = apply_init_patch(name, 28, bytes);
 
         patch.output_sha256 = sha256_bytes(output);
         inputs[name] = {
