@@ -203,16 +203,7 @@ profiles/free-11-russian-20250510-rc7.1/patches/api30-stock-statusbar.json profi
 profiles/free-11-russian-20250510-rc7.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-11-russian-20250510-rc7.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/can-early-policy-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20250510-rc7.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
-profiles/free-11-russian-20250510-rc7.1/patches/selinux-hash-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20250510-rc7.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20250510-rc7.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
@@ -245,16 +236,7 @@ profiles/free-11-russian-20251113-rc13.1/patches/api30-stock-statusbar.json prof
 profiles/free-11-russian-20251113-rc13.1/patches/api30-stock-statusbar/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-thirdscreen-rear/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-11-russian-20251113-rc13.1/patches/can-early-file-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/can-early-policy-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/can-early-property-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/can-simulator-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/can-simulator-policy-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/keymanager-contexts-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/property-contexts-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20251113-rc13.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
-profiles/free-11-russian-20251113-rc13.1/patches/selinux-hash-api30.json after task/beta7-selinux: SELinux patches
-profiles/free-11-russian-20251113-rc13.1/patches/selinux-services-api30.json after task/beta7-selinux: SELinux patches
 profiles/free-11-russian-20251113-rc13.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20260318-rc1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory

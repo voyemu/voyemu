@@ -975,6 +975,37 @@ int main(int argc, char **argv) {
             const auto platform = profile_platform(definition);
             const auto board = profile_board(definition);
             check(!profile_title(definition).empty(), "bundled profile has a title");
+
+            // Every Free API30 machine installs the car SELinux trees and the ODM layer.
+            if (platform == ProfilePlatform::qinggan11) {
+                const auto &install = definition.at("install");
+
+                for (const auto &[role, target] :
+                     std::array<std::pair<const char *, const char *>, 4>{
+                             {{"PlatSelinux", "/system/etc/selinux"},
+                              {"SystemExtSelinux", "/system/system_ext/etc/selinux"},
+                              {"ProductSelinux", "/system/product/etc/selinux"},
+                              {"VendorSelinux", "/vendor/etc/selinux"}}}) {
+                    check(definition.at("original").at(role).at("type") == "tree" &&
+                                  std::count(install.begin(), install.end(),
+                                             Json{{"artifact", "original:" + std::string(role)},
+                                                  {"type", "tree"},
+                                                  {"target", target}}) == 1,
+                          "every Free API30 profile installs each car SELinux tree unchanged");
+                }
+
+                for (const auto &entry : install) {
+                    check(entry.at("type") != "file" ||
+                                  entry.at("target").get<std::string>().find("/etc/selinux/") ==
+                                          std::string::npos,
+                          "every Free API30 profile installs no patched SELinux file");
+                }
+
+                check(definition.at("android").at("selinux_layer").at("additions").is_array() &&
+                              !definition.at("android").contains("offline_selinux_labels"),
+                      "every Free API30 profile declares the ODM SELinux layer");
+            }
+
             const auto same = embedded_profile_names(platform, board);
             check(std::find(same.begin(), same.end(), id) != same.end() &&
                           embedded_profile_declares(id, platform, board) &&
