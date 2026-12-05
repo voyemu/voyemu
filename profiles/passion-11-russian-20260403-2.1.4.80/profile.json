@@ -2831,7 +2831,8 @@
       "steps": [
         "passion-api30-secondary-navigation.json",
         "passion-api30-display-power.json",
-        "passion-api30-startup-volume.json"
+        "passion-api30-startup-volume.json",
+        "passion-api30-audio-render-mix.json"
       ]
     },
     "passion-api30-statusbar": {
@@ -4651,16 +4652,6 @@
         "type": "apk",
         "input": "original:AudioMegaConfig",
         "steps": []
-      },
-      "passion-api30-secondary-navigation": {
-        "type": "jar",
-        "input": "android:/system/framework/services.jar",
-        "steps": [
-          "passion-api30-secondary-navigation.json",
-          "passion-api30-display-power.json",
-          "passion-api30-startup-volume.json",
-          "passion-api30-audio-render-mix.json"
-        ]
       }
     },
     "files": {

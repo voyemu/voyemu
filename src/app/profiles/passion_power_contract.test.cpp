@@ -19,6 +19,10 @@ template <class F> void rejects(F f) {
 }
 
 int main() try {
+    const std::string audio_dex_pin(64, 'd');
+    const auto composed_steps = Json::array(
+            {"passion-api30-secondary-navigation.json", "passion-api30-display-power.json",
+             "passion-api30-startup-volume.json", "passion-api30-audio-render-mix.json"});
     Json definition = {
             {"id", "test-passion"},
             {"platform", "passion"},
@@ -28,8 +32,11 @@ int main() try {
               {"sha256", std::string(64, 'b')}}},
             {"patches",
              {{"MegaNexusService", {{"steps", Json::array({"passion-api30-nexus-power.json"})}}},
-              {"passion-api30-secondary-navigation",
-               {{"steps", Json::array({"passion-api30-display-power.json"})}}}}}};
+              {"passion-api30-secondary-navigation", {{"steps", composed_steps}}}}},
+            {"target",
+             {{"guestAbi", "arm64-v8a"},
+              {"preparation", "sdk"},
+              {"carAudio", {{"sdkHookDexSha256", audio_dex_pin}}}}}};
     Json candidate = {{"schema", 1},
                       {"kind", "android-candidate"},
                       {"profile", definition["id"]},
@@ -267,102 +274,57 @@ int main() try {
         });
     }
 
-    auto composed = definition;
-    composed["patches"]["passion-api30-secondary-navigation"]["steps"] =
-            Json::array({"passion-api30-secondary-navigation.json",
-                         "passion-api30-display-power.json", "passion-api30-startup-volume.json"});
-    auto current = candidate;
-    current["display_power"] = passion_power_contract(composed, current, pins, helpers);
-    assert(current["display_power"]["sdk_hook_dex_sha256"] ==
-           "b8d882888bd7575d78db9797a9b8f81e1897f786b0687d59ac79dffb40eba558");
-    assert(validate_passion_power_candidate(composed, current, images, std::string(64, 'c')) ==
-           media::PassionPowerOwner::capability());
+    // The SDK hook pin comes from the profile for the one composed graph of both guest ABIs.
+    assert(candidate["display_power"]["sdk_hook_dex_sha256"] == audio_dex_pin);
 
     // The machine keeps cold evidence beyond 128 KiB up to the 1 MiB that start reads.
-    auto large = current;
+    auto large = candidate;
     large["events"] = Json::array({std::string(200 * 1024, 'e')});
-    assert(export_passion_power(composed, large, root / "large-evidence", std::string(64, 'c'))
+    assert(export_passion_power(definition, large, root / "large-evidence", std::string(64, 'c'))
                    .at("bytes")
                    .get<std::uint64_t>() > 128 * 1024);
 
-    auto with_render_mix = composed;
-    auto &render_steps = with_render_mix["patches"]["passion-api30-secondary-navigation"]["steps"];
-    render_steps.push_back("passion-api30-audio-render-mix.json");
+    auto wrong_pin = candidate;
+    wrong_pin["display_power"]["sdk_hook_dex_sha256"] = std::string(64, 'a');
     rejects([&] {
-        passion_power_contract(with_render_mix, current, pins, helpers);
-    });
-    const std::string audio_dex_pin(64, 'd');
-    auto arm_render = with_render_mix;
-    arm_render["target"] = {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}};
-    arm_render["target"]["carAudio"]["sdkHookDexSha256"] = audio_dex_pin;
-    // The render-mix step adapts the same SDK services archive on both guest ABIs.
-    auto arm_render_candidate = current;
-    arm_render_candidate["display_power"] = passion_power_contract(arm_render, arm_render_candidate,
-                                                                   pins, helpers);
-    assert(arm_render_candidate["display_power"]["sdk_hook_dex_sha256"] == audio_dex_pin);
-    assert(validate_passion_power_candidate(arm_render, arm_render_candidate, images,
-                                            std::string(64, 'c')) ==
-           media::PassionPowerOwner::capability());
-    rejects([&] {
-        validate_passion_power_candidate(arm_render, current, images, std::string(64, 'c'));
-    });
-    arm_render["patches"]["passion-api30-secondary-navigation"]["steps"].erase(3);
-    rejects([&] {
-        validate_passion_power_candidate(arm_render, current, images, std::string(64, 'c'));
-    });
-    rejects([&] {
-        validate_passion_power_candidate(definition, current, images, std::string(64, 'c'));
-    });
-    rejects([&] {
-        validate_passion_power_candidate(composed, candidate, images, std::string(64, 'c'));
+        validate_passion_power_candidate(definition, wrong_pin, images, std::string(64, 'c'));
     });
 
-    for (int mode = 0; mode < 2; ++mode) {
-        auto bad = composed;
+    // Only the exact composed graph with its declared automotive audio pin is prepared.
+    for (int mode = 0; mode < 6; ++mode) {
+        auto bad = definition;
         auto &steps = bad["patches"]["passion-api30-secondary-navigation"]["steps"];
 
         if (mode == 0) {
             std::swap(steps[1], steps[2]);
-        } else {
+        } else if (mode == 1) {
+            steps.erase(3);
+        } else if (mode == 2) {
+            steps = Json::array({"passion-api30-display-power.json"});
+        } else if (mode == 3) {
             steps.push_back("passion-api30-startup-volume.json");
+        } else if (mode == 4) {
+            bad["target"].erase("carAudio");
+        } else {
+            bad["target"]["carAudio"]["sdkHookDexSha256"] = "short";
         }
 
         rejects([&] {
-            passion_power_contract(bad, current, pins, helpers);
+            passion_power_contract(bad, candidate, pins, helpers);
         });
     }
 
-    auto x86_definition = composed;
-    auto x86_candidate = current;
+    auto x86_definition = definition;
+    auto x86_candidate = candidate;
+    x86_definition["target"]["guestAbi"] = "x86_64";
     test::use_x86_guest(x86_definition, x86_candidate);
     x86_candidate["display_power"] = passion_power_contract(x86_definition, x86_candidate, pins,
                                                             helpers);
+    assert(x86_candidate["display_power"] == candidate["display_power"]);
     const auto x86_images = x86_candidate.at("android").at("images");
     assert(validate_passion_power_candidate(x86_definition, x86_candidate, x86_images,
                                             std::string(64, 'c')) ==
            media::PassionPowerOwner::capability());
-
-    auto x86_render = x86_definition;
-    x86_render["target"] = {{"guestAbi", "x86_64"}, {"preparation", "sdk"}};
-    x86_render["target"]["carAudio"]["sdkHookDexSha256"] = audio_dex_pin;
-    x86_render["patches"]["passion-api30-secondary-navigation"]["steps"].push_back(
-            "passion-api30-audio-render-mix.json");
-    auto x86_render_candidate = x86_candidate;
-    x86_render_candidate["display_power"] = passion_power_contract(x86_render, x86_render_candidate,
-                                                                   pins, helpers);
-    assert(x86_render_candidate["display_power"]["sdk_hook_dex_sha256"] == audio_dex_pin);
-    assert(validate_passion_power_candidate(x86_render, x86_render_candidate, x86_images,
-                                            std::string(64, 'c')) ==
-           media::PassionPowerOwner::capability());
-    rejects([&] {
-        validate_passion_power_candidate(x86_render, x86_candidate, x86_images,
-                                         std::string(64, 'c'));
-    });
-    auto &x86_steps = x86_render["patches"]["passion-api30-secondary-navigation"]["steps"];
-    std::swap(x86_steps[2], x86_steps[3]);
-    rejects([&] {
-        passion_power_contract(x86_render, x86_candidate, pins, helpers);
-    });
 
     auto failed_check = x86_candidate;
     failed_check["checks"].back()["passed"] = false;

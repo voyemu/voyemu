@@ -606,23 +606,15 @@ Json declared_patch_plan(const Json &definition) {
                                              ProfileBoard::sa8155);
         const bool secondary_binding = (qinggan11 && id == "api30-secondary-navigation") ||
                                        (passion && id == "passion-api30-secondary-navigation");
+        // Every Passion target composes one SDK services graph and pins its result through the
+        // automotive audio declaration; the profile without a target shows the same graph.
         const bool secondary_jar =
                 secondary_binding && api30 &&
-                (patch == Json{{"type", "jar"},
-                               {"input", "android:/system/framework/services.jar"},
-                               {"steps", Json::array({id + ".json"})}} ||
+                ((qinggan11 && patch == Json{{"type", "jar"},
+                                             {"input", "android:/system/framework/services.jar"},
+                                             {"steps", Json::array({id + ".json"})}}) ||
                  (passion &&
-                  patch == Json{{"type", "jar"},
-                                {"input", "android:/system/framework/services.jar"},
-                                {"steps", Json::array({"passion-api30-secondary-navigation.json",
-                                                       "passion-api30-display-power.json"})}}) ||
-                 (passion &&
-                  patch == Json{{"type", "jar"},
-                                {"input", "android:/system/framework/services.jar"},
-                                {"steps", Json::array({"passion-api30-secondary-navigation.json",
-                                                       "passion-api30-display-power.json",
-                                                       "passion-api30-startup-volume.json"})}}) ||
-                 (passion && passion_car_audio_requested(definition) &&
+                  (!definition.contains("target") || passion_car_audio_requested(definition)) &&
                   patch == Json{{"type", "jar"},
                                 {"input", "android:/system/framework/services.jar"},
                                 {"steps", Json::array({"passion-api30-secondary-navigation.json",

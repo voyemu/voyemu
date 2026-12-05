@@ -1429,7 +1429,8 @@ int main(int argc, char **argv) {
         check(passion.at("patches").at("passion-api30-secondary-navigation").at("steps") ==
                               Json::array({"passion-api30-secondary-navigation.json",
                                            "passion-api30-display-power.json",
-                                           "passion-api30-startup-volume.json"}) &&
+                                           "passion-api30-startup-volume.json",
+                                           "passion-api30-audio-render-mix.json"}) &&
                       passion.at("patches").at("MegaNexusService").at("steps").back() ==
                               "passion-api30-nexus-power.json",
               "Power hooks bind exactly the SDK JAR and genuine Nexus package");
@@ -1493,23 +1494,33 @@ int main(int argc, char **argv) {
                   "Passion startup-volume JAR rejects reordered, foreign, duplicate and incomplete chains");
         }
 
-        auto legacy_volume_passion = passion;
-        legacy_volume_passion["android"] = audio_passion.at("android");
-        legacy_volume_passion["target"] = {
-                {"name", "x86"}, {"guestAbi", "x86_64"}, {"preparation", "sdk"}};
-        check(!declared_patch_plan(legacy_volume_passion).empty(),
-              "Legacy x86 exact three-step Passion power graph remains supported");
-        auto legacy_power_passion = passion;
-        legacy_power_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
-                Json::array({"passion-api30-secondary-navigation.json",
-                             "passion-api30-display-power.json"});
-        check(!declared_patch_plan(legacy_power_passion).empty(),
-              "Legacy exact two-step Passion power graph remains supported");
-        auto legacy_passion = passion;
-        legacy_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
-                Json::array({"passion-api30-secondary-navigation.json"});
-        check(!declared_patch_plan(legacy_passion).empty(),
-              "Legacy exact single-step Passion graph remains supported");
+        // A target prepares only the composed graph with its automotive audio pin.
+        auto without_audio = audio_passion;
+        without_audio["target"].erase("carAudio");
+        std::vector<Json> earlier_graphs = {without_audio};
+
+        for (const auto &steps : {Json::array({"passion-api30-secondary-navigation.json",
+                                               "passion-api30-display-power.json",
+                                               "passion-api30-startup-volume.json"}),
+                                  Json::array({"passion-api30-secondary-navigation.json",
+                                               "passion-api30-display-power.json"}),
+                                  Json::array({"passion-api30-secondary-navigation.json"})}) {
+            auto earlier = audio_passion;
+            earlier["patches"]["passion-api30-secondary-navigation"]["steps"] = steps;
+            earlier_graphs.push_back(earlier);
+        }
+
+        for (const auto &earlier : earlier_graphs) {
+            bool denied = false;
+            try {
+                (void)declared_patch_plan(earlier);
+            } catch (const VoyemuError &) {
+                denied = true;
+            }
+
+            check(denied, "a Passion target prepares no earlier or undeclared SDK hook graph");
+        }
+
         unsigned screen_files = 0;
 
         for (auto it = passion.at("original").begin(); it != passion.at("original").end(); ++it) {
