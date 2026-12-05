@@ -18,7 +18,10 @@
 // has a pin; otherwise the command exits with 2. check exits with 0 when every pin has the SHA-256
 // of its file and with 1 when one differs. write points every pin at its file in the release TAG of
 // voyemu/voyemu-deps with the SHA-256 of the build and writes the file in the format of jq
-// --indent 4. release prints the one release of voyemu/voyemu-deps that the pins of KIND name.
+// --indent 4. release prints the one release of voyemu/voyemu-deps that the pins of KIND name. A
+// kind with a "descriptor", an extra file that the recipe writes with the JSON object of the one
+// pin of the kind, also differs when a member of that object other than url differs from the pin,
+// and write replaces the members of the pin with those of the object.
 //
 // local pins the files that the recipe of each KIND built into .local/build/<kind>/asset to the
 // release <kind>-<key8> that CI will publish for them, unless the files match their pins, and
@@ -171,7 +174,9 @@ public final class AssetPins {
         Map<String, String> built = built(kind, directory);
         List<String> differing = new ArrayList<>();
 
-        for (Map<String, Object> pin : pins(read(root.resolve(TOOLCHAIN)), kind)) {
+        List<Map<String, Object>> pins = pins(read(root.resolve(TOOLCHAIN)), kind);
+
+        for (Map<String, Object> pin : pins) {
             String file = file(pin);
 
             if (!built.get(file).equals(pin.get("sha256"))) {
@@ -179,7 +184,47 @@ public final class AssetPins {
             }
         }
 
+        Map<String, Object> descriptor = descriptor(kind, directory, pins);
+
+        if (descriptor != null) {
+            Map<String, Object> pinned = new LinkedHashMap<>(pins.get(0));
+            pinned.remove("url");
+
+            if (!pinned.equals(descriptor)) {
+                differing.add((String) definition(kind).get("descriptor"));
+            }
+        }
+
         return differing;
+    }
+
+    /**
+     * The members of the descriptor file of kind in directory other than url, or null for a kind
+     * without one; such a kind has one pin.
+     */
+    private Map<String, Object> descriptor(
+            String kind, Path directory, List<Map<String, Object>> pins) throws IOException {
+        if (!(definition(kind).get("descriptor") instanceof String name)) {
+            return null;
+        }
+
+        Path file = directory.resolve(name);
+
+        if (pins.size() != 1 || !Files.isRegularFile(file)) {
+            fail("A descriptor of " + kind + " needs one pin and the built file " + name);
+        }
+
+        if (!(read(file) instanceof Map<?, ?> object)) {
+            fail("The descriptor " + name + " of " + kind + " is no JSON object");
+
+            return null;
+        }
+
+        Map<String, Object> members = new LinkedHashMap<>();
+        object.forEach((member, value) -> members.put((String) member, value));
+        members.remove("url");
+
+        return members;
     }
 
     /** The release of voyemu/voyemu-deps that every pin of kind names. */
@@ -225,9 +270,18 @@ public final class AssetPins {
         }
 
         Map<String, String> built = built(kind, directory);
+        List<Map<String, Object>> pins = pins(toolchain, kind);
+        Map<String, Object> descriptor = descriptor(kind, directory, pins);
 
-        for (Map<String, Object> pin : pins(toolchain, kind)) {
+        for (Map<String, Object> pin : pins) {
             String name = file(pin);
+
+            if (descriptor != null) {
+                pin.clear();
+                pin.put("url", "");
+                pin.putAll(descriptor);
+            }
+
             pin.put("url", RELEASES + tag + "/" + name);
             pin.put("sha256", built.get(name));
         }
