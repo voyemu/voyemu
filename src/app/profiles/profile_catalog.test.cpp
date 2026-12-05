@@ -701,8 +701,10 @@ static void verify_profile_target_hosts() {
     };
     const Json native_input = {{"file", "native.bin"}, {"sha256", std::string(64, 'a')}};
     const Json native_install = {{"artifact", "original:native-input"}, {"type", "file"}};
-    const auto extended = from_recipe(Json::object(),
+    // A target original is a companion output that only this target derives.
+    const auto extended = from_recipe({{"companion", {{"files", Json::object()}}}},
                                       {{"original", {{"native-input", native_input}}},
+                                       {"companionFiles", {{"native-input", Json::object()}}},
                                        {"install", Json::array({native_install})}});
     check(extended.at("original").at("native-input") == native_input &&
                   extended.at("install") == Json::array({native_install}),
