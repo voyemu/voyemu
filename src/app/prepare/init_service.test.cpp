@@ -10,9 +10,9 @@ static void check(bool value, const char *message) {
     }
 }
 
-static bool rejected(std::string_view text, std::string_view name) {
+static bool rejected(std::string_view text, std::string_view name, bool carry = false) {
     try {
-        (void)remove_init_service(text, name);
+        (void)(carry ? carry_init_service(text, name) : remove_init_service(text, name));
     } catch (const VoyemuError &error) {
         return std::string_view(error.what()).starts_with("INIT_SERVICE:");
     }
@@ -78,6 +78,50 @@ int main() {
         check(rejected(text, "wat ch"), "invalid name rejected");
         check(rejected("service watch /sbin/watch\r\non boot\r\n    start watch\r\n", "watch"),
               "CRLF text rejected");
+        // Carrying a service keeps each trigger that starts it with only that start command, then
+        // the service section with its options across blank and comment lines; the module load
+        // and the other services of the same action stay out.
+        const std::string vehicle = "import /vendor/etc/init/hw/init.other.rc\n"
+                                    "on boot\n"
+                                    "    insmod /vendor/lib/modules/ethernet.ko\n"
+                                    "    start telnet\n"
+                                    "    start other\n"
+                                    "\n"
+                                    "on property:sys.ready=1\n"
+                                    "    write /proc/ready 1\n"
+                                    "\n"
+                                    "service other /vendor/bin/other\n"
+                                    "    class main\n"
+                                    "\n"
+                                    "service telnet /system/bin/sh /vendor/etc/telnet.sh\n"
+                                    "    class main\n"
+                                    "    # root shell\n"
+                                    "\n"
+                                    "    user root\n"
+                                    "    disabled\n"
+                                    "    seclabel u:r:shell:s0\n"
+                                    "on charger\n"
+                                    "    start telnet\n";
+        check(carry_init_service(vehicle, "telnet") ==
+                      "on boot\n"
+                      "    start telnet\n"
+                      "\n"
+                      "on charger\n"
+                      "    start telnet\n"
+                      "\n"
+                      "service telnet /system/bin/sh /vendor/etc/telnet.sh\n"
+                      "    class main\n"
+                      "    user root\n"
+                      "    disabled\n"
+                      "    seclabel u:r:shell:s0\n",
+              "carried service with its start triggers only");
+        check(rejected("on boot\n    start telnet\n", "telnet", true),
+              "carried missing service rejected");
+        check(rejected(vehicle + "service telnet /system/bin/sh\n", "telnet", true),
+              "carried duplicate service rejected");
+        check(rejected("service telnet /system/bin/sh\n    oneshot\n", "telnet", true),
+              "carried never started service rejected");
+        check(rejected(vehicle, "teln", true), "carried name prefix rejected");
         std::cout << "init service removal exact and fail-closed\n";
 
         return 0;

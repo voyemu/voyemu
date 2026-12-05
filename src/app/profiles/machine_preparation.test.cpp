@@ -8,6 +8,7 @@
 #include "profile_catalog.hpp"
 #include "session.hpp"
 #include "system_base.hpp"
+#include "vehicle_services.hpp"
 #include <algorithm>
 #include <csignal>
 #include <cstdlib>
@@ -765,6 +766,58 @@ void verify_candidate_peak_formula() {
 
         check(refused);
     }
+}
+
+void verify_vehicle_services() {
+    const auto rejected = [](const Json &definition) {
+        try {
+            (void)android_vehicle_services(definition);
+        } catch (const VoyemuError &error) {
+            return std::string_view(error.what()).starts_with("VEHICLE_SERVICE:");
+        }
+
+        return false;
+    };
+    const Json service = {{"service", "telnet"},
+                          {"original", "TargetInit"},
+                          {"target", "/vendor/etc/init/telnet.rc"}};
+    Json definition = {
+            {"android", Json::object()},
+            {"original",
+             {{"TargetInit", {{"file", "vendor/init.target.rc"}, {"sha256", "x"}}},
+              {"Tree", {{"file", "tree"}, {"type", "tree"}, {"sha256", Json::object()}}}}}};
+
+    check(android_vehicle_services(definition).empty());
+    definition["android"]["vehicle_services"] = Json::array({service});
+    const auto services = android_vehicle_services(definition);
+    check(services.size() == 1 && services.front().service == "telnet" &&
+          services.front().original == "TargetInit" &&
+          services.front().target == "/vendor/etc/init/telnet.rc");
+
+    auto with = [&](const Json &list) {
+        auto declared = definition;
+        declared["android"]["vehicle_services"] = list;
+
+        return declared;
+    };
+    auto changed = [&](const char *key, const Json &value) {
+        auto item = service;
+        item[key] = value;
+
+        return with(Json::array({item}));
+    };
+    check(rejected(with(Json::array())));
+    check(rejected(with(service)));
+    check(rejected(with(Json::array({service, service}))));
+    check(rejected(changed("target", "/system/etc/init/telnet.rc")));
+    check(rejected(changed("target", "/vendor/etc/init/sub/telnet.rc")));
+    check(rejected(changed("target", "/vendor/etc/init/telnet.sh")));
+    check(rejected(changed("original", "Missing")));
+    check(rejected(changed("original", "Tree")));
+    check(rejected(changed("service", 1)));
+    auto extra = service;
+    extra["mode"] = "0644";
+    check(rejected(with(Json::array({extra}))));
 }
 
 void verify_system_base_resolution() {
@@ -6851,6 +6904,7 @@ int main(int argc, char **argv) {
         verify_retained_candidate_version_marker();
         verify_candidate_storage();
         verify_system_base_resolution();
+        verify_vehicle_services();
         verify_candidate_cancellation();
         AndroidCandidateRequest request;
         request.profile = qinggan09_profile();

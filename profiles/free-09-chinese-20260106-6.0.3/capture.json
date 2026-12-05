@@ -189,6 +189,20 @@
       }
     },
     {
+      "name": "VendorTargetInit",
+      "file": "vendor/init.target.rc",
+      "source": {
+        "path": "/vendor/etc/init/hw/init.target.rc"
+      }
+    },
+    {
+      "name": "VendorTelnetdScript",
+      "file": "vendor/qvm_telnetd.sh",
+      "source": {
+        "path": "/vendor/etc/qvm_telnetd.sh"
+      }
+    },
+    {
       "name": "VendorSelinux",
       "file": "selinux/vendor",
       "type": "tree",
