@@ -23,7 +23,6 @@ src/app/prepare/init_patch.cpp after task/beta7-selinux: step suffixes
 src/app/prepare/java_preparation.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/machine_preparation.hpp after task/beta7-selinux: file in its diff
 src/app/profiles/machine_preparation_build.cpp after task/beta7-selinux: file in its diff
-src/app/profiles/machine_preparation_internal.hpp after task/beta7-selinux: file in its diff
 src/app/profiles/machine_preparation_verify.cpp after task/beta7-selinux: file in its diff
 src/app/profiles/original_navi_candidate.hpp after task/beta7-car-framework: services.jar and Navi guards
 src/app/profiles/portable_runtime.cpp after task/beta7-a11: file in its diff

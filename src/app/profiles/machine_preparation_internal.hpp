@@ -839,6 +839,10 @@ guest_file_metadata(const std::string &path,
 void capture_emulator_selinux(Candidate &c, const Json &profile);
 void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
                                std::vector<Installed> &installed);
+// The label that the machine file contexts of the profile give a directory, read from the fetched
+// SELinux trees before the guest boots, so an offline layout matches what restorecon sets.
+std::string machine_directory_label(const std::filesystem::path &root, const Json &profile,
+                                    const std::string &path);
 void relabel_selinux_layer(Candidate &c, const Json &profile);
 void verify_odm_selinux_layer(Candidate &c, const Json &profile);
 // Runs root steps of preparation that the vehicle policy does not grant su with the guest
@@ -872,8 +876,10 @@ void verify_cold_original_navi(Candidate &c, Json &checks);
 void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed> &installed,
                  Json &checks);
 Json capture_candidate_frames(Candidate &c, const Json &profile);
-// The helper is needed only while producing the explicitly opted-in A9 candidate.
+// Creates /private/configs/token in the stopped API30 system image with the label that the
+// machine file contexts give it.
 void prepare_api30_root_layout(Candidate &c, const CleanBasePartition &system,
-                               const std::string &image_pin, std::uint64_t reserve, int timeout_ms);
+                               const std::string &image_pin, const std::string &label,
+                               std::uint64_t reserve, int timeout_ms);
 Json export_images(Candidate &c, const std::filesystem::path &destination, std::uint64_t reserve);
 } // namespace voyemu::machine_preparation_detail

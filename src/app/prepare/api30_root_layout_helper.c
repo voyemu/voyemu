@@ -47,6 +47,23 @@ static int pin_ok(const char *s, const unsigned char *d) {
     return !strcmp(s, out);
 }
 
+// An SELinux file label of the vehicle contexts, such as u:object_r:qg_data_file:s0.
+static int label_ok(const char *s) {
+    size_t n = strlen(s);
+
+    if (n < 16 || n > 255 || strncmp(s, "u:object_r:", 11) || strcmp(s + n - 3, ":s0")) {
+        return 0;
+    }
+
+    for (const char *p = s + 11; p < s + n - 3; p++) {
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_')) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
 static void ck(errcode_t e, const char *s) {
     if (e) {
         fprintf(stderr, "%s: %ld\n", s, (long)e);
@@ -55,8 +72,8 @@ static void ck(errcode_t e, const char *s) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5 || !helper_absolute(argv[1])) {
-        fprintf(stderr, "usage: image sha256 offset extent\n");
+    if (argc != 6 || !helper_absolute(argv[1]) || !label_ok(argv[5])) {
+        fprintf(stderr, "usage: image sha256 offset extent label\n");
 
         return 1;
     }
@@ -147,7 +164,8 @@ int main(int argc, char **argv) {
     ck(ext2fs_open2(argv[1], opt, EXT2_FLAG_RW, 0, 0, default_io_manager, &fs), "write open");
     ck(ext2fs_read_bitmaps(fs), "bitmaps");
     const char *names[] = {"private", "configs", "token"};
-    const char label[] = "u:object_r:can_early_token_dir:s0";
+    const char *label = argv[5];
+    const size_t label_size = strlen(label) + 1;
     ext2_ino_t parent = EXT2_ROOT_INO;
 
     for (int i = 0; i < 3; i++) {
@@ -163,7 +181,7 @@ int main(int argc, char **argv) {
         struct ext2_xattr_handle *h;
         ck(ext2fs_xattrs_open(fs, ino, &h), "xattr open");
         ck(ext2fs_xattrs_read(h), "xattr read");
-        ck(ext2fs_xattr_set(h, "security.selinux", label, sizeof label), "xattr set");
+        ck(ext2fs_xattr_set(h, "security.selinux", label, label_size), "xattr set");
         ck(ext2fs_xattrs_write(h), "xattr write");
         ck(ext2fs_xattrs_close(&h), "xattr close");
         parent = ino;
@@ -193,7 +211,7 @@ int main(int argc, char **argv) {
         ck(ext2fs_xattrs_read(h), "verify xattr read");
         ck(ext2fs_xattr_get(h, "security.selinux", &value, &n), "verify xattr get");
 
-        if (n != sizeof label || memcmp(value, label, n)) {
+        if (n != label_size || memcmp(value, label, n)) {
             fprintf(stderr, "verify xattr differs\n");
 
             return 1;

@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <regex>
 #include <set>
 #include <source_location>
@@ -3394,6 +3395,50 @@ int main(int argc, char **argv) {
             check(android_candidate_api30_root_layout(russian_profile).has_value());
             check(android_candidate_overlay_scratch_bytes(russian_profile, 512ULL << 20) >=
                   1280ULL << 20);
+
+            // The root layout takes the label that the fetched machine file contexts give the
+            // account token directory; a later vendor entry overrides the platform default.
+            {
+                using namespace machine_preparation_detail;
+                const auto label_root = std::filesystem::canonical(source_root) /
+                                        ".local/build/tmp" /
+                                        ("root-layout-label-" + random_token());
+                auto labelled = older;
+                const std::map<std::string, std::string> contexts = {
+                        {"PlatSelinux/plat_file_contexts", "/.* u:object_r:system_file:s0\n"},
+                        {"SystemExtSelinux/system_ext_file_contexts", "# none\n"},
+                        {"ProductSelinux/product_file_contexts", "# none\n"},
+                        {"VendorSelinux/vendor_file_contexts",
+                         "/private(/.*)? u:object_r:qg_data_file:s0\n"}};
+
+                for (const auto &[member, bytes] : contexts) {
+                    const auto role = member.substr(0, member.find('/'));
+                    const auto name = member.substr(member.find('/') + 1);
+                    auto &original = labelled["original"][role];
+                    const auto file = label_root / ".local/profiles" /
+                                      labelled.at("id").get<std::string>() / "originals" /
+                                      original.at("file").get<std::string>() / name;
+                    std::filesystem::create_directories(file.parent_path());
+                    std::ofstream(file, std::ios::binary) << bytes;
+                    original["sha256"][name] = sha256_bytes(bytes);
+                }
+
+                check(machine_directory_label(label_root, labelled, "/private/configs/token") ==
+                              "u:object_r:qg_data_file:s0" &&
+                      machine_directory_label(label_root, labelled, "/logcache") ==
+                              "u:object_r:system_file:s0");
+                labelled["original"]["VendorSelinux"]["sha256"]["vendor_file_contexts"] =
+                        std::string(64, '0');
+                bool changed_rejected = false;
+                try {
+                    (void)machine_directory_label(label_root, labelled, "/private");
+                } catch (...) {
+                    changed_rejected = true;
+                }
+
+                check(changed_rejected);
+                std::filesystem::remove_all(label_root);
+            }
 #ifdef __APPLE__
             const auto held_file =
                     std::filesystem::canonical(std::filesystem::temp_directory_path()) /
