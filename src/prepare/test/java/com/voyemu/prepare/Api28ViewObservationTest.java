@@ -123,6 +123,7 @@ public final class Api28ViewObservationTest {
         Path root = Path.of(args[0]).toRealPath(), platform = Path.of(args[1]);
         Path work = Path.of(args[2]);
         Map<String, Map<String, Object>> profiles = new TreeMap<>();
+        Map<String, Map<String, Object>> vehicleFramework = new TreeMap<>();
 
         try (var folders = Files.list(root.resolve("profiles"))) {
             for (Path folder : folders.sorted().toList()) {
@@ -134,19 +135,27 @@ public final class Api28ViewObservationTest {
 
                     if (android instanceof Map<?, ?>
                             && BASE.equals(Json.object(android).get("package"))) {
-                        profiles.put(folder.getFileName().toString(), data);
+                        // A profile that keeps the framework of its vehicle carries no bridge.
+                        (Json.obj(data, "components").containsKey("view-observation")
+                                        ? profiles
+                                        : vehicleFramework)
+                                .put(folder.getFileName().toString(), data);
                     }
                 }
             }
         }
 
         check(
-                profiles.keySet()
-                        .containsAll(
-                                java.util.Set.of(
-                                        "free-09-chinese-20260106-6.0.3",
-                                        "free-09-chinese-20221230-nxp-rc45")),
-                "API28 profiles not discovered: " + profiles.keySet());
+                profiles.containsKey("free-09-chinese-20221230-nxp-rc45")
+                        && vehicleFramework.containsKey("free-09-chinese-20260106-6.0.3"),
+                "API28 profiles not discovered: " + profiles.keySet() + vehicleFramework.keySet());
+
+        for (var profile : vehicleFramework.entrySet()) {
+            check(
+                    bootClasspath(root, profile.getKey(), profile.getValue()).isEmpty(),
+                    profile.getKey() + ": the framework of the vehicle stays unchanged");
+        }
+
         byte[] reference = null;
         Map<String, Object> referenceBoot = null;
         String referenceImage = null;

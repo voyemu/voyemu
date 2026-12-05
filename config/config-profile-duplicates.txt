@@ -2,33 +2,6 @@
 # checked by src/dev/checks/CheckProfileDuplicates.java: "path reason", one line each; a directory
 # path ends with /. The list only shrinks: remove a line when its copies move to profiles/common*,
 # and the lines of a branch when that branch lands.
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-am/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.hidl.base-v1.0-java/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.hidl.manager-v1.0-java/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.test.base/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-android.test.runner/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-apache-xml/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-bmgr/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-bouncycastle/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-bu/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-conscrypt/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-content/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-core-libart/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-core-oj/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-dpm/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-ext/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-framework/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-framework-oahl-backward-compatibility/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-ims-common/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-input/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-monkey/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-okhttp/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-requestsync/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-sm/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-svc/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-telephony-common/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-uiautomator/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/base-voip-common/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
@@ -36,10 +9,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/components/qgime-handwrite/ after tas
 profiles/free-09-chinese-20221230-nxp-rc45/components/qgime-pinyin/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/qg-runtime/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-com.android.location.provider/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-wifi-service/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
@@ -48,33 +17,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/patches/nxp-phone-provider.json after
 profiles/free-09-chinese-20221230-nxp-rc45/patches/qgapi-use-libraries.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/usercenter-network/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-09-chinese-20260106-6.0.3/components/base-am/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-android.hidl.base-v1.0-java/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-android.hidl.manager-v1.0-java/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-android.test.base/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-android.test.runner/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-apache-xml/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-bmgr/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-bouncycastle/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-bu/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-conscrypt/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-content/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-core-libart/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-core-oj/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-dpm/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-ext/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-framework/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-framework-oahl-backward-compatibility/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-ims-common/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-input/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-monkey/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-okhttp/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-requestsync/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-sm/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-svc/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-telephony-common/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-uiautomator/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/base-voip-common/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/login-provider/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
@@ -83,10 +25,6 @@ profiles/free-09-chinese-20260106-6.0.3/components/qgime-handwrite/ after task/b
 profiles/free-09-chinese-20260106-6.0.3/components/qgime-pinyin/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/qg-runtime/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/statusbar-overlay/ after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/components/systemserver-com.android.location.provider/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/systemserver-wifi-service/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-09-chinese-20260106-6.0.3/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20260106-6.0.3/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20260106-6.0.3/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory

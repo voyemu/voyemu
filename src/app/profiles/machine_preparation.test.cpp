@@ -6467,7 +6467,14 @@ int main(int argc, char **argv) {
             }
         }
 
-        auto wrong_art = profile;
+        // The Android 9 profile that keeps the stock SDK framework replaces its boot and system
+        // server classpath; a profile on the system base of its vehicle keeps the framework of the
+        // vehicle and replaces none of it.
+        const auto stock_framework = read_private_json(
+                root / "profiles/free-09-chinese-20221230-nxp-rc45/profile.json", 4 << 20);
+        check(android_candidate_boot_cache_paths(profile).empty() &&
+              android_candidate_system_server_commands(profile).empty());
+        auto wrong_art = stock_framework;
         wrong_art["android"] = api30["android"];
         bool api30_art_refused = false;
         try {
@@ -6488,7 +6495,7 @@ int main(int argc, char **argv) {
         }
 
         check(api30_server_refused);
-        const auto boot_cache = android_candidate_boot_cache_paths(profile);
+        const auto boot_cache = android_candidate_boot_cache_paths(stock_framework);
         check(boot_cache.size() == 180);
         std::set<std::string> cache_unique(boot_cache.begin(), boot_cache.end());
         check(cache_unique.size() == 180 &&
@@ -6497,7 +6504,7 @@ int main(int argc, char **argv) {
               cache_unique.contains("/system/framework/arm64/boot.art.rel") &&
               cache_unique.contains("/system/framework/arm/boot-framework.art.rel") &&
               cache_unique.contains("/system/framework/boot-core-libart.art.rel"));
-        auto partial_boot = profile;
+        auto partial_boot = stock_framework;
 
         for (auto it = partial_boot["install"].begin(); it != partial_boot["install"].end(); ++it) {
             if (it->value("target", std::string{}) == "/system/framework/core-oj.jar") {
@@ -6515,7 +6522,7 @@ int main(int argc, char **argv) {
 
         check(partial_refused);
         check(android_candidate_boot_cache_paths(Json{{"install", Json::array()}}).empty());
-        const auto boot_command = android_candidate_boot_image_command(profile);
+        const auto boot_command = android_candidate_boot_image_command(stock_framework);
         check(boot_command.front() == "/system/bin/dex2oat");
         check(std::count(boot_command.begin(), boot_command.end(), "--compact-dex-level=fast") ==
               1);
@@ -6530,7 +6537,7 @@ int main(int argc, char **argv) {
         }
 
         check(android_candidate_boot_image_command(Json{{"install", Json::array()}}).empty());
-        const auto relocation_command = android_candidate_boot_relocation_command(profile);
+        const auto relocation_command = android_candidate_boot_relocation_command(stock_framework);
         check(relocation_command ==
               std::vector<std::string>{
                       "/system/bin/env", "ANDROID_ROOT=/system",
@@ -6539,7 +6546,7 @@ int main(int argc, char **argv) {
                       "--output-image-relocation-directory=/system/framework/arm64",
                       "--instruction-set=arm64", "--base-offset-delta=0x10000000"});
         check(android_candidate_boot_relocation_command(Json{{"install", Json::array()}}).empty());
-        auto server_profile = profile;
+        auto server_profile = stock_framework;
         server_profile["configure"]["systemServerClasspath"] = Json::array(
                 {"/system/framework/services.jar", "/system/framework/ethernet-service.jar",
                  "/system/framework/wifi-service.jar",
@@ -6651,7 +6658,7 @@ int main(int argc, char **argv) {
         check(invalid_can_reply);
         unsigned content_installs = 0;
 
-        for (const auto &entry : profile.at("install")) {
+        for (const auto &entry : stock_framework.at("install")) {
             if (entry.value("target", std::string{}) == "/system/framework/content.jar") {
                 ++content_installs;
                 check(entry.at("artifact") == "component:base-content");
@@ -6665,8 +6672,7 @@ int main(int argc, char **argv) {
                 "monkey",  "requestsync", "sm", "svc",  "uiautomator", "android.test.runner"};
         Json cli_definitions = Json::object();
 
-        for (const auto *name :
-             {"free-09-chinese-20260106-6.0.3", "free-09-chinese-20221230-nxp-rc45"}) {
+        for (const auto *name : {"free-09-chinese-20221230-nxp-rc45"}) {
             const auto actual = read_private_json(root / "profiles" / name / "profile.json",
                                                   4 << 20);
             Json inputs = Json::object();
@@ -6740,7 +6746,7 @@ int main(int argc, char **argv) {
 
         for (const auto *name :
              {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1",
-              "passion-11-russian-20260403-2.1.4.80"}) {
+              "passion-11-russian-20260403-2.1.4.80", "free-09-chinese-20260106-6.0.3"}) {
             const auto actual = read_private_json(root / "profiles" / name / "profile.json",
                                                   4 << 20);
 

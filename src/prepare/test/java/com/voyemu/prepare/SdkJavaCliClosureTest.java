@@ -162,8 +162,7 @@ public final class SdkJavaCliClosureTest {
         check(args.length == 37, "ROOT followed by twelve JAR/OAT/VDEX triples required");
         Path root = Path.of(args[0]);
 
-        for (String profile :
-                List.of("free-09-chinese-20260106-6.0.3", "free-09-chinese-20221230-nxp-rc45")) {
+        for (String profile : List.of("free-09-chinese-20221230-nxp-rc45")) {
             for (int index = 0; index < STEMS.size(); index++) {
                 String stem = STEMS.get(index);
                 Path jar = Path.of(args[1 + index * 3]);

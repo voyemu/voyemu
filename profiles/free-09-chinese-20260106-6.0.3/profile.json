@@ -851,38 +851,6 @@
     "framework-qgapi": "components/framework-qgapi",
     "framework-qgmod": "components/framework-qgmod",
     "framework-qgvehicle": "components/framework-qgvehicle",
-    "base-core-oj": "components/base-core-oj",
-    "base-core-libart": "components/base-core-libart",
-    "base-conscrypt": "components/base-conscrypt",
-    "base-okhttp": "components/base-okhttp",
-    "base-bouncycastle": "components/base-bouncycastle",
-    "base-apache-xml": "components/base-apache-xml",
-    "base-ext": "components/base-ext",
-    "base-framework": "components/base-framework",
-    "base-telephony-common": "components/base-telephony-common",
-    "base-voip-common": "components/base-voip-common",
-    "base-ims-common": "components/base-ims-common",
-    "base-android.hidl.base-v1.0-java": "components/base-android.hidl.base-v1.0-java",
-    "base-android.hidl.manager-v1.0-java": "components/base-android.hidl.manager-v1.0-java",
-    "base-framework-oahl-backward-compatibility": "components/base-framework-oahl-backward-compatibility",
-    "base-android.test.base": "components/base-android.test.base",
-    "base-input": "components/base-input",
-    "base-am": "components/base-am",
-    "base-bmgr": "components/base-bmgr",
-    "base-bu": "components/base-bu",
-    "base-dpm": "components/base-dpm",
-    "base-monkey": "components/base-monkey",
-    "base-requestsync": "components/base-requestsync",
-    "base-sm": "components/base-sm",
-    "base-svc": "components/base-svc",
-    "base-uiautomator": "components/base-uiautomator",
-    "base-android.test.runner": "components/base-android.test.runner",
-    "view-observation": "components/view-observation",
-    "systemserver-services": "components/systemserver-services",
-    "systemserver-ethernet-service": "components/systemserver-ethernet-service",
-    "systemserver-wifi-service": "components/systemserver-wifi-service",
-    "systemserver-com.android.location.provider": "components/systemserver-com.android.location.provider",
-    "base-content": "components/base-content",
     "can-model-observer": "components/can-model-observer"
   },
   "patches": {
@@ -1572,24 +1540,6 @@
       "type": "apk"
     },
     {
-      "artifact": "component:framework-qgapi",
-      "type": "file",
-      "target": "/system/framework/QGAPI.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:framework-qgmod",
-      "type": "file",
-      "target": "/system/framework/QGMOD.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:framework-qgvehicle",
-      "type": "file",
-      "target": "/system/framework/QGVehicle.jar",
-      "mode": "0644"
-    },
-    {
       "artifact": "component:qg-runtime",
       "type": "file",
       "target": "/system/lib64/libqg_runtime.so",
@@ -1620,192 +1570,6 @@
     {
       "artifact": "patched:BluetoothPhone",
       "type": "apk"
-    },
-    {
-      "artifact": "component:base-core-oj",
-      "type": "file",
-      "target": "/system/framework/core-oj.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-core-libart",
-      "type": "file",
-      "target": "/system/framework/core-libart.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-conscrypt",
-      "type": "file",
-      "target": "/system/framework/conscrypt.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-okhttp",
-      "type": "file",
-      "target": "/system/framework/okhttp.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-bouncycastle",
-      "type": "file",
-      "target": "/system/framework/bouncycastle.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-apache-xml",
-      "type": "file",
-      "target": "/system/framework/apache-xml.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-ext",
-      "type": "file",
-      "target": "/system/framework/ext.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-framework",
-      "type": "file",
-      "target": "/system/framework/framework.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-telephony-common",
-      "type": "file",
-      "target": "/system/framework/telephony-common.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-voip-common",
-      "type": "file",
-      "target": "/system/framework/voip-common.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-ims-common",
-      "type": "file",
-      "target": "/system/framework/ims-common.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-android.hidl.base-v1.0-java",
-      "type": "file",
-      "target": "/system/framework/android.hidl.base-V1.0-java.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-android.hidl.manager-v1.0-java",
-      "type": "file",
-      "target": "/system/framework/android.hidl.manager-V1.0-java.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-framework-oahl-backward-compatibility",
-      "type": "file",
-      "target": "/system/framework/framework-oahl-backward-compatibility.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-android.test.base",
-      "type": "file",
-      "target": "/system/framework/android.test.base.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:systemserver-services",
-      "type": "file",
-      "target": "/system/framework/services.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:systemserver-ethernet-service",
-      "type": "file",
-      "target": "/system/framework/ethernet-service.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:systemserver-wifi-service",
-      "type": "file",
-      "target": "/system/framework/wifi-service.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-input",
-      "type": "file",
-      "target": "/system/framework/input.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-am",
-      "type": "file",
-      "target": "/system/framework/am.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-bmgr",
-      "type": "file",
-      "target": "/system/framework/bmgr.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-bu",
-      "type": "file",
-      "target": "/system/framework/bu.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-dpm",
-      "type": "file",
-      "target": "/system/framework/dpm.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-monkey",
-      "type": "file",
-      "target": "/system/framework/monkey.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-requestsync",
-      "type": "file",
-      "target": "/system/framework/requestsync.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-sm",
-      "type": "file",
-      "target": "/system/framework/sm.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-svc",
-      "type": "file",
-      "target": "/system/framework/svc.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-uiautomator",
-      "type": "file",
-      "target": "/system/framework/uiautomator.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-android.test.runner",
-      "type": "file",
-      "target": "/system/framework/android.test.runner.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:systemserver-com.android.location.provider",
-      "type": "file",
-      "target": "/system/framework/com.android.location.provider.jar",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:base-content",
-      "type": "file",
-      "target": "/system/framework/content.jar",
-      "mode": "0644"
     },
     {
       "artifact": "patched:ccodec-allocation-a9",
@@ -1948,12 +1712,6 @@
     "uninstalled": [
       "com.android.phone",
       "com.android.se"
-    ],
-    "systemServerClasspath": [
-      "/system/framework/services.jar",
-      "/system/framework/ethernet-service.jar",
-      "/system/framework/wifi-service.jar",
-      "/system/framework/com.android.location.provider.jar"
     ]
   },
   "verify": {

@@ -466,13 +466,23 @@ int main(int argc, char **argv) {
         const auto paths = native_profile_android_inputs(root, qinggan09_profile());
         std::set<std::string> unique(paths.begin(), paths.end());
 
-        if (paths.size() < 57 || paths.size() != unique.size() ||
+        if (paths.size() != unique.size() ||
             !unique.contains("/system/framework/framework-res.apk") ||
             !unique.contains("/system/lib64/libandroid_runtime.so") ||
             !unique.contains("/system/lib64/libstagefright_ccodec.so") ||
             !unique.contains("/vendor/etc/init/rild.rc") ||
             !unique.contains("/system/etc/init/incidentd.rc")) {
             throw std::runtime_error("profile Android extraction plan omitted required inputs");
+        }
+
+        // The framework sources come only for a profile that rebuilds the stock framework.
+        const auto stock = native_profile_android_inputs(root, "free-09-chinese-20221230-nxp-rc45");
+        unique = std::set<std::string>(stock.begin(), stock.end());
+
+        if (std::ranges::any_of(paths, [](const auto &path) {
+                return path.starts_with("/system/framework/oat/") || path.ends_with(".vdex");
+            })) {
+            throw std::runtime_error("vehicle framework profile reads stock framework sources");
         }
 
         for (const char *stem :
