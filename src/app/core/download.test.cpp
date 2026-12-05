@@ -334,10 +334,10 @@ int main(int argc, char **argv) try {
     const std::string rate = R"(\(\d+(\.\d)? (B|KiB)/s\), SHA-256 verified\n)";
     assert(std::regex_match(
             fresh,
-            std::regex("Downloading Android Emulator 36\\.3\\.10 from example\\.invalid\n"
-                       "Android Emulator 36\\.3\\.10: downloaded 3 B in 0 s " +
+            std::regex("Downloading Android Emulator 37\\.3\\.10 from example\\.invalid\n"
+                       "Android Emulator 37\\.3\\.10: downloaded 3 B in 0 s " +
                        rate +
-                       "Extracting Android Emulator 36\\.3\\.10\n"
+                       "Extracting Android Emulator 37\\.3\\.10\n"
                        "Android SDK tools: installed\n\n"
                        "QNX engine: already installed\n\n"
                        "Downloading Android platform 34 for the Java tools from example\\.invalid\n"
