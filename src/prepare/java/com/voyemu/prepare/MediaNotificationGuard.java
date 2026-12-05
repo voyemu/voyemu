@@ -138,7 +138,7 @@ final class MediaNotificationGuard {
             }
         }
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     static Map<String, ClassDef> transform(Map<String, ClassDef> input, boolean inverse)
@@ -195,19 +195,19 @@ final class MediaNotificationGuard {
                         && abi.equals("arm64-v8a")
                         && StepConstants.admits(constants, FilesSupport.hash(original))
                         && dex != null);
-        transform(PassionServiceForegroundGuard.classes(dex), false);
+        transform(PassionDexClasses.classes(dex), false);
     }
 
     static byte[] apply(
             Map<String, Object> constants, int api, String abi, Path original, byte[] dex)
             throws Exception {
         validate(constants, api, abi, original, dex);
-        var before = PassionServiceForegroundGuard.classes(dex);
+        var before = PassionDexClasses.classes(dex);
         var expected = transform(before, false);
         byte[] output =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(30), expected.values()));
-        var actual = PassionServiceForegroundGuard.classes(output);
+        var actual = PassionDexClasses.classes(output);
         require(actual.keySet().equals(before.keySet()));
 
         for (var n : expected.keySet()) {

@@ -523,13 +523,13 @@ final class StartupVolumeGuard {
                 api == 30
                         && dex != null
                         && StepConstants.admits(constants, FilesSupport.hash(original)));
-        rewriter().validate(PassionServiceForegroundGuard.classes(dex));
+        rewriter().validate(PassionDexClasses.classes(dex));
     }
 
     static void validateOriginal(Map<String, Object> constants, int api, Path original, byte[] dex)
             throws Exception {
         need(api == 30 && StepConstants.admits(constants, FilesSupport.hash(original)));
-        transform(PassionServiceForegroundGuard.classes(dex), false);
+        transform(PassionDexClasses.classes(dex), false);
     }
 
     // Callers verify their own DEX pins first, so every services.jar whose step selects the shared
@@ -842,7 +842,7 @@ final class StartupVolumeGuard {
             byte[] output =
                     FrameworkDexMaterializer.serialize(
                             new ImmutableDexFile(Opcodes.forApi(30), expected.values()));
-            var actual = PassionServiceForegroundGuard.classes(output);
+            var actual = PassionDexClasses.classes(output);
 
             need(actual.keySet().equals(before.keySet()));
 
@@ -869,16 +869,16 @@ final class StartupVolumeGuard {
         if (StepConstants.flag(constants, "startup_volume_shared")) {
             validate(constants, api, original, predecessor);
 
-            return rewriter().applyBytes(PassionServiceForegroundGuard.classes(predecessor));
+            return rewriter().applyBytes(PassionDexClasses.classes(predecessor));
         }
 
         need(api == 30 && StepConstants.admits(constants, FilesSupport.hash(original)));
-        var before = PassionServiceForegroundGuard.classes(predecessor);
+        var before = PassionDexClasses.classes(predecessor);
         var expected = transform(before, false);
         byte[] output =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(30), expected.values()));
-        var actual = PassionServiceForegroundGuard.classes(output);
+        var actual = PassionDexClasses.classes(output);
         need(actual.keySet().equals(before.keySet()));
 
         for (var key : expected.keySet()) {

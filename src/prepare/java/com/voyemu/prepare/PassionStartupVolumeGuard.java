@@ -22,7 +22,7 @@ final class PassionStartupVolumeGuard {
 
     static void validate(String profile, int api, Path original, byte[] dex) throws Exception {
         need(api == 30 && dex != null && PIN.equals(FilesSupport.hash(original)));
-        StartupVolumeGuard.rewriter().validate(PassionServiceForegroundGuard.classes(dex));
+        StartupVolumeGuard.rewriter().validate(PassionDexClasses.classes(dex));
     }
 
     static void validateOriginalChain(String profile, int api, Path original, byte[] dex)
@@ -46,7 +46,6 @@ final class PassionStartupVolumeGuard {
             throws Exception {
         need(api == 30 && predecessor != null && PIN.equals(FilesSupport.hash(original)));
 
-        return StartupVolumeGuard.rewriter()
-                .applyBytes(PassionServiceForegroundGuard.classes(predecessor));
+        return StartupVolumeGuard.rewriter().applyBytes(PassionDexClasses.classes(predecessor));
     }
 }

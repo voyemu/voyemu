@@ -208,7 +208,7 @@ final class LauncherDvrGuard {
                 b.addInstruction(pos + 2, new BuilderInstruction11x(Opcode.MOVE_RESULT, reg));
             }
 
-            return PassionServiceForegroundGuard.copy(m, b);
+            return PassionDexClasses.copy(m, b);
         }
 
         static int indexAt(MutableMethodImplementation b, int address) {
@@ -255,7 +255,7 @@ final class LauncherDvrGuard {
             b.addInstruction(tagIndex + 2, new BuilderInstruction21t(Opcode.IF_NEZ, 0, service));
             b.addInstruction(tagIndex + 3, new BuilderInstruction21c(Opcode.SGET_OBJECT, 9, field));
 
-            return PassionServiceForegroundGuard.copy(m, b);
+            return PassionDexClasses.copy(m, b);
         }
 
         static byte[] apply(

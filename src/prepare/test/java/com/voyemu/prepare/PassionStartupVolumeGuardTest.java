@@ -37,8 +37,8 @@ public final class PassionStartupVolumeGuardTest {
         }
 
         // The patch differs from the predecessor only in the four pinned AudioService initializers.
-        var before = PassionServiceForegroundGuard.classes(dex);
-        var patched = PassionServiceForegroundGuard.classes(result);
+        var before = PassionDexClasses.classes(dex);
+        var patched = PassionDexClasses.classes(result);
         checkPatchedClasses(before, patched);
         int negatives = foreignRejections(false, jar, dex, "foreign startup API accepted");
 

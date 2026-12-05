@@ -48,7 +48,7 @@ public class PassionGuestNullGuardsTest {
     }
 
     static Method method(byte[] d, PassionGuestNullGuards.Target t) {
-        for (var c : PassionServiceForegroundGuard.classes(d).values()) {
+        for (var c : PassionDexClasses.classes(d).values()) {
             for (var m : c.getMethods()) {
                 if (PassionGuestNullGuards.selected(m, t)) {
                     return m;
@@ -194,8 +194,7 @@ public class PassionGuestNullGuardsTest {
             PassionGuestNullGuards.validateAfter(before, after, t);
             var mutated = new MutableMethodImplementation(after.getImplementation());
             int branchIndex =
-                    PassionServiceForegroundGuard.index(
-                            mutated, t.equals(PassionGuestNullGuards.ECU) ? 15 : 4);
+                    PassionDexClasses.index(mutated, t.equals(PassionGuestNullGuards.ECU) ? 15 : 4);
             var branch = mutated.getInstructions().get(branchIndex);
             mutated.replaceInstruction(
                     branchIndex,
@@ -204,7 +203,7 @@ public class PassionGuestNullGuardsTest {
                             t.equals(PassionGuestNullGuards.ECU) ? 1 : 3,
                             ((org.jf.dexlib2.builder.instruction.BuilderInstruction21t) branch)
                                     .getTarget()));
-            var wrong = PassionServiceForegroundGuard.copy(after, mutated);
+            var wrong = PassionDexClasses.copy(after, mutated);
             reject(() -> PassionGuestNullGuards.validateAfter(before, wrong, t));
             negatives++;
             check(
@@ -248,7 +247,7 @@ public class PassionGuestNullGuardsTest {
         var typed = new MutableMethodImplementation(after.getImplementation());
 
         for (int address : new int[] {15, 23}) {
-            int at = PassionServiceForegroundGuard.index(typed, address);
+            int at = PassionDexClasses.index(typed, address);
             var zero = typed.getInstructions().get(at + 1);
             check(
                     zero.getOpcode() == Opcode.CONST_4

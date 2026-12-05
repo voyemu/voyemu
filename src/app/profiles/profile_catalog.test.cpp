@@ -1556,26 +1556,12 @@ int main(int argc, char **argv) {
             check(passion.at("patches").at(role).at("steps") ==
                           (std::string(role) == "LY_Video"
                                    ? Json::array({"passion-api30-media-libraries.json",
-                                                  "passion-api30-service-foreground.json",
                                                   "passion-api30-bluetooth-volume.json"})
                                    : Json::array({"passion-api30-media-libraries.json",
-                                                  "passion-api30-service-foreground.json",
                                                   "passion-api30-camera-virtual.json"})),
-                  "Only pinned Video/Camera service foreground channels add the quiet operation");
+                  "Video and Camera keep their OEM service notification channels");
         }
 
-        std::size_t service_quiet_nodes = 0;
-
-        for (const auto &node : passion.at("patches")) {
-            for (const auto &step : node.at("steps")) {
-                if (step == "passion-api30-service-foreground.json") {
-                    ++service_quiet_nodes;
-                }
-            }
-        }
-
-        check(service_quiet_nodes == 2,
-              "Service quiet operation must not spread to other OEM apps");
         std::size_t ear_nodes = 0;
 
         for (auto it = passion.at("patches").begin(); it != passion.at("patches").end(); ++it) {
@@ -1840,7 +1826,6 @@ int main(int argc, char **argv) {
             check(passion.at("patches").at(role[0]).at("steps") ==
                           (role[0] == "LY_Multimedia"
                                    ? Json::array({"passion-api30-bluetooth-role.json",
-                                                  "passion-api30-music-foreground.json",
                                                   "passion-api30-music-day-drawables.json",
                                                   "passion-api30-music-insets.json",
                                                   "passion-api30-usb-media-session.json"})

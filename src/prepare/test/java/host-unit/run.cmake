@@ -12,7 +12,7 @@ set(ROOT_TESTS
     KeyManagerRecipeTest OriginalNaviIdentityRecipesTest SettingsVoiceCloneRecipeTest
     StockStatusBarRecipeTest InputsTest ManifestLibrariesTest NxpMediaLibraryTest
     NxpSettingsLibraryTest PassionBluetoothRoleRecipeTest PassionDiagnosticsRecipeTest
-    PassionLauncherAppsRecipeTest PassionMusicDayDrawableRecipeTest PassionMusicForegroundRecipeTest
+    PassionLauncherAppsRecipeTest PassionMusicDayDrawableRecipeTest
     PassionSidebarRecipeTest PassionStatusBarRecipeTest PassionSystemExtReceiptTest
     PassionVehicleAnimationRecipeTest
     PreparationMainTest QnxFileClientTest QnxOriginalsTest SigningIdentityTest SigningIntermediateTest SourceEditsTest

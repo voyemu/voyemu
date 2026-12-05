@@ -86,11 +86,11 @@ final class PassionLauncherAudioGuard {
             }
 
             if (t.kind == 0) {
-                b.removeInstruction(PassionServiceForegroundGuard.index(b, 20));
+                b.removeInstruction(PassionDexClasses.index(b, 20));
             }
         } else {
             if (t.kind == 0) {
-                int index = PassionServiceForegroundGuard.index(b, 20);
+                int index = PassionDexClasses.index(b, 20);
                 var end = b.newLabelForAddress(56);
                 b.addInstruction(index, new BuilderInstruction21t(Opcode.IF_EQZ, 2, end));
                 b.addInstruction(
@@ -108,11 +108,11 @@ final class PassionLauncherAudioGuard {
             }
         }
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     static Map<String, ClassDef> classes(byte[] bytes) {
-        return PassionServiceForegroundGuard.classes(bytes);
+        return PassionDexClasses.classes(bytes);
     }
 
     static void validateMethod(Method m, Target t) throws Exception {

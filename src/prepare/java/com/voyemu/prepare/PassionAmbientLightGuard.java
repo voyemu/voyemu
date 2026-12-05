@@ -190,12 +190,12 @@ final class PassionAmbientLightGuard {
             rewriteAvailabilityGuard(t, b, inverse);
         }
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     private static void rewriteManagerGuard(
             Method m, Target t, MutableMethodImplementation b, boolean inverse) {
-        int address = managerEnd(m), index = PassionServiceForegroundGuard.index(b, address);
+        int address = managerEnd(m), index = PassionDexClasses.index(b, address);
 
         if (inverse) {
             int count = t.kind == 0 || !m.getReturnType().equals("V") ? 3 : 2;
@@ -247,7 +247,7 @@ final class PassionAmbientLightGuard {
             Target t, MutableMethodImplementation b, boolean inverse) {
         int address = t.kind == 3 ? 108 : 0,
                 skip = t.kind == 3 ? 182 : t.kind == 4 ? 19 : 44,
-                index = PassionServiceForegroundGuard.index(b, address);
+                index = PassionDexClasses.index(b, address);
 
         if (inverse) {
             for (int i = 0; i < 9; i++) {
@@ -266,7 +266,7 @@ final class PassionAmbientLightGuard {
     }
 
     static Map<String, ClassDef> classes(byte[] bytes) {
-        return PassionServiceForegroundGuard.classes(bytes);
+        return PassionDexClasses.classes(bytes);
     }
 
     static void validateMethod(Method m, Target t) throws Exception {

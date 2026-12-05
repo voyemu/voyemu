@@ -1140,19 +1140,6 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
-    public void guardPassionMusicForeground(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes2.dex",
-                    PassionMusicForegroundGuard.apply(
-                            profile.referenceProfile(), api, input, entries.get("classes2.dex")));
-        } else {
-            PassionMusicForegroundGuard.validate(
-                    profile.referenceProfile(), api, input, entries.get("classes2.dex"));
-        }
-    }
-
-    @Override
     public void guardPassionAmbientLight(boolean apply) throws Exception {
         for (String dex : List.of("classes2.dex", "classes3.dex")) {
             if (apply) {
@@ -1189,7 +1176,7 @@ final class PatchTarget implements Recipes.Target {
     @Override
     public void guardPassionBluetoothVolume(boolean apply) throws Exception {
         String dex =
-                FilesSupport.hash(input).equals(PassionServiceForegroundGuard.VIDEO)
+                FilesSupport.hash(input).equals(PassionBluetoothVolumeGuard.VIDEO)
                         ? "classes2.dex"
                         : "classes3.dex";
 
@@ -1220,19 +1207,6 @@ final class PatchTarget implements Recipes.Target {
         } else {
             PassionStartupVolumeGuard.validate(
                     profile.referenceProfile(), api, input, entries.get("classes.dex"));
-        }
-    }
-
-    @Override
-    public void guardPassionServiceForeground(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes2.dex",
-                    PassionServiceForegroundGuard.apply(
-                            profile.referenceProfile(), api, input, entries.get("classes2.dex")));
-        } else {
-            PassionServiceForegroundGuard.validate(
-                    profile.referenceProfile(), api, input, entries.get("classes2.dex"));
         }
     }
 

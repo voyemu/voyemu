@@ -399,12 +399,12 @@ final class NxpStartupVolumeGuard {
 
     static byte[] apply(String profile, int api, byte[] original) throws Exception {
         need(api == 28 && original != null);
-        var before = PassionServiceForegroundGuard.classes(original);
+        var before = PassionDexClasses.classes(original);
         var expected = transform(before, false);
         byte[] bytes =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(28), expected.values()));
-        var actual = PassionServiceForegroundGuard.classes(bytes);
+        var actual = PassionDexClasses.classes(bytes);
         need(actual.keySet().equals(before.keySet()));
 
         for (var key : expected.keySet()) {

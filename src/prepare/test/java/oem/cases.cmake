@@ -93,8 +93,6 @@ set(CASES_passion
     "PassionGuestNullGuardsTest ROOT NEW NEEDS:${PASSION}"
     "PassionLauncherAppsRecipeTest ROOT ORIGINAL:${PASSION}/VOYAH_SceneMode.apk ORIGINAL:${PASSION}/MonzaDVR.apk ORIGINAL:${PASSION}/LY_Gallery.apk"
     "PassionLauncherAudioGuardTest ROOT NEW NEEDS:${PASSION}"
-    "PassionMusicForegroundGuardTest ROOT NEW NEEDS:${PASSION}"
-    "PassionServiceForegroundGuardTest ROOT NEW NEEDS:${PASSION}"
     "PassionSidebarGuardTest ROOT NEW NEEDS:${PASSION}"
     "PassionStatusReadyGuardTest ROOT NEW NEEDS:${PASSION}"
     "PassionVehicleAnimationGuardTest ROOT NEW NEEDS:${PASSION}"

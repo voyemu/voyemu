@@ -157,8 +157,8 @@ public final class PassionMusicInsetsGuardTest {
                                         + "/originals/LY_Multimedia.apk");
         var originalEntries = NativeCore.entries(original);
         byte[] raw = originalEntries.get("classes2.dex");
-        byte[] prepared =
-                PassionMusicForegroundGuard.apply(TestProfiles.SYNTHETIC, 30, original, raw);
+        // No earlier step changes classes2.dex, so the guard input is the original entry.
+        byte[] prepared = raw;
         var source = dex(prepared);
 
         check(helperVisibility(source) == 0x700, "Pinned shared helper original 0x700");
@@ -188,9 +188,6 @@ public final class PassionMusicInsetsGuardTest {
                 "Only status-bar layout bit cleared before original content inflation");
         check(helperVisibility(actual) == 0x700, "Shared helper still original");
         checkClassScope(source, actual);
-        PassionMusicForegroundGuard.validateAfter(PassionMusicForegroundGuard.method(actual));
-        PassionMusicForegroundGuard.validateBridgeAfter(
-                PassionMusicForegroundGuard.method(actual, PassionMusicForegroundGuard.BRIDGE));
         rejectWrongInputs(original, stage, raw, prepared, out);
         checkAfterMutations(before, after);
         checkChainedEntries(originalEntries, original, prepared, out);

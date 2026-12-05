@@ -570,16 +570,6 @@ final class RecipesApi30 {
                         "Exact Passion Settings Sound operation required");
                 target.guardPassionSettingsSound(false);
             }
-            case "guardPassionMusicForeground" -> {
-                require(
-                        name.equals(PassionMusicForegroundGuard.NAME + ".json")
-                                && pins.equals(List.of(PassionMusicForegroundGuard.PIN))
-                                && args.isEmpty()
-                                && !guardedMusicForeground,
-                        "Exact Passion Music foreground operation required");
-                guardedMusicForeground = true;
-                target.guardPassionMusicForeground(false);
-            }
             case "guardPassionAmbientLight" -> {
                 require(
                         name.equals(PassionAmbientLightGuard.NAME + ".json")
@@ -626,16 +616,6 @@ final class RecipesApi30 {
                                 && calls.size() == 1,
                         "Exact Passion startup volume operation required");
                 target.guardPassionStartupVolume(false);
-            }
-            case "guardPassionServiceForeground" -> {
-                require(
-                        name.equals(PassionServiceForegroundGuard.NAME + ".json")
-                                && pins.size() == 2
-                                && new HashSet<>(pins).equals(PassionServiceForegroundGuard.PINS)
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Passion service foreground operation required");
-                target.guardPassionServiceForeground(false);
             }
             default -> {
                 return false;
@@ -1161,7 +1141,6 @@ final class RecipesApi30 {
                 case "guardStockStatusBar" -> target.guardStockStatusBar(true);
                 case "guardPassionStatusBar" -> target.guardPassionStatusBar(true);
                 case "guardPassionMusicDayDrawables" -> target.guardPassionMusicDayDrawables(true);
-                case "guardPassionMusicForeground" -> target.guardPassionMusicForeground(true);
                 case "guardPassionMusicInsets" -> target.guardPassionMusicInsets(true);
                 case "guardPassionUsbMediaSession" -> target.guardPassionUsbMediaSession(true);
                 case "guardPassionCarSettingsRecycler" ->
@@ -1179,7 +1158,6 @@ final class RecipesApi30 {
                 case "guardPassionStartupVolume" -> target.guardPassionStartupVolume(true);
                 case "guardPassionAudioGroupMute" -> target.guardPassionAudioGroupMute(true);
                 case "guardPassionAudioRenderMix" -> target.guardPassionAudioRenderMix(true);
-                case "guardPassionServiceForeground" -> target.guardPassionServiceForeground(true);
                 case "guardPassionVehicleAnimation" -> target.guardPassionVehicleAnimation(true);
                 case "guardPassionVehicleAudio" -> target.guardPassionVehicleAudio(true);
                 case "guardPassionVehicleBluetooth" -> target.guardPassionVehicleBluetooth(true);

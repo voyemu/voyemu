@@ -220,13 +220,6 @@ final class Recipes {
                     5);
         }
 
-        default void guardPassionMusicForeground(boolean apply) throws Exception {
-            throw new Failure(
-                    "PATCH_OPERATION_UNSUPPORTED",
-                    "Passion Music foreground channel adapter missing",
-                    5);
-        }
-
         default void guardPassionMusicInsets(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED",
@@ -291,13 +284,6 @@ final class Recipes {
         default void guardPassionBluetoothVolume(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "Passion Bluetooth volume adapter missing", 5);
-        }
-
-        default void guardPassionServiceForeground(boolean apply) throws Exception {
-            throw new Failure(
-                    "PATCH_OPERATION_UNSUPPORTED",
-                    "Passion service foreground channel adapter missing",
-                    5);
         }
 
         default void guardPassionStartupVolume(boolean apply) throws Exception {

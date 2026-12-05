@@ -175,8 +175,8 @@ public final class StartupVolumeGuardTest {
                         .equals(
                                 "108491886c2ed3e8bdbd72849d6d5469796b9b1e5421f3f95e85a999505e2f00"));
         Files.write(stage.resolve("startup-volumes.dex"), after);
-        var before = PassionServiceForegroundGuard.classes(dex);
-        var actual = PassionServiceForegroundGuard.classes(after);
+        var before = PassionDexClasses.classes(dex);
+        var actual = PassionDexClasses.classes(after);
         int changed = 0, zeroMin = 0, resetSites = 0, defaults = 0;
 
         for (var c : actual.values()) {

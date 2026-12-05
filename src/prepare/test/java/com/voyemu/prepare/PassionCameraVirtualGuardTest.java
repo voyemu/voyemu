@@ -82,8 +82,7 @@ public final class PassionCameraVirtualGuardTest {
         String p = TestProfiles.SYNTHETIC;
 
         PassionCameraVirtualGuard.validateOriginalChain(p, 30, apk, raw);
-        byte[] prior = PassionServiceForegroundGuard.apply(p, 30, apk, raw),
-                out = PassionCameraVirtualGuard.apply(p, 30, apk, prior);
+        byte[] out = PassionCameraVirtualGuard.apply(p, 30, apk, raw);
         var dex = new DexBackedDexFile(Opcodes.forApi(30), out);
         Method target = null;
 
@@ -118,7 +117,7 @@ public final class PassionCameraVirtualGuardTest {
         check(
                 runSearch(code, 2, new Integer[] {null, 1}) == -2,
                 "null characteristics must keep OEM early failure");
-        rejects(() -> PassionCameraVirtualGuard.apply(p, 29, apk, prior));
+        rejects(() -> PassionCameraVirtualGuard.apply(p, 29, apk, raw));
         rejects(() -> PassionCameraVirtualGuard.apply(p, 30, apk, out));
         System.out.println(
                 "Camera actual branch targets, EXTERNAL priority, BACK, empty, other facing, error,"

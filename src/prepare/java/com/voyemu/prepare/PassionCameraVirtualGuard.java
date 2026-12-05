@@ -74,7 +74,7 @@ final class PassionCameraVirtualGuard {
 
     static void validateOriginalChain(String profile, int api, Path apk, byte[] raw)
             throws Exception {
-        validate(profile, api, apk, PassionServiceForegroundGuard.apply(profile, api, apk, raw));
+        validate(profile, api, apk, raw);
     }
 
     static Method route(Method m, boolean inverse) throws Exception {

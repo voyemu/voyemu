@@ -100,7 +100,7 @@ final class MusicFullscreenGuard {
                                     "Landroid/view/Window;", "addFlags", List.of("I"), "V")));
         }
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     static Map<String, ClassDef> transform(
@@ -151,7 +151,7 @@ final class MusicFullscreenGuard {
     }
 
     static Map<String, ClassDef> classes(byte[] dex) {
-        return PassionServiceForegroundGuard.classes(dex);
+        return PassionDexClasses.classes(dex);
     }
 
     static void validate(Map<String, Object> constants, int api, Path original, byte[] dex)

@@ -21,8 +21,8 @@ public final class Qinggan09StartupVolumeGuardTest {
                 Arrays.equals(
                         patched, NxpStartupVolumeGuard.apply(TestProfiles.SYNTHETIC, 28, original)),
                 "Same pinned SDK must produce an identical patch");
-        var before = PassionServiceForegroundGuard.classes(original);
-        var after = PassionServiceForegroundGuard.classes(patched);
+        var before = PassionDexClasses.classes(original);
+        var after = PassionDexClasses.classes(patched);
         var inverse = NxpStartupVolumeGuard.transform(after, true);
         check(before.keySet().equals(after.keySet()), "No original class may disappear");
         int changed = 0;
