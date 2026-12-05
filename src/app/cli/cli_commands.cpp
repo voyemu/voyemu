@@ -334,6 +334,14 @@ int check_command(const Arguments &args, const Emit &emit) {
                                            args.machine_path)) {
         portable = voyemu::inspect_portable_runtime(args.root, args.profile, args.machine,
                                                     args.machine_path);
+
+        if (portable.contains("unpublished_assets")) {
+            throw voyemu::VoyemuError(
+                    "ASSET_UNPUBLISHED",
+                    "the machine uses locally built assets that CI has not published; build it "
+                    "again after CI publishes their pins");
+        }
+
         const auto seed = args.machine_path.empty() ? args.root / "machines" / args.machine.name
                                                     : args.machine_path;
 

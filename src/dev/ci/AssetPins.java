@@ -3,23 +3,28 @@
 //        java src/dev/ci/AssetPins.java PROJECT-ROOT check KIND DIRECTORY
 //        java src/dev/ci/AssetPins.java PROJECT-ROOT write KIND DIRECTORY TAG
 //        java src/dev/ci/AssetPins.java PROJECT-ROOT release KIND
+//        java src/dev/ci/AssetPins.java PROJECT-ROOT local [KIND...]
 // key prints "<kind><TAB><key>" for each KIND of src/dev/ci/assets.json, or for every kind. The key
 // is the SHA-256 of the kind name, of src/app/toolchain.json without the url and sha256 members of
 // the published asset pins that "outputs" names, and of the Git blob ID of every file that the
 // "inputs" pathspecs of the file and of the kind select among the tracked and untracked, not
-// ignored
-// files of the working tree. A key changes with every input of the recipe and never with a pin of
-// an output, and equal trees give equal keys on every host; Git applies the attributes of each
-// path, so a checkout with converted line endings gives the key of the commit.
+// ignored files of the working tree. A key changes with every input of the recipe and never with a
+// pin of an output, and equal trees give equal keys on every host; Git applies the attributes of
+// each path, so a checkout with converted line endings gives the key of the commit.
 //
 // DIRECTORY, relative to PROJECT-ROOT unless absolute, holds the files that a recipe built. Every
-// {url, sha256} pin below the "pins" sections of a kind names a built file of DIRECTORY by
-// the last part of its URL, and every file of DIRECTORY except SHA256SUMS and the "extra" files of
-// the kind has a pin; otherwise the command exits with 2. check exits with 0 when every pin has
-// the SHA-256 of its file and with 1 when one differs. write points every pin at its file in the
-// release TAG of voyemu/voyemu-deps with the SHA-256 of the build and writes the file in the format
-// of jq --indent 4. release prints the one release of voyemu/voyemu-deps that the pins of KIND
-// name.
+// {url, sha256} pin below the "pins" sections of a kind names a built file of DIRECTORY by the last
+// part of its URL, and every file of DIRECTORY except SHA256SUMS and the "extra" files of the kind
+// has a pin; otherwise the command exits with 2. check exits with 0 when every pin has the SHA-256
+// of its file and with 1 when one differs. write points every pin at its file in the release TAG of
+// voyemu/voyemu-deps with the SHA-256 of the build and writes the file in the format of jq
+// --indent 4. release prints the one release of voyemu/voyemu-deps that the pins of KIND name.
+//
+// local pins the files that the recipe of each KIND built into .local/build/<kind>/asset to the
+// release <kind>-<key8> that CI will publish for them and lists the files in
+// .local/build/assets/SHA256SUMS, from which the launcher of the source checkout takes them;
+// without
+// a KIND it removes that list.
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -42,6 +47,7 @@ import java.util.stream.Stream;
 public final class AssetPins {
     static final String KINDS = "src/dev/ci/assets.json";
     static final String TOOLCHAIN = "src/app/toolchain.json";
+    static final String LOCAL = ".local/build/assets/SHA256SUMS";
     static final String RELEASES = "https://github.com/voyemu/voyemu-deps/releases/download/";
 
     private final Path root;
@@ -90,6 +96,7 @@ public final class AssetPins {
                 pins.write(rest.get(0), pins.root.resolve(rest.get(1)), rest.get(2));
                 System.out.println("Pinned " + rest.get(0) + " to " + rest.get(2));
             }
+            case "local" -> pins.local(rest);
             case "release" -> {
                 if (rest.size() != 1) {
                     usage();
@@ -104,7 +111,7 @@ public final class AssetPins {
     private static void usage() {
         System.err.println(
                 "Usage: java src/dev/ci/AssetPins.java PROJECT-ROOT key [KIND...] | check KIND"
-                        + " DIRECTORY | write KIND DIRECTORY TAG | release KIND");
+                        + " DIRECTORY | write KIND DIRECTORY TAG | release KIND | local [KIND...]");
         System.exit(2);
     }
 
@@ -116,6 +123,7 @@ public final class AssetPins {
 
     private List<String> kindNames() {
         List<String> names = new ArrayList<>();
+
         kinds.keySet().forEach(kind -> names.add((String) kind));
 
         return names;
@@ -207,6 +215,7 @@ public final class AssetPins {
     void write(String kind, Path directory, String tag)
             throws IOException, NoSuchAlgorithmException {
         Path file = root.resolve(TOOLCHAIN);
+
         Files.writeString(file, repinned(read(file), kind, directory, tag), StandardCharsets.UTF_8);
     }
 
@@ -225,6 +234,39 @@ public final class AssetPins {
         }
 
         return pretty(toolchain);
+    }
+
+    void local(List<String> selected) throws Exception {
+        Path list = root.resolve(LOCAL);
+
+        if (selected.isEmpty()) {
+            Files.deleteIfExists(list);
+            System.out.println("Removed " + LOCAL);
+
+            return;
+        }
+
+        StringBuilder sums = new StringBuilder();
+
+        for (String kind : selected) {
+            Path directory = root.resolve(".local/build/" + kind + "/asset");
+            String tag = kind + "-" + key(kind).substring(0, 8);
+            write(kind, directory, tag);
+
+            for (Map.Entry<String, String> built : built(kind, directory).entrySet()) {
+                String file = root.relativize(directory.resolve(built.getKey())).toString();
+                sums.append(built.getValue())
+                        .append("  ")
+                        .append(file.replace('\\', '/'))
+                        .append('\n');
+            }
+
+            System.out.println("Pinned the local build of " + kind + " to " + tag);
+        }
+
+        Files.createDirectories(list.getParent());
+        Files.writeString(list, sums.toString(), StandardCharsets.UTF_8);
+        System.out.println("Listed the local files in " + LOCAL);
     }
 
     /** The SHA-256 of each file of directory that a pin of kind may name. */
@@ -325,6 +367,7 @@ public final class AssetPins {
                                 "--exclude-standard",
                                 "--deduplicate",
                                 "--"));
+
         command.addAll(pathspecs);
         List<String> paths = new ArrayList<>();
 
@@ -431,6 +474,7 @@ public final class AssetPins {
     /** JSON in the format of jq -c, the members in document order. */
     static String compact(Object value) {
         StringBuilder out = new StringBuilder();
+
         write(value, out, -1);
 
         return out.toString();
@@ -439,6 +483,7 @@ public final class AssetPins {
     /** JSON in the format of jq --indent 4 with a final newline. */
     static String pretty(Object value) {
         StringBuilder out = new StringBuilder();
+
         write(value, out, 0);
 
         return out.append('\n').toString();
@@ -530,6 +575,7 @@ public final class AssetPins {
 
         Object parse() {
             Object value = value();
+
             space();
 
             if (at != text.length()) {

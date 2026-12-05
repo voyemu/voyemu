@@ -1,5 +1,6 @@
 #include "android_boot_pins.hpp"
 #include "android_java.hpp"
+#include "pinned_asset.hpp"
 #include "portable_fonts.hpp"
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
@@ -625,6 +626,11 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
     export_android_machine_parts(root, profile, definition, candidate, android, built, profile_pin,
                                  runtime);
 
+    // A machine prepared on locally built assets names them, and check refuses to call it portable.
+    if (const auto unpublished = unpublished_asset_pins(root); !unpublished.empty()) {
+        runtime["unpublished_assets"] = unpublished;
+    }
+
     if (!reused_qnx.is_null()) {
         write_private_json(stage / "build-provenance.json", {{"schema", 1}, {"qnx", reused_qnx}});
     }
@@ -715,6 +721,12 @@ Json finalize_android_profile_build(const std::filesystem::path &root, std::stri
 
     export_android_machine_parts(root, profile, definition, candidate, android, built, profile_pin,
                                  runtime);
+
+    // A machine prepared on locally built assets names them, and check refuses to call it portable.
+    if (const auto unpublished = unpublished_asset_pins(root); !unpublished.empty()) {
+        runtime["unpublished_assets"] = unpublished;
+    }
+
     write_private_json(stage / "runtime.json", runtime);
     need(sha256_bytes(authoring_profile_bytes(root, profile, selected)) == authoring_pin &&
                  hash(receipt, 1 << 20) == receipt_pin,

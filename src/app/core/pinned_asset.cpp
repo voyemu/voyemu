@@ -2,13 +2,13 @@
 #include "check.hpp"
 #include "logging.hpp"
 #include "model.hpp"
-#include "os/platform.hpp"
-#include "os/process.hpp"
 #include "process.hpp"
 #include "progress.hpp"
-#include <algorithm>
+#include "project_files.hpp"
+#include "toolchain_manifest.hpp"
 #include <fstream>
 #include <optional>
+#include <set>
 #include <string>
 namespace voyemu {
 namespace {
@@ -16,60 +16,73 @@ std::filesystem::path utf8_path(std::string_view text) {
     return std::u8string(text.begin(), text.end());
 }
 
-// The local file that a checksum list of VOYEMU_LOCAL_ASSETS names for sha256, if any.
-std::optional<std::filesystem::path> local_asset(std::string_view sha256) {
-    std::string lists;
+// The SHA-256 and file of each line of the local asset list of the source checkout root.
+std::vector<std::pair<std::string, std::filesystem::path>>
+local_assets(const std::filesystem::path &root) {
+    std::vector<std::pair<std::string, std::filesystem::path>> assets;
+    const auto list = root / utf8_path(local_asset_list);
 
-    for (const auto &[name, value] : os::environment_variables()) {
-        if (name == local_assets_variable) {
-            lists = value;
-        }
+    if (!project_source_checkout(root) || !std::filesystem::exists(list)) {
+        return assets;
     }
 
-    for (std::size_t start = 0; start <= lists.size();) {
-        const auto end = std::min(lists.find(os::path_list_separator, start), lists.size());
-        const std::filesystem::path list =
-                utf8_path(std::string_view(lists).substr(start, end - start));
-        start = end + 1;
+    std::ifstream in(list, std::ios::binary);
 
-        if (list.empty()) {
+    if (!in) {
+        throw VoyemuError("ASSET_LOCAL", "local asset list cannot be read: " + list.string());
+    }
+
+    // Lines of sha256sum: the SHA-256, a space, a space or the binary marker *, the file.
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+
+        if (line.empty()) {
             continue;
         }
 
-        std::ifstream in(list, std::ios::binary);
-
-        if (!in) {
-            throw VoyemuError("ASSET_LOCAL", "checksum list of " +
-                                                     std::string(local_assets_variable) +
-                                                     " cannot be read: " + list.string());
+        if (line.size() < 67 || !sha256_text(line.substr(0, 64)) || line[64] != ' ' ||
+            (line[65] != ' ' && line[65] != '*')) {
+            throw VoyemuError("ASSET_LOCAL",
+                              "local asset list line is not in the format of sha256sum: " +
+                                      list.string());
         }
 
-        // Lines of sha256sum: the SHA-256, a space, a space or the binary marker *, the file.
-        for (std::string line; std::getline(in, line);) {
-            if (!line.empty() && line.back() == '\r') {
-                line.pop_back();
-            }
+        assets.emplace_back(line.substr(0, 64),
+                            root / utf8_path(std::string_view(line).substr(66)));
+    }
 
-            if (line.empty()) {
-                continue;
-            }
+    return assets;
+}
 
-            if (line.size() < 67 || !sha256_text(line.substr(0, 64)) || line[64] != ' ' ||
-                (line[65] != ' ' && line[65] != '*')) {
-                throw VoyemuError("ASSET_LOCAL", "checksum list line is not in the format of "
-                                                 "sha256sum: " +
-                                                         list.string());
-            }
-
-            if (line.compare(0, 64, sha256) == 0) {
-                const auto file = utf8_path(std::string_view(line).substr(66));
-
-                return file.is_absolute() ? file : list.parent_path() / file;
-            }
+// The local file that the local asset list of root names for sha256, if any.
+std::optional<std::filesystem::path> local_asset(const std::filesystem::path &root,
+                                                 std::string_view sha256) {
+    for (const auto &[sha, file] : local_assets(root)) {
+        if (sha == sha256) {
+            return file;
         }
     }
 
     return std::nullopt;
+}
+
+// Adds the SHA-256 of every {url, sha256} pin of value to pins.
+void collect_pins(const Json &value, std::set<std::string> &pins) {
+    if (value.is_object()) {
+        if (value.contains("url") && value.contains("sha256") && value.at("sha256").is_string()) {
+            pins.insert(value.at("sha256").get<std::string>());
+        }
+
+        for (const auto &[key, member] : value.items()) {
+            collect_pins(member, pins);
+        }
+    } else if (value.is_array()) {
+        for (const auto &member : value) {
+            collect_pins(member, pins);
+        }
+    }
 }
 } // namespace
 
@@ -85,7 +98,7 @@ std::filesystem::path install_pinned_asset(const std::filesystem::path &root,
 
     if (!std::filesystem::exists(std::filesystem::symlink_status(blob)) &&
         sha256_text(pin.sha256)) {
-        if (const auto local = local_asset(pin.sha256)) {
+        if (const auto local = local_asset(root, pin.sha256)) {
             // A developer build of the asset enters the cache only with the bytes of the pin.
             if (!std::filesystem::is_regular_file(*local) ||
                 std::filesystem::file_size(*local) > pin.maximum_bytes) {
@@ -131,5 +144,19 @@ std::filesystem::path install_pinned_asset(const std::filesystem::path &root,
 
         throw cli::LocalizedError("ASSET_MISSING", "error.asset_missing", progress::named(names));
     }
+}
+
+std::vector<std::string> unpublished_asset_pins(const std::filesystem::path &root) {
+    std::set<std::string> pinned, unpublished;
+
+    collect_pins(embedded_toolchain_manifest(), pinned);
+
+    for (const auto &[sha, file] : local_assets(root)) {
+        if (pinned.contains(sha)) {
+            unpublished.insert(sha);
+        }
+    }
+
+    return {unpublished.begin(), unpublished.end()};
 }
 } // namespace voyemu

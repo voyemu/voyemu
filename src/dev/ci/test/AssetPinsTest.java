@@ -1,5 +1,5 @@
 // Runs AssetPins on synthetic Git trees: which changes move the key of a kind, and how check, write
-// and release treat the pins and the built files.
+// release and local treat the pins and the built files.
 // Usage: java src/dev/ci/test/AssetPinsTest.java src/dev/ci/AssetPins.java [work-directory]
 
 import java.io.IOException;
@@ -163,6 +163,7 @@ public final class AssetPinsTest {
 
     private static void pins() throws Exception {
         String original = toolchain("a".repeat(64), sha("old"), sha("zip"));
+
         write("src/app/toolchain.json", original);
         write("build/f-linux", "new");
         write("build/NOTICE", "notice");
@@ -205,6 +206,22 @@ public final class AssetPinsTest {
                                 .contains("names f-linux, which the build did not produce")
                         && Files.readString(work.resolve("src/app/toolchain.json"))
                                 .equals(original));
+        write(".local/build/second/asset/s.zip", "local zip");
+        String key = keysOf().get("second");
+        check("local pins a local build", run("local", "second").code() == 0);
+        String local = Files.readString(work.resolve("src/app/toolchain.json"));
+        check(
+                "a local build is pinned to the release of its key",
+                local.contains(RELEASES + "second-" + key.substring(0, 8) + "/s.zip")
+                        && local.contains(sha("local zip")));
+        check(
+                "the local list names the local file",
+                Files.readString(work.resolve(".local/build/assets/SHA256SUMS"))
+                        .equals(sha("local zip") + "  .local/build/second/asset/s.zip\n"));
+        check(
+                "local without a kind removes the list",
+                run("local").code() == 0
+                        && !Files.exists(work.resolve(".local/build/assets/SHA256SUMS")));
     }
 
     private record Result(int code, String output) {}
@@ -213,6 +230,7 @@ public final class AssetPinsTest {
         String java = ProcessHandle.current().info().command().orElse("java");
         List<String> command =
                 new ArrayList<>(List.of(java, "-Xmx128m", checker.toString(), work.toString()));
+
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -254,12 +272,14 @@ public final class AssetPinsTest {
 
     private static void write(String path, String text) throws IOException {
         Path file = work.resolve(path);
+
         Files.createDirectories(file.getParent());
         Files.writeString(file, text, StandardCharsets.UTF_8);
     }
 
     private static void git(String... args) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>(List.of("git", "-C", work.toString()));
+
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

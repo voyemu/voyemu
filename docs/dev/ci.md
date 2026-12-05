@@ -52,14 +52,15 @@ The tag supplies the exact source, pins and workflow to the build. The release j
 
 The launcher uses one installer for the release assets described below: the Java runtime and helper, guest Java, e2fsprogs image helpers, QNX guest binaries, development kernels and QNX engines. Each pin provides the URL and SHA-256. The installer keeps each asset in `.local/toolchains/downloads/assets/<sha256>.blob`, keyed by its SHA-256, and checks it against the pin on every use. A cached asset also serves `--offline`; offline without one, the command stops with `DOWNLOAD_OFFLINE`. An asset whose release answers HTTP 404 stops the command with `ASSET_MISSING`, and a network failure or bytes that differ from the pin stop it with their own error. The launcher never builds an asset: its recipe runs in CI and on the machine of a developer.
 
-A developer tests a changed asset before its release with `VOYEMU_LOCAL_ASSETS`. Build the asset with the recipe that its workflow runs, put its SHA-256 and the URL of the new tag into the pin as for a release and rebuild the launcher. Then list the built files in the format of `sha256sum` and name the list in the variable; several lists are separated by `:`, on Windows by `;`, and a relative file name is resolved from the directory of its list:
+A developer tests a changed asset before CI publishes it. Build the asset with the recipe that its workflow runs into `.local/build/<kind>/asset`, as the section of the workflow below shows, and pin the kinds that you built:
 
 ```sh
-cd .local/build/e2fs-helpers && sha256sum * > SHA256SUMS && cd -
-VOYEMU_LOCAL_ASSETS="$PWD/.local/build/e2fs-helpers/SHA256SUMS" ./voyemu deps
+java src/dev/ci/AssetPins.java . local e2fs-helpers
 ```
 
-When the cache lacks an asset, the installer takes the listed file with the SHA-256 of its pin, checks it and copies it into the cache, even with `--offline`; the console names the file. A listed file that differs from its SHA-256 or a list that cannot be read stops the command with `ASSET_LOCAL`. The cached copy then serves like a downloaded one until the release is published under the same pin.
+The command points the pins of each kind at the release `<kind>-<key8>` that the [assets workflow](#publishing-dependency-assets) publishes for the same inputs, with the SHA-256 of the local files, and lists the files with paths relative to the project root in `.local/build/assets/SHA256SUMS` in the format of `sha256sum`; without a kind it removes the list. Rebuild the launcher after it. The launcher of a source checkout, a project root with `src/`, reads the list when the cache lacks an asset: the installer takes the listed file with the SHA-256 of its pin, checks it and copies it into the cache, even with `--offline`; the console names the file. A listed file that differs from its SHA-256 or a list that cannot be read stops the command with `ASSET_LOCAL`. A QNX engine of the [qnx-host workflow](#the-qnx-host-workflow) has no kind of the assets workflow; add its line to the list by hand.
+
+`build` may prepare a machine on local assets, but it records in the `runtime.json` of the machine the pins of the launcher that the list names, and `check` rejects such a machine with `ASSET_UNPUBLISHED`: only a machine prepared on published assets is portable. Commit the pins with the change. After the push the assets workflow builds the same bytes and publishes them under the committed tag, or commits new pins when its bytes differ; then remove the list and prepare the machine again.
 
 ## Packing ZIP archives
 
@@ -101,7 +102,7 @@ The QNX guests of the Free 6.0.3, 6.11.1 and 7.3.1 and Passion profiles run own 
 
 `qnx-guest` runs on Ubuntu 24.04 when the [assets workflow](#publishing-dependency-assets) calls it, and by manual dispatch. The `profile-qnx.json` of a profile names its hardware adapter in `hardware_adapter`, its module set in `guest_modules` and the facts of the OEM build it adapts in `adapter`: the platform, offsets and sizes of the OEM images, the MCU field layout of `src/guest/qnx` with the pins of the OEM parser and engine it was derived from, and whether the guest relays the theme through the original OEM setters. CMake generates the adapter registry of the launcher from these files, so the launcher sources name no firmware; the pinned host image of the originals binds each adapter to its OEM build. Adapters whose guests are built from the same recipe share one set. Adapter names and set keys use lowercase ASCII letters, digits and hyphens; dots may separate nonempty parts. With the tools of the `linux` set the job builds the test executable `qnx_guest_build_test`, whose `--recipe ROOT OUTPUT` mode runs the recipe `build_qnx_guest_recipe` for every hardware adapter with the clang and ld.lld of the pinned Zig. An adapter that shares the set of another must build the same bytes. The binaries are built twice; both copies must match each other byte for byte. Its release holds the binaries and `SHA256SUMS` as assets. The `qnx_guest_build` test of the `ci` workflow runs the recipe of the `qinggan09` set on every host and compares it with the pins.
 
-A change of a guest source changes the binaries, and the [assets workflow](#publishing-dependency-assets) rebuilds and pins them; `qnx_guest_build_test --recipe "$PWD" "$PWD/.local/build/qnx-guest"` runs the recipe locally.
+A change of a guest source changes the binaries, and the [assets workflow](#publishing-dependency-assets) rebuilds and pins them; `qnx_guest_build_test --recipe "$PWD" "$PWD/.local/build/qnx-guest/asset"` runs the recipe locally.
 
 ## The android-native workflow
 
@@ -111,7 +112,7 @@ The native components of the profiles, the CAN model and simulator, the early in
 
 `android-native` runs on Ubuntu 24.04 when the [assets workflow](#publishing-dependency-assets) calls it, and by manual dispatch. The toolchains action installs the `linux` set with the source-fixture inputs, which include the NDK; the job builds the test executable `native_component_test`, whose `--recipe ROOT OUTPUT --online` mode runs `build_native_component_recipe` for every native component of every profile. The components are built twice; both copies must match each other byte for byte. Its release holds the components and `SHA256SUMS` as assets.
 
-A change of a native component changes its asset, and the [assets workflow](#publishing-dependency-assets) rebuilds and pins it; `native_component_test --recipe "$PWD" "$PWD/.local/build/android-native" --online` runs the recipe locally. A new component needs a pin that names its file before the workflow sets it.
+A change of a native component changes its asset, and the [assets workflow](#publishing-dependency-assets) rebuilds and pins it; `native_component_test --recipe "$PWD" "$PWD/.local/build/android-native/asset" --online` runs the recipe locally. A new component needs a pin that names its file before the workflow sets it.
 
 ## The android-java workflow
 
@@ -119,7 +120,7 @@ The profiles' own guest Java code and the resources of their APK components are 
 
 `android-java` runs on Ubuntu 24.04 when the [assets workflow](#publishing-dependency-assets) calls it, and by manual dispatch. The toolchains action installs the `linux` set with the source-fixture inputs, which include the Maven libraries, the build tools and `android.jar`; the job runs `src/dev/package/android-java.cmake` twice. The recipe compiles the helper sources and runs `GuestJavaRecipe`, which materializes the component sources of every profile as `build` does, with their pinned external sources, links the resources of the APK components with aapt2, compiles every unit into a tree and packs it into `android-java.zip` with the [ZIP packer](#packing-zip-archives). Both copies must match each other byte for byte. Its release holds `android-java.zip` and `SHA256SUMS` as assets.
 
-A change of a guest source or of a component resource changes the archive. The same recipe builds it on Linux x64 with the developer tools and the source-fixture inputs of the `linux` set: `cmake -DOUTPUT=.local/build/android-java -P src/dev/package/android-java.cmake` writes `.local/build/android-java/android-java.zip`, and `-DLOCAL=ON` also includes the profiles marked local, for an asset that stays on the developer's machine. The [assets workflow](#publishing-dependency-assets) rebuilds and pins the archive after the push; `VOYEMU_LOCAL_ASSETS` lets the launcher use a local archive before, see [installing release assets](#installing-release-assets).
+A change of a guest source or of a component resource changes the archive. The same recipe builds it on Linux x64 with the developer tools and the source-fixture inputs of the `linux` set: `cmake -DOUTPUT=.local/build/android-java/asset -P src/dev/package/android-java.cmake` writes `.local/build/android-java/asset/android-java.zip`, and `-DLOCAL=ON` also includes the profiles marked local, for an asset that stays on the developer's machine. The [assets workflow](#publishing-dependency-assets) rebuilds and pins the archive after the push; `java src/dev/ci/AssetPins.java . local android-java` lets the launcher use a local archive before, see [installing release assets](#installing-release-assets).
 
 ## The java-helper workflow
 
@@ -133,7 +134,7 @@ Every preparation also requires a helper whose `javaHelper` pin declares `signin
 
 `java-helper` runs on Ubuntu 24.04 when the [assets workflow](#publishing-dependency-assets) calls it, and by manual dispatch. The toolchains action installs the `linux` set with the source-fixture inputs; the job builds the archive twice, and `JavaHelperBuild` packs it with the [ZIP packer](#packing-zip-archives); both copies must match each other byte for byte. Its release holds `java-helper.zip` and `SHA256SUMS` as assets.
 
-A change of a helper source or of a library pin changes the archive, and the [assets workflow](#publishing-dependency-assets) rebuilds and pins it. To build it locally, run `javac --release 25 -d .local/build/java-helper/recipe src/prepare/java/com/voyemu/prepare/Json.java src/prepare/JavaHelperBuild.java`, then `java -cp .local/build/java-helper/recipe com.voyemu.prepare.JavaHelperBuild asset "$PWD" "$PWD/.local/toolchains/java/libraries" "$PWD/.local/build/java-helper/asset"` with the pinned JDK on Linux x64 and test it with `VOYEMU_LOCAL_ASSETS` as described in [installing release assets](#installing-release-assets).
+A change of a helper source or of a library pin changes the archive, and the [assets workflow](#publishing-dependency-assets) rebuilds and pins it. To build it locally, run `javac --release 25 -d .local/build/java-helper/recipe src/prepare/java/com/voyemu/prepare/Json.java src/prepare/JavaHelperBuild.java`, then `java -cp .local/build/java-helper/recipe com.voyemu.prepare.JavaHelperBuild asset "$PWD" "$PWD/.local/toolchains/java/libraries" "$PWD/.local/build/java-helper/asset"` with the pinned JDK on Linux x64 and pin it with `java src/dev/ci/AssetPins.java . local java-helper` as described in [installing release assets](#installing-release-assets).
 
 ## The java-runtime workflow
 

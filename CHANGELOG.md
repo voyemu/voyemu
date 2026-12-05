@@ -19,6 +19,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Preparation
 
+- A source checkout takes locally built assets from `.local/build/assets/SHA256SUMS`, which `java src/dev/ci/AssetPins.java . local KIND` writes, instead of `VOYEMU_LOCAL_ASSETS`. `check` rejects a machine prepared on such assets with `ASSET_UNPUBLISHED` until it is prepared again on published assets; see `docs/dev/ci.md`.
 - `build --force --cluster=off` of an existing machine refuses a profile without an Android 11 (API 30) system recipe before it inspects or changes the machine, even when the profile enables `system_upgrade`.
 
 ### Profiles

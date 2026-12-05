@@ -1812,6 +1812,30 @@ void passion_wheel_refresh_checks(const std::filesystem::path &stage) {
     check(inspect_portable_runtime(root, profile, default_machine) == manifest &&
                   read_private_json_bytes(seed / "display-power/candidate.json") == evidence_before,
           "wheel regression changed genuine evidence");
+
+    // A machine prepared on locally built assets lists their sorted SHA-256 pins.
+    auto unpublished = manifest;
+    unpublished["unpublished_assets"] = {std::string(64, '1'), std::string(64, '2')};
+    write_private_json(seed / "runtime.json", unpublished);
+    check(inspect_portable_runtime(root, profile, default_machine) == unpublished,
+          "listed unpublished assets rejected");
+
+    for (const auto &invalid :
+         {Json::array(), Json{std::string(64, '2'), std::string(64, '1')},
+          Json{std::string(64, '1'), std::string(64, '1')}, Json{"pin"}, Json{1}, Json("pin")}) {
+        unpublished["unpublished_assets"] = invalid;
+        write_private_json(seed / "runtime.json", unpublished);
+        bool denied = false;
+        try {
+            inspect_portable_runtime(root, profile, default_machine);
+        } catch (...) {
+            denied = true;
+        }
+
+        check(denied, ("invalid unpublished assets accepted: " + invalid.dump()).c_str());
+    }
+
+    write_private_json(seed / "runtime.json", manifest);
 }
 
 void passion_system_upgrade_checks(const std::filesystem::path &stage,

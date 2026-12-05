@@ -4,6 +4,7 @@
 #include "os/platform.hpp"
 #include "os/process.hpp"
 #include "process.hpp"
+#include "toolchain_manifest.hpp"
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -57,8 +58,6 @@ int main(int argc, char **) {
         const std::string bytes = "pinned asset\n";
         const DownloadPin pin{"https://github.com/voyemu/voyemu-deps/releases/download/x-0/asset",
                               sha256_bytes(bytes), 1024};
-        const std::string variable(local_assets_variable);
-        os::set_environment_variable(variable, "");
         int served = 0;
         const DownloadTransport serve = [&](const DownloadPin &, const DownloadSink &sink) {
             ++served;
@@ -104,22 +103,20 @@ int main(int argc, char **) {
               "the cache key is the SHA-256, not the URL");
         std::cout << "PASS cache\n";
 
-        // A developer supplies a locally built asset by a checksum list in the sha256sum format.
+        // A source checkout supplies its locally built assets by a checksum list in the sha256sum
+        // format, with paths relative to its root.
         const auto local = scratch / "local";
+        const auto list = local / std::string(local_asset_list);
         ensure_private_directory(local / "out");
+        ensure_private_directory(list.parent_path());
         write(local / "out/asset", bytes);
         write(local / "out/other", "other\n");
-        write(local / "out/SHA256SUMS",
-              sha256_bytes("other\n") + "  other\n" + pin.sha256 + " *asset\n");
-        os::set_environment_variable(variable, (scratch / "absent.sums").string() +
-                                                       os::path_list_separator +
-                                                       (local / "out/SHA256SUMS").string());
+        write(list, sha256_bytes("other\n") + "  out/other\n" + pin.sha256 + " *out/asset\n");
         check(failure([&] {
                   install_pinned_asset(local, pin, true, 0, missing);
-              }).starts_with("ASSET_LOCAL:"),
-              "an unreadable checksum list is rejected");
-        os::set_environment_variable(variable, std::string(1, os::path_list_separator) +
-                                                       (local / "out/SHA256SUMS").string());
+              }).starts_with("DOWNLOAD_OFFLINE:"),
+              "an installation without src/ takes no local asset");
+        ensure_private_directory(local / "src");
         const auto installed = install_pinned_asset(local, pin, true, 0, missing);
         check(installed == pinned_asset_cache(local) / (pin.sha256 + ".blob") &&
                       text(installed) == bytes,
@@ -134,17 +131,27 @@ int main(int argc, char **) {
               }).starts_with("ASSET_LOCAL:") &&
                       !std::filesystem::exists(installed),
               "a local asset that differs from its SHA-256 is rejected");
-        write(local / "out/SHA256SUMS", "not a checksum line\n");
+        write(list, "not a checksum line\n");
         check(failure([&] {
                   install_pinned_asset(local, pin, false, 0, serve);
               }).starts_with("ASSET_LOCAL:"),
               "a malformed checksum list is rejected");
-        write(local / "out/SHA256SUMS", sha256_bytes("other\n") + "  other\n");
+        write(list, sha256_bytes("other\n") + "  out/other\n");
         const auto fallback = install_pinned_asset(local, pin, false, 0, serve);
         check(fallback == installed && text(fallback) == bytes,
               "a list without the SHA-256 leaves the download");
-        os::set_environment_variable(variable, "");
         std::cout << "PASS local asset\n";
+
+        // Listed assets that the toolchain manifest pins are unpublished; other lines are not.
+        const auto helper =
+                embedded_toolchain_manifest().at("javaHelper").at("sha256").get<std::string>();
+        write(list, sha256_bytes("other\n") + "  out/other\n" + helper + "  out/helper.zip\n");
+        check(unpublished_asset_pins(local) == std::vector<std::string>{helper},
+              "a listed pinned asset is unpublished");
+        std::filesystem::remove(list);
+        check(unpublished_asset_pins(local).empty() && unpublished_asset_pins(empty).empty(),
+              "without a list nothing is unpublished");
+        std::cout << "PASS unpublished assets\n";
 
         return 0;
     } catch (const std::exception &error) {
