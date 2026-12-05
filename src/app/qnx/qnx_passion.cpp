@@ -318,7 +318,7 @@ std::string qnx_passion_network_script(std::string_view oem_startup, std::string
                 commands += text + " || return 1\n";
             } else if (line.starts_with("arp -s ")) {
                 // An address outside the VLAN subnets (the OEM emac0 one) has no route here.
-                commands += std::string(line) + " || echo 'QPC NETWORK " + std::string(line) +
+                commands += std::string(line) + " || echo 'passion-runtime: " + std::string(line) +
                             " failed'\n";
                 ++arp;
             } else {
@@ -345,9 +345,7 @@ std::string qnx_passion_network_script(std::string_view oem_startup, std::string
     // 'cannot execute', so the relay never starts and the guest never announces QNET READY.
     return "ifconfig tap0 create up || return 1\nifconfig tap0 " + std::string(address) +
            " netmask 255.255.255.0 up || return 1\n" + commands +
-           "VOYEMU_QNET_RELAY=1 LD_PRELOAD=$qm_snap /proc/boot/bin/ls -d / >&2 &\n"
-           "echo \"QPC QNET relay_pid=$! vlans=6 arp=" +
-           std::to_string(arp) + "\"\n";
+           "VOYEMU_QNET_RELAY=1 LD_PRELOAD=$qm_snap /proc/boot/bin/ls -d / >&2 &\n";
 }
 
 std::string adapt_qnx_passion_startupmgr_dispatch(std::string_view original,
