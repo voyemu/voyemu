@@ -828,7 +828,7 @@ int main(int argc, char **argv) {
             check(failed, "matching path prefix cannot bypass full recipe SHA");
             write_private_json(
                     current / "qnx-host.json",
-                    Json{{"component_sha256", component_pin},
+                    Json{{"component_sha256", sha256_bytes(mac.dump())},
                          {"executable_sha256", binary_pin},
                          {"recipe", mac},
                          {"archive_sha256", qnx_host_prebuilt_pin("macos_arm64").at("sha256")}});
@@ -1084,7 +1084,7 @@ int main(int argc, char **argv) {
             check(linux_failed, "installed Linux engine of another recipe accepted");
             write_private_json(
                     engine_directory / "qnx-host.json",
-                    Json{{"component_sha256", linux_pin},
+                    Json{{"component_sha256", sha256_bytes(linux_recipe.dump())},
                          {"executable_sha256", engine_pin},
                          {"recipe", linux_recipe},
                          {"archive_sha256", qnx_host_prebuilt_pin("linux_x64").at("sha256")}});
