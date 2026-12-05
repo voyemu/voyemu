@@ -59,7 +59,6 @@ static std::string fixture() {
 
 // A system-as-root tree with 256-byte inodes: labels inside the inodes, one file whose label and
 // capability live in an attribute block, a fast symlink, an empty file and owners above 65535.
-// The same tree is the live capture fixture of SystemTreeCaptureTest.
 static std::string tree_fixture() {
     std::string image(64 * 1024, '\0');
     const auto super = 1024;
@@ -388,8 +387,7 @@ int main(int argc, char **argv) {
                   "vendor mount, traversal, unknown partition and SHA mismatch reject before output");
         }
 
-        // The whole tree of a system partition reduces to the canonical manifest that the live
-        // capture of the same tree produces in SystemTreeCaptureTest.
+        // The whole tree of a system partition reduces to its pinned canonical manifest.
         const auto tree = tree_fixture();
         const auto tree_file = store("tree.img", tree);
         const auto manifest =
