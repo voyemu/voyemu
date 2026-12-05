@@ -181,6 +181,98 @@ void verify_candidate_tree_presence() {
                                          owned, artifact));
 }
 
+// Root steps run with the guest Permissive; Enforcing comes back on every exit, and a restore that
+// getenforce does not confirm fails the build even when the steps succeeded.
+void verify_candidate_permissive_root_steps() {
+    using machine_preparation_detail::android_candidate_permissive_root_steps;
+    struct Guest {
+        std::string mode = "Enforcing", restored = "Enforcing";
+        bool enter = true, lost = false;
+        std::vector<std::string> commands;
+
+        std::string shell(const std::vector<std::string> &args) {
+            const auto command = args.size() == 2 ? args[0] + " " + args[1] : args[0];
+            commands.push_back(command);
+
+            if (lost) {
+                throw VoyemuError("MACHINE_PREPARATION", "adb: device offline");
+            }
+
+            if (command == "setenforce 0" && enter) {
+                mode = "Permissive";
+            } else if (command == "setenforce 1") {
+                mode = restored;
+            }
+
+            return command == "getenforce" ? mode : std::string{};
+        }
+    };
+    const auto run = [](Guest &guest, const std::function<void()> &steps) {
+        std::string error;
+
+        try {
+            android_candidate_permissive_root_steps(
+                    [&](const std::vector<std::string> &args) {
+                        return guest.shell(args);
+                    },
+                    steps);
+        } catch (const VoyemuError &failure) {
+            error = failure.what();
+        }
+
+        return error;
+    };
+    const std::vector<std::string> window = {"setenforce 0", "getenforce", "step", "setenforce 1",
+                                             "getenforce"};
+
+    {
+        Guest guest;
+        std::string seen;
+        check(run(guest, [&] {
+                  seen = guest.mode;
+                  guest.commands.push_back("step");
+              }).empty());
+        check(seen == "Permissive" && guest.mode == "Enforcing" && guest.commands == window);
+    }
+    {
+        Guest guest;
+        const auto error = run(guest, [&] {
+            guest.commands.push_back("step");
+            throw VoyemuError("MACHINE_PREPARATION", "wallpaper failed");
+        });
+        check(error == "MACHINE_PREPARATION: wallpaper failed" && guest.mode == "Enforcing" &&
+              guest.commands == window);
+    }
+    {
+        Guest guest;
+        guest.restored = "Permissive";
+        const auto error = run(guest, [&] {
+            guest.commands.push_back("step");
+        });
+        check(error.find("Enforcing not restored") != std::string::npos &&
+              guest.commands == window);
+    }
+    {
+        Guest guest;
+        const auto error = run(guest, [&] {
+            guest.commands.push_back("step");
+            guest.lost = true;
+            throw VoyemuError("MACHINE_PREPARATION", "APK install failed");
+        });
+        check(error.find("Enforcing not restored") != std::string::npos &&
+              error.find("APK install failed") != std::string::npos);
+    }
+    {
+        Guest guest;
+        guest.enter = false;
+        bool ran = false;
+        const auto error = run(guest, [&] {
+            ran = true;
+        });
+        check(!ran && error.find("Permissive") != std::string::npos && guest.mode == "Enforcing");
+    }
+}
+
 void verify_candidate_apk_timeout(const std::filesystem::path &self) {
     ProcessSpec probe;
 
@@ -3029,6 +3121,7 @@ int main(int argc, char **argv) {
         if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--apk-package-probe")) {
             verify_candidate_apk_package_probe(std::filesystem::canonical(argv[0]));
             verify_candidate_tree_presence();
+            verify_candidate_permissive_root_steps();
 
             if (argc == 2) {
                 return 0;

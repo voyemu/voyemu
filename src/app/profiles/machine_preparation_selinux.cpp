@@ -380,6 +380,53 @@ void relabel_selinux_layer(Candidate &c, const Json &profile) {
     c.reboot();
 }
 
+void android_candidate_permissive_root_steps(
+        const std::function<std::string(const std::vector<std::string> &)> &shell,
+        const std::function<void()> &steps) {
+    std::string state;
+    std::exception_ptr failure;
+    std::string reason;
+
+    try {
+        shell({"setenforce", "0"});
+        state = shell({"getenforce"});
+    } catch (const std::exception &e) {
+        reason = e.what();
+    }
+
+    if (state == "Permissive") {
+        try {
+            steps();
+        } catch (const std::exception &e) {
+            failure = std::current_exception();
+            reason = e.what();
+        }
+    } else if (reason.empty()) {
+        reason = "guest not Permissive for root steps: " + state;
+    }
+
+    std::string restored;
+
+    try {
+        shell({"setenforce", "1"});
+        restored = shell({"getenforce"});
+    } catch (const std::exception &e) {
+        restored = e.what();
+    }
+
+    if (restored != "Enforcing") {
+        throw VoyemuError("MACHINE_PREPARATION",
+                          "guest Enforcing not restored after root steps: " + restored +
+                                  (reason.empty() ? std::string{} : "; " + reason));
+    }
+
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
+
+    need(state == "Permissive", reason);
+}
+
 void verify_odm_selinux_layer(Candidate &c, const Json &profile) {
     if (!layer_request(profile)) {
         return;

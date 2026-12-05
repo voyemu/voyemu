@@ -1292,32 +1292,37 @@ Json build_android_candidate(const std::filesystem::path &root,
 
         candidate.phase("data-apk-install");
 
-        if (!late_data.empty()) {
-            candidate.root_adbd();
-        }
-
-        install_entries(candidate, late_data, artifacts, aapt2, installed);
-        install_entries(candidate, plan.at("apks"), artifacts, aapt2, installed);
-        candidate.events.push_back(
-                {{"phase", "data-apks-installed"}, {"apks", plan.at("apks").size()}});
-        candidate.phase("configure");
-        configure(candidate, profile, installed);
-        candidate.phase("persist");
         candidate.root_adbd();
-        candidate.wait(
-                [&] {
-                    return android_candidate_package_settings_flushed(
-                            candidate.shell(
-                                    {"cat", "/data/system/users/0/package-restrictions.xml"}),
-                            profile.value("configure", Json::object()));
-                },
-                120000, "PackageManager settings flush");
+        const auto root_shell = [&](const std::vector<std::string> &args) {
+            return candidate.shell(args);
+        };
+        // The root shell installs data and packages, the wallpaper and the settings beyond the
+        // su rules of the vehicle policy, so these steps run with the guest Permissive.
+        android_candidate_permissive_root_steps(root_shell, [&] {
+            install_entries(candidate, late_data, artifacts, aapt2, installed);
+            install_entries(candidate, plan.at("apks"), artifacts, aapt2, installed);
+            candidate.events.push_back(
+                    {{"phase", "data-apks-installed"}, {"apks", plan.at("apks").size()}});
+            candidate.phase("configure");
+            configure(candidate, profile, installed);
+            candidate.phase("persist");
+            candidate.root_adbd();
+            candidate.wait(
+                    [&] {
+                        return android_candidate_package_settings_flushed(
+                                candidate.shell(
+                                        {"cat", "/data/system/users/0/package-restrictions.xml"}),
+                                profile.value("configure", Json::object()));
+                    },
+                    120000, "PackageManager settings flush");
 
-        candidate.shell({"sync"});
-        configure_settings(
-                candidate,
-                profile.value("configure", Json::object()).value("settings", Json::object()), true);
-        candidate.shell({"sync"});
+            candidate.shell({"sync"});
+            configure_settings(
+                    candidate,
+                    profile.value("configure", Json::object()).value("settings", Json::object()),
+                    true);
+            candidate.shell({"sync"});
+        });
         std::string home_before_cold_boot;
         candidate.reboot();
         android_candidate_home_reboot_checkpoints(
@@ -1326,7 +1331,9 @@ Json build_android_candidate(const std::filesystem::path &root,
                 [&] {
                     candidate.phase("home-establish");
                     candidate.root_adbd();
-                    home_component(candidate, profile.at("configure"), true);
+                    android_candidate_permissive_root_steps(root_shell, [&] {
+                        home_component(candidate, profile.at("configure"), true);
+                    });
                     std::string home_query, restrictions;
                     candidate.wait(
                             [&] {

@@ -840,6 +840,12 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
                                std::vector<Installed> &installed);
 void relabel_selinux_layer(Candidate &c, const Json &profile);
 void verify_odm_selinux_layer(Candidate &c, const Json &profile);
+// Runs root steps of preparation that the vehicle policy does not grant su with the guest
+// Permissive, then restores Enforcing on every exit and confirms it with getenforce; a restore it
+// cannot confirm fails, keeping the error of the steps.
+void android_candidate_permissive_root_steps(
+        const std::function<std::string(const std::vector<std::string> &)> &shell,
+        const std::function<void()> &steps);
 void configure_settings(Candidate &c, const Json &settings, bool late);
 void configure_boot_properties(Candidate &c, const Json &profile,
                                std::vector<Installed> &installed);
