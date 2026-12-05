@@ -35,7 +35,7 @@ std::string remove_init_service(std::string_view text, std::string_view name) {
         throw VoyemuError("INIT_SERVICE", "bounded LF init text required");
     }
 
-    std::string result;
+    std::string result, held;
     unsigned services = 0, starts = 0;
     bool removing = false;
 
@@ -48,15 +48,24 @@ std::string remove_init_service(std::string_view text, std::string_view name) {
         const auto tokens = words(content);
         at = next;
 
-        // The options of a removed service are its indented nonblank lines.
+        // Like init, a service section runs to the next section keyword, whatever the indentation.
+        // Blank and comment lines are held until it is known whether an option follows them (they
+        // go) or the next section (they stay).
         if (removing) {
-            if (!tokens.empty() && (content.front() == ' ' || content.front() == '\t') &&
-                tokens.front() != "on" && tokens.front() != "service" &&
+            if (tokens.empty() || tokens.front().front() == '#') {
+                held += line;
+                continue;
+            }
+
+            if (tokens.front() != "on" && tokens.front() != "service" &&
                 tokens.front() != "import") {
+                held.clear();
                 continue;
             }
 
             removing = false;
+            result += held;
+            held.clear();
         }
 
         if (tokens.size() >= 3 && tokens[0] == "service" && tokens[1] == name) {
@@ -72,6 +81,8 @@ std::string remove_init_service(std::string_view text, std::string_view name) {
 
         result += line;
     }
+
+    result += held;
 
     if (services != 1 || starts == 0) {
         throw VoyemuError("INIT_SERVICE", "init text must declare service " + std::string(name) +

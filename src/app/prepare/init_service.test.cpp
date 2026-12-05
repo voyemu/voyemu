@@ -60,6 +60,13 @@ int main() {
                                   "watch\n    start other\n",
                                   "watch") == "on boot\n    start other\n",
               "service section ends at the next section");
+        // Init reads options across blank and comment lines and regardless of indentation until
+        // the next section keyword, so they go too; the blank line before that section stays.
+        check(remove_init_service("on init\n    sysclktz 0\nservice watch /sbin/watch\n    class "
+                                  "core\n\n    # quiet\n    user root\noneshot\n\n# boot\non "
+                                  "boot\n    start watch\n",
+                                  "watch") == "on init\n    sysclktz 0\n\n# boot\non boot\n",
+              "service options after blank and comment lines removed");
         // A missing, a duplicate or a never started service, a name prefix and an invalid name
         // fail instead of returning the text unchanged.
         check(rejected("on boot\n    start watch\n", "watch"), "missing service rejected");
