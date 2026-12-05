@@ -14,6 +14,7 @@
     "src/listener_policy.h": "voyemu/profiles/common/components/can-simulator/src/listener_policy.h",
     "src/mcu_model.c": "voyemu/profiles/common/components/can-simulator/src/mcu_model.c",
     "src/mcu_model.h": "voyemu/profiles/common/components/can-simulator/src/mcu_model.h",
+    "src/model_daemon.c": "voyemu/profiles/common/components/can-simulator/src/model_daemon.c",
     "src/model_fixture.c": "voyemu/profiles/common/components/can-simulator/src/model_fixture.c",
     "src/model_fixture.h": "voyemu/profiles/common/components/can-simulator/src/model_fixture.h",
     "src/model_oracle.c": "voyemu/profiles/common/components/can-simulator/src/model_oracle.c",
