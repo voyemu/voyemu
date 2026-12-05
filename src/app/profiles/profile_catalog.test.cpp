@@ -1139,6 +1139,11 @@ int main(int argc, char **argv) {
                           resolved->at("configure").at("start").at(0).at("component") ==
                                   "com.android.car/.CarService",
                   "both targets select the OEM automotive service");
+            check(installed(*resolved, "original:audio-arbitration") == 1 &&
+                          resolved->at("configure")
+                                          .at("bootProperties")
+                                          .at("persist.audio.matrix.parse") == "csv",
+                  "both targets arbitrate audio focus with the car's matrix");
             check(resolved->at("emulator").at("audioOutput") == true &&
                           sha256_text(resolved->at("target").at("companionKey").get<std::string>()),
                   "both targets request host output and pinned companion inputs");

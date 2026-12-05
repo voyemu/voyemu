@@ -2605,6 +2605,18 @@
         "path": "/vendor/etc/car_audio_duck_config.xml"
       }
     },
+    "audio-arbitration": {
+      "file": "car-audio/audio_arbitration.csv",
+      "bytes": 2355,
+      "sha256": "317496685c9106a7fc2c31e96ef550be60ea894d24169fc5a496f4da85f4b54a",
+      "source": {
+        "path": "/vendor/etc/audio_arbitration.csv"
+      },
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/etc/audio_arbitration.csv"
+      }
+    },
     "audio-watchdog-manifest": {
       "file": "car-audio/carwatchdogd.xml",
       "bytes": 890,
@@ -3979,6 +3991,7 @@
     "bootProperties": {
       "ro.product.model": "VOYAH H53",
       "ro.build.display.id": "V2.1.4.80-20260403174306",
+      "persist.audio.matrix.parse": "csv",
       "persist.bluetooth.bluetooth_audio_hal.disabled": "true"
     }
   },
@@ -4732,6 +4745,12 @@
         "artifact": "original:audio-config-car-audio-duck-config",
         "type": "file",
         "target": "/vendor/etc/car_audio_duck_config.xml",
+        "mode": "0644"
+      },
+      {
+        "artifact": "original:audio-arbitration",
+        "type": "file",
+        "target": "/vendor/etc/audio_arbitration.csv",
         "mode": "0644"
       },
       {
