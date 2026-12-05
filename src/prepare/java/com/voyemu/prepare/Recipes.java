@@ -38,7 +38,6 @@ final class Recipes {
                     "api28-gallery-arm64.json",
                     "music-arm64-libs.json",
                     "navi-gles-msaa.json",
-                    "network-ap-host-stub.json",
                     "qgime-arm64-natives.json",
                     "setting-display-tasks.json",
                     "systemservice-network.json",

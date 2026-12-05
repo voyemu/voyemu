@@ -894,7 +894,6 @@
       "type": "apk",
       "input": "original:Setting",
       "steps": [
-        "network-ap-host-stub.json",
         "setting-display-tasks.json",
         "add-qg-runtime.json"
       ],
