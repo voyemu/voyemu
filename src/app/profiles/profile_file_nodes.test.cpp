@@ -1,8 +1,8 @@
 #include "profile_file_nodes.hpp"
+#include "file_patch.hpp"
 #include "init_patch.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
-#include "selinux_patch.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
@@ -258,13 +258,13 @@ int main(int argc, char **argv) {
 
         write_private_json(system / "receipt.json", system_receipt);
         write_private_json(vendor / "receipt.json", vendor_receipt);
-        check(api30_file_recipes_for("qinggan11")[0].id == "public-qg-runtime-api30" &&
-                      api30_file_recipes_for("api30-fixture")[1].id ==
-                              "selinux-service-contexts-api30",
-              "Free public library node must not widen generic context transforms");
-        check(api30_file_recipes_for("api30-fixture").size() == 3 &&
-                      api30_file_recipes_for("qinggan11").size() == 1,
-              "profile-specific API30 graph inventories preserved");
+        check(api30_file_recipes_for("qinggan11").size() == 1 &&
+                      api30_file_recipes_for("qinggan11")[0].id == "public-qg-runtime-api30",
+              "qinggan11 API30 graph holds only the public library node");
+        // Other platforms install the car SELinux files unchanged and have no API30 file node.
+        check(api30_file_recipes_for("api30-fixture").empty() &&
+                      api30_file_recipes_for("passion").empty(),
+              "another platform selected an API30 file recipe");
         // The car SELinux files stay unchanged, so the original_navi feature adds no file node.
         check(api30_file_recipes_for("qinggan11", true).size() == 1 &&
                       api30_file_recipes_for("qinggan11", true)[0].id == "public-qg-runtime-api30",
@@ -322,6 +322,25 @@ int main(int argc, char **argv) {
 
         check(patched_rejected,
               "current qinggan11 profile must reject a patched platform SELinux node before extraction");
+        // Another API30 platform has no file recipe, so any declared file node is rejected.
+        const auto passion_profile =
+                embedded_profile_names(ProfilePlatform::passion, ProfileBoard::sa8155).at(0);
+        auto passion_file = read_private_json(
+                repository / "profiles" / passion_profile / "profile.json", 512 * 1024);
+        passion_file["patches"]["public-qg-runtime-api30"] = {
+                {"type", "file"},
+                {"input", "android:/system/etc/public.libraries.txt"},
+                {"steps", Json::array({"public-qg-runtime-api30.json"})}};
+        write_private_json(root / "profiles" / passion_profile / "profile.json", passion_file);
+        bool passion_rejected = false;
+        try {
+            plan_profile_file_nodes(root, passion_profile, system, vendor);
+        } catch (const std::exception &error) {
+            passion_rejected = std::string(error.what()).find("native file graph") !=
+                               std::string::npos;
+        }
+
+        check(passion_rejected, "a non-qinggan11 API30 profile accepted a file node");
         auto unsupported_java = definition;
         unsupported_java["patches"]["shutdown-router-a9"] = java_shutdown;
         unsupported_java["install"].push_back(java_shutdown_install);

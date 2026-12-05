@@ -3,6 +3,7 @@
 #include "base_image.hpp"
 #include "check.hpp"
 #include "error.hpp"
+#include "file_patch.hpp"
 #include "java_toolchain.hpp"
 #include "native_component.hpp"
 #include "original_navi_candidate.hpp"
@@ -16,7 +17,6 @@
 #include "profile_identity.hpp"
 #include "project_files.hpp"
 #include "quickboot.hpp"
-#include "selinux_patch.hpp"
 #include "zip_archive.hpp"
 #include <algorithm>
 #include <fstream>
@@ -364,10 +364,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
         }
     }
 
-    need((record_declares(profile, ProfilePlatform::qinggan11, ProfileBoard::sa8155)
-                  ? native_nodes == recipes.size()
-                  : (native_nodes == 0 || native_nodes == 1 || native_nodes == recipes.size())) &&
-                 (native_nodes == 0 || !b.native_files_receipt.empty()),
+    need(native_nodes == recipes.size() && (native_nodes == 0 || !b.native_files_receipt.empty()),
          "API30 native file receipt required");
 
     if (!codec && !b.native_files_receipt.empty()) {
@@ -376,8 +373,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
         pinned(b.native_files_receipt, b.native_files_receipt_sha256, 128 * 1024);
         const auto receipt = read_private_json(b.native_files_receipt, 128 * 1024);
         // The draft must be what profile preparation plans for these inputs: the same nodes with
-        // their declared uses, recipes, outputs and dependencies. API30 file nodes read only the
-        // system extraction.
+        // their recipes and outputs. API30 file nodes read only the system extraction.
         const auto &extraction = b.android_inputs.at(std::string(recipes.front().target));
         auto expected = plan_profile_file_nodes(
                 root, request.profile, extraction.receipt.parent_path(), {}, request.target);
@@ -398,16 +394,6 @@ Json java_preparation_native_files(const std::filesystem::path &root,
                  "native file output recipe differs");
             pinned(b.native_files_receipt.parent_path() / (patch.id + ".output"),
                    patch.output_sha256, 4ULL << 20);
-        }
-
-        // Only a node that rewrites the policy hash reads the mapping.
-        if (std::ranges::any_of(recipes, [](const auto &recipe) {
-                return recipe.target == "/system/etc/selinux/plat_sepolicy_and_mapping.sha256";
-            })) {
-            need(b.android_inputs.contains("/system/etc/selinux/mapping/30.0.cil") &&
-                         b.android_inputs.at("/system/etc/selinux/mapping/30.0.cil")
-                                         .receipt_sha256 == extraction.receipt_sha256,
-                 "native mapping extraction differs");
         }
 
         expected.revalidate();

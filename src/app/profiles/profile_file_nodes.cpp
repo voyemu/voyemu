@@ -10,7 +10,6 @@
 #include "profile_catalog.hpp"
 #include "profile_identity.hpp"
 #include "quickboot.hpp"
-#include "selinux_patch.hpp"
 #include <fstream>
 #include <map>
 #include <set>
@@ -181,9 +180,6 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
         const bool qinggan11 = record_declares(definition, ProfilePlatform::qinggan11,
                                                ProfileBoard::sa8155);
         const auto recipes = api30_file_recipes_for_profile(definition);
-        // The policy hash node hashes the first, policy node together with the mapping.
-        const auto &policy = recipes.front();
-
         need(!qinggan11 || definition.at("id") == profile,
              "Scoped API30 source profile identity differs");
         std::size_t files = 0;
@@ -194,8 +190,8 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
             }
         }
 
-        need((!qinggan11 && files == 1) || files == recipes.size(),
-             "API30 native file graph must be exact NVRAM or cockpit policy set");
+        need(qinggan11 && files == recipes.size(),
+             "API30 native file graph must be the exact qinggan11 public library set");
         const auto receipt_bytes = read(system / "receipt.json", 128 * 1024);
         const auto receipt = Json::parse(receipt_bytes);
         const auto clean = native_clean_base(definition.at("android"));
@@ -214,17 +210,9 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
             const auto &spec = recipes[i];
             const std::string name(spec.id), step = name + ".json", target(spec.target),
                                              member = target.substr(1);
-            const bool policy_hash = target ==
-                                     "/system/etc/selinux/plat_sepolicy_and_mapping.sha256";
-            Json expected = {{"type", "file"},
-                             {"input", "android:" + target},
-                             {"steps", Json(native_file_patch_steps(name))}};
-
-            if (policy_hash) {
-                expected["uses"] = Json::array({"patched:" + std::string(policy.id),
-                                                "android:/system/etc/selinux/mapping/30.0.cil"});
-            }
-
+            const Json expected = {{"type", "file"},
+                                   {"input", "android:" + target},
+                                   {"steps", Json(native_file_patch_steps(name))}};
             need(definition.at("patches").at(name) == expected,
                  "API30 native node declaration differs");
             (void)read(directory / "patches" / step, 128 * 1024);
@@ -249,26 +237,8 @@ ProfileFileNodes plan_profile_file_nodes(const std::filesystem::path &root,
             need(installed, "API30 native install missing");
             PinnedFilePatch patch{name, 30, system / member, std::string(spec.input_sha256),
                                   std::string(spec.output_sha256)};
-
-            if (policy_hash) {
-                const std::string mapping = "system/etc/selinux/mapping/30.0.cil",
-                                  mapping_pin = native_base_pin(definition.at("android"), "files",
-                                                                "/" + mapping);
-                const auto bytes = read(system / mapping, 1024 * 1024);
-                need(sha256_bytes(bytes) == mapping_pin &&
-                             receipt.at("files").at(mapping).at("sha256") == mapping_pin &&
-                             receipt.at("files").at(mapping).at("bytes") == bytes.size(),
-                     "API30 mapping input differs");
-                patch.donor = PinnedFileDependency{system / mapping, mapping_pin};
-                patch.patched_dependency = std::string(policy.id);
-                patch.dependency_sha256 = std::string(policy.output_sha256);
-            }
-
-            if (qinggan11) {
-                patch.profile = runtime_profile_reference(definition, profile);
-                patch.scope = profile_scope(definition);
-            }
-
+            patch.profile = runtime_profile_reference(definition, profile);
+            patch.scope = profile_scope(definition);
             result.patches.push_back(std::move(patch));
             nodes[name] = {{"input_sha256", spec.input_sha256},
                            {"output_sha256", spec.output_sha256},

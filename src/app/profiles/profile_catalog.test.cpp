@@ -1,6 +1,7 @@
 #include "profile_catalog.hpp"
 #include "can_model_candidate_binding.hpp"
 #include "cli_messages.hpp"
+#include "file_patch.hpp"
 #include "model.hpp"
 #include "original_navi_candidate.hpp"
 #include "passion_presentation.hpp"
@@ -8,7 +9,6 @@
 #include "process.hpp"
 #include "qinggan11_startup.hpp"
 #include "qnx_interguest_contract.hpp"
-#include "selinux_patch.hpp"
 #include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <array>

@@ -90,32 +90,10 @@ public final class PreparationMain {
         }
     }
 
-    // The policy hash node hashes the first, policy node together with the mapping.
-    private static boolean nativePolicyHash(Api30NativeFiles.Spec spec) {
-        return spec.target().equals("/system/etc/selinux/plat_sepolicy_and_mapping.sha256");
-    }
-
-    // The registered patch node of native file spec i.
-    private static Map<String, Object> expectedNativeNode(
-            List<Api30NativeFiles.Spec> specs, int i) {
-        var spec = specs.get(i);
-        Map<String, Object> expected =
-                new java.util.LinkedHashMap<>(
-                        Map.of(
-                                "type",
-                                "file",
-                                "input",
-                                "android:" + spec.target(),
-                                "steps",
-                                List.of(spec.step())));
-
-        if (nativePolicyHash(spec)) {
-            expected.put(
-                    "uses",
-                    List.of("patched:" + specs.get(0).id(), "android:" + Api30NativeFiles.MAPPING));
-        }
-
-        return expected;
+    // The registered patch node of a native file spec.
+    private static Map<String, Object> expectedNativeNode(Api30NativeFiles.Spec spec) {
+        return Map.of(
+                "type", "file", "input", "android:" + spec.target(), "steps", List.of(spec.step()));
     }
 
     static Map<String, Path> nativeFileOutputs(
@@ -175,7 +153,7 @@ public final class PreparationMain {
             String id = spec.id(), target = spec.target();
             Failure.require(
                     Json.object(Json.obj(profile.data(), "patches").get(id))
-                                    .equals(expectedNativeNode(specs, i))
+                                    .equals(expectedNativeNode(spec))
                             && sourcePins.containsKey(spec.step()),
                     "PREPARATION_NATIVE_FILE",
                     "Native node/source differs",
@@ -202,7 +180,7 @@ public final class PreparationMain {
                     "Native extraction binding differs",
                     3);
             var output = Json.object(Json.list(receipt.get("files")).get(i));
-            requireNativeOutputProfile(profile, output, qinggan11);
+            requireNativeOutputProfile(profile, output);
             Path source = android.get(target);
             requireNativeFileBinding(spec, id, source, output);
             pinned.verify(source, spec.inputPin());
@@ -216,17 +194,13 @@ public final class PreparationMain {
                     "Bounded native output required",
                     3);
 
-            if (nativePolicyHash(spec)) {
-                requireNativeMapping(request, android, pinned, specs.get(0), extractionPin, output);
-            } else {
-                Failure.require(
-                        !output.containsKey("donor")
-                                && !output.containsKey("vendor_donor")
-                                && !output.containsKey("patched_dependency"),
-                        "PREPARATION_NATIVE_FILE",
-                        "Unexpected native dependency",
-                        3);
-            }
+            Failure.require(
+                    !output.containsKey("donor")
+                            && !output.containsKey("vendor_donor")
+                            && !output.containsKey("patched_dependency"),
+                    "PREPARATION_NATIVE_FILE",
+                    "Unexpected native dependency",
+                    3);
 
             outputs.put("patched:" + id, file);
         }
@@ -245,7 +219,8 @@ public final class PreparationMain {
             ProfileRegistry.Profile profile, int specCount, long fileNodes, boolean qinggan11) {
         Failure.require(
                 registeredApi30Base(Json.obj(profile.data(), "android"))
-                        && ((!qinggan11 && fileNodes == 1) || fileNodes == specCount),
+                        && qinggan11
+                        && fileNodes == specCount,
                 "PREPARATION_NATIVE_FILE",
                 "Native file handoff is exact API30-only",
                 3);
@@ -286,43 +261,11 @@ public final class PreparationMain {
     }
 
     private static void requireNativeOutputProfile(
-            ProfileRegistry.Profile profile, Map<String, Object> output, boolean qinggan11) {
+            ProfileRegistry.Profile profile, Map<String, Object> output) {
         Failure.require(
-                qinggan11
-                        ? profile.referenceProfile().equals(output.get("profile"))
-                        : !output.containsKey("profile"),
+                profile.referenceProfile().equals(output.get("profile")),
                 "PREPARATION_NATIVE_FILE",
                 "Native output profile differs",
-                3);
-    }
-
-    private static void requireNativeMapping(
-            Map<String, Object> request,
-            Map<String, Path> android,
-            PinnedInput pinned,
-            Api30NativeFiles.Spec policy,
-            String extractionPin,
-            Map<String, Object> output) {
-        Path mapping = android.get(Api30NativeFiles.MAPPING);
-
-        Failure.require(
-                mapping != null, "PREPARATION_NATIVE_FILE", "Native mapping input missing", 3);
-        pinned.verify(mapping, Api30NativeFiles.MAPPING_PIN);
-        var mappingExtraction =
-                Json.object(Json.obj(request, "android_inputs").get(Api30NativeFiles.MAPPING));
-        Failure.require(
-                extractionPin.equals(Json.str(mappingExtraction, "receipt_sha256"))
-                        && Json.obj(output, "donor")
-                                .equals(
-                                        Map.of(
-                                                "input",
-                                                mapping.toString(),
-                                                "sha256",
-                                                Api30NativeFiles.MAPPING_PIN))
-                        && Json.obj(output, "patched_dependency")
-                                .equals(Map.of("id", policy.id(), "sha256", policy.outputPin())),
-                "PREPARATION_NATIVE_FILE",
-                "Native policy/mapping dependency differs",
                 3);
     }
 

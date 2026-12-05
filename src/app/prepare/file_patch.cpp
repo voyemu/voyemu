@@ -5,10 +5,7 @@
 #include "model.hpp"
 #include "os/fs.hpp"
 #include "process.hpp"
-#include "selinux_patch.hpp"
 #include <fstream>
-#include <functional>
-#include <map>
 #include <set>
 namespace voyemu {
 namespace {
@@ -71,11 +68,6 @@ std::vector<std::string> native_file_patch_steps(std::string_view id) {
         }
     }
 
-    if (id == "selinux-services-api30" || id == "selinux-service-contexts-api30" ||
-        id == "selinux-hash-api30") {
-        return {std::string(id) + ".json"};
-    }
-
     if (id == "public-qg-runtime-api30") {
         return {std::string(id) + ".json"};
     }
@@ -88,29 +80,18 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
         throw VoyemuError("FILE_PATCH_BOUND", "at most 64 operations per batch");
     }
 
-    std::map<std::string, std::size_t> index;
+    std::set<std::string> ids;
 
-    for (std::size_t i = 0; i < patches.size(); ++i) {
-        if (!index.emplace(patches[i].id, i).second) {
+    for (const auto &patch : patches) {
+        if (!ids.insert(patch.id).second) {
             throw VoyemuError("FILE_PATCH_DUPLICATE", "duplicate recipe ID");
         }
     }
 
-    std::vector<std::string> candidates(patches.size());
-    std::vector<unsigned> state(patches.size());
-    std::function<void(std::size_t)> visit;
-    visit = [&](std::size_t i) {
-        if (state[i] == 2) {
-            return;
-        }
+    std::vector<std::string> candidates;
+    candidates.reserve(patches.size());
 
-        if (state[i] == 1) {
-            throw VoyemuError("FILE_PATCH_CYCLE", "dependency cycle");
-        }
-
-        state[i] = 1;
-        const auto &patch = patches[i];
-
+    for (const auto &patch : patches) {
         if (!valid_pin(patch.output_sha256)) {
             throw VoyemuError("FILE_PATCH_PIN", "lowercase output SHA256 required");
         }
@@ -137,11 +118,6 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
         std::string output;
 
         if (codec) {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected codec dependency");
-            }
-
             output =
                     android_codec_timing_patch(
                             input,
@@ -159,58 +135,16 @@ std::vector<std::string> prepare_file_patches(std::span<const PinnedFilePatch> p
                                   "exact API30 public library baseline required");
             }
 
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected public library dependency");
-            }
-
             output = input + "libqg_runtime.so 64\n";
-        } else if (patch.id == "selinux-hash-api30") {
-            if (patch.api != 30 || !patch.donor ||
-                patch.donor->sha256 !=
-                        "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60" ||
-                patch.input_sha256 !=
-                        "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766" ||
-                patch.patched_dependency != "selinux-services-api30") {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY",
-                                  "exact API30 CIL/mapping/hash provenance required");
-            }
-
-            const auto dependency = index.find(patch.patched_dependency);
-
-            if (dependency == index.end()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "API30 patched CIL missing");
-            }
-
-            visit(dependency->second);
-            const auto &cil = candidates[dependency->second];
-
-            if (sha256_bytes(cil) != patch.dependency_sha256) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY_SHA", "API30 CIL differs");
-            }
-
-            const auto mapping = read_pinned(patch.donor->input, patch.donor->sha256, 1024 * 1024);
-            output = apply_selinux_context_patch(patch.id, patch.api, cil + mapping);
         } else {
-            if (patch.donor || !patch.patched_dependency.empty() ||
-                !patch.dependency_sha256.empty()) {
-                throw VoyemuError("FILE_PATCH_DEPENDENCY", "unexpected dependency");
-            }
-
-            output = init ? apply_init_patch(patch.id, patch.api, input)
-                          : apply_selinux_context_patch(patch.id, patch.api, input);
+            output = apply_init_patch(patch.id, patch.api, input);
         }
 
         if (sha256_bytes(output) != patch.output_sha256) {
             throw VoyemuError("FILE_PATCH_OUTPUT_SHA", patch.id + " pinned output mismatch");
         }
 
-        candidates[i] = std::move(output);
-        state[i] = 2;
-    };
-
-    for (std::size_t i = 0; i < patches.size(); ++i) {
-        visit(i);
+        candidates.push_back(std::move(output));
     }
 
     return candidates;
@@ -226,15 +160,6 @@ Json file_patch_receipt_entry(const PinnedFilePatch &patch) {
 
     if (!patch.profile.empty()) {
         item["profile"] = patch.profile;
-    }
-
-    if (patch.donor) {
-        item["donor"] = {{"input", patch.donor->input.string()}, {"sha256", patch.donor->sha256}};
-    }
-
-    if (!patch.patched_dependency.empty()) {
-        item["patched_dependency"] = {{"id", patch.patched_dependency},
-                                      {"sha256", patch.dependency_sha256}};
     }
 
     return item;
