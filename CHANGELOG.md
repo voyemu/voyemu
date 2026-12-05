@@ -33,6 +33,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - New Free 6.11.1, 7.3.1 and RC1 machines disable the Launcher3 and Quick Search Box apps of the Android base, as Free 6.0.3 machines already do; the car has neither app.
 - New Free 7.3.1, RC1, RC13.1 and RC7.1 machines install the OEM Setting app with its own `versionCode`. Before, preparation raised it from 1 to 2.
 - New Passion machines keep the notification channels of the OEM Music, Video and Camera services, including their sound. Before, preparation moved them to silent channels of its own.
+- New machines report the product identity of the car build: Free NXP RC45 keeps the `en-US` product locale of its system and the OEM device name instead of `Voyemu NXP`; Free 6.11.1 sets `ro.build.product` and `ro.build.product_3rdparty`; Free RC7.1, RC13.1 and RC1 report the `ro.build.product_3rdparty` value of their firmware (`f6805h`, `f6811`, `f6811`) instead of `f6802h`.
 
 ### Network
 

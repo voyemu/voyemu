@@ -1297,7 +1297,7 @@
     ],
     "bootProperties": {
       "ro.build.product": "msmnile_gvmq",
-      "ro.build.product_3rdparty": "f6802h",
+      "ro.build.product_3rdparty": "f6811",
       "ro.qg.presentation": "VirtualDisplay"
     }
   },

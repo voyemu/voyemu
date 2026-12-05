@@ -5284,7 +5284,7 @@ int main(int argc, char **argv) {
         check(read_private_json(root / "profiles/free-11-chinese-20250710-6.11.1/profile.json",
                                 4 << 20)
                       .at("configure")
-                      .at("bootProperties") == Json({{"ro.qg.presentation", "VirtualDisplay"}}));
+                      .at("bootProperties") == acquired_identity);
         const std::string identity_source =
                 "ro.build.product=emulator_arm64\nuntouched.key=preserve\n";
         const auto identity_output = android_candidate_boot_properties(identity_source,
@@ -6634,7 +6634,8 @@ int main(int argc, char **argv) {
                                           "profiles/free-09-chinese-20221230-nxp-rc45/profile.json",
                                   1 << 20);
         const auto nxp_voice_properties = nxp_voice_profile.at("configure").at("bootProperties");
-        check(nxp_voice_properties.size() == 7 &&
+        check(nxp_voice_properties.size() == 6 &&
+              !nxp_voice_properties.contains("ro.product.locale") &&
               nxp_voice_properties.at("ro.qg.voice_vendor") == "speech_voicecloud" &&
               nxp_voice_properties.at("SpeechResc_init_state") == "1");
         const auto nxp_volatile_properties = nxp_voice_profile.at("configure").at("properties");
@@ -6668,9 +6669,9 @@ int main(int argc, char **argv) {
         invalid_voice_boot["ro.product.extra"] = "unknown";
         reject_voice_boot(invalid_voice_boot);
         invalid_voice_boot = nxp_voice_properties;
-        invalid_voice_boot.erase("ro.product.locale");
+        invalid_voice_boot.erase("ro.product.board");
         invalid_voice_boot["ro.product.extra"] = "unknown";
-        check(invalid_voice_boot.size() == 7);
+        check(invalid_voice_boot.size() == 6);
         reject_voice_boot(invalid_voice_boot);
 
         for (const Json bad_rescue :

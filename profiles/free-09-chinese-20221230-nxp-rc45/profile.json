@@ -6728,7 +6728,6 @@
    "ro.build.product_3rdparty": "f0501h",
    "ro.build.product": "f0501h",
    "ro.product.device": "f0501h",
-   "ro.product.locale": "zh-CN",
    "ro.qg.voice_vendor": "speech_voicecloud",
    "SpeechResc_init_state": "1"
   },
@@ -6738,8 +6737,6 @@
   },
   "settings": {
    "global": {
-    "device_name": "Voyemu",
-    "device_name_suffix": "NXP",
     "policy_control": "immersive.status=*"
    },
    "secure": {
