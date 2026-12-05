@@ -558,14 +558,15 @@ if(BUILD_TESTING)
     # Checks the CAN model of the first profile of the platform on the 8155 board that has one.
     function(voyemu_can_semantic_test name platform)
         foreach(profile IN LISTS voyemu_profiles_${platform}_8155)
-            set(model_source "${voyemu_project_root}/profiles/${profile}/components/can-simulator/src")
-            if(EXISTS "${model_source}/../component.json")
+            set(model_component_dir "${voyemu_project_root}/profiles/${profile}/components/can-simulator")
+            set(model_source "${model_component_dir}/src")
+            if(EXISTS "${model_component_dir}/component.json")
                 break()
             endif()
         endforeach()
         # A model source or header shared through sourceFiles is read from its common profile
         # directory.
-        file(READ "${model_source}/../component.json" model_component)
+        file(READ "${model_component_dir}/component.json" model_component)
         set(model_files)
         set(model_includes)
         foreach(model_file IN ITEMS model_queue.c mcu_model.c model_queue.h)
