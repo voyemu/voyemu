@@ -408,6 +408,22 @@ int main(int argc, char **argv) {
                       labelled.at("/system/logd").label == "u:object_r:logd_exec:s0" &&
                       labelled.at("/system/logd").uid == 1036,
               "extracted inode labels from the inode and the attribute block differ");
+        // A user attribute whose value lives in its own inode (ea_inode) is beside the label and
+        // capability, so extraction and the tree walk pass over it.
+        auto ea_inode = tree;
+        put(ea_inode, 11 * 1024 + 84, 4, 1);
+        put(ea_inode, 11 * 1024 + 85, 1, 1);
+        put(ea_inode, 11 * 1024 + 88, 99);
+        put(ea_inode, 11 * 1024 + 92, 100000);
+        ea_inode.replace(11 * 1024 + 100, 4, "huge");
+        const auto ea_inode_file = store("tree-ea-inode.img", ea_inode);
+        std::map<std::string, Ext4Inode> ea_labelled;
+        (void)extract_pinned_ext4_files(ea_inode_file, sha256_bytes(ea_inode), {"/system/logd"},
+                                        root / "ea-inode", 0, {}, &ea_labelled);
+        check(ea_labelled.at("/system/logd").label == "u:object_r:logd_exec:s0" &&
+                      system_base_manifest_text(read_pinned_ext4_tree(
+                              ea_inode_file, sha256_bytes(ea_inode))) == expected_text,
+              "an ea_inode user attribute failed extraction or the tree walk");
 
         for (unsigned mode = 0; mode < 4; ++mode) {
             auto data = tree;

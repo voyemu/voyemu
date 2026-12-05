@@ -403,14 +403,20 @@ struct Image {
                            value_size = number(area, at + 8, 4);
                 const auto length = (16 + name_length + 3) / 4 * 4;
 
-                if (!name_length || length > area.size() - at || value_inode ||
-                    value_offset > area.size() || value_size > area.size() - value_offset) {
+                if (!name_length || length > area.size() - at) {
                     bad("extended attribute entry invalid");
                 }
 
                 const auto name = std::string(area.substr(at + 16, name_length));
 
+                // Only a security attribute value is read and checked, so any other attribute,
+                // such as one whose value lives in an inode of its own, is passed over.
                 if (index == 6 && (name == "selinux" || name == "capability")) {
+                    if (value_inode || value_offset > area.size() ||
+                        value_size > area.size() - value_offset) {
+                        bad("extended attribute value invalid");
+                    }
+
                     if (result.contains(name)) {
                         bad("duplicate extended attribute");
                     }
