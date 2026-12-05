@@ -7,6 +7,7 @@
 #include "process.hpp"
 #include "qinggan11_startup.hpp"
 #include "qnx_interguest_contract.hpp"
+#include "windows_renderer.hpp"
 #include <cassert>
 #include <exception>
 #include <fstream>
@@ -444,7 +445,7 @@ int main() try {
         {
             assert(key.at("backend_arguments") == android_sdk_machine_arguments(true));
             auto renderer_spec = spec;
-            renderer_spec["rendererPolicy"] = "windows-angle-36.3.10";
+            renderer_spec["rendererPolicy"] = windows_android_renderer_policy_name();
             const auto renderer_key = android_quickboot_key(renderer_spec);
             assert(renderer_key != key);
             auto changed_renderer = renderer_spec;
@@ -642,11 +643,11 @@ int main() try {
     assert(android_quickboot_key(fresh_spec) != android_quickboot_key(earlier_spec));
     auto host_spec = fresh_spec;
     host_spec["gpuMode"] = "host";
-    auto headless_spec = fresh_spec;
-    headless_spec["gpuMode"] = "auto-no-window";
+    auto software_spec = fresh_spec;
+    software_spec["gpuMode"] = "software";
     assert(android_quickboot_key(host_spec) != android_quickboot_key(fresh_spec) &&
-           android_quickboot_key(headless_spec) != android_quickboot_key(fresh_spec));
-    assert(android_quickboot_key(host_spec) != android_quickboot_key(headless_spec));
+           android_quickboot_key(software_spec) != android_quickboot_key(fresh_spec));
+    assert(android_quickboot_key(host_spec) != android_quickboot_key(software_spec));
     // Removing host runtime state cannot remove installed data or resume a RAM checkpoint.
     const auto runtime = root / ".local/machines/test-machine/android";
 

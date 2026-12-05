@@ -83,7 +83,6 @@ int main(int argc, char **argv) {
         const auto root = fs::canonical(argv[1]);
         const auto sdk = root / ".local/toolchains/native-sdk";
         const auto toolchain = json_file(root / "src/app/toolchain.json").at("sdk");
-        require(toolchain.at("emulator") == "36.3.10", "unexpected Emulator version");
         const auto sdk_pins = toolchain.at("runtimeFilePins").at("darwin").at("arm64").at("files");
 
         for (const char *name :
@@ -364,7 +363,7 @@ int main(int argc, char **argv) {
 
         voyemu::write_private_json(job / "proof.json",
                                    {{"base_archive_sha256", archive},
-                                    {"emulator", "36.3.10"},
+                                    {"emulator", toolchain.at("emulator")},
                                     {"emulator_pid", emulator_pid},
                                     {"console_port", port},
                                     {"adbd_port", port + 1},

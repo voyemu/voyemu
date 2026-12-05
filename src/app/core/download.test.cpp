@@ -288,7 +288,7 @@ int main(int argc, char **argv) try {
     };
     DownloadPin emulator = pin,
                 platform{"https://example.invalid/platform", sha256_bytes("xyz"), 3};
-    emulator.name = "Android Emulator 36.3.10";
+    emulator.name = "Android Emulator 37.3.10";
     platform.name = "Android SDK Platform 34";
     platform.label = "java_platform";
     platform.version = "34";

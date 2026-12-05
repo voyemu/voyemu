@@ -157,7 +157,7 @@ static WindowsAndroidRenderer renderer_layout(const std::filesystem::path &sdk,
 
     WindowsAndroidRenderer result;
     result.launcher_directory = overlay;
-    result.gpu_mode = "swiftshader_indirect";
+    result.gpu_mode = "swiftshader";
     result.features = {{"GLESDynamicVersion", "on"}, {"HostComposition", "on"}};
     const auto path = (emulator / "lib64/gles_angle").make_preferred().string() + ";" +
                       (emulator / "lib64").make_preferred().string() + ";" +
@@ -170,8 +170,9 @@ static WindowsAndroidRenderer renderer_layout(const std::filesystem::path &sdk,
                           {"VK_DRIVER_FILES", icd.string()},
                           {"VK_ICD_FILENAMES", icd.string()},
                           {"PATH", path}};
+    const auto version = embedded_toolchain_manifest().at("sdk").at("emulator").get<std::string>();
     result.receipt = {{"schema", 1},
-                      {"source", "pinned Windows SDK 36.3.10 build 14472402 private ANGLE layout"},
+                      {"source", "pinned Windows SDK " + version + " private ANGLE layout"},
                       {"integrity_checked", audit},
                       {"sdk_archive_sha256", recipe.sdk_archive_sha256},
                       {"copied_sdk_bytes", 0},

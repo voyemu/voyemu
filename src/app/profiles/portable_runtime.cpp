@@ -1612,7 +1612,7 @@ Json portable_android_launch(const std::filesystem::path &root,
     }
 
     if (os::host_windows && diagnostic_native.empty()) {
-        android["rendererPolicy"] = "windows-angle-36.3.10";
+        android["rendererPolicy"] = windows_android_renderer_policy_name();
     }
 
     android["args"] = Json::array({"-accel", accelerated ? "on" : "off"});

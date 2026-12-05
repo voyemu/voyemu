@@ -18,6 +18,11 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 - `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/snapshots/`, and `voyemu machine restore MACHINE_PATH --name NAME` puts them back when the machine preparation matches; each restored guest makes a cold boot the next time it is enabled. Without a restore, Quick Boot is unchanged. See `docs/how/launch.md`.
 
+### Hosts
+
+- Voyemu pins Android Emulator 37.3.10 instead of 36.3.10 on every host; `deps` installs it. A Windows machine prepared with 36.3.10 stops with `ANDROID_RENDERER_POLICY` and must be prepared again with `build`.
+- The `gpuMode` of a profile takes the renderers of Android Emulator 37: `auto`, `host`, `software`, `lavapipe`, `swiftshader` and `swangle`. Emulator 37 no longer has `auto-no-window`, `swiftshader_indirect` and `guest`, so `build` and `start` reject them; the published profiles use `host`. See `docs/how/profiles-machines.md`.
+
 ### Preparation
 
 - `build --force --cluster=off` of an existing machine refuses a profile without an Android 11 (API 30) system recipe before it inspects or changes the machine, even when the profile enables `system_upgrade`.

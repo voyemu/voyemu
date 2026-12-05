@@ -43,7 +43,7 @@ int main(int argc, char **argv) try {
     rejects([] {
         windows_android_renderer_policy({{"rendererPolicy", "windows-angle-tampered"}});
     });
-    const Json policy = {{"rendererPolicy", "windows-angle-36.3.10"}};
+    const Json policy = {{"rendererPolicy", windows_android_renderer_policy_name()}};
     assert(windows_android_renderer_policy(policy) &&
            windows_android_renderer_policy(policy, true));
 
@@ -102,7 +102,7 @@ int main(int argc, char **argv) try {
     const auto session = base / "session";
     ensure_private_directory(session);
     const auto result = prepare_windows_android_renderer(sdk, session, "caller-path", recipe);
-    assert(result.gpu_mode == "swiftshader_indirect" &&
+    assert(result.gpu_mode == "swiftshader" &&
            result.features.at("HostComposition") == "on" &&
            result.features.at("GLESDynamicVersion") == "on");
     assert(result.receipt.at("copied_sdk_bytes") == 0);
