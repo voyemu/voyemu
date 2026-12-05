@@ -3,5 +3,11 @@
   "minSdk": 28,
   "outputType": "executable",
   "output": "voyemu-can-model-observer",
-  "libs": []
+  "libs": [],
+  "sourceFiles": {
+    "src/boundary_observer.h": "voyemu/profiles/common/components/can-model-observer/src/boundary_observer.h",
+    "src/boundary_wire.h": "voyemu/profiles/common/components/can-model-observer/src/boundary_wire.h",
+    "src/can_boundary.h": "voyemu/profiles/common/components/can-model-observer/src/can_boundary.h",
+    "src/observer.c": "voyemu/profiles/common/components/can-model-observer/src/observer.c"
+  }
 }
