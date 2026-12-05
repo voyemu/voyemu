@@ -7,7 +7,6 @@ profiles/free-09-chinese-20260106-6.0.3/patches/ccodec-allocation-a9.json after 
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-broadcastradio-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-incidentd-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-mediametrics-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
-profiles/free-09-chinese-20260106-6.0.3/patches/disable-perfprofd-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-rild-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-statsd-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/shutdown-router-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes

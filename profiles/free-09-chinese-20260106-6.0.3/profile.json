@@ -960,13 +960,6 @@
       ],
       "sign": "platform"
     },
-    "disable-perfprofd-a9": {
-      "type": "file",
-      "input": "android:/system/etc/init/perfprofd.rc",
-      "steps": [
-        "disable-perfprofd-a9.json"
-      ]
-    },
     "disable-rild-a9": {
       "type": "file",
       "input": "android:/vendor/etc/init/rild.rc",
@@ -1492,12 +1485,6 @@
       "target": "/system/etc/nvram",
       "mode": "0644",
       "context": "u:object_r:system_file:s0"
-    },
-    {
-      "artifact": "patched:disable-perfprofd-a9",
-      "type": "file",
-      "target": "/system/etc/init/perfprofd.rc",
-      "mode": "0644"
     },
     {
       "artifact": "patched:disable-rild-a9",

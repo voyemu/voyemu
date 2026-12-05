@@ -4,10 +4,11 @@
 namespace voyemu {
 namespace {
 // Coordinates refer to SHA-pinned owner inputs; no original service blocks are distributed.
-constexpr InitPatchRecipe recipes[] = {
-        {"disable-broadcastradio-a9", 3}, {"disable-incidentd-a9", 17},
-        {"disable-mediametrics-a9", 3},   {"disable-perfprofd-a9", 3},
-        {"disable-rild-a9", 3},           {"disable-statsd-a9", 17}};
+constexpr InitPatchRecipe recipes[] = {{"disable-broadcastradio-a9", 3},
+                                       {"disable-incidentd-a9", 17},
+                                       {"disable-mediametrics-a9", 3},
+                                       {"disable-rild-a9", 3},
+                                       {"disable-statsd-a9", 17}};
 } // namespace
 
 std::span<const InitPatchRecipe> init_patch_recipes() {

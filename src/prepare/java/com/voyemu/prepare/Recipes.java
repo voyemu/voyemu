@@ -28,7 +28,6 @@ final class Recipes {
                     "disable-broadcastradio-a9.json",
                     "disable-incidentd-a9.json",
                     "disable-mediametrics-a9.json",
-                    "disable-perfprofd-a9.json",
                     "disable-rild-a9.json",
                     "disable-statsd-a9.json",
                     "shutdown-router-a9.json",

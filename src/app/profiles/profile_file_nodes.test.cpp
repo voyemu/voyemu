@@ -335,7 +335,7 @@ int main(int argc, char **argv) {
         }
 
         check(java_node_rejected,
-              "Java-owned shutdown route must not be promoted into the seven-node native file planner");
+              "Java-owned shutdown route must not be promoted into the six-node native file planner");
         auto missing_codec = definition;
         missing_codec["patches"].erase("ccodec-allocation-a9");
         write_private_json(directory / "profile.json", missing_codec);
@@ -372,7 +372,7 @@ int main(int argc, char **argv) {
                       codec_only.provenance.at("nodes").size() == 1,
               "native handoff must contain only codec, not old eleven Java transforms");
         const auto nodes = plan_profile_file_nodes(root, profile, system, vendor);
-        check(nodes.patches.size() == 7 && nodes.patches.back().id == "disable-statsd-a9" &&
+        check(nodes.patches.size() == 6 && nodes.patches.back().id == "disable-statsd-a9" &&
                       nodes.provenance.at("machine_ready") == false,
               "all file nodes/order/scope mismatch");
         nodes.revalidate();
