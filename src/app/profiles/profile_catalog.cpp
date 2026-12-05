@@ -252,7 +252,7 @@ Json resolve_target(Json definition, std::string_view name,
          "invalid build target catalogue");
     const auto entry = targets.at(std::string(name));
     need(only_fields(entry, {"guestAbi", "preparation", "androidBase", "developmentKernel",
-                             "emulator", "bootProperties", "sdkElfPatch", "recipe"}),
+                             "emulator", "sdkElfPatch", "recipe"}),
          "unknown build target field");
     const auto abi = entry.value("guestAbi", std::string{}),
                preparation = entry.value("preparation", std::string{});
@@ -321,15 +321,6 @@ Json resolve_target(Json definition, std::string_view name,
                      memory.is_number_integer() && memory >= 512 && memory <= 16384,
              "invalid build target emulator settings");
         definition["emulator"].update(emulator);
-    }
-
-    if (entry.contains("bootProperties")) {
-        const auto &properties = entry.at("bootProperties");
-        need(abi == "x86_64" &&
-                     only_fields(properties, {"ro.product.model", "ro.build.display.id",
-                                              "persist.bluetooth.bluetooth_audio_hal.disabled"}),
-             "invalid x86 target boot properties");
-        definition["configure"]["bootProperties"].update(properties);
     }
 
     if (entry.contains("sdkElfPatch")) {

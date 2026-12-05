@@ -37,7 +37,6 @@ A build target prepares one firmware for one guest ABI. Targets share the profil
 | `androidBase` | A pinned Android base in `profiles/common/android-bases/` instead of the `android` base of the profile |
 | `developmentKernel` | The [development kernel](components.md#development-kernels) of the target ABI; a target of another ABI than the kernel of the profile declares its own |
 | `emulator` | Emulator settings of the target. `memory` gives the size in MiB, `gpuMode` selects the renderer, `acceleration: required` requires hardware acceleration, and `audioOutput` selects whether Android plays through the host audio output. |
-| `bootProperties` | Properties the x86 target adds to the profile's boot properties, such as the firmware display ID. Preparation accepts only allowed properties. |
 | `sdkElfPatch` | A bounded edit to a pinned x86_64 SDK shared library. Preparation verifies the library path, byte size, input SHA-256, exact bytes at each edit and output SHA-256. |
 | `recipe` | ABI-specific additions to the shared profile recipe. A target can add native inputs, components, install destinations and pinned companion image entries. The shared `recipe` field of the profile adds patches, files and installations to every target and can pin a modified SDK hook through `carAudio`. |
 

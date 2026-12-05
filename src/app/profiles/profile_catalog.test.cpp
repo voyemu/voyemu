@@ -525,7 +525,6 @@ static void verify_profile_target_hosts() {
                {{"guestAbi", "x86_64"},
                 {"preparation", "sdk"},
                 {"androidBase", "synthetic-x86-30"},
-                {"bootProperties", {{"ro.product.model", "Fixture Model"}}},
                 {"emulator", {{"acceleration", "required"}, {"gpuMode", "host"}}}}},
               {"intel-api28",
                {{"guestAbi", "x86_64"},
@@ -574,14 +573,29 @@ static void verify_profile_target_hosts() {
                   resolved("intel-api28").at("android").value("selinux_layer", Json{}) ==
                           definition.at("android").at("selinux_layer"),
           "a target on another Android base keeps the SELinux layer of the profile");
-    const auto boot = [](const Json &profile) {
-        return profile.at("configure").at("bootProperties");
-    };
-    check(boot(resolved("intel-api30")) == Json{{"ro.product.board", "synthetic"},
-                                                {"ro.product.model", "Fixture Model"}} &&
-                  boot(resolved("native")) == boot(definition) &&
-                  boot(resolved("intel-api28")) == boot(definition),
-          "target boot properties extend the common properties only for the selected target");
+
+    for (const auto *name : {"native", "intel-api30", "intel-api28"}) {
+        check(resolved(name).at("configure").at("bootProperties") ==
+                      definition.at("configure").at("bootProperties"),
+              "every target keeps the firmware boot properties of the profile");
+    }
+
+    auto target_boot = definition;
+    target_boot["targets"]["intel-api30"]["bootProperties"] = {
+            {"ro.product.model", "Fixture Model"}};
+    auto with_target_boot = files;
+    with_target_boot[root / "profiles/synthetic-targets/profile.json"] = target_boot;
+    check(target_rejected(
+                  [&] {
+                      (void)authoring_profile_bytes(
+                              root, "synthetic-targets",
+                              [&](const std::filesystem::path &file) {
+                                  return with_target_boot.at(file).dump();
+                              },
+                              "intel-api30");
+                  },
+                  "unknown build target field"),
+          "a target cannot change the firmware identity of the profile");
 
     // A target recipe extends sections that the shared recipe leaves out and rejects malformed
     // ones with the target error instead of a JSON access failure.

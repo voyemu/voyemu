@@ -11,7 +11,7 @@ The profile declares two [build targets](../how/profiles-machines.md#build-targe
 | `arm` | `arm64-v8a` | 2048 MiB, 4 cores | QNX, experimental |
 | `x86` | `x86_64` | 4096 MiB, 4 cores | QNX, experimental |
 
-Both targets use API 30 and the `passion-2024` steering wheel.
+Both targets use API 30 and the `passion-2024` steering wheel. Both report the car's model and firmware display ID from `/system/build.prop`. They also set `persist.bluetooth.bluetooth_audio_hal.disabled=true` there. The car's audio policy routes A2DP through the legacy `a2dp` module, while the Android 11 audio service of the emulator also registers the AOSP Bluetooth audio provider, which would move the A2DP stream to a module the policy does not declare.
 
 The shared recipe uses the OEM CarService, MegaConfig and vehicle audio settings. The native inputs match the guest ABI. ARM uses AudioControl, the default vehicle HAL and car watchdog from the imported firmware. The Android 11 passthrough audio service opens the AOSP `caremu` driver for the primary device and its BUS outputs. The SDK Ranchu service uses its own primary device and has no BUS support. For its native link checks, preparation reads `libc`, `libm` and `libdl` directly from the pinned SDK Runtime APEX. The pinned Android Automotive API 30 SDK image, revision 2, supplies the x86 native inputs and the emulator audio configuration for both targets. `build` also derives the API 30 adaptations and the MegaConfig class library from the pinned inputs. Both targets require a Java helper whose pin declares `sdkCompanionInputs: true`.
 

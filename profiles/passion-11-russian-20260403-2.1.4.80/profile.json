@@ -78,10 +78,6 @@
       "androidBase": "android-30-x86_64",
       "developmentKernel": "passion",
       "preparation": "sdk",
-      "bootProperties": {
-        "ro.product.model": "VOYAH H53",
-        "ro.build.display.id": "V2.1.4.80-20260403174306"
-      },
       "sdkElfPatch": {
         "target": "/system/lib64/libaudiopolicymanagerdefault.so",
         "bytes": 615080,
@@ -3982,6 +3978,8 @@
       "com.android.provision"
     ],
     "bootProperties": {
+      "ro.product.model": "VOYAH H53",
+      "ro.build.display.id": "V2.1.4.80-20260403174306",
       "persist.bluetooth.bluetooth_audio_hal.disabled": "true"
     }
   },
