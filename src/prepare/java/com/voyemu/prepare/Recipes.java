@@ -451,22 +451,6 @@ final class Recipes {
                     "PATCH_OPERATION_UNSUPPORTED", "Original Navi libraries adapter missing", 5);
         }
 
-        default void guardNaviEgl(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navi EGL adapter missing", 5);
-        }
-
-        default void guardNaviVin(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navi VIN adapter missing", 5);
-        }
-
-        default void guardNaviVehicle(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "H97C Navi adapter missing", 5);
-        }
-
-        default void guardNaviVersion(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navi version adapter missing", 5);
-        }
-
         default void guardMediaCloudAvailability(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "CloudFM availability adapter missing", 5);

@@ -860,34 +860,6 @@ final class RecipesApi30 {
                         "Exact original Navi libraries operation required");
                 target.guardOriginalNaviLibraries(false);
             }
-            case "guardNaviEgl" -> {
-                require(
-                        name.equals(NaviEglGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviEglGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Navi EGL operation required");
-                target.guardNaviEgl(false);
-            }
-            case "guardNaviVin" -> {
-                require(
-                        name.equals(NaviVinGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviVinGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1
-                                && NaviVinGuard.HELPER_PATH.equals(metadata.get("helper")),
-                        "Exact Navi VIN operation and helper required");
-                target.guardNaviVin(false);
-            }
-            case "guardNaviVehicle" -> {
-                require(
-                        name.equals(NaviVehicleGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviVehicleGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact H97C Navi operation required");
-                target.guardNaviVehicle(false);
-            }
             default -> {
                 return false;
             }
@@ -899,15 +871,6 @@ final class RecipesApi30 {
     private boolean validateMediaLauncherOperations(String operation, List<Object> args)
             throws Exception {
         switch (operation) {
-            case "guardNaviVersion" -> {
-                require(
-                        name.equals(NaviVersionGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviVersionGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Navi version operation required");
-                target.guardNaviVersion(false);
-            }
             case "guardMediaCloudAvailability" -> {
                 require(
                         name.equals(MediaCloudConfigGuard.NAME + ".json")
@@ -1234,10 +1197,6 @@ final class RecipesApi30 {
                         "guardFree731UsbGalleryPort" ->
                         target.guardFree731Usb(usbLayout(Json.str(call, "operation")), true);
                 case "guardOriginalNaviLibraries" -> target.guardOriginalNaviLibraries(true);
-                case "guardNaviEgl" -> target.guardNaviEgl(true);
-                case "guardNaviVin" -> target.guardNaviVin(true);
-                case "guardNaviVehicle" -> target.guardNaviVehicle(true);
-                case "guardNaviVersion" -> target.guardNaviVersion(true);
                 case "guardMediaCloudAvailability" -> target.guardMediaCloudAvailability(true);
                 case "guardMusicFullscreen" -> target.guardMusicFullscreen(true);
                 case "guardGalleryArm64" -> target.guardGalleryArm64(true);

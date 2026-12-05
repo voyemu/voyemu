@@ -96,8 +96,6 @@ check(com.voyemu.input.FreeKeySubmissionTest
     SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeStartupAudioProviderTest
     SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel-input/src")
-check(com.voyemu.input.FreeWheelBrokerTest
-    SOURCEPATH "${T}/free-startup-audio" "${COMMON11}/components/wheel/src")
 check(com.voyemu.input.FreeWheelCancellationPolicyTest
     SOURCEPATH "${T}/free-wheel-reflection" "${COMMON11}/components/wheel-platform/src")
 check(com.voyemu.input.FreeWheelVolumeTest

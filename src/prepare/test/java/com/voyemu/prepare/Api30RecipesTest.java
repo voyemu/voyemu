@@ -11,8 +11,7 @@ public final class Api30RecipesTest {
     static final byte[] BYTES = {1, 2, 3};
 
     static final class Target implements Recipes.Target {
-        int naviVinValidations,
-                launcherDvrValidations,
+        int launcherDvrValidations,
                 cameraValidations,
                 mutations,
                 kaolaValidations,
@@ -125,15 +124,6 @@ public final class Api30RecipesTest {
                 mutations++;
             } else {
                 fullscreenValidations++;
-            }
-        }
-
-        @Override
-        public void guardNaviVin(boolean apply) {
-            if (apply) {
-                mutations++;
-            } else {
-                naviVinValidations++;
             }
         }
 
@@ -595,25 +585,8 @@ public final class Api30RecipesTest {
     }
 
     private static void checkHelperPinnedGuards() throws Exception {
-        var vin = new Target();
-
-        vin.original = NaviVinGuard.PIN;
-        var vinRecipe =
-                new HashMap<String, Object>(
-                        recipe(List.of(NaviVinGuard.PIN), List.of(call("guardNaviVin"))));
-        vinRecipe.put("helper", NaviVinGuard.HELPER_PATH);
-        Recipes.apply(NaviVinGuard.NAME + ".json", vinRecipe, vin);
-
-        if (vin.mutations != 1 || vin.naviVinValidations != 1) {
-            throw new AssertionError("Navi VIN plan/apply mismatch");
-        }
-
-        rejectHelperPath(
-                NaviVinGuard.NAME + ".json",
-                NaviVinGuard.PIN,
-                vinRecipe,
-                "Navi VIN helper pin accepted");
         var dvr = new Target();
+
         dvr.original = APK;
         var dvrRecipe =
                 new HashMap<String, Object>(

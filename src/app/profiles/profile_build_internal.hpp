@@ -109,7 +109,6 @@ Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::strin
                                    const std::filesystem::path &file, const std::string &expected,
                                    const std::filesystem::path &payload_source, bool persistent);
 bool qinggan11_camera_delivery_required(const Json &definition);
-bool qinggan11_navi_delivery_required(const Json &definition);
 Json upgrade_pinned_json(const std::filesystem::path &root, const Json &descriptor,
                          std::uint64_t bound);
 // QGMedia is installed in the immutable system image. This validates its source

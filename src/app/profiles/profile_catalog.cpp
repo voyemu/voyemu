@@ -111,7 +111,12 @@ Json merge_target_recipe(Json recipe, const Json &variant) {
     for (const auto *section : {"install", "removeInstall"}) {
         if (variant.contains(section)) {
             const auto &entries = variant.at(section);
-            auto &install = recipe.at(section);
+            auto &install = recipe[section];
+
+            if (install.is_null()) {
+                install = Json::array();
+            }
+
             need(entries.is_array() && install.is_array(), "target installations must be arrays");
 
             for (const auto &entry : entries) {

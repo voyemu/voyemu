@@ -227,11 +227,6 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
         return;
     }
 
-    if (qinggan11_navi_delivery_required(definition)) {
-        need(candidate.contains("prepared_packages"),
-             "current qinggan11 Navi recipe requires cold prepared packages");
-    }
-
     if (qinggan11_camera_delivery_required(definition)) {
         need(candidate.contains("camera_package") || candidate.contains("prepared_packages"),
              "current qinggan11 Camera recipe requires cold Camera package");

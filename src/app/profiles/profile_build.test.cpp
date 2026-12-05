@@ -3215,19 +3215,6 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
         reject(stale);
         write_private_json(definition_file, definition);
     }
-    {
-        auto navi_definition = definition;
-        navi_definition["patches"]["Navi"]["steps"] = Json::array({"api30-navi-vin.json"});
-        write_private_json(definition_file, navi_definition);
-        auto stale = receipt;
-        stale["profile_sha256"] = sha256_file(definition_file);
-        stale["camera_package"] = {{"package", "com.qinggan.camera"},
-                                   {"file", "android/packages/" + std::string(64, 'a') + ".apk"},
-                                   {"sha256", std::string(64, 'a')},
-                                   {"bytes", 1}};
-        reject(stale);
-        write_private_json(definition_file, definition);
-    }
 
     for (const auto *field : {"stopped", "cold_boot_verified", "prepared_VM"}) {
         auto invalid = receipt;

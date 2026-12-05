@@ -37,19 +37,6 @@ bool qinggan11_camera_delivery_required(const Json &definition) {
     return steps.is_array() &&
            std::find(steps.begin(), steps.end(), Json("api30-camera-virtual.json")) != steps.end();
 }
-
-bool qinggan11_navi_delivery_required(const Json &definition) {
-    if (!qinggan11_package_delivery(definition)) {
-        return false;
-    }
-
-    const auto steps = definition.value("patches", Json::object())
-                               .value("Navi", Json::object())
-                               .value("steps", Json::array());
-
-    return steps.is_array() &&
-           std::find(steps.begin(), steps.end(), Json("api30-navi-vin.json")) != steps.end();
-}
 } // namespace profile_build_detail
 
 static Json validate_plain_android_system_candidate(const std::filesystem::path &root,
@@ -166,11 +153,6 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
                 sha256_bytes(pinned_apk_v2_certificate(file, std::string(original_navi_sha)));
         original_navi_candidate(definition, native_base_api(definition.at("android")), candidate,
                                 result.at("artifacts"), certificate);
-    }
-
-    if (qinggan11_navi_delivery_required(definition) && !original_navi) {
-        need(candidate.contains("prepared_packages"),
-             "current Free A11 Navi recipe requires cold prepared packages");
     }
 
     if (qinggan11_camera_delivery_required(definition)) {

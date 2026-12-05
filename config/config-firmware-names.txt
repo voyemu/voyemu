@@ -51,9 +51,6 @@ src/guest/qnx/native_mcu_qinggan11_entry.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/theme_relay.c after task/beta7-a11: file in its diff
 src/prepare/java/com/voyemu/prepare/Api28CodecNativeFile.java after task/beta7-selinux: step suffixes
 src/prepare/java/com/voyemu/prepare/Free731UsbGuard.java after task/beta7-car-framework: services.jar and Navi guards
-src/prepare/java/com/voyemu/prepare/NaviEglGuard.java after task/beta7-car-framework: services.jar and Navi guards
-src/prepare/java/com/voyemu/prepare/NaviVehicleGuard.java after task/beta7-car-framework: services.jar and Navi guards
-src/prepare/java/com/voyemu/prepare/NaviVinGuard.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/PatchTarget.java after task/beta7-car-framework: services.jar and Navi guards
 src/prepare/java/com/voyemu/prepare/Recipes.java after task/beta7-selinux: file in its diff
 src/prepare/java/com/voyemu/prepare/RecipesApi30.java after task/beta7-a11: file in its diff
