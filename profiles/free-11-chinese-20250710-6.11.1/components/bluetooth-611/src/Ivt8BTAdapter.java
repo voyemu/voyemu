@@ -718,13 +718,13 @@ public final class Ivt8BTAdapter extends BTAdapter {
 
     private static List<SyntheticPhonePeer.Contact> remoteContacts(JSONArray array)
             throws Exception {
-        if (array.length() != 2) {
+        if (array.length() != 0 && array.length() != 2) {
             throw new IllegalArgumentException("PHONE_PEER_CONTACTS");
         }
 
         List<SyntheticPhonePeer.Contact> contacts = new ArrayList<>();
 
-        for (int i = 0; i < 2; i++) {
+        for (int i = 0; i < array.length(); i++) {
             JSONObject contact = array.getJSONObject(i);
             keys(contact, "name", "number");
 
@@ -1222,7 +1222,7 @@ public final class Ivt8BTAdapter extends BTAdapter {
         public void dial(String number) {
             command(() -> {
                 try {
-                    peer.dial(peer.resolveOemDialNumber(number));
+                    peer.dial(number);
                     callChanged();
                 } catch (IllegalArgumentException | IllegalStateException invalid) {
                     /* rejected without state changes */

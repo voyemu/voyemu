@@ -8,7 +8,7 @@ The multimedia runs in the pinned Android Emulator on an arm64 system image of t
 
 `multimedia.reboot` with `mode: warm` reboots Android and keeps the session and its ownership. Every guest start, including a reboot, is a new generation, `android_generation`. A start restores the Android checkpoint when it is valid and otherwise performs a cold boot, see [launch and sessions](launch.md).
 
-The phone of the multimedia is a synthetic phone scenario, driven by the `multimedia.phone.*` operations of the [Voyemu API](api.md): Russian contacts, incoming and outgoing calls to `+7` numbers and the OEM answer and hangup input, without real calls. The QNX call panels can be brief and truncate names. Real calls and [OEM cloud services](cloud.md) are not part of Voyemu, so the secondary screen can show a connection error. Android receives the host microphone only on request, see [microphone](launch.md#microphone).
+The phone of the multimedia is a synthetic phone scenario, driven by the `multimedia.phone.*` operations of the [Voyemu API](api.md): the contacts given to `configure`, incoming and outgoing calls and the OEM answer and hangup input, without real calls. The QNX call panels can be brief and truncate names. Real calls and [OEM cloud services](cloud.md) are not part of Voyemu, so the secondary screen can show a connection error. Android receives the host microphone only on request, see [microphone](launch.md#microphone).
 
 ## GuestQnx
 

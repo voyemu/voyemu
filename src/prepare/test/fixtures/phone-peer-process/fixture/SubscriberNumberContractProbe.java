@@ -46,17 +46,17 @@ public final class SubscriberNumberContractProbe {
         Handler.drain();
         adapter.control("connect", "{}");
         Handler.drain();
-        hfp.dial("70000000001");
+        hfp.dial("+70000000001");
         Handler.drain();
         String remote = (String) ((Map) hfp.getCurrentCalls().get(0)).get("call_number");
 
         if (!"+70000000001".equals(remote)
                 || !remote.equals(remoteCallbacks.get(remoteCallbacks.size() - 1))) {
-            throw new AssertionError("remote +7 map/callback changed");
+            throw new AssertionError("remote map/callback changed");
         }
 
         if (!remote.equals(adapter.phoneInfoSnapshot().getString("number"))) {
-            throw new AssertionError("remote PhoneInfo +7 changed");
+            throw new AssertionError("remote PhoneInfo changed");
         }
 
         String snapshot = adapter.control("snapshot", "{}");
@@ -73,7 +73,7 @@ public final class SubscriberNumberContractProbe {
                         + noarg
                         + " isWeChat_address="
                         + address
-                        + " remote_map_callback_phoneinfo_journal_plus7=true"
+                        + " remote_map_callback_phoneinfo_journal=true"
                         + " known_self_positive_control=true");
 
         if (noarg || address) {
@@ -109,7 +109,7 @@ public final class SubscriberNumberContractProbe {
                 || !remote.equals(adapter.phoneInfoSnapshot().getString("number"))
                 || isWeChat(amend(remote), hfp.getPhoneNumber())
                 || isWeChat(amend(remote), hfp.getPhoneNumber("02:00:00:00:00:01"))) {
-            throw new AssertionError("incoming remote +7 or unknown local subscriber changed");
+            throw new AssertionError("incoming remote or unknown local subscriber changed");
         }
 
         if (!adapter.control("snapshot", "{}").contains(":incoming")) {

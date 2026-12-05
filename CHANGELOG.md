@@ -37,6 +37,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - The Passion cluster no longer runs the debug observation of its bring-up: the `pidin` sampler, the `slog2info -w` log watch and the serial markers with process, display and log dumps. The QNX startup script keeps the display carrier, the compositor restarts and the readiness line the host reads.
 - New Free 6.11.1, 7.3.1, RC1, RC7.1, RC13.1, NXP RC45 and Passion machines keep the playback volume of the firmware at a cold boot, at a checkpoint restore and when a checkpoint is saved. Before, preparation and the steering-wheel provider set every stream to zero or to its minimum.
 - New Free 7.3.1, RC1, RC7.1 and RC13.1 machines no longer set the `ignoreActivation` property from their bootstrap service. As in the car and in Free 6.11.1, the OEM UserCenter sets it after it reads the activation state from the NVRAM.
+- The synthetic phone of Free and NXP RC45 machines has no built-in Russian contacts and accepts numbers of 3 to 20 digits with an optional leading `+` instead of only `+7` and ten digits; contacts come from `multimedia.phone.configure`. It dials the number the OEM phone passes instead of matching it to a configured `+7` contact. The README no longer lists the synthetic phone scenario among the features of Free 7.3.1 and Passion.
 
 ### Network
 

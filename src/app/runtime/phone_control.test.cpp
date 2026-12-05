@@ -302,9 +302,13 @@ int main() try {
         assert(caught);
     };
 
-    for (const Json &number : Json::array({"70000000001", "+7000000000", "+700000000001",
-                                           "+7abcdefghij", "+7000000000\n", 123, nullptr})) {
+    for (const Json &number : Json::array({"12", "+12", "+123456789012345678901", "++1000", "+1abc",
+                                           "10001\n", "1 0001", 123, nullptr})) {
         assert(!synthetic_phone_number(number));
+    }
+
+    for (const Json &number : Json::array({"123", "+10001", "70000000001", "+70000000001"})) {
+        assert(synthetic_phone_number(number));
     }
 
     for (const char *field : {"name", "number"}) {

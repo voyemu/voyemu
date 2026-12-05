@@ -69,7 +69,7 @@ final class PeerConfiguration {
 
             peer.configure(data.getString("peer_name"), contacts);
         } catch (java.io.FileNotFoundException absent) {
-            /* Initial owned fixture uses source defaults. */
+            /* Without a saved configuration the peer has no contacts. */
         } catch (java.io.IOException
                 | org.json.JSONException
                 | IllegalArgumentException
