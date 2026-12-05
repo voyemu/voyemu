@@ -886,10 +886,10 @@ void verify_system_base_resolution() {
     declared["android"]["system_base"]["manifest_sha256"] = sha256_bytes(manifest);
     const auto base = resolve_android_system_base(root, profile, declared);
     check(base.has_value());
-    const auto files = android_system_base_files(*base);
+    const auto files = android_system_base_files(base.value());
     check(files.size() == 6 && files.at("/system/bin/tool") == same && !files.contains("/system"));
     check(rejected([&] {
-        auto other_base = *base;
+        auto other_base = base.value();
         other_base.manifest_sha256 = other;
         (void)android_system_base_files(other_base);
     }));
