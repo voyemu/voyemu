@@ -19,7 +19,6 @@ final class RecipesApi30 {
             guardedDiagnostics,
             guardedSidebars,
             guardedBluetoothRole,
-            guardedMusicForeground,
             guardedMusicDayDrawables,
             guardedAqyProvider,
             routedFreeSystemUi,

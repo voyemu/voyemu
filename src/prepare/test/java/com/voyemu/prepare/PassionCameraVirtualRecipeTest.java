@@ -160,12 +160,7 @@ public final class PassionCameraVirtualRecipeTest {
                                     Json.parse(Files.readString(profile.resolve("profile.json")))),
                             "patches");
             var steps = Json.list(Json.obj(definition, "LY_Camera").get("steps"));
-            check(
-                    steps.equals(
-                            List.of(
-                                    "passion-api30-media-libraries.json",
-                                    "passion-api30-service-foreground.json",
-                                    name)));
+            check(steps.equals(List.of("passion-api30-media-libraries.json", name)));
         }
 
         System.out.println(
