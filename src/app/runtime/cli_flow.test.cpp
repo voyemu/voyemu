@@ -1295,12 +1295,13 @@ int main(int argc, char **argv) try {
                 const auto qnx_system = qnx_dir / "sysla-gpt-ramdisk-v3.img";
                 const auto qnx_user = qnx_dir / "userdata-qnx6.img";
                 Json qnx = {{"guest_arch", "aarch64"},
+                            {"hardware_adapter", qinggan09_profile()},
                             {"images", Json::object()},
                             {"persistence",
                              {{"schema", 1},
                               {"system_image", "sysla-gpt-ramdisk-v3.img"},
                               {"userdata_image", "userdata-qnx6.img"}}}};
-                auto layout = qnx_runtime_layout("sa8155-qinggan09");
+                auto layout = qnx_runtime_layout(qinggan09_profile());
                 layout.images.push_back(qnx_user.filename().string());
 
                 for (const auto &name : layout.images) {
