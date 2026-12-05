@@ -22,7 +22,7 @@ inline Json install_cached_windows_qnx_host(const std::filesystem::path &root,
             "canonical Windows engine project root required");
     const auto &runtime = component.at("verified_runtime");
     const auto &files = runtime.at("files");
-    const auto pin = sha256_bytes(component.dump()),
+    const auto pin = qnx_host_recipe_identity(component),
                version = component.at("version").get<std::string>();
     require(prebuilt.is_object() && prebuilt.contains("sha256") &&
                     prebuilt.at("sha256").is_string() &&
@@ -103,7 +103,7 @@ inline Json install_cached_windows_qnx_host(const std::filesystem::path &root,
 
     if (std::filesystem::exists(target)) {
         const auto receipt = read_private_json(target / "qnx-host.json", 128 * 1024);
-        require(receipt.at("component_sha256") == pin && receipt.at("recipe") == component &&
+        require(qnx_host_receipt_names(receipt, component) &&
                         receipt.at("qnx_file_backend") == capability &&
                         receipt.contains("archive_sha256") &&
                         receipt.at("archive_sha256") == archive,
@@ -130,11 +130,12 @@ inline Json install_cached_windows_qnx_host(const std::filesystem::path &root,
 
     extract_prebuilt_qnx_host(root, prebuilt, stage, offline, reserve, "windows-x64");
     verify(stage);
-    write_private_json(stage / "qnx-host.json", {{"schema", 1},
-                                                 {"component_sha256", pin},
-                                                 {"recipe", component},
-                                                 {"qnx_file_backend", capability},
-                                                 {"archive_sha256", archive}});
+    write_private_json(stage / "qnx-host.json",
+                       {{"schema", 1},
+                        {"component_sha256", sha256_bytes(component.dump())},
+                        {"recipe", component},
+                        {"qnx_file_backend", capability},
+                        {"archive_sha256", archive}});
     require(!std::filesystem::exists(target), "Windows engine destination appeared");
     std::filesystem::rename(stage, target);
 

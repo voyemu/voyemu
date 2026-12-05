@@ -169,6 +169,20 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
         check(install_prebuilt_qnx_host(root, component, second_pin, host, true, 0).at("cached") ==
                       true,
               host + " new asset cache reused");
+        // The engine records the recipe it was built from; a recipe whose pins moved to another
+        // download location keeps it, a recipe with other pinned bytes does not.
+        auto relocated_recipe = component;
+        relocated_recipe["source"]["url"] = "https://example.invalid/moved/qemu.tar.xz";
+        const auto relocated = install_prebuilt_qnx_host(root, relocated_recipe, second_pin, host,
+                                                         true, 0);
+        check(relocated.at("cached") == true && relocated.at("directory") == second.at("directory"),
+              host + " engine kept when its recipe pins move to another URL");
+        auto changed = component;
+        changed["source"]["sha256"] = std::string(64, 'f');
+        check(failure([&] {
+                  install_prebuilt_qnx_host(root, changed, second_pin, host, true, 0);
+              }).starts_with("QNX_HOST:"),
+              host + " engine of other recipe bytes rejected");
         auto collision = receipt;
         auto digest = second_pin.at("sha256").get<std::string>();
         digest.back() = digest.back() == '0' ? '1' : '0';
