@@ -155,6 +155,20 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
     need(only_fields(recipe, {"original", "components", "patches", "files", "removeInstall",
                               "install", "companion", "carAudio"}),
          "invalid shared target recipe");
+    // Fetch imports the owner inputs of the profile for every target, so a target adds only the
+    // companion outputs that build derives.
+    const auto declared_companion = recipe.value("companion", Json::object());
+    const auto companion_files = declared_companion.is_object()
+                                         ? declared_companion.value("files", Json::object())
+                                         : Json{};
+    const auto shared_originals = definition.value("original", Json::object());
+
+    for (const auto &[id, entry] : recipe.value("original", Json::object()).items()) {
+        (void)entry;
+        need(companion_files.is_object() && companion_files.contains(id) &&
+                     !shared_originals.contains(id),
+             "a target original must be a new companion output: " + id);
+    }
 
     for (const auto *section : {"original", "components", "patches", "files"}) {
         if (!recipe.contains(section)) {

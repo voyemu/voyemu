@@ -41,7 +41,7 @@ A build target prepares one firmware for one guest ABI. Targets share the profil
 | `sdkElfPatch` | A bounded edit to a pinned x86_64 SDK shared library. Preparation verifies the library path, byte size, input SHA-256, exact bytes at each edit and output SHA-256. |
 | `recipe` | ABI-specific additions to the shared profile recipe. A target can add native inputs, components, install destinations and pinned companion image entries. The shared `recipe` field of the profile adds patches, files and installations to every target and can pin a modified SDK hook through `carAudio`. |
 
-Declare OEM inputs that `fetch` must import from the firmware or device in the profile's shared `original` map.
+Declare OEM inputs that `fetch` must import from the firmware or device in the profile's shared `original` map. A recipe adds to `original` only the companion outputs that `build` derives, so `fetch` imports the same OEM inputs for every target.
 
 `build` verifies the imported OEM files before downloading a declared companion archive from its pinned source. It extracts the selected files from the verified Android images and derives files from the extracted bytes or imported OEM files. Several transforms can read the same image entry. An output that installs an entry unchanged must have its own entry. Preparation checks every result before publishing the group in the profile's cache. When a cached file no longer matches its pin, `build` discards the group and derives it again. An offline build needs the matching outputs or the pinned archive in the download cache.
 
