@@ -361,7 +361,8 @@ Json build_native_component(const std::filesystem::path &source,
     for (const auto &value : declared_guests) {
         const auto name = value.get<std::string>();
 
-        if (!std::regex_match(name, std::regex(R"(^/system/lib64/lib[A-Za-z0-9_.]+\.so$)")) ||
+        if (!std::regex_match(name,
+                              std::regex(R"(^/system/lib64/lib([A-Za-z0-9_.]+|c\+\+)\.so$)")) ||
             !guest_sonames.insert(std::filesystem::path(name).filename().string()).second) {
             throw VoyemuError("COMPONENT_INPUTS",
                               "unique 64-bit system shared library path required");
@@ -480,12 +481,24 @@ Json build_native_component(const std::filesystem::path &source,
                            {"TMPDIR", destination.string()},
                            {"TMP", destination.string()},
                            {"TEMP", destination.string()}};
-    command.arguments = {
-            target, executable ? "-pie" : "-shared", executable ? "-fPIE" : "-fPIC",  "-O2",
-            "-g0",  cxx ? "-std=c++17" : "-std=c11", "-I" + (source / "src").string()};
+    // A native source can include __FILE__ in its logs. Keep its file name independent of the
+    // checkout and the preparation stage.
+    command.arguments = {target,
+                         executable ? "-pie" : "-shared",
+                         executable ? "-fPIE" : "-fPIC",
+                         "-O2",
+                         "-g0",
+                         "-ffile-prefix-map=" + source.string() + "=.",
+                         cxx ? "-std=c++17" : "-std=c11",
+                         "-I" + (source / "src").string()};
 
     if (guest_sonames.empty()) {
         command.arguments.insert(command.arguments.end() - 1, "-Wl,--no-undefined");
+    } else if (executable) {
+        // A PIE normally requires definitions at link time. These imports bind to the pinned
+        // guest libraries, whose exports are checked when the component is installed.
+        command.arguments.insert(command.arguments.end() - 1,
+                                 "-Wl,--unresolved-symbols=ignore-in-object-files");
     }
 
     if (!executable) {
@@ -493,8 +506,10 @@ Json build_native_component(const std::filesystem::path &source,
     }
 
     if (cxx) {
+        const auto standard_library = guest_sonames.contains("libc++.so") ? "-nostdlib++"
+                                                                          : "-static-libstdc++";
         command.arguments.insert(command.arguments.end(),
-                                 {"-DANDROID", "-static-libstdc++", "-fno-rtti",
+                                 {"-DANDROID", standard_library, "-fno-rtti",
                                   "-Wno-invalid-specialization", "-Wno-unused-parameter",
                                   "-Wno-deprecated-literal-operator",
                                   "-Wno-inconsistent-missing-override"});
@@ -663,36 +678,32 @@ std::string component_asset(std::string key, const std::string &output) {
     return key + "-" + output;
 }
 
-// The declared native component source of a profile and its definition.
-std::pair<std::filesystem::path, Json> profile_native_component(const std::filesystem::path &root,
-                                                                const std::string &profile,
-                                                                const std::string &component) {
-    const auto relative =
-            authoring_profile(root, profile).at("components").at(component).get<std::string>();
-    const std::filesystem::path path = relative;
+std::filesystem::path profile_component_source(const std::filesystem::path &directory,
+                                               const Json &relative) {
+    const std::filesystem::path path = relative.get<std::string>();
 
-    if (path.is_absolute() || path.lexically_normal() != path || *path.begin() == "..") {
+    if (path.empty() || path.has_root_path() || path.lexically_normal() != path ||
+        *path.begin() == "..") {
         throw VoyemuError("COMPONENT_PATH", "profile-relative component required");
     }
 
-    const auto source = authoring_directory(root, profile) / path;
-    const auto definition = read_private_json(source / "component.json");
-
-    if (definition.value("type", std::string{}) != "native") {
-        throw VoyemuError("COMPONENT_RECIPE", "native component required");
-    }
-
-    return {source, definition};
+    return directory / path;
 }
 
-// Builds one native component of a profile into work/<component> and returns its output.
+struct NativeComponentBuild {
+    std::filesystem::path source;
+    Json definition;
+    std::string guest_abi;
+};
+
+// Builds a native component into work/<component> and returns its output.
 std::filesystem::path
-build_profile_native_component(const std::filesystem::path &root, const std::string &profile,
+build_profile_native_component(const std::filesystem::path &root, const NativeComponentBuild &build,
                                const std::string &component, const std::filesystem::path &compiler,
                                const std::string &compiler_pin, const std::filesystem::path &work,
-                               bool offline, std::string_view guest_abi) {
-    auto [source, definition] = profile_native_component(root, profile, component);
-    source = native_component_sources(root, source, work / (component + "-shared"));
+                               bool offline) {
+    const auto &definition = build.definition;
+    auto source = native_component_sources(root, build.source, work / (component + "-shared"));
 
     if (definition.contains("externalSources") || definition.contains("upstreamEdits")) {
         // The pinned AOSP sources, kept decoded by SHA-256; gitiles serves ?format=TEXT as base64.
@@ -719,7 +730,8 @@ build_profile_native_component(const std::filesystem::path &root, const std::str
         source = work / (component + "-sources");
     }
 
-    build_native_component(source, compiler, compiler_pin, work / component, 0, {}, guest_abi);
+    build_native_component(source, compiler, compiler_pin, work / component, 0, {},
+                           build.guest_abi);
 
     return work / component / definition.at("output").get<std::string>();
 }
@@ -755,52 +767,62 @@ Json build_native_component_recipe(const std::filesystem::path &root,
             continue;
         }
 
-        const auto components = definition.value("components", Json::object());
+        // Targets that share a component source and output ABI share its pin.
+        std::map<std::pair<std::string, std::string>, NativeComponentBuild> builds;
+        const auto collect = [&](const Json &resolved) {
+            const auto guest = profile_guest_abi(resolved);
+            const auto components = resolved.value("components", Json::object());
 
-        for (auto it = components.begin(); it != components.end(); ++it) {
-            const auto definition_file = directory / it.value().get<std::string>() /
-                                         "component.json";
+            for (const auto &[id, relative] : components.items()) {
+                const auto source = profile_component_source(directory, relative);
+                const auto definition_file = source / "component.json";
 
-            if (!std::filesystem::is_regular_file(definition_file)) {
-                continue;
-            }
-
-            const auto component = read_private_json(definition_file);
-
-            if (component.value("type", std::string{}) != "native") {
-                continue;
-            }
-
-            if (component.contains("pin") || component.contains("sourceBuildSha256")) {
-                throw VoyemuError("COMPONENT_PIN", "native component pin outside "
-                                                   "androidNativeComponents: " +
-                                                           profile + "/" + it.key());
-            }
-
-            // One output per component ABI: a guest ABI of the profile or of a build target, or
-            // the declared ABI of an OEM process that loads the library through Native Bridge.
-            std::map<std::string, std::string> builds;
-            const auto add = [&](std::string_view guest) {
-                builds.try_emplace(native_component_abi(component, guest), guest);
-            };
-
-            if (definition.contains("targets")) {
-                for (const auto &target : definition.at("targets")) {
-                    add(target.at("guestAbi").get<std::string>());
+                if (!std::filesystem::is_regular_file(definition_file)) {
+                    continue;
                 }
-            } else {
-                add(profile_guest_abi(definition));
-            }
 
-            for (const auto &[abi, guest] : builds) {
-                const auto built = build_profile_native_component(
-                        root, profile, it.key(), compiler, compiler_pin, work / profile / abi,
-                        offline, guest);
-                const auto key = native_component_pin(profile, it.key(), abi);
-                const auto asset = component_asset(key, built.filename().string());
-                std::filesystem::copy_file(built, output / asset);
-                files[key] = {{"asset", asset}, {"sha256", sha256_file(built)}};
+                auto component = read_private_json(definition_file);
+
+                if (component.value("type", std::string{}) != "native") {
+                    continue;
+                }
+
+                const auto abi = native_component_abi(component, guest);
+                const auto key = native_component_pin(profile, id, abi);
+
+                if (component.contains("pin") || component.contains("sourceBuildSha256")) {
+                    throw VoyemuError("COMPONENT_PIN",
+                                      "native component pin outside androidNativeComponents: " +
+                                              key);
+                }
+
+                const auto [it, inserted] = builds.try_emplace(
+                        std::pair{id, abi},
+                        NativeComponentBuild{source, std::move(component), std::string(guest)});
+
+                if (!inserted && it->second.source != source) {
+                    throw VoyemuError("COMPONENT_PIN",
+                                      "different sources share a native component pin: " + key);
+                }
             }
+        };
+
+        if (definition.contains("targets")) {
+            for (const auto &target : definition.at("targets").items()) {
+                collect(authoring_profile(root, profile, target.key()));
+            }
+        } else {
+            collect(definition);
+        }
+
+        for (const auto &[identity, build] : builds) {
+            const auto &[id, abi] = identity;
+            const auto built = build_profile_native_component(
+                    root, build, id, compiler, compiler_pin, work / profile / abi, offline);
+            const auto key = native_component_pin(profile, id, abi);
+            const auto asset = component_asset(key, built.filename().string());
+            std::filesystem::copy_file(built, output / asset);
+            files[key] = {{"asset", asset}, {"sha256", sha256_file(built)}};
         }
     }
 
@@ -813,11 +835,19 @@ std::filesystem::path install_native_component(const std::filesystem::path &root
                                                const std::string &profile,
                                                const std::string &component, const Json &pins,
                                                bool offline, const DownloadTransport &transport,
-                                               std::string_view guest_abi) {
-    const auto [source, definition] = profile_native_component(root, profile, component);
+                                               std::string_view guest_abi,
+                                               std::string_view target) {
+    const auto resolved = authoring_profile(root, profile, target);
+    const auto source = profile_component_source(authoring_directory(root, profile),
+                                                 resolved.at("components").at(component));
+    const auto definition = read_private_json(source / "component.json");
+
+    if (definition.value("type", std::string{}) != "native") {
+        throw VoyemuError("COMPONENT_RECIPE", "native component required");
+    }
+
     const auto abi = native_component_abi(
-            definition,
-            guest_abi.empty() ? profile_guest_abi(authoring_profile(root, profile)) : guest_abi);
+            definition, guest_abi.empty() ? profile_guest_abi(resolved) : guest_abi);
     const auto key = native_component_pin(profile, component, abi);
     const auto output = definition.at("output").get<std::string>();
     const auto api = definition.at("minSdk").get<int>();

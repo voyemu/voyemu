@@ -12,7 +12,7 @@ Everything Voyemu keeps locally, apart from machines, lives in five roots under 
 
 ## .local/profiles
 
-`fetch` publishes the verified inputs of a profile into `.local/profiles/<profile>/`, together with the import receipts. Inputs shared by several profiles, such as the base Android system images, live in `.local/profiles/common/`. These files do not change after import.
+`fetch` publishes the verified inputs of a profile into `.local/profiles/<profile>/`, together with the import receipts. `build` stores verified companion files in `.local/profiles/<profile>/sdk-companion/<key>/`. The key identifies the resolved recipe and its output pins. Inputs shared by several profiles, such as the base Android system images, live in `.local/profiles/common/`. Published inputs stay immutable.
 
 ## .local/toolchains
 

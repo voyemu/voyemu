@@ -1025,8 +1025,13 @@ Json build_android_candidate(const std::filesystem::path &root,
             need(source_pin == native_base_pin(profile.at("android"), "images", "system.img"),
                  "exact API30 clean dynamic SDK image required");
             const auto growth_limit = candidate_scratch_growth_limit(profile);
-            const auto placement = growth_limit ? LpScratchPlacement::grow_terminal_super
-                                                : LpScratchPlacement::within_super;
+            auto placement = growth_limit ? LpScratchPlacement::grow_terminal_super
+                                          : LpScratchPlacement::within_super;
+
+            if (scratch_bytes > lp_scratch_size_limit) {
+                placement = LpScratchPlacement::grow_x86_sdk_terminal_super;
+            }
+
             auto scratch = seed_lp_overlay_scratch(candidate.machine / "base/system.img",
                                                    source_pin, scratch_bytes, placement,
                                                    growth_limit);
@@ -1062,7 +1067,8 @@ Json build_android_candidate(const std::filesystem::path &root,
         candidate.phase("system-install");
         std::vector<Installed> installed;
 
-        if (!plan.at("system").empty() || !request.native_bridge.empty()) {
+        if (!plan.at("system").empty() || !request.native_bridge.empty() ||
+            profile.value("target", Json::object()).contains("sdkElfPatch")) {
             candidate.writable();
             capture_emulator_selinux(candidate, profile);
 
@@ -1084,6 +1090,7 @@ Json build_android_candidate(const std::filesystem::path &root,
 
             install_entries(candidate, plan.at("system"), artifacts, aapt2, installed,
                             building ? &*building : nullptr);
+            install_sdk_elf_patch(candidate, profile, installed);
 
             if (building) {
                 building->finish("");

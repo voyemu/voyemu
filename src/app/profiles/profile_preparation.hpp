@@ -2,14 +2,16 @@
 #include "model.hpp"
 namespace voyemu {
 // Materializes declarative metadata from SHA-bound JSON recipe sources.
-Json profile_patch_metadata(const std::filesystem::path &root, std::string_view profile);
+Json profile_patch_metadata(const std::filesystem::path &root, std::string_view profile,
+                            std::string_view target = {});
 struct ProfilePreparationArtifacts {
     Json result, receipt;
     std::filesystem::path base, sdk, system_inputs, vendor_inputs, work, transport;
 };
 // Logical clean-image inputs required by profile patches, native guestLibs and platform signing.
 std::vector<std::string> native_profile_android_inputs(const std::filesystem::path &root,
-                                                       std::string_view profile);
+                                                       std::string_view profile,
+                                                       std::string_view target = {});
 // Space floor for bounded clean-image extraction; exact NXP API28 uses its approved build reserve.
 std::uint64_t native_profile_android_input_reserve(const Json &profile);
 // Space floor for native executables; only the exact registered 6.11 profile uses its approved

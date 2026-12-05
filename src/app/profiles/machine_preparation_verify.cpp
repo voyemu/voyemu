@@ -591,9 +591,20 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
     const auto screens = android_screens(profile.at("displays"));
     const auto multimedia = std::min<std::size_t>(screens.size(), 2);
     need(multimedia == 1 || second.has_value(), "cold secondary display/Home not ready");
+    const auto display_id = [&second](unsigned logical) {
+        if (logical == 0) {
+            return 0U;
+        }
+
+        if (!second) {
+            throw VoyemuError(need.code, "cold secondary display/Home not ready");
+        }
+
+        return *second;
+    };
 
     for (unsigned logical = 0; logical < multimedia; ++logical) {
-        const auto actual = logical ? second.value() : 0;
+        const auto actual = display_id(logical);
         const auto &wanted = screens.at(logical);
         bool matched = false;
         std::size_t at = 0;
@@ -630,8 +641,7 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
     for (const auto &activity : verify.value("activities", Json::array())) {
         const auto logical = activity.at("display").get<unsigned>();
         need(logical <= 1, "registered logical display required");
-        need(logical == 0 || second.has_value(), "cold secondary display/Home not ready");
-        const auto actual = logical ? second.value() : 0;
+        const auto actual = display_id(logical);
         const bool ready = visible(windows, activity.at("component").get<std::string>(), actual);
         checks.push_back({{"id", "activity:" + activity.at("component").get<std::string>()},
                           {"display", actual},
@@ -666,8 +676,7 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
 
                 const auto logical = title.value().get<unsigned>();
                 need(logical <= 1, "window display role");
-                need(logical == 0 || second.has_value(), "cold secondary display/Home not ready");
-                const auto actual = logical ? second.value() : 0;
+                const auto actual = display_id(logical);
                 const bool passed = (found.empty() && std::string(group) == "optional") ||
                                     (found.size() == 1 && found[0] == actual);
                 checks.push_back({{"id", "window:" + title.key()}, {"passed", passed}});

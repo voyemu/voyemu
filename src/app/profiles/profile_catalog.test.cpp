@@ -518,12 +518,14 @@ static void verify_profile_target_hosts() {
              {{"package", "system-images;android-30;default;arm64-v8a"},
               {"selinux_layer", {{"additions", Json::array({"synthetic-part"})}}}}},
             {"emulator", {{"memory", 2048}}},
+            {"configure", {{"bootProperties", {{"ro.product.board", "synthetic"}}}}},
             {"targets",
              {{"native", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}},
               {"intel-api30",
                {{"guestAbi", "x86_64"},
                 {"preparation", "sdk"},
                 {"androidBase", "synthetic-x86-30"},
+                {"bootProperties", {{"ro.product.model", "Fixture Model"}}},
                 {"emulator", {{"acceleration", "required"}, {"gpuMode", "host"}}}}},
               {"intel-api28",
                {{"guestAbi", "x86_64"},
@@ -572,6 +574,14 @@ static void verify_profile_target_hosts() {
                   resolved("intel-api28").at("android").value("selinux_layer", Json{}) ==
                           definition.at("android").at("selinux_layer"),
           "a target on another Android base keeps the SELinux layer of the profile");
+    const auto boot = [](const Json &profile) {
+        return profile.at("configure").at("bootProperties");
+    };
+    check(boot(resolved("intel-api30")) == Json{{"ro.product.board", "synthetic"},
+                                                {"ro.product.model", "Fixture Model"}} &&
+                  boot(resolved("native")) == boot(definition) &&
+                  boot(resolved("intel-api28")) == boot(definition),
+          "target boot properties extend the common properties only for the selected target");
 
     // A target emulator takes the renderers that start accepts, guest included, and no other.
     for (const auto &[mode, accepted] : std::array<std::pair<const char *, bool>, 3>{
@@ -654,7 +664,7 @@ static void verify_profile_target_hosts() {
     auto host_specific = definition;
     host_specific["targets"]["intel-api30"]["emulator"]["acceleration"] = "kvm";
     auto audio = definition;
-    audio["targets"]["intel-api30"]["emulator"]["audioOutput"] = true;
+    audio["targets"]["intel-api30"]["emulator"]["audioOutput"] = "host";
     // Every target prepares its guest live; the removed offline preparation is unknown.
     auto offline = definition;
     offline["targets"]["intel-api30"]["preparation"] = "signed-offline";
@@ -676,7 +686,7 @@ static void verify_profile_target_hosts() {
                                   target);
                       },
                       ""),
-              "a target with a foreign ABI or unknown emulator setting is rejected");
+              "a target with a foreign ABI or invalid emulator setting is rejected");
     }
 
     const auto &kernels = embedded_toolchain_manifest().at("developmentKernels");
@@ -911,14 +921,24 @@ int main(int argc, char **argv) {
                 }
 
                 for (const auto &target : resolved) {
+                    const auto &entry =
+                            targets.at(target.at("target").at("name").get<std::string>());
+                    const auto shared_recipe = original.value("recipe", Json::object());
+                    const auto target_recipe = entry.value("recipe", Json::object());
+
                     for (const auto *field :
                          {"original", "identity", "patches", "components", "verify"}) {
-                        check(target.value(field, Json{}) == resolved.front().value(field, Json{}),
-                              "targets share OEM definition");
+                        if (!shared_recipe.contains(field) && !target_recipe.contains(field)) {
+                            check(target.value(field, Json{}) == original.value(field, Json{}),
+                                  "target retains the shared OEM declaration outside its "
+                                  "recipe");
+                        }
                     }
 
-                    check(declared_patch_plan(target) == declared_patch_plan(resolved.front()),
-                          "targets share the exact OEM patch graph");
+                    if (!shared_recipe.contains("patches")) {
+                        check(declared_patch_plan(target) == declared_patch_plan(original),
+                              "target without patches retains the exact OEM patch graph");
+                    }
                 }
             }
 
@@ -1052,6 +1072,60 @@ int main(int argc, char **argv) {
         std::ifstream passion_source(std::filesystem::path(argv[1]) / passion_id / "profile.json");
         Json passion;
         passion_source >> passion;
+        const auto profiles_root = std::filesystem::absolute(argv[1]).parent_path();
+        const auto arm_passion = authoring_profile(profiles_root, passion_id, "arm");
+        const auto audio_passion = authoring_profile(profiles_root, passion_id, "x86");
+        auto installed = [](const Json &definition, std::string_view artifact) {
+            return std::ranges::count_if(definition.at("install"), [&](const Json &entry) {
+                return entry.at("artifact") == artifact;
+            });
+        };
+
+        for (const auto *resolved : {&arm_passion, &audio_passion}) {
+            check(installed(*resolved, "component:car-availability") == 0 &&
+                          !resolved->at("components").contains("car-availability") &&
+                          installed(*resolved, "patched:AudioCarService") == 1 &&
+                          installed(*resolved, "component:audio-focus-overlay") == 1 &&
+                          resolved->at("configure").at("start").at(0).at("component") ==
+                                  "com.android.car/.CarService",
+                  "both targets select the OEM automotive service");
+            check(resolved->at("emulator").at("audioOutput") == true &&
+                          sha256_text(resolved->at("target").at("companionKey").get<std::string>()),
+                  "both targets request host output and pinned companion inputs");
+            check(resolved->at("patches").at("passion-api30-secondary-navigation")
+                                          .at("steps")
+                                          .back() == "passion-api30-audio-render-mix.json" &&
+                          resolved->at("files").at("vhal-vintf").at("file") ==
+                                  "vhal-vintf-car-audio.xml",
+                  "both targets prepare the same Android audio graph");
+            const auto plan = declared_patch_plan(*resolved);
+            check(std::ranges::count_if(plan.at("patches"),
+                                        [](const Json &entry) {
+                                            return entry.at("id") == "AudioCarService";
+                                        }) == 1,
+                  "the patch planner prepares exactly one OEM automotive service");
+            const auto &additions = resolved->at("android").at("selinux_layer").at("additions");
+            check(std::ranges::count(additions, Json("passion-car-audio")) == 1,
+                  "both targets select the same ODM audio policy");
+            auto undeclared = *resolved;
+            undeclared["target"].erase("carAudio");
+            bool rejected_mix = false;
+            try {
+                (void)declared_patch_plan(undeclared);
+            } catch (const VoyemuError &error) {
+                rejected_mix = error.code() == "PREPARATION_SCHEMA";
+            }
+
+            check(rejected_mix, "a patch name alone cannot select automotive audio");
+        }
+
+        check(installed(arm_passion, "component:caremu-audio") == 1 &&
+                      !arm_passion.at("original").contains("audio-platform-0") &&
+                      installed(arm_passion, "component:caremu-audio-service") == 1 &&
+                      installed(audio_passion, "component:caremu-audio") == 0 &&
+                      installed(audio_passion, "component:caremu-audio-service") == 0 &&
+                      audio_passion.at("original").contains("audio-platform-0"),
+              "only the guest audio driver inputs differ by ABI");
         check(passion.at("schema") == 1 && passion.at("id") == passion_id &&
                       passion.at("status") == "ready",
               "H53 identity/status required");
@@ -1063,8 +1137,7 @@ int main(int argc, char **argv) {
                       passion.at("wheel").at("assets") == "profiles/common/wheels/passion-2024" &&
                       !passion.at("wheel").contains("androidRoutes") &&
                       passion.at("components") ==
-                              Json{{"car-availability", "components/car-availability"},
-                                   {"platform-callbacks", "components/platform-callbacks"},
+                              Json{{"platform-callbacks", "components/platform-callbacks"},
                                    {"window-compat", "components/window-compat"},
                                    {"mega-compat", "components/mega-compat"},
                                    {"bootstrap", "components/bootstrap"},
@@ -1072,9 +1145,13 @@ int main(int argc, char **argv) {
                                    {"phone", "components/phone"},
                                    {"view-observation", "components/view-observation"},
                                    {"statusbar-overlay", "components/statusbar-overlay"},
-                                   {"hab-socket", "components/hab-socket"}} &&
-                      passion.at("patches").size() == 16 && passion.at("install").size() == 173,
-              "H53 finite developer graph must contain only its named OEM, display and synthetic phone adapters");
+                                   {"car-availability", "components/car-availability"},
+                                   {"hab-socket", "components/hab-socket"},
+                                   {"caremu-audio", "components/caremu-audio"},
+                                   {"caremu-audio-service", "components/caremu-audio-service"}} &&
+                      passion.at("patches").size() == 16 && passion.at("install").size() == 175,
+              "H53 shared graph requires its named compatibility and display "
+              "adapters");
         const auto &passion_install = passion.at("install");
         check(std::count(passion_install.begin(), passion_install.end(),
                          Json{{"artifact", "files:usb-drive-fstab"},
@@ -1106,7 +1183,8 @@ int main(int argc, char **argv) {
         }
 
         check(passion.at("android").at("selinux_layer").at("additions") ==
-                              Json::array({"adb-root", "hab-socket", "interguest-eth0"}) &&
+                              Json::array({"adb-root", "hab-socket", "interguest-eth0",
+                                           "passion-car-audio"}) &&
                       !passion.at("android")
                                .at("selinux_layer")
                                .at("exclude_file_contexts")
@@ -1223,17 +1301,31 @@ int main(int argc, char **argv) {
 
             check(denied, "Passion stale foreign media route rejected");
         }
-        check(passion_install.at(
-                      0) == Json{{"artifact", "component:statusbar-overlay"},
-                                 {"type", "file"},
-                                 {"target",
-                                  "/system/app/VoyemuPassionStatusbar/VoyemuPassionStatusbar.apk"},
-                                 {"mode", "0644"}} &&
+        check(passion_install.at(0) == Json{{"artifact", "component:statusbar-overlay"},
+                                            {"type", "file"},
+                                            {"target", "/system/app/VoyemuPassionStatusbar/"
+                                                       "VoyemuPassionStatusbar.apk"},
+                                            {"mode", "0644"}} &&
                       passion_install.at(1) == Json{{"artifact", "component:view-observation"},
                                                     {"type", "file"},
                                                     {"target", "/system/framework/framework.jar"},
                                                     {"mode", "0644"}},
-              "H53 stock statusbar overlay and framework observation precede its original graph");
+              "H53 statusbar and framework input order differs");
+        const auto &audio_install = audio_passion.at("install");
+
+        for (const auto &[artifact, destination] : std::map<std::string, std::string>{
+                     {"component:audio-focus-overlay",
+                      "/system/product/overlay/VoyemuPassionAudioFocus.apk"},
+                     {"files:car-audio-component-overrides",
+                      "/system/etc/sysconfig/voyemu-passion-audio.xml"}}) {
+            const Json expected = {{"artifact", artifact},
+                                   {"type", "file"},
+                                   {"target", destination},
+                                   {"mode", "0644"}};
+            check(std::count(audio_install.begin(), audio_install.end(), expected) == 1,
+                  "x86 installs each audio overlay at its exact system path");
+        }
+
         const auto check_passion_file = [&](const char *artifact, const char *target,
                                             const char *message) {
             const Json expected = {
@@ -1353,6 +1445,12 @@ int main(int argc, char **argv) {
                   "Passion startup-volume JAR rejects reordered, foreign, duplicate and incomplete chains");
         }
 
+        auto legacy_volume_passion = passion;
+        legacy_volume_passion["android"] = audio_passion.at("android");
+        legacy_volume_passion["target"] = {
+                {"name", "x86"}, {"guestAbi", "x86_64"}, {"preparation", "sdk"}};
+        check(!declared_patch_plan(legacy_volume_passion).empty(),
+              "Legacy x86 exact three-step Passion power graph remains supported");
         auto legacy_power_passion = passion;
         legacy_power_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
                 Json::array({"passion-api30-secondary-navigation.json",
@@ -1683,9 +1781,19 @@ int main(int argc, char **argv) {
             }
         }
 
-        check(uncaptured == std::set<std::string>{"MessageCenterHidl", "MessageCenterRpc",
-                                                  "MessageCenterService"},
-              "H53 capture omits only the OTA message center inputs");
+        const std::set<std::string> staged_inputs = {"MessageCenterHidl",
+                                                     "MessageCenterRpc",
+                                                     "MessageCenterService",
+                                                     "AudioCarService",
+                                                     "AudioMegaConfig",
+                                                     "audio-com-android-car",
+                                                     "audio-config-car-audio-configuration-a2b",
+                                                     "audio-config-car-audio-context-usage-config",
+                                                     "audio-config-car-audio-duck-config",
+                                                     "audio-default-car-permissions",
+                                                     "audio-watchdog-manifest"};
+
+        check(uncaptured == staged_inputs, "H53 capture excludes the named OTA-only inputs");
 
         for (const auto &role : std::vector<std::array<std::string, 6>>{
                      {"VOYAH_SceneMode", "com.voyah.scenemode", "vendor",

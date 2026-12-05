@@ -92,10 +92,129 @@ bool resolve_development_kernels(Json &definition) {
     return resolved;
 }
 
-// Each build target declares its guest ABI and preparation; androidBase replaces the Android base
-// of the profile with a pinned one of profiles/common/android-bases, developmentKernel the kernel
-// of its ABI or null for the stock kernel of its base, and emulator adds settings. The OEM import
-// and recipes stay those of the profile.
+// A target contributes ABI-specific inputs and destinations to the shared firmware recipe.
+Json merge_target_recipe(Json recipe, const Json &variant) {
+    const Check need{"PROFILE_TARGET"};
+
+    need(only_fields(variant, {"original", "components", "install", "removeInstall",
+                               "companionFiles", "companionImages"}),
+         "invalid target recipe overrides");
+
+    for (const auto *section : {"original", "components"}) {
+        if (variant.contains(section)) {
+            const auto &entries = variant.at(section);
+            need(entries.is_object(), "target artifact declarations must be objects");
+            recipe.at(section).update(entries);
+        }
+    }
+
+    for (const auto *section : {"install", "removeInstall"}) {
+        if (variant.contains(section)) {
+            const auto &entries = variant.at(section);
+            auto &install = recipe.at(section);
+            need(entries.is_array() && install.is_array(), "target installations must be arrays");
+
+            for (const auto &entry : entries) {
+                install.push_back(entry);
+            }
+        }
+    }
+
+    for (const auto &[field, section] :
+         {std::pair{"companionFiles", "files"}, std::pair{"companionImages", "images"}}) {
+        if (variant.contains(field)) {
+            const auto &entries = variant.at(field);
+            need(entries.is_object(), "target companion declarations must be objects");
+            recipe.at("companion").at(section).update(entries);
+        }
+    }
+
+    return recipe;
+}
+
+void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
+    const Check need{"PROFILE_TARGET"};
+
+    need(only_fields(recipe, {"original", "components", "patches", "files", "removeInstall",
+                              "install", "start", "companion", "carAudio"}),
+         "invalid shared target recipe");
+
+    for (const auto *section : {"original", "components", "patches", "files"}) {
+        if (!recipe.contains(section)) {
+            continue;
+        }
+
+        const auto &entries = recipe.at(section);
+        need(entries.is_object(), "target artifact declarations must be objects");
+        auto &shared = definition[section];
+
+        if (shared.is_null()) {
+            shared = Json::object();
+        }
+
+        need(shared.is_object(), "shared artifact declarations must be objects");
+
+        for (const auto &[id, entry] : entries.items()) {
+            if (std::string_view(section) == "components" && entry.is_null()) {
+                need(shared.erase(id) == 1, "target removes an unknown shared component");
+            } else {
+                shared[id] = entry;
+            }
+        }
+    }
+
+    auto &install = definition.at("install");
+    const auto removed = recipe.value("removeInstall", Json::array());
+    const auto added = recipe.value("install", Json::array());
+    need(install.is_array() && removed.is_array() && added.is_array(),
+         "target installation changes must be arrays");
+
+    for (const auto &artifact : removed) {
+        const auto matches = [&](const Json &entry) {
+            return entry.at("artifact") == artifact;
+        };
+        need(artifact.is_string() && std::ranges::count_if(install, matches) == 1,
+             "target must remove exactly one shared installation");
+        install.erase(std::ranges::find_if(install, matches));
+    }
+
+    for (const auto &entry : added) {
+        install.push_back(entry);
+    }
+
+    if (recipe.contains("start")) {
+        need(recipe.at("start").is_array(), "target service starts must be an array");
+        definition["configure"]["start"] = recipe.at("start");
+    }
+
+    if (recipe.contains("companion")) {
+        const auto &companion = recipe.at("companion");
+        need(companion.is_object() && companion.value("files", Json{}).is_object(),
+             "target companion must declare its files");
+        const auto &originals = recipe.at("original");
+        Json pins = Json::object();
+
+        for (const auto &[id, file] : companion.at("files").items()) {
+            (void)file;
+            need(originals.contains(id), "target companion output must be pinned: " + id);
+            pins[id] = originals.at(id);
+        }
+
+        target["companion"] = companion;
+        target["companionKey"] =
+                sha256_bytes(Json{{"companion", companion}, {"original", pins}}.dump());
+    }
+
+    if (recipe.contains("carAudio")) {
+        const auto &audio = recipe.at("carAudio");
+        need(only_fields(audio, {"sdkHookDexSha256"}) && audio.size() == 1 &&
+                     sha256_text(audio.at("sdkHookDexSha256").get<std::string>()),
+             "target car audio must pin the SDK hook digest");
+        target["carAudio"] = audio;
+    }
+}
+
+// Resolve the selected SDK base, kernel and recipe before embedding the portable profile.
 Json resolve_target(Json definition, std::string_view name,
                     const std::function<Json(const std::string &)> &read_base) {
     const Check need{"PROFILE_TARGET"};
@@ -104,8 +223,8 @@ Json resolve_target(Json definition, std::string_view name,
     need(targets.is_object() && targets.contains(name) && !definition.contains("target"),
          "invalid build target catalogue");
     const auto entry = targets.at(std::string(name));
-    need(only_fields(entry,
-                     {"guestAbi", "preparation", "androidBase", "developmentKernel", "emulator"}),
+    need(only_fields(entry, {"guestAbi", "preparation", "androidBase", "developmentKernel",
+                             "emulator", "bootProperties", "sdkElfPatch", "recipe"}),
          "unknown build target field");
     const auto abi = entry.value("guestAbi", std::string{}),
                preparation = entry.value("preparation", std::string{});
@@ -165,14 +284,44 @@ Json resolve_target(Json definition, std::string_view name,
     if (entry.contains("emulator")) {
         const auto &emulator = entry.at("emulator");
         const auto memory = emulator.is_object() ? emulator.value("memory", Json(4096)) : Json{};
-        need(only_fields(emulator, {"acceleration", "gpuMode", "memory"}) &&
+        need(only_fields(emulator, {"acceleration", "gpuMode", "memory", "audioOutput"}) &&
                      emulator.value("acceleration", Json("required")) == "required" &&
+                     emulator.value("audioOutput", Json(false)).is_boolean() &&
                      emulator.value("gpuMode", Json("host")).is_string() &&
                      android_renderer_supported(
                              emulator.value("gpuMode", Json("host")).get<std::string>()) &&
                      memory.is_number_integer() && memory >= 512 && memory <= 16384,
              "invalid build target emulator settings");
         definition["emulator"].update(emulator);
+    }
+
+    if (entry.contains("bootProperties")) {
+        const auto &properties = entry.at("bootProperties");
+        need(abi == "x86_64" &&
+                     only_fields(properties, {"ro.product.model", "ro.build.display.id",
+                                              "persist.bluetooth.bluetooth_audio_hal.disabled"}),
+             "invalid x86 target boot properties");
+        definition["configure"]["bootProperties"].update(properties);
+    }
+
+    if (entry.contains("sdkElfPatch")) {
+        const auto &patch = entry.at("sdkElfPatch");
+        need(abi == "x86_64" &&
+                     only_fields(patch,
+                                 {"target", "bytes", "inputSha256", "outputSha256", "edits"}) &&
+                     patch.size() == 5 && patch.at("target").is_string() &&
+                     patch.at("bytes").is_number_integer() && patch.at("inputSha256").is_string() &&
+                     patch.at("outputSha256").is_string() && patch.at("edits").is_array(),
+             "invalid x86 SDK ELF patch");
+        target["sdkElfPatch"] = patch;
+    }
+
+    if (definition.contains("recipe") || entry.contains("recipe")) {
+        need(definition.contains("recipe"), "shared profile recipe required");
+        const auto recipe = merge_target_recipe(definition.at("recipe"),
+                                                entry.value("recipe", Json::object()));
+        apply_target_recipe(definition, target, recipe);
+        definition.erase("recipe");
     }
 
     definition.erase("targets");
@@ -453,7 +602,14 @@ Json declared_patch_plan(const Json &definition) {
                                 {"input", "android:/system/framework/services.jar"},
                                 {"steps", Json::array({"passion-api30-secondary-navigation.json",
                                                        "passion-api30-display-power.json",
-                                                       "passion-api30-startup-volume.json"})}}));
+                                                       "passion-api30-startup-volume.json"})}}) ||
+                 (passion && passion_car_audio_requested(definition) &&
+                  patch == Json{{"type", "jar"},
+                                {"input", "android:/system/framework/services.jar"},
+                                {"steps", Json::array({"passion-api30-secondary-navigation.json",
+                                                       "passion-api30-display-power.json",
+                                                       "passion-api30-startup-volume.json",
+                                                       "passion-api30-audio-render-mix.json"})}}));
         const bool startup_volume_jar =
                 qinggan11 && api30 && id == "api30-startup-volume" &&
                 patch == Json{{"type", "jar"},

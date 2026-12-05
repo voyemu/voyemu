@@ -230,6 +230,22 @@ int main() try {
 
         assert(denied);
     }
+    const Json prepared_arm_launch = {{"passion_car_service", "com.android.car/.CarService"}};
+    assert(voyemu::passion_startup_car_service(prepared_arm_launch) ==
+           "com.android.car/.CarService");
+    assert(voyemu::passion_startup_car_service(Json::object()) ==
+           voyemu::passion_availability_service);
+
+    const Json invalid_car_service = {{"passion_car_service", "other.package/.OtherService"}};
+    bool car_service_denied = false;
+    try {
+        voyemu::passion_startup_car_service(invalid_car_service);
+    } catch (const voyemu::VoyemuError &) {
+        car_service_denied = true;
+    }
+
+    assert(car_service_denied);
+
     Json passion_spec = {
             {"api", 30},
             {"reference_profile", "synthetic-passion"},

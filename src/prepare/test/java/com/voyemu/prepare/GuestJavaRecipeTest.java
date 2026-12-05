@@ -90,7 +90,7 @@ public final class GuestJavaRecipeTest {
         GuestJava.Unit publicUnit = unit(published, "Published");
         GuestJava.Unit sharedUnit = unit(local, "Shared");
         unit(ordinary, "Shared");
-        // An APK component whose own source compiles with the R class of its resources.
+        // A target-only APK component whose source compiles with the R class of its resources.
         Path app = Files.createDirectories(ordinary.resolve("components/app"));
         Files.writeString(
                 app.resolve("component.json"),
@@ -108,10 +108,26 @@ public final class GuestJavaRecipeTest {
                 app.resolve("src/fixture/app/Main.java"),
                 "package fixture.app; public class Main { public int name() { return"
                         + " R.string.name; } }");
+        Path overlay = Files.createDirectories(ordinary.resolve("components/overlay"));
+        Files.writeString(
+                overlay.resolve("component.json"),
+                Json.write(Map.of("type", "apk", "minSdk", 28, "targetSdk", 30)));
+        Files.writeString(
+                overlay.resolve("AndroidManifest.xml"),
+                "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\""
+                        + " package=\"fixture.overlay\"/>");
+        Files.createDirectories(overlay.resolve("res/values"));
+        Files.writeString(
+                overlay.resolve("res/values/strings.xml"),
+                "<resources><string name=\"name\">Overlay</string></resources>");
         Map<String, Object> ordinaryData =
                 Json.object(Json.parse(Files.readString(ordinary.resolve("profile.json"))));
+        ordinaryData.put("recipe", Map.of("components", Map.of("overlay", "components/overlay")));
         ordinaryData.put(
-                "components", Map.of("native", "components/native", "app", "components/app"));
+                "targets",
+                Map.of(
+                        "x86",
+                        Map.of("recipe", Map.of("components", Map.of("app", "components/app")))));
         Files.writeString(ordinary.resolve("profile.json"), Json.write(ordinaryData));
         ProfileRegistry registry = new ProfileRegistry(root);
         check(registry.list().size() == 3, "the source registry still exposes local profiles");
@@ -192,6 +208,10 @@ public final class GuestJavaRecipeTest {
         check(
                 entries.containsKey(GuestJava.key(appUnit, platform) + "/classes.dex"),
                 "the own source of an APK component is exported with its resource key");
+        String overlayKey = GuestJava.resourceKey(overlay, 28, 30, platform);
+        check(
+                entries.containsKey(overlayKey + "/resources.apk"),
+                "the resource APK of a shared recipe component is exported");
         // A developer asset may also hold the local profiles.
         Path developer = root.resolve("developer");
         GuestJavaRecipe.main(

@@ -64,6 +64,25 @@ inline ProfileScope profile_scope(const Json &definition) {
     return {profile_platform(definition), profile_board(definition)};
 }
 
+// The resolved profile explicitly declares the automotive audio recipe and its output pins.
+inline bool passion_car_audio_requested(const Json &definition) {
+    const auto target = definition.value("target", Json::object());
+
+    if (!target.contains("carAudio")) {
+        return false;
+    }
+
+    const auto abi = target.value("guestAbi", std::string{});
+
+    if (profile_scope(definition) != ProfileScope{ProfilePlatform::passion, ProfileBoard::sa8155} ||
+        !target.at("carAudio").is_object() || (abi != "arm64-v8a" && abi != "x86_64") ||
+        target.value("preparation", std::string{}) != "sdk") {
+        throw VoyemuError("PROFILE_TARGET", "automotive audio requires a supported SDK target");
+    }
+
+    return true;
+}
+
 // Whether profile.json sets the named boolean of its features object: system_upgrade, an existing
 // machine takes a rebuilt Android system in place with its delivered packages;
 // ui_observer_required, a multimedia machine always carries the UI observer;

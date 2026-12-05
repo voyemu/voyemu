@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.voyemu.output.overlay.passion.audiofocus">
+    <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="28" />
+    <overlay android:targetPackage="com.android.car" android:isStatic="true" android:priority="9" />
+    <application android:hasCode="false" />
+</manifest>

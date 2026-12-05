@@ -59,16 +59,20 @@ static std::string fixture() {
 
 int main(int argc, char **argv) {
     try {
-        if (argc >= 7 && std::string_view(argv[1]) == "--extract-logical") {
+        if (argc >= 7 && (std::string_view(argv[1]) == "--extract-logical" ||
+                          std::string_view(argv[1]) == "--extract-padded-logical")) {
             std::vector<std::string> paths;
 
             for (int i = 6; i < argc; ++i) {
                 paths.emplace_back(argv[i]);
             }
 
+            const auto extent = std::string_view(argv[1]) == "--extract-padded-logical"
+                                        ? LpDeviceExtent::padded_gpt
+                                        : LpDeviceExtent::equal_gpt;
             std::cout << extract_pinned_ext4_files(std::filesystem::canonical(argv[2]), argv[3],
                                                    paths, std::filesystem::path(argv[5]),
-                                                   20ULL << 30, argv[4])
+                                                   20ULL << 30, argv[4], nullptr, nullptr, extent)
                                  .dump(2)
                       << '\n';
 
@@ -147,6 +151,20 @@ int main(int argc, char **argv) {
                       dynamic_result.at("partition_offset") == 98304 &&
                       sha256_file(dynamic_output / "own") == sha256_bytes("native"),
               "explicit validated LP system extracts exact ext4 bytes without copying image");
+        auto padded = dynamic;
+        lp_fixture::metadata(padded, [](auto &m) {
+            lp_fixture::field(m, 344, 126976, 8);
+        });
+        const auto padded_file = store("dynamic-padded.img", padded);
+        const auto padded_output = root / "dynamic-padded";
+        const std::map<std::string, std::uint64_t> padded_sizes = {{"/own", 6}};
+        const auto padded_result = extract_pinned_ext4_files(
+                padded_file, sha256_bytes(padded), {"/own"}, padded_output, 0, "system", nullptr,
+                &padded_sizes, LpDeviceExtent::padded_gpt);
+        check(padded_result.at("partition_offset") == 98304 &&
+                      sha256_file(padded_output / "own") == sha256_bytes("native") &&
+                      sha256_file(padded_file) == sha256_bytes(padded),
+              "read-only extraction admits a GPT tail beyond the LP device");
 
         for (const auto selector : {"", "product"}) {
             const auto rejected_output =

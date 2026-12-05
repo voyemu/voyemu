@@ -1,0 +1,157 @@
+{
+  "type": "native",
+  "minSdk": 30,
+  "abi": "arm64-v8a",
+  "output": "libvoyemu_caremu.so",
+  "libs": [
+    "dl",
+    "m"
+  ],
+  "guestLibs": [
+    "/system/lib64/libcutils.so",
+    "/system/lib64/libtinyalsa.so",
+    "/system/lib64/liblog.so"
+  ],
+  "externalSources": {
+    "src/audio_hw.c": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/97a484411b0825467b8788978aa4e47ca27f0bc547ca5f3a45d3fade17a5f3d5-audio_hw.c",
+      "sha256": "97a484411b0825467b8788978aa4e47ca27f0bc547ca5f3a45d3fade17a5f3d5"
+    },
+    "src/audio_hw.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/c1d6f81d6379840cdf7098c38055201ededef8c2031eace512f556219f043c28-audio_hw.h",
+      "sha256": "c1d6f81d6379840cdf7098c38055201ededef8c2031eace512f556219f043c28"
+    },
+    "src/audio_vbuffer.c": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/71b3775faf936df43732b94c0fd2e7c89b42f1c93410a8995174574632be8dfe-audio_vbuffer.c",
+      "sha256": "71b3775faf936df43732b94c0fd2e7c89b42f1c93410a8995174574632be8dfe"
+    },
+    "src/audio_vbuffer.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/1377f3847149f715c0e0161273fa6596e6e16ae823648d019f4dbb9c2f9d421b-audio_vbuffer.h",
+      "sha256": "1377f3847149f715c0e0161273fa6596e6e16ae823648d019f4dbb9c2f9d421b"
+    },
+    "src/ext_pcm.c": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/cc7a9da2105a9ce40d852dd7560c67ddd21abe18e654832fe1fc429ead8a8b7c-ext_pcm.c",
+      "sha256": "cc7a9da2105a9ce40d852dd7560c67ddd21abe18e654832fe1fc429ead8a8b7c"
+    },
+    "src/ext_pcm.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/ef16bfbc3eb87ee9bc1cb55a1032324b629fd5c8c2ddf6dcdf9d9bd0327d1de9-ext_pcm.h",
+      "sha256": "ef16bfbc3eb87ee9bc1cb55a1032324b629fd5c8c2ddf6dcdf9d9bd0327d1de9"
+    },
+    "include/cutils/bitops.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/98cc23dc740cf827c27804f3f221abe7842c5c157cbb5f7a579294fe0c1b9dcd-bitops.h",
+      "sha256": "98cc23dc740cf827c27804f3f221abe7842c5c157cbb5f7a579294fe0c1b9dcd"
+    },
+    "include/cutils/hashmap.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/48ad8513b79fb44ad9c93907a778bf5e96350ade8c29b9fc7e2c9ce72b30979f-hashmap.h",
+      "sha256": "48ad8513b79fb44ad9c93907a778bf5e96350ade8c29b9fc7e2c9ce72b30979f"
+    },
+    "include/cutils/native_handle.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/274d7252085f24c975191eb07f209166a78aa1d92d6a7a1f32a84b9b6ae4a42d-native_handle.h",
+      "sha256": "274d7252085f24c975191eb07f209166a78aa1d92d6a7a1f32a84b9b6ae4a42d"
+    },
+    "include/cutils/properties.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/45f8c6c031e03214dc4dd2129c68fff29dfc784791cd94006fa0e7efc8698d7f-properties.h",
+      "sha256": "45f8c6c031e03214dc4dd2129c68fff29dfc784791cd94006fa0e7efc8698d7f"
+    },
+    "include/cutils/str_parms.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/f7d0b83838c2526b15b624435ff37088aa43bcd584d1597470e2acfa9fdc3f97-str_parms.h",
+      "sha256": "f7d0b83838c2526b15b624435ff37088aa43bcd584d1597470e2acfa9fdc3f97"
+    },
+    "include/android/log.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/6136262451a694b095dc652188a8e2b8f05d4815924b16c3fc1cbb0d956a9ae1-log.h",
+      "sha256": "6136262451a694b095dc652188a8e2b8f05d4815924b16c3fc1cbb0d956a9ae1"
+    },
+    "include/log/log.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/bd8e78e088910dea97ca51ad8193db1d642da4168808ec299be71299aea82234-log.h",
+      "sha256": "bd8e78e088910dea97ca51ad8193db1d642da4168808ec299be71299aea82234"
+    },
+    "include/log/log_id.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/c9497213aed22bee6ffef2deee0259bd765b1aaa61f165a47f6117303fd00301-log_id.h",
+      "sha256": "c9497213aed22bee6ffef2deee0259bd765b1aaa61f165a47f6117303fd00301"
+    },
+    "include/log/log_main.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/87e6cd1f5771f627fa1a1efb121e9f79623e6ad50f85018d76b2b93604ec8a98-log_main.h",
+      "sha256": "87e6cd1f5771f627fa1a1efb121e9f79623e6ad50f85018d76b2b93604ec8a98"
+    },
+    "include/log/log_radio.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/4cb49268ef1a657377d5e0bb55c325dab2ee80a686d84b6b57afa71ee4d1cecc-log_radio.h",
+      "sha256": "4cb49268ef1a657377d5e0bb55c325dab2ee80a686d84b6b57afa71ee4d1cecc"
+    },
+    "include/log/log_read.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/933e55e32c3ef55d1cb2ccf740506a092a8200e69310d73556455e93d46d8053-log_read.h",
+      "sha256": "933e55e32c3ef55d1cb2ccf740506a092a8200e69310d73556455e93d46d8053"
+    },
+    "include/log/log_safetynet.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/8e6756ce54e47c8882d24ae784674574a525ec495f67aad52717c6d08dc0b382-log_safetynet.h",
+      "sha256": "8e6756ce54e47c8882d24ae784674574a525ec495f67aad52717c6d08dc0b382"
+    },
+    "include/log/log_system.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/2544affd0297a771a2fd318b3cc11e9907c0797053cb0e1d1e121797470b7e61-log_system.h",
+      "sha256": "2544affd0297a771a2fd318b3cc11e9907c0797053cb0e1d1e121797470b7e61"
+    },
+    "include/log/log_time.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/102407513bafeac34f6f2fa4268064cb2a93c180efb12c7156d0fe6c8cb6586c-log_time.h",
+      "sha256": "102407513bafeac34f6f2fa4268064cb2a93c180efb12c7156d0fe6c8cb6586c"
+    },
+    "include/system/graphics-base-v1.0.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/1950723d8660b2c00cf5685f51031e79af0814ad4c00b94ef48caf4af3646d1f-graphics-base-v1.0.h",
+      "sha256": "1950723d8660b2c00cf5685f51031e79af0814ad4c00b94ef48caf4af3646d1f"
+    },
+    "include/system/graphics-base-v1.1.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/8e22bfdc66a7ec548e972238b53e827574303ea3c066a7cd4e9708159b5b6d39-graphics-base-v1.1.h",
+      "sha256": "8e22bfdc66a7ec548e972238b53e827574303ea3c066a7cd4e9708159b5b6d39"
+    },
+    "include/system/graphics-base-v1.2.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/1c22b50c060d6e9709b1e68ffc0d4a5d309166d640620f3f21ddc12d62a5c226-graphics-base-v1.2.h",
+      "sha256": "1c22b50c060d6e9709b1e68ffc0d4a5d309166d640620f3f21ddc12d62a5c226"
+    },
+    "include/system/graphics-base.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/58dadf516c74c48ebf0ca652f5eb5fb15a0f432fe7b4d18888bf36b42444fa4a-graphics-base.h",
+      "sha256": "58dadf516c74c48ebf0ca652f5eb5fb15a0f432fe7b4d18888bf36b42444fa4a"
+    },
+    "include/system/graphics-sw.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/957e089937f69aee425c4a2de7995ab42bfbee606567963af625fa429e7f5497-graphics-sw.h",
+      "sha256": "957e089937f69aee425c4a2de7995ab42bfbee606567963af625fa429e7f5497"
+    },
+    "include/system/graphics.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/a0079cf6d4a628b7beaf9c49ec4fb80f1df8e416d02c973d147a4013a3823a47-graphics.h",
+      "sha256": "a0079cf6d4a628b7beaf9c49ec4fb80f1df8e416d02c973d147a4013a3823a47"
+    },
+    "include/hardware/audio.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/210269bb8054d3b4961bf8f6907522b50a05baffe166e4e48732c373ec55eab6-audio.h",
+      "sha256": "210269bb8054d3b4961bf8f6907522b50a05baffe166e4e48732c373ec55eab6"
+    },
+    "include/hardware/audio_effect.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/35465295c44521ee7e548bb73c4980d0641d670651328f2002b56b5f5f5d1e81-audio_effect.h",
+      "sha256": "35465295c44521ee7e548bb73c4980d0641d670651328f2002b56b5f5f5d1e81"
+    },
+    "include/hardware/hardware.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/05cc2f0108d6c87e36384380559943d34acd104e3c2ade9aeba4415cfb23aee8-hardware.h",
+      "sha256": "05cc2f0108d6c87e36384380559943d34acd104e3c2ade9aeba4415cfb23aee8"
+    },
+    "include/system/audio-base-utils.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/f2f48e731b14bb1a84bfd3bca5d43a8778ff35c3d11348f52e45d58cf41bef9a-audio-base-utils.h",
+      "sha256": "f2f48e731b14bb1a84bfd3bca5d43a8778ff35c3d11348f52e45d58cf41bef9a"
+    },
+    "include/system/audio-base.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/6ab0350688303c808e9eef657c0ddc7a4f0f6814a70a3cdb906a5d8accf2afb9-audio-base.h",
+      "sha256": "6ab0350688303c808e9eef657c0ddc7a4f0f6814a70a3cdb906a5d8accf2afb9"
+    },
+    "include/system/audio.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/7f4af85af754160a6ec360d169f58be7590b07b089bae3a8eaae063d52cc2db1-audio.h",
+      "sha256": "7f4af85af754160a6ec360d169f58be7590b07b089bae3a8eaae063d52cc2db1"
+    },
+    "include/system/audio_effect-base.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/6a7882f267a19d5885da8c1311bf898371d1e2ecb478c3abddfc1f63b5810c8f-audio_effect-base.h",
+      "sha256": "6a7882f267a19d5885da8c1311bf898371d1e2ecb478c3abddfc1f63b5810c8f"
+    },
+    "include/system/audio_effect.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/86519f527d7c763e6fbc7e93822bb3b64bed6beae64c8b0e9935dc4e4066bf1a-audio_effect.h",
+      "sha256": "86519f527d7c763e6fbc7e93822bb3b64bed6beae64c8b0e9935dc4e4066bf1a"
+    },
+    "include/tinyalsa/asoundlib.h": {
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/4fc36b11ef02438d4bff56c8731c66dc79514ce92a437e00066cb4e6f8ad6ba8-asoundlib.h",
+      "sha256": "4fc36b11ef02438d4bff56c8731c66dc79514ce92a437e00066cb4e6f8ad6ba8"
+    }
+  }
+}

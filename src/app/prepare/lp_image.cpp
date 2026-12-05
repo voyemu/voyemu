@@ -257,7 +257,7 @@ void expand_super(std::fstream &file, GptSuper disk, GptBackup backup, std::uint
 } // namespace
 
 LpPartitionView read_lp_partition(const std::filesystem::path &image, const std::string &pin,
-                                  std::string_view selected) {
+                                  std::string_view selected, LpDeviceExtent extent) {
     need(image.is_absolute() &&
                  std::filesystem::is_regular_file(std::filesystem::symlink_status(image)) &&
                  std::filesystem::hard_link_count(image) == 1,
@@ -352,11 +352,15 @@ LpPartitionView read_lp_partition(const std::filesystem::path &image, const std:
     };
     need(tables[3].count == 1, "multiple block devices unsupported");
     auto device = entry(3, 0);
-    need(name(device.substr(24, 36)) == "super" && number(device, 16, 8) == length &&
+    const auto device_bytes = number(device, 16, 8);
+    const bool padded = extent == LpDeviceExtent::padded_gpt && device_bytes < length &&
+                        device_bytes % block == 0;
+    need(name(device.substr(24, 36)) == "super" && (device_bytes == length || padded) &&
                  number(device, 60, 4) == 0,
          "block device identity differs");
     auto first_sector = number(device, 0, 8);
-    need(first_sector <= length / 512 && first_sector * 512 >= metadata_end,
+    const auto device_sectors = device_bytes / 512;
+    need(first_sector <= device_sectors && first_sector * 512 >= metadata_end,
          "data overlaps metadata");
     std::set<std::string> groups, partitions;
 
@@ -384,9 +388,9 @@ LpPartitionView read_lp_partition(const std::filesystem::path &image, const std:
         auto sectors = number(e, 0, 8), target = number(e, 12, 8);
         need(number(e, 8, 4) == 0 && number(e, 20, 4) == 0,
              "non-LINEAR or foreign device unsupported");
-        need(sectors && target >= first_sector && target <= length / 512 &&
-                     sectors <= length / 512 - target,
-             "extent outside super");
+        need(sectors && target >= first_sector && target <= device_sectors &&
+                     sectors <= device_sectors - target,
+             "extent outside LP block device");
         need(target * 512 % block == 0 && sectors * 512 % block == 0,
              "extent alignment unsupported");
         group_bytes[group] += sectors * 512;
@@ -435,7 +439,12 @@ std::uint64_t lp_scratch_growth_bytes(std::uint64_t deficit, std::uint64_t align
 Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::string &pin,
                              std::uint64_t bytes, LpScratchPlacement placement,
                              std::uint64_t growth_limit) {
-    need(bytes && bytes <= 2ULL << 30 && bytes % 4096 == 0,
+    const bool extended = placement == LpScratchPlacement::grow_x86_sdk_terminal_super;
+
+    need(!extended || growth_limit == lp_scratch_max_growth,
+         "extended x86 SDK scratch requires the 512 MiB super growth limit");
+    const auto size_limit = extended ? lp_scratch_x86_sdk_size_limit : lp_scratch_size_limit;
+    need(bytes && bytes <= size_limit && bytes % 4096 == 0,
          "bounded aligned scratch size required");
     const auto system = read_lp_partition(image, pin, "system");
     const auto epoch = cache_file_identity(image);
@@ -494,7 +503,7 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
     GptBackup backup;
 
     if (end + bytes > length) {
-        need(placement == LpScratchPlacement::grow_terminal_super,
+        need(placement == LpScratchPlacement::grow_terminal_super || extended,
              "contiguous scratch would exceed super");
         growth = lp_scratch_growth_bytes(end + bytes - length, alignment, r.bytes, growth_limit);
         disk = super_partition(r);

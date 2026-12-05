@@ -1097,6 +1097,76 @@
       "source": {
         "path": "/vendor/etc/selinux"
       }
+    },
+    {
+      "name": "audio-arm-audiocontrol",
+      "file": "car-audio/arm64/android.hardware.automotive.audiocontrol@2.0-service",
+      "source": {
+        "path": "/vendor/bin/hw/android.hardware.automotive.audiocontrol@2.0-service"
+      }
+    },
+    {
+      "name": "audio-arm-audiocontrol-library",
+      "file": "car-audio/arm64/android.hardware.automotive.audiocontrol@2.0.so",
+      "source": {
+        "path": "/system/lib64/android.hardware.automotive.audiocontrol@2.0.so"
+      }
+    },
+    {
+      "name": "audio-arm-vehicle",
+      "file": "car-audio/arm64/android.hardware.automotive.vehicle@2.0-service",
+      "source": {
+        "path": "/vendor/bin/hw/android.hardware.automotive.vehicle@2.0-service"
+      }
+    },
+    {
+      "name": "audio-arm-vehicle-library",
+      "file": "car-audio/arm64/android.hardware.automotive.vehicle@2.0.so",
+      "source": {
+        "path": "/system/lib64/android.hardware.automotive.vehicle@2.0.so"
+      }
+    },
+    {
+      "name": "audio-arm-watchdog",
+      "file": "car-audio/arm64/carwatchdogd",
+      "source": {
+        "path": "/system/bin/carwatchdogd"
+      }
+    },
+    {
+      "name": "audio-arm-watchdog-init",
+      "file": "car-audio/arm64/carwatchdogd.rc",
+      "source": {
+        "path": "/system/etc/init/carwatchdogd.rc"
+      }
+    },
+    {
+      "name": "audio-arm-watchdog-interface",
+      "file": "car-audio/arm64/carwatchdog_aidl_interface-V2-cpp.so",
+      "source": {
+        "path": "/system/lib64/carwatchdog_aidl_interface-V2-cpp.so"
+      }
+    },
+    {
+      "name": "audio-arm-watchdog-mediator",
+      "file": "car-audio/arm64/libwatchdog_binder_mediator.so",
+      "source": {
+        "path": "/system/lib64/libwatchdog_binder_mediator.so"
+      }
+    },
+    {
+      "name": "audio-arm-watchdog-ioperfcollection",
+      "file": "car-audio/arm64/libwatchdog_ioperfcollection.so",
+      "source": {
+        "path": "/system/lib64/libwatchdog_ioperfcollection.so"
+      }
+    },
+    {
+      "name": "audio-arm-watchdog-process-service",
+      "file": "car-audio/arm64/libwatchdog_process_service.so",
+      "source": {
+        "path": "/system/lib64/libwatchdog_process_service.so"
+      }
     }
   ]
 }

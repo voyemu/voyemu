@@ -19,6 +19,7 @@
 #include "profile_originals.hpp"
 #include "qnx_originals_directory.hpp"
 #include "quickboot.hpp"
+#include "sdk_companion.hpp"
 #include "vehicle_capture.hpp"
 #include "zip_archive.hpp"
 #include <algorithm>
@@ -697,6 +698,30 @@ bool owner_source_matches(const Json &receipt, const Json &definition, const Jso
            receipt.at("owner_archive").at("bytes") == pin.at("bytes");
 }
 
+template <typename Visit>
+void visit_owner_input_tree(const std::filesystem::path &directory, const Json &definition,
+                            Visit visit) {
+    const bool has_companion = definition.value("recipe", Json::object()).contains("companion");
+
+    for (auto entry = std::filesystem::recursive_directory_iterator(directory);
+         entry != std::filesystem::recursive_directory_iterator{}; ++entry) {
+        // This profile's derived companion files have their own pins and
+        // publication lock.
+        if (has_companion && entry.depth() == 0 &&
+            entry->path().filename() == sdk_companion_directory) {
+            if (!std::filesystem::is_directory(entry->symlink_status()) ||
+                os::reparse_point(entry->path())) {
+                throw VoyemuError("FETCH_PATH", "ordinary companion cache directory required");
+            }
+
+            entry.disable_recursion_pending();
+            continue;
+        }
+
+        visit(*entry);
+    }
+}
+
 Json fetch_update(const std::filesystem::path &root, std::string_view profile,
                   const std::filesystem::path &archive, std::uint64_t reserve,
                   const std::function<void()> &verify_directory = {}) {
@@ -892,7 +917,7 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             }
         }
 
-        for (const auto &entry : std::filesystem::recursive_directory_iterator(directory)) {
+        visit_owner_input_tree(directory, expected_definition, [&](const auto &entry) {
             ordinary_ancestors(entry.path());
 
             if (!entry.is_directory() && !entry.is_regular_file()) {
@@ -906,7 +931,7 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             } else {
                 actual_dirs.insert(relative);
             }
-        }
+        });
 
         if (actual != expected || actual_dirs != expected_dirs) {
             throw VoyemuError("FETCH_UPDATE", "retained input inventory differs");
@@ -1045,11 +1070,11 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
 
         std::map<std::filesystem::path, Json> old_files;
 
-        for (const auto &entry : std::filesystem::recursive_directory_iterator(destination)) {
+        visit_owner_input_tree(destination, previous, [&](const auto &entry) {
             if (entry.is_regular_file()) {
                 old_files.emplace(entry.path(), cache_file_identity(entry.path()));
             }
-        }
+        });
 
         const auto stage = root / ".local/build/tmp" / ("owner-extend-" + random_token());
         ensure_private_directory(stage);
@@ -1228,12 +1253,12 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
         std::vector<Published> published;
         std::map<std::filesystem::path, Json> retained_parents;
 
-        for (const auto &entry : std::filesystem::recursive_directory_iterator(destination)) {
+        visit_owner_input_tree(destination, previous, [&](const auto &entry) {
             if (entry.is_directory()) {
                 retained_parents.emplace(entry.path(),
                                          owner_update_directory_identity(entry.path()));
             }
-        }
+        });
 
         std::vector<std::pair<std::filesystem::path, Json>> created_parents;
         unsigned attempted = 0;
@@ -1577,7 +1602,8 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
 
 namespace fetch_detail {
 void bind_owner_inputs(const std::filesystem::path &root, std::string_view profile,
-                       const Json &definition, const Json &imported, Json &result) {
+                       const Json &definition, const Json &imported, Json &result,
+                       bool distinct_originals) {
     const auto native_qnx = root / "profiles" / std::string(profile) / "profile-qnx.json";
     const auto owner_file = root / ".local/profiles" / std::string(profile) / "owner-inputs.json";
     const bool declared_qnx = profile_declares_cluster(native_qnx.parent_path());
@@ -1611,6 +1637,10 @@ void bind_owner_inputs(const std::filesystem::path &root, std::string_view profi
         const auto identity = cache_file_identity(owner_file);
         const auto owner_pin = sha256_file(owner_file);
         const auto owner = read_private_json(owner_file, 256 * 1024);
+        const auto verified_originals =
+                distinct_originals
+                        ? verify_original_inputs(root, profile, original_input_plan(definition))
+                        : result.at("originals");
 
         if (owner.at("schema") != 1 || owner.at("profile") != profile ||
             owner.at("source") != "owner-update" || owner.at("native") != true ||
@@ -1618,7 +1648,7 @@ void bind_owner_inputs(const std::filesystem::path &root, std::string_view profi
             owner.at("acquisition_sha256") != acquisition_identity(definition, config) ||
             !owner_source_matches(owner, definition, config) ||
             sha256_bytes(owner.at("originals").at("files").dump()) !=
-                    result.at("originals").at("inputs_sha256").get<std::string>() ||
+                    verified_originals.at("inputs_sha256").get<std::string>() ||
             owner.at("qnx").at("files") != result.at("qnx").at("files")) {
             throw VoyemuError("FETCH_UPDATE",
                               "verified owner binding differs from ordinary fetch inputs");
@@ -2103,7 +2133,20 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
     const auto definition = target.empty() ? load_profile(root, profile)
                                            : authoring_profile(root, profile, target);
     const auto profile_name = profile_display_name(root, profile);
-    const auto inputs = original_input_plan(definition);
+    const auto companion = definition.value("target", Json::object()).value("companion", Json{});
+    auto input_definition = definition;
+    const auto owner_definition = companion.is_null() ? definition
+                                                      : authoring_profile(root, profile);
+
+    if (!companion.is_null()) {
+        for (const auto &id : companion.at("files").items()) {
+            input_definition.at("original").erase(id.key());
+        }
+    }
+
+    const bool distinct_originals = !companion.is_null() && input_definition.at("original") !=
+                                                                    owner_definition.at("original");
+    const auto inputs = original_input_plan(input_definition);
     const auto own_originals = root / ".local/profiles" / input_profile / "originals";
     const auto originals = serial.empty() && update.empty()
                                    ? profile_originals_directory(root, profile)
@@ -2510,15 +2553,17 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                                   {"pins_sha256", sha256_bytes(source_pins.dump())},
                                   {"verified", true}};
 
-    fetch_detail::bind_owner_inputs(root, input_profile, definition, imported, result);
+    fetch_detail::bind_owner_inputs(root, input_profile, owner_definition, imported, result,
+                                    distinct_originals);
 
     if (!imported.is_null()) {
         result["owner_update"] = imported;
     }
 
-    // The shared owner cache accepts only its bound native-inputs receipt. A target with its own
-    // Android base records that base in its Android preparation stage instead.
-    if (target.empty() || !definition.at("target").contains("androidBase")) {
+    // Only the shared original declarations and Android base belong in the shared
+    // receipt.
+    if (!distinct_originals &&
+        (target.empty() || !definition.at("target").contains("androidBase"))) {
         write_private_json(root / ".local/profiles" / std::string(profile) / "native-inputs.json",
                            result);
     }

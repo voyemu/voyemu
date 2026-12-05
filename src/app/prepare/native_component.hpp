@@ -27,20 +27,19 @@ std::string native_component_pin(const std::string &profile, const std::string &
 // The published release asset and its SHA-256 pinned by key in pins (androidNativeComponents of
 // toolchain.json); a definition that carries a pin of its own is rejected.
 Json native_component_origin(const Json &pins, const std::string &key, const Json &definition);
-// The recipe of the release assets: materializes and builds every native component of every profile
-// with the pinned NDK clang, once per component ABI of the guest ABIs of the profile and its build
-// targets, into output as the key with '-' for '/' followed by -<output>; returns the SHA-256 of
-// each by its key.
+// Builds native components of public profiles with the pinned NDK clang, resolving each build
+// target's recipe and building each component once per output ABI. Returns the asset name and
+// SHA-256 by pin key. Asset names replace '/' with '-' and append -<output>.
 Json build_native_component_recipe(const std::filesystem::path &root,
                                    const std::filesystem::path &compiler,
                                    const std::string &compiler_sha256,
                                    const std::filesystem::path &output, bool offline);
-// Installs the native component of a profile pinned in pins (androidNativeComponents of
-// toolchain.json) into .local/toolchains/android-native/<sha256>/ and returns the receipt of a
-// fresh handoff directory in .local/build that holds the output. It only downloads the CI-built
-// asset and checks it against the pin; an asset that cannot be downloaded is a download error.
+// Installs the CI-built asset from androidNativeComponents into
+// .local/toolchains/android-native/<sha256>/ and returns a fresh handoff receipt in .local/build.
+// When provided, target selects the effective component recipe.
 std::filesystem::path
 install_native_component(const std::filesystem::path &root, const std::string &profile,
                          const std::string &component, const Json &pins, bool offline,
-                         const DownloadTransport &transport = {}, std::string_view guest_abi = {});
+                         const DownloadTransport &transport = {}, std::string_view guest_abi = {},
+                         std::string_view target = {});
 } // namespace voyemu

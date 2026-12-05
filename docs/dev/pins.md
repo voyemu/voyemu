@@ -16,6 +16,8 @@ Every external input has an exact version, a URL and a SHA-256, recorded in one 
 | `src/app/mirror.json` | The mirror manifest: the upstream URL, SHA-256 and license of every third-party file that the files above pin from the `voyemu-deps` mirror, and the license texts of the mirror release |
 | `config/config-upstream-pins.txt` | The URL prefixes of the pins that stay upstream, each with its reason |
 
+The `recipe.companion` section of a profile pins an additional Android SDK system image archive by upstream URL, SHA-256 and exact byte count. It also pins each used image inside the archive by member name, byte count and SHA-256. The profile's original file pins give the size and SHA-256 of every extracted or derived output.
+
 OEM inputs are pinned by name, size and SHA-256 only; their bytes never enter the repository. Files of the repository itself are never pinned. Code reads every pin from its file and never repeats it. Third-party files come from one source, the [mirror](#mirror-of-third-party-files) in `voyemu-deps`, except the [upstream-only pins](#upstream-only-pins).
 
 The Passion field catalog `src/app/core/passion_catalog.inc` is generated from an OEM file: `src/app/core/generator/GeneratePassionCatalog.java` reads the SOME/IP service table `H53_SOMEIP_ServiceTable_V6.0.0_OIB_8155_QNX_20240103-142433.json` extracted from `system_la.img` of the Passion profile, checks its SHA-256, which is also the `map_sha256` of a Passion state, and writes the catalog; its Javadoc gives the commands.

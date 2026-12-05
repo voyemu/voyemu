@@ -4,6 +4,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -70,7 +71,7 @@ public final class GuestJavaRecipe {
 
             Artifacts artifacts =
                     new Artifacts(
-                            profile,
+                            withRecipeComponents(profile),
                             storage,
                             tools,
                             registry.sourceDirectory(profile),
@@ -158,6 +159,45 @@ public final class GuestJavaRecipe {
         }
 
         remove(work);
+    }
+
+    // The archive supplies components from the shared recipe and from every build target.
+    private static ProfileRegistry.Profile withRecipeComponents(ProfileRegistry.Profile profile) {
+        var data = profile.data();
+        var components = Json.object(data.getOrDefault("components", Map.of()));
+        var targets = Json.object(data.getOrDefault("targets", Map.of()));
+        var recipes = new ArrayList<Map<String, Object>>();
+
+        recipes.add(Json.object(data.getOrDefault("recipe", Map.of())));
+
+        for (var target : targets.values()) {
+            recipes.add(Json.object(Json.object(target).getOrDefault("recipe", Map.of())));
+        }
+
+        for (var recipe : recipes) {
+            for (var entry : Json.object(recipe.getOrDefault("components", Map.of())).entrySet()) {
+                if (entry.getValue() == null) {
+                    continue;
+                }
+
+                var previous = components.putIfAbsent(entry.getKey(), entry.getValue());
+                Failure.require(
+                        previous == null || previous.equals(entry.getValue()),
+                        "ANDROID_JAVA_RECIPE",
+                        "Recipe component id refers to different sources: " + entry.getKey(),
+                        2);
+            }
+        }
+
+        var union = new LinkedHashMap<>(data);
+        union.put("components", components);
+
+        return new ProfileRegistry.Profile(
+                profile.id(),
+                profile.revision(),
+                union,
+                profile.resourcePrefix(),
+                profile.sourceRoot());
     }
 
     // Puts the resource APK of every resource key that the index does not hold yet into entries as

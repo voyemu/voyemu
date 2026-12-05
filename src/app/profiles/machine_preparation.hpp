@@ -169,6 +169,7 @@ android_candidate_boot_compile_diagnostic_command(const Json &, const std::strin
 std::vector<std::string> android_candidate_boot_relocation_command(const Json &profile);
 std::vector<std::vector<std::string>> android_candidate_system_server_commands(const Json &profile);
 std::string android_candidate_boot_properties(std::string_view source, const Json &values);
+std::string android_candidate_patch_sdk_elf(std::string input, const Json &recipe);
 // Actual remaining writes after the clean base copy: profile scratch preseed
 // (its formula also carries the install payload), the grown RAW re-export of
 // the copied base images, and a measured fixed guest data/qcow/log allowance.

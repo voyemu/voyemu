@@ -3321,6 +3321,47 @@ int main(int argc, char **argv) {
             check(android_candidate_overlay_scratch_bytes(x86, x86_payload) == 2ULL << 30);
             check(android_candidate_peak_extra_bytes(x86, 3ULL << 30, x86_payload) ==
                   (2ULL << 30) + (3ULL << 30) + x86_payload + (2ULL << 30) + (1ULL << 30));
+            constexpr auto mib = 1ULL << 20;
+            constexpr auto audio_payload = 1269700050ULL + 18292953 + 36400085;
+            constexpr auto audio_scratch = 2064 * mib;
+            constexpr auto budget_limit_payload = (2112 * mib) * 4 / 5 - 384 * mib;
+            constexpr auto passion_id = "passion-11-russian-20260403-2.1.4.80";
+            const auto passion_x86 = authoring_profile(source_root, passion_id, "x86");
+            const auto passion_arm = authoring_profile(source_root, passion_id, "arm");
+            check(android_candidate_overlay_scratch_bytes(passion_x86, x86_payload) == 2048 * mib);
+            check(android_candidate_overlay_scratch_bytes(passion_x86, audio_payload) ==
+                  audio_scratch);
+            check(android_candidate_peak_extra_bytes(passion_x86, 3ULL << 30, audio_payload) ==
+                  audio_scratch + (3ULL << 30) + audio_payload + (2ULL << 30) + (1ULL << 30));
+            check(android_candidate_overlay_scratch_bytes(passion_x86, budget_limit_payload) ==
+                  2112 * mib);
+            auto unresolved_x86 = passion_x86;
+            unresolved_x86.erase("target");
+            auto wrong_preparation = passion_x86;
+            wrong_preparation["target"]["preparation"] = "other";
+
+            for (const auto *strict_profile :
+                 std::array<const Json *, 3>{&passion_arm, &unresolved_x86, &wrong_preparation}) {
+                bool rejected = false;
+                try {
+                    (void)android_candidate_overlay_scratch_bytes(*strict_profile, audio_payload);
+                } catch (const VoyemuError &error) {
+                    rejected = std::string_view(error.what()).ends_with("scratch budget of 2 GiB");
+                }
+
+                check(rejected);
+            }
+
+            bool exceeds_x86_budget = false;
+            try {
+                (void)android_candidate_peak_extra_bytes(passion_x86, 3ULL << 30,
+                                                         budget_limit_payload + 4096);
+            } catch (const VoyemuError &error) {
+                exceeds_x86_budget =
+                        std::string_view(error.what()).ends_with("scratch budget of 2112 MiB");
+            }
+
+            check(exceeds_x86_budget);
             auto unaligned_x86 = x86;
             unaligned_x86["android"]["clean_base"]["logical_partitions"]["system"]["bytes"] =
                     x86_system->bytes - 1;
@@ -6512,6 +6553,55 @@ int main(int argc, char **argv) {
                 {{"ro.product.board", "sa8155"}, {"ro.product.locale", "zh-CN"}});
         check(properties ==
               "# preserve\nro.hardware=ranchu\nro.product.board=sa8155\nro.product.locale=zh-CN\n");
+        const auto x86_properties = android_candidate_boot_properties(
+                "ro.product.model=SDK\nro.build.display.id=SDK\n",
+                {{"ro.product.model", "Fixture Model"},
+                 {"ro.build.display.id", "Fixture.1"},
+                 {"persist.bluetooth.bluetooth_audio_hal.disabled", "true"}});
+        check(x86_properties == "ro.product.model=Fixture Model\n"
+                                "ro.build.display.id=Fixture.1\n"
+                                "persist.bluetooth.bluetooth_audio_hal.disabled=true\n");
+
+        std::string sdk_header(64, '\0');
+        sdk_header.replace(0, 7,
+                           "\x7f"
+                           "ELF\x02\x01\x01",
+                           7);
+        sdk_header[16] = 3;
+        sdk_header[18] = 62;
+        const auto sdk_input = sdk_header + "abcdef", sdk_output = sdk_header + "aZZdef";
+        const Json sdk_recipe = {
+                {"bytes", sdk_input.size()},
+                {"inputSha256", sha256_bytes(sdk_input)},
+                {"outputSha256", sha256_bytes(sdk_output)},
+                {"edits",
+                 Json::array({{{"offset", 65}, {"expected", "6263"}, {"replacement", "5a5a"}}})}};
+        check(android_candidate_patch_sdk_elf(sdk_input, sdk_recipe) == sdk_output);
+        const auto reject_sdk_elf = [](const std::string &input, const Json &recipe) {
+            bool rejected = false;
+            try {
+                (void)android_candidate_patch_sdk_elf(input, recipe);
+            } catch (const VoyemuError &) {
+                rejected = true;
+            }
+
+            check(rejected);
+        };
+        auto wrong_sdk = sdk_recipe;
+        wrong_sdk["inputSha256"] = sdk_recipe.at("outputSha256");
+        reject_sdk_elf(sdk_input, wrong_sdk);
+        wrong_sdk = sdk_recipe;
+        wrong_sdk["edits"][0]["expected"] = "0000";
+        reject_sdk_elf(sdk_input, wrong_sdk);
+        wrong_sdk = sdk_recipe;
+        wrong_sdk["outputSha256"] = sdk_recipe.at("inputSha256");
+        reject_sdk_elf(sdk_input, wrong_sdk);
+        auto foreign_sdk = sdk_input, foreign_output = sdk_output;
+        foreign_sdk[18] = foreign_output[18] = static_cast<char>(183);
+        wrong_sdk = sdk_recipe;
+        wrong_sdk["inputSha256"] = sha256_bytes(foreign_sdk);
+        wrong_sdk["outputSha256"] = sha256_bytes(foreign_output);
+        reject_sdk_elf(foreign_sdk, wrong_sdk);
 
         for (const auto &bad : std::vector<Json>{{{"ro.hardware", "unsafe"}},
                                                  {{"ro.product.board", "has spaces"}},

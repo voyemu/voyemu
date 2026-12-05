@@ -31,7 +31,8 @@ jobs:
             matrix:
                 host: ${{ fromJSON(inputs.macos_only && '["macos-arm64"]' || inputs.windows_only && '["linux-x64","windows-x64"]' || '["linux-x64","macos-arm64","windows-x64"]') }}
         runs-on: ${{ matrix.host == 'macos-arm64' && 'macos-15' || matrix.host == 'windows-x64' && 'windows-2022' || 'ubuntu-24.04' }}
-        timeout-minutes: 45
+        # A cold Windows fixture run also packs the NDK and SDK toolchain cache.
+        timeout-minutes: ${{ matrix.host == 'windows-x64' && 60 || 45 }}
         defaults:
             run:
                 shell: bash

@@ -11,9 +11,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Owner inputs and receipts only. Embedded definitions are never rewritten. */
+/** Pinned profile inputs. Owner receipts apply only to the owner's firmware files. */
 final class Inputs {
+    private static final String COMPANION_DIRECTORY = "sdk-companion/";
+
     record Checked(boolean ok, Map<String, Object> pins, List<Object> checks) {}
+
+    record Source(Path path, boolean companion) {}
 
     /** Selected owner source of one fetch and the names it acquired. */
     private record Acquisition(
@@ -36,6 +40,40 @@ final class Inputs {
 
     static Path originals(ProfileRegistry.Profile profile, Storage storage) {
         return storage.originals(originalsProfile(profile, storage));
+    }
+
+    static Source source(
+            ProfileRegistry.Profile profile,
+            Storage storage,
+            String id,
+            Map<String, Object> definition) {
+        String relative = Json.str(definition, "file");
+        var target = Json.object(profile.data().getOrDefault("target", Map.of()));
+
+        if (!target.containsKey("companion")
+                || !Json.obj(Json.obj(target, "companion"), "files").containsKey(id)) {
+            return new Source(Storage.confined(originals(profile, storage), relative), false);
+        }
+
+        ProfileRegistry.validId(profile.id());
+        String key = Json.str(target, "companionKey", "");
+        Failure.require(
+                key.matches("[0-9a-f]{64}") && relative.startsWith(COMPANION_DIRECTORY),
+                "INPUT_COMPANION_INVALID",
+                "Resolved companion identity and path required",
+                3);
+        String name = relative.substring(COMPANION_DIRECTORY.length());
+        Failure.require(
+                name.matches("[A-Za-z0-9_.@+-]+") && !name.equals(".") && !name.equals(".."),
+                "INPUT_COMPANION_INVALID",
+                "Companion input must be a named file",
+                3);
+
+        return new Source(
+                Storage.confined(
+                        storage.data(),
+                        "profiles/" + profile.id() + "/" + COMPANION_DIRECTORY + key + "/" + name),
+                true);
     }
 
     static Map<String, Object> receiptPins(ProfileRegistry.Profile profile, Storage storage)
@@ -73,12 +111,12 @@ final class Inputs {
 
         for (var entry : definitions(profile).entrySet()) {
             Map<String, Object> definition = Json.object(entry.getValue());
-            Path source =
-                    Storage.confined(originals(profile, storage), Json.str(definition, "file"));
+            var input = source(profile, storage, entry.getKey(), definition);
+            Path source = input.path();
             Object expected =
-                    overrides.containsKey(entry.getKey())
-                            ? overrides.get(entry.getKey())
-                            : definition.get("sha256");
+                    input.companion()
+                            ? definition.get("sha256")
+                            : overrides.getOrDefault(entry.getKey(), definition.get("sha256"));
             boolean valid = false;
 
             if (Files.exists(source)) {

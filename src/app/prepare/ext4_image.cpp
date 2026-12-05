@@ -389,7 +389,8 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
                                const std::filesystem::path &destination, std::uint64_t reserve,
                                std::string_view logical_partition,
                                std::map<std::string, Ext4Inode> *inodes,
-                               const std::map<std::string, std::uint64_t> *pinned_bytes) {
+                               const std::map<std::string, std::uint64_t> *pinned_bytes,
+                               LpDeviceExtent extent) {
     if (!sha256_text(pin) || paths.empty() || paths.size() > 256) {
         bad("bounded pinned extraction required");
     }
@@ -419,12 +420,16 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
     const bool raw_vendor = logical_partition == "vendor";
     LpPartitionView view;
 
+    if (extent == LpDeviceExtent::padded_gpt && (logical_partition.empty() || raw_vendor)) {
+        bad("GPT padding policy requires a logical partition");
+    }
+
     if (!logical_partition.empty() && !raw_vendor) {
         if (logical_partition != "system" && logical_partition != "system_ext") {
             bad("unsupported logical partition selection");
         }
 
-        view = read_lp_partition(image, pin, logical_partition);
+        view = read_lp_partition(image, pin, logical_partition, extent);
     }
 
     Image filesystem(image, logical_partition.empty() || raw_vendor ? nullptr : &view);

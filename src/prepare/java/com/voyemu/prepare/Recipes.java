@@ -321,6 +321,18 @@ final class Recipes {
                     5);
         }
 
+        default void guardPassionAudioGroupMute(boolean apply) throws Exception {
+            throw new Failure(
+                    "PATCH_OPERATION_UNSUPPORTED",
+                    "Passion hardware group mute adapter missing",
+                    5);
+        }
+
+        default void guardPassionAudioRenderMix(boolean apply) throws Exception {
+            throw new Failure(
+                    "PATCH_OPERATION_UNSUPPORTED", "Passion RENDER mix adapter missing", 5);
+        }
+
         default void guardPassionVehicleBluetooth(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED",

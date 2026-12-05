@@ -23,14 +23,45 @@
 #include "project_files.hpp"
 #include "qnx_link_interface.hpp"
 #include "quickboot.hpp"
+#include "sdk_companion.hpp"
 #include "toolchain_manifest.hpp"
+#include "zip_archive.hpp"
 #include <algorithm>
+#include <array>
 #include <fstream>
 #include <map>
 #include <set>
 namespace voyemu {
 namespace {
 constexpr Check need{"PROFILE_PREPARATION"};
+
+constexpr auto runtime_apex = "/system/apex/com.android.runtime.apex";
+constexpr std::array bionic_libraries{std::string_view{"libc.so"}, std::string_view{"libm.so"},
+                                      std::string_view{"libdl.so"}};
+
+struct BionicLibraries {
+    std::filesystem::path directory;
+
+    ~BionicLibraries() {
+        if (!directory.empty()) {
+            std::error_code ignored;
+            std::filesystem::remove_all(directory, ignored);
+        }
+    }
+
+    std::filesystem::path exporter(const std::filesystem::path &system,
+                                   const std::string &path) const {
+        const auto library = std::filesystem::path(path);
+
+        if (!directory.empty() && library.parent_path() == "/system/lib64" &&
+            std::ranges::find(bionic_libraries, library.filename().string()) !=
+                    bionic_libraries.end()) {
+            return directory / "files/lib64/bionic" / library.filename();
+        }
+
+        return system / path.substr(1);
+    }
+};
 
 void ordinary(const std::filesystem::path &p) {
     ordinary_path(p, need, PathForm::Normalized, "normalized absolute path required",
@@ -243,8 +274,9 @@ std::filesystem::path cached_native_android_inputs(const std::filesystem::path &
 }
 
 std::vector<std::string> native_profile_android_inputs(const std::filesystem::path &root,
-                                                       std::string_view name) {
-    const auto profile = profile_definition(root, name);
+                                                       std::string_view name,
+                                                       std::string_view target) {
+    const auto profile = profile_definition(root, name, target);
     std::set<std::string> paths;
 
     for (const auto &patch : profile.at("patches")) {
@@ -277,9 +309,14 @@ std::vector<std::string> native_profile_android_inputs(const std::filesystem::pa
         // The C and C++ runtime libraries that a native component with guest libraries also
         // imports from; a jar component lists only framework files as guest libraries.
         if (component.value("type", std::string{}) == "native" && component.contains("guestLibs")) {
-            for (const auto *lib : {"/system/lib64/libc.so", "/system/lib64/libm.so",
-                                    "/system/lib64/libdl.so", "/system/lib64/libc++.so"}) {
-                paths.insert(lib);
+            paths.insert("/system/lib64/libc++.so");
+
+            if (profile.at("android").value("clean_base", Json::object()).contains("bionic_apex")) {
+                paths.insert(runtime_apex);
+            } else {
+                for (const auto lib : bionic_libraries) {
+                    paths.insert("/system/lib64/" + std::string(lib));
+                }
             }
         }
 
@@ -310,8 +347,9 @@ std::vector<std::string> native_profile_android_inputs(const std::filesystem::pa
     return {paths.begin(), paths.end()};
 }
 
-Json profile_patch_metadata(const std::filesystem::path &root, std::string_view name) {
-    const auto definition = profile_definition(root, name);
+Json profile_patch_metadata(const std::filesystem::path &root, std::string_view name,
+                            std::string_view target) {
+    const auto definition = profile_definition(root, name, target);
     Json result = Json::object();
     const auto directory = authoring_directory(root, name) / "patches";
 
@@ -382,8 +420,14 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
                           "resume policy");
     }
 
+    if (resolved != profile.end() && resolved->contains("companion") &&
+        helper_pin.value("sdkCompanionInputs", false) != true) {
+        throw VoyemuError("JAVA_HELPER_ASSET_MISSING",
+                          "the pinned Java helper cannot derive SDK companion inputs");
+    }
+
     const auto profile_pin = sha256_bytes(authoring_profile_bytes(root, name, target));
-    const auto logical = native_profile_android_inputs(root, name);
+    const auto logical = native_profile_android_inputs(root, name, target);
 
     ensure_private_directory(root / ".local/build");
     const auto lock =
@@ -395,9 +439,11 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     }
 
     const auto dependencies = install_native_dependencies(root, offline);
-    const auto fetched = fetch_native_inputs(root, name, offline, "", 20ULL << 30, {}, target);
     const auto tools = ensure_java_preparation_tools(
             root, offline, android_candidate_reserve_bytes(profile, name));
+    const auto fetched = fetch_native_inputs(root, name, offline, "", 20ULL << 30, {}, target);
+    prepare_sdk_companion(root, profile, tools.runtime, offline,
+                          android_candidate_reserve_bytes(profile, name));
     ProfilePreparationArtifacts output;
     output.sdk = tools.sdk;
     const auto archive_pin = profile.at("android").at("sha256").get<std::string>();
@@ -518,7 +564,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
 
     ensure_private_directory(root / ".local/build/tmp");
     inputs.patch_data = root / ".local/build/tmp" / ("patch-data-" + random_token() + ".json");
-    write_private_json(inputs.patch_data, profile_patch_metadata(root, name));
+    write_private_json(inputs.patch_data, profile_patch_metadata(root, name, target));
     inputs.patch_data_sha256 = hash(inputs.patch_data, 4ULL << 20);
     inputs.tool_manifest_sha256 = project_file_sha256(root, "src/app/toolchain.json", 1 << 20);
     inputs.key = fetched.at("signing").at("key").at("file").get<std::string>();
@@ -575,6 +621,39 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
         inputs.native_files_receipt_sha256 = hash(inputs.native_files_receipt, 128 * 1024);
     }
 
+    BionicLibraries bionic;
+
+    if (std::ranges::find(logical, runtime_apex) != logical.end()) {
+        const auto &pin = profile.at("android").at("clean_base").at("bionic_apex");
+        const auto archive_sha = pin.at("sha256").get<std::string>(),
+                   payload_sha = pin.at("payload_sha256").get<std::string>();
+        const auto size = pin.at("payload_bytes").get<std::uint64_t>();
+        need(pin.size() == 3 && sha256_text(archive_sha) && sha256_text(payload_sha) &&
+                     pin.at("payload_bytes").is_number_unsigned() && size > 0 &&
+                     size <= (32ULL << 20),
+             "bounded Android Runtime APEX pin required");
+
+        // The system entries are symlinks into the Runtime APEX. Read its pinned payload directly.
+        const auto temporary = root / ".local/build/tmp" / ("bionic-apex-" + random_token());
+        need(std::filesystem::create_directory(temporary), "fresh Runtime APEX stage required");
+        bionic.directory = temporary;
+        ensure_private_directory(bionic.directory);
+        const auto reserve = native_profile_android_input_reserve(profile);
+        const auto payload = bionic.directory / "payload.img";
+        extract_pinned_zip_members(output.system_inputs / std::string(runtime_apex).substr(1),
+                                   archive_sha, {{"apex_payload.img", 0, size}}, payload, size,
+                                   reserve);
+        std::vector<std::string> paths;
+
+        for (const auto name : bionic_libraries) {
+            paths.push_back("/lib64/bionic/" + std::string(name));
+        }
+
+        const auto files = bionic.directory / "files";
+        extract_pinned_ext4_files(payload, payload_sha, paths, files, reserve);
+        (void)verify_extraction(files, payload_sha, paths);
+    }
+
     for (auto it = profile.at("components").begin(); it != profile.at("components").end(); ++it) {
         const auto relative_name = it.value().get<std::string>();
         relative(relative_name);
@@ -596,7 +675,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
         const auto receipt = install_native_component(
                 root, std::string(name), it.key(),
                 embedded_toolchain_manifest().at("androidNativeComponents"), offline, {},
-                native_base_identity(profile.at("android")).abi);
+                native_base_identity(profile.at("android")).abi, target);
         const auto module = read_private_json(receipt, 1 << 20);
         const auto file = receipt.parent_path() / module.at("output").get<std::string>();
 
@@ -621,7 +700,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
             std::vector<std::string> payloads;
 
             for (const auto &lib : libraries) {
-                payloads.push_back(slurp(output.system_inputs / lib.substr(1)));
+                payloads.push_back(slurp(bionic.exporter(output.system_inputs, lib)));
             }
 
             std::vector<std::pair<std::string, std::string_view>> exporters;
