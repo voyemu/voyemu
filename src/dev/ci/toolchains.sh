@@ -81,14 +81,17 @@ plan=$(read_plan install)
 mkdir -p "$downloads/sources"
 while IFS=$'\t' read -r kind url sha destination binary; do
     archive="$downloads/${url##*/}"
-    # A row that unpacks an archive records its SHA-256 once it is installed, so a toolchain cache
-    # restored from an older key installs only the rows whose pins changed and replaces their
-    # earlier content.
+    # A row that unpacks an archive records its SHA-256 once it is installed and deletes the
+    # archive, so a toolchain cache holds each tool once, and a cache restored from an older key
+    # installs only the rows whose pins changed and replaces their earlier content.
     marker=
     case "$kind" in
         lint-* | fixture-* | kernel-ndk | kernel-base)
             marker="$downloads/installed/ci-$kind-$sha"
-            [[ -f "$marker" ]] && continue
+            if [[ -f "$marker" ]]; then
+                rm -f "$archive"
+                continue
+            fi
             ;;
     esac
     case "$kind" in
@@ -158,6 +161,8 @@ while IFS=$'\t' read -r kind url sha destination binary; do
         *) echo "Invalid toolchain bootstrap record: $kind" >&2; exit 2 ;;
     esac
     if [[ -n "$marker" ]]; then
+        # The unpacked content stays; the archive would only double the size of the cache.
+        rm -f "$archive"
         mkdir -p "$downloads/installed"
         : > "$marker"
     fi

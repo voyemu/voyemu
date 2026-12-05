@@ -90,6 +90,7 @@ for set in macos linux; do
         exit 1
     fi
     test -d .local/toolchains/native-sdk/ndk/29.0/toolchains
+    test ! -e .local/toolchains/downloads/ndk.zip
     rm -rf .local
 done
 

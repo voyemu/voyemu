@@ -97,18 +97,27 @@ runs:
                   $destination = ".local/toolchains/java/libraries/$($pin.filename)"
                   Get-Pinned $pin.url $pin.sha256 $destination
               }
+              # As in toolchains.sh, a marker records each unpacked archive, which is then deleted, so
+              # the cache holds each tool once and an entry restored from an older key installs only
+              # the archives whose pins changed.
+              New-Item -ItemType Directory -Force .local/toolchains/downloads/installed | Out-Null
               foreach ($tool in 'buildTools', 'platform', 'ndk') {
                   $pin = $manifest.sdk.archives.win32.$tool
+                  $marker = ".local/toolchains/downloads/installed/ci-fixture-$tool-$($pin.sha256)"
                   $archive = ".local/toolchains/downloads/$(($pin.url -split '/')[-1])"
+                  if (Test-Path $marker) { Remove-Item -Force -ErrorAction Ignore $archive; continue }
                   Get-Pinned $pin.url $pin.sha256 $archive
                   $destination = switch ($tool) {
                       buildTools { ".local/toolchains/java-sdk/build-tools/$($manifest.sdk.buildTools)" }
                       platform { ".local/toolchains/java-sdk/platforms/android-$($manifest.sdk.compileSdk)" }
                       ndk { ".local/toolchains/native-sdk/ndk/$($manifest.native.ndk)" }
                   }
+                  if ($tool -ne 'platform' -and (Test-Path $destination)) { Remove-Item -Recurse -Force $destination }
                   New-Item -ItemType Directory -Force $destination | Out-Null
                   & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $destination --strip-components=1
                   if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
+                  Remove-Item -Force $archive
+                  New-Item -ItemType File -Force $marker | Out-Null
               }
         - if: steps.toolchains.outputs.cache-hit != 'true' && github.event_name != 'pull_request'
           uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
