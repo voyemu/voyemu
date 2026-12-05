@@ -347,19 +347,6 @@ public final class Api30PreparedApkTest {
                 bytes += expected.length;
             }
 
-            if (name.equals("Setting") && entry.equals("AndroidManifest.xml")) {
-                expected =
-                        SettingsManifest.apply(
-                                Json.obj(
-                                        Json.object(
-                                                ProfileRegistry.patchMetadata(profile)
-                                                        .get("api30-settings-voice-clone.json")),
-                                        "constants"),
-                                30,
-                                input,
-                                expected);
-            }
-
             if (name.equals("QGMedia") && entry.equals("AndroidManifest.xml")) {
                 expected =
                         MediaCloudManifestGuard.apply(

@@ -758,10 +758,6 @@ final class PatchTarget implements Recipes.Target {
             }
 
             entries.put("classes.dex", SoundBalanceGuard.apply(api, dex));
-            entries.put(
-                    "AndroidManifest.xml",
-                    SettingsManifest.apply(
-                            constants, api, input, entries.get("AndroidManifest.xml")));
         } else {
             SettingsVoiceCloneGuard.validate(constants, api, input, entries.get("classes.dex"));
 
@@ -770,14 +766,6 @@ final class PatchTarget implements Recipes.Target {
             }
 
             SoundBalanceGuard.validate(api, entries.get("classes.dex"));
-
-            if (planValidation) {
-                SettingsManifest.validateOriginal(
-                        constants, api, input, entries.get("AndroidManifest.xml"));
-            } else {
-                SettingsManifest.validate(
-                        constants, api, input, entries.get("AndroidManifest.xml"));
-            }
         }
     }
 
