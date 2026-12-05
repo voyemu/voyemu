@@ -1477,9 +1477,6 @@ Json build_android_candidate(const std::filesystem::path &root,
             candidate.phase("cold-verification");
         }
 
-        verify_cold_policy_files(profile, installed, checks, [&](const auto &command) {
-            return candidate.shell(command, android_candidate_cold_command_timeout(command));
-        });
         verify_odm_selinux_layer(candidate, profile);
 
         candidate.root_adbd();

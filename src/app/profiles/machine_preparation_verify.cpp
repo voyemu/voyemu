@@ -170,42 +170,6 @@ void record_cold_check(Json &checks, const std::string &id, const std::string &a
     need(actual == expected, "cold check failed: " + id);
 }
 
-bool cold_policy_file(const Json &profile, const Installed &item) {
-    if (item.mutable_seed || !item.package.empty() || item.sha256.empty() || item.mode != "0644" ||
-        !item.artifact.starts_with("patched:") || !profile.contains("patches")) {
-        return false;
-    }
-
-    const auto path = std::filesystem::path(item.target);
-
-    const auto parent = path.parent_path().generic_string();
-
-    if (parent != "/system/etc/selinux" && parent != "/system_ext/etc/selinux" &&
-        parent != "/product/etc/selinux" && parent != "/vendor/etc/selinux" &&
-        parent != "/odm/etc/selinux") {
-        return false;
-    }
-
-    const auto &patches = profile.at("patches");
-    const auto patch = patches.find(item.artifact.substr(8));
-
-    if (patch == patches.end() || patch->value("type", std::string{}) != "file" ||
-        patch->value("input", std::string{}) != "android:" + item.target) {
-        return false;
-    }
-
-    const auto &entries = profile.at("install");
-
-    return std::count_if(entries.begin(), entries.end(), [&](const auto &entry) {
-               return entry.value("type", std::string{}) == "file" &&
-                      entry.value("artifact", std::string{}) == item.artifact &&
-                      entry.value("target", std::string{}) == item.target &&
-                      entry.value("mode", std::string("0644")) == "0644" &&
-                      entry.value("uid", 0U) == 0 && entry.value("gid", 0U) == 0 &&
-                      !entry.value("mutable", false);
-           }) == 1;
-}
-
 void read_cold_artifact_file(
         const Installed &item, const std::string &target, Json &checks,
         const std::function<std::string(const std::vector<std::string> &)> &shell) {
@@ -218,97 +182,6 @@ void read_cold_artifact_file(
         record_cold_check(checks, "mode:" + target, shell({"stat", "-c", "%a", target}),
                           item.mode.substr(1));
     }
-}
-
-void verify_cold_policy_files(
-        const Json &profile, const std::vector<Installed> &installed, Json &checks,
-        const std::function<std::string(const std::vector<std::string> &)> &shell) {
-    const auto boot_id = shell({"cat", "/proc/sys/kernel/random/boot_id"});
-
-    need(!boot_id.empty(), "cold policy reader boot identity required");
-
-    const auto verify = [&](const Installed &item) {
-        const auto first = checks.size();
-        const auto &entries = profile.at("install");
-        const auto entry = std::find_if(entries.begin(), entries.end(), [&](const auto &value) {
-            return value.value("artifact", std::string{}) == item.artifact &&
-                   value.value("target", std::string{}) == item.target;
-        });
-        need(entry != entries.end(), "cold policy declaration required");
-
-        if (entry->contains("context")) {
-            record_cold_check(checks, "metadata:" + item.target,
-                              guest_file_metadata(item.target, shell),
-                              android_candidate_file_metadata(*entry));
-        }
-
-        read_cold_artifact_file(item, item.target, checks, shell);
-
-        for (auto index = first; index < checks.size(); ++index) {
-            checks.at(index)["boot_id"] = boot_id;
-            checks.at(index)["path"] = item.target;
-            checks.at(index)["artifact"] = item.artifact;
-        }
-    };
-
-    for (const auto &item : installed) {
-        if (cold_policy_file(profile, item)) {
-            verify(item);
-        }
-    }
-}
-
-bool cold_policy_verified(const Json &profile, const Installed &item, const Json &checks,
-                          const std::string &boot_id) {
-    if (!cold_policy_file(profile, item) || boot_id.empty()) {
-        return false;
-    }
-
-    std::vector<std::pair<std::string, std::string>> expected = {
-            {"artifact:" + item.artifact + ":" + item.target, item.sha256},
-            {"mode:" + item.target, item.mode.substr(1)}};
-
-    for (const auto &entry : profile.at("install")) {
-        if (entry.value("artifact", std::string{}) == item.artifact &&
-            entry.value("target", std::string{}) == item.target && entry.contains("context")) {
-            expected.emplace_back("metadata:" + item.target,
-                                  android_candidate_file_metadata(entry));
-        }
-    }
-
-    auto bound = [&](const auto &check) {
-        return check.value("artifact", std::string{}) == item.artifact &&
-               check.value("path", std::string{}) == item.target &&
-               check.value("boot_id", std::string{}) == boot_id;
-    };
-
-    if (std::count_if(checks.begin(), checks.end(), bound) !=
-        static_cast<std::ptrdiff_t>(expected.size())) {
-        return false;
-    }
-
-    return std::all_of(expected.begin(), expected.end(), [&](const auto &value) {
-        return std::count_if(checks.begin(), checks.end(), [&](const auto &check) {
-                   return bound(check) && check.value("id", std::string{}) == value.first &&
-                          check.value("passed", false) &&
-                          check.value("expected", std::string{}) == value.second &&
-                          check.value("actual", std::string{}) == value.second;
-               }) == 1;
-    });
-}
-
-void verify_cold_installed_file(
-        const Json &profile, const Installed &item, const std::string &target, Json &checks,
-        const std::string &boot_id,
-        const std::function<std::string(const std::vector<std::string> &)> &shell) {
-    if (cold_policy_file(profile, item)) {
-        need(target == item.target && cold_policy_verified(profile, item, checks, boot_id),
-             "complete current cold policy verification required: " + item.target);
-
-        return;
-    }
-
-    read_cold_artifact_file(item, target, checks, shell);
 }
 
 void verify_cold_original_navi(Candidate &c, Json &checks) {
@@ -402,18 +275,6 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
     for (const auto &entry : profile.at("install")) {
         if (entry.value("type", std::string{}) == "file" && entry.contains("context")) {
             const auto target = entry.at("target").get<std::string>();
-            const auto item =
-                    std::find_if(installed.begin(), installed.end(), [&](const auto &value) {
-                        return value.artifact == entry.at("artifact").get<std::string>() &&
-                               value.target == target;
-                    });
-
-            if (item != installed.end() && cold_policy_file(profile, *item)) {
-                need(cold_policy_verified(profile, *item, checks, cold_boot_id),
-                     "complete cold policy metadata verification required: " + target);
-                continue;
-            }
-
             equal("metadata:" + target, guest_file_metadata(c, target),
                   android_candidate_file_metadata(entry));
         }
@@ -475,10 +336,9 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
             }
         }
 
-        verify_cold_installed_file(
-                profile, item, target, checks, cold_boot_id, [&](const auto &command) {
-                    return c.shell(command, android_candidate_cold_command_timeout(command));
-                });
+        read_cold_artifact_file(item, target, checks, [&](const auto &command) {
+            return c.shell(command, android_candidate_cold_command_timeout(command));
+        });
     }
 
     const auto config = profile.value("configure", Json::object());

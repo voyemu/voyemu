@@ -863,14 +863,8 @@ void wake_displays(Candidate &c, const Json &profile);
 void persisted(Candidate &c, const Json &profile, const std::vector<Installed> &installed);
 void record_cold_check(Json &checks, const std::string &id, const std::string &actual,
                        const std::string &expected);
-void verify_cold_policy_files(
-        const Json &profile, const std::vector<Installed> &installed, Json &checks,
-        const std::function<std::string(const std::vector<std::string> &)> &shell);
-bool cold_policy_verified(const Json &profile, const Installed &item, const Json &checks,
-                          const std::string &boot_id);
-void verify_cold_installed_file(
-        const Json &profile, const Installed &item, const std::string &target, Json &checks,
-        const std::string &boot_id,
+void read_cold_artifact_file(
+        const Installed &item, const std::string &target, Json &checks,
         const std::function<std::string(const std::vector<std::string> &)> &shell);
 void verify_cold_original_navi(Candidate &c, Json &checks);
 void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed> &installed,

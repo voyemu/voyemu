@@ -4599,140 +4599,6 @@ int main(int argc, char **argv) {
 
         {
             using namespace machine_preparation_detail;
-            auto policy_profile = read_private_json(
-                    root / "profiles/free-09-chinese-20221230-nxp-rc45/profile.json", 4 << 20);
-            const Installed policy{"patched:selinux-policy",
-                                   "/system/etc/selinux/plat_sepolicy.cil",
-                                   std::string(64, 'a'),
-                                   {},
-                                   "0644",
-                                   false};
-            policy_profile["patches"]["selinux-policy"] = {{"type", "file"},
-                                                           {"input", "android:" + policy.target}};
-            policy_profile["install"].push_back({{"artifact", policy.artifact},
-                                                 {"type", "file"},
-                                                 {"target", policy.target},
-                                                 {"mode", "0644"},
-                                                 {"context", "u:object_r:sepolicy_file:s0"}});
-
-            const Json partial_proof =
-                    Json::array({{{"id", "artifact:" + policy.artifact + ":" + policy.target},
-                                  {"expected", policy.sha256},
-                                  {"actual", policy.sha256},
-                                  {"passed", true},
-                                  {"boot_id", "cold-boot"},
-                                  {"path", policy.target},
-                                  {"artifact", policy.artifact}}});
-            check(!cold_policy_verified(policy_profile, policy, partial_proof, "cold-boot"));
-
-            for (unsigned outcome = 0; outcome < 8; ++outcome) {
-                Json checks = Json::array();
-                bool refused = false;
-                std::size_t root_reads = 0;
-                auto root_reader = [&](const std::vector<std::string> &) -> std::string {
-                    ++root_reads;
-                    throw std::runtime_error("root cannot read policy files");
-                };
-                auto shell = [&](const std::vector<std::string> &command) {
-                    if (command.front() == "cat") {
-                        return std::string("cold-boot");
-                    }
-
-                    check(command.back() == policy.target);
-
-                    if (command.front() == "ls") {
-                        return std::string(outcome == 6 ? "u:object_r:system_file:s0 "
-                                                        : "u:object_r:sepolicy_file:s0 ") +
-                               policy.target;
-                    }
-
-                    if (command.front() == "stat" && command.at(2) == "%a %u:%g") {
-                        if (outcome == 7) {
-                            throw std::runtime_error("normal metadata read failed");
-                        }
-
-                        return std::string(outcome == 4   ? "644 1:0"
-                                           : outcome == 5 ? "644 0:1"
-                                                          : "644 0:0");
-                    }
-
-                    if (command.front() == "stat" && command.at(2) == "%a") {
-                        return std::string(outcome == 3 ? "600" : "644");
-                    }
-
-                    check(command.front() == "sha256sum");
-
-                    if (outcome == 2) {
-                        throw std::runtime_error("normal content read failed");
-                    }
-
-                    return std::string(64, outcome == 1 ? 'b' : 'a') + "  " + policy.target;
-                };
-                try {
-                    verify_cold_policy_files(policy_profile, {policy}, checks, shell);
-                    verify_cold_installed_file(policy_profile, policy, policy.target, checks,
-                                               "cold-boot", root_reader);
-                } catch (...) {
-                    refused = true;
-                }
-
-                check(refused == (outcome != 0) && root_reads == 0);
-                check(cold_policy_verified(policy_profile, policy, checks, "cold-boot") ==
-                      (outcome == 0));
-
-                if (outcome != 0) {
-                    bool rejected = false;
-                    try {
-                        verify_cold_installed_file(policy_profile, policy, policy.target, checks,
-                                                   "cold-boot", root_reader);
-                    } catch (...) {
-                        rejected = true;
-                    }
-
-                    check(rejected && root_reads == 0);
-                    continue;
-                }
-
-                check(checks.size() == 3);
-                check(!cold_policy_verified(policy_profile, policy, checks, "other-boot"));
-
-                for (const auto *id : {"mode:", "metadata:"}) {
-                    auto missing = checks;
-                    missing.erase(
-                            std::remove_if(missing.begin(), missing.end(),
-                                           [&](const auto &row) {
-                                               return row.at("id").template get<std::string>() ==
-                                                      std::string(id) + policy.target;
-                                           }),
-                            missing.end());
-                    check(!cold_policy_verified(policy_profile, policy, missing, "cold-boot"));
-                }
-
-                for (const auto *field :
-                     {"passed", "actual", "expected", "artifact", "path", "boot_id"}) {
-                    auto changed = checks;
-                    changed.at(0)[field] = std::string(field) == "passed" ? Json(false)
-                                                                          : Json("wrong");
-                    check(!cold_policy_verified(policy_profile, policy, changed, "cold-boot"));
-                }
-
-                auto duplicate = checks;
-                duplicate.push_back(checks.at(0));
-                check(!cold_policy_verified(policy_profile, policy, duplicate, "cold-boot"));
-                auto changed_policy = policy;
-                changed_policy.sha256 = std::string(64, 'b');
-                check(!cold_policy_verified(policy_profile, changed_policy, checks, "cold-boot"));
-                auto changed_profile = policy_profile;
-
-                for (auto &entry : changed_profile["install"]) {
-                    if (entry.value("target", std::string{}) == policy.target) {
-                        entry["context"] = "u:object_r:system_file:s0";
-                    }
-                }
-
-                check(!cold_policy_verified(changed_profile, policy, checks, "cold-boot"));
-            }
-
             Json regular_checks = Json::array();
             const Installed regular{"fixture:regular",
                                     "/data/local/fixture",
@@ -4741,82 +4607,16 @@ int main(int argc, char **argv) {
                                     "0644",
                                     false};
             std::size_t regular_reads = 0;
-            verify_cold_installed_file(policy_profile, regular, regular.target, regular_checks,
-                                       "cold-boot", [&](const std::vector<std::string> &command) {
-                                           ++regular_reads;
-                                           check(command.back() == regular.target);
+            read_cold_artifact_file(regular, regular.target, regular_checks,
+                                    [&](const std::vector<std::string> &command) {
+                                        ++regular_reads;
+                                        check(command.back() == regular.target);
 
-                                           return command.front() == "sha256sum"
-                                                          ? regular.sha256 + "  " + regular.target
-                                                          : std::string("644");
-                                       });
+                                        return command.front() == "sha256sum"
+                                                       ? regular.sha256 + "  " + regular.target
+                                                       : std::string("644");
+                                    });
             check(regular_reads == 2 && regular_checks.size() == 2);
-        }
-
-        for (const auto &[name, expected_count] :
-             {// The car SELinux files are installed unchanged as trees.
-              std::pair{"free-09-chinese-20260106-6.0.3", 0U},
-              std::pair{"free-09-chinese-20221230-nxp-rc45", 0U},
-              std::pair{"free-11-chinese-20250710-6.11.1", 0U},
-              std::pair{"free-11-chinese-20260731-7.3.1", 0U},
-              std::pair{"passion-11-russian-20260403-2.1.4.80", 0U}}) {
-            const auto actual = read_private_json(root / "profiles" / name / "profile.json",
-                                                  4 << 20);
-            std::vector<machine_preparation_detail::Installed> policies;
-
-            for (const auto &entry : actual.at("install")) {
-                if (entry.at("type") == "file" &&
-                    std::filesystem::path(entry.at("target").get<std::string>())
-                                    .parent_path()
-                                    .filename() == "selinux") {
-                    policies.push_back({entry.at("artifact").get<std::string>(),
-                                        entry.at("target").get<std::string>(),
-                                        std::string(64, 'a'),
-                                        {},
-                                        "0644",
-                                        false});
-                }
-            }
-
-            check(policies.size() == expected_count);
-            Json checks = Json::array();
-            std::size_t contents = 0, modes = 0;
-            const auto read_policy = [&](const std::vector<std::string> &command) {
-                if (command.front() == "cat") {
-                    return std::string("sibling-cold");
-                }
-
-                const auto policy = std::find_if(policies.begin(), policies.end(),
-                                                 [&](const auto &item) {
-                                                     return item.target == command.back();
-                                                 });
-                check(policy != policies.end());
-
-                if (command.front() == "sha256sum") {
-                    ++contents;
-
-                    return policy->sha256 + "  " + policy->target;
-                }
-
-                check(command.front() == "stat" && command.at(2) == "%a");
-                ++modes;
-
-                return std::string("644");
-            };
-            machine_preparation_detail::verify_cold_policy_files(actual, policies, checks,
-                                                                 read_policy);
-            check(contents == expected_count && modes == expected_count);
-            check(checks.size() == 2 * static_cast<std::size_t>(expected_count));
-
-            for (const auto &policy : policies) {
-                check(machine_preparation_detail::cold_policy_verified(actual, policy, checks,
-                                                                       "sibling-cold"));
-                machine_preparation_detail::verify_cold_installed_file(
-                        actual, policy, policy.target, checks, "sibling-cold",
-                        [&](const std::vector<std::string> &) -> std::string {
-                            throw std::runtime_error("root policy read forbidden");
-                        });
-            }
         }
 
         {
