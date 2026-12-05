@@ -1527,12 +1527,20 @@ void passion_wheel_refresh_checks(const std::filesystem::path &stage) {
             {"patches",
              {{"MegaNexusService", {{"steps", Json::array({"passion-api30-nexus-power.json"})}}},
               {"passion-api30-secondary-navigation",
-               {{"steps", Json::array({"passion-api30-display-power.json"})}}},
+               {{"steps", Json::array({"passion-api30-secondary-navigation.json",
+                                       "passion-api30-display-power.json",
+                                       "passion-api30-startup-volume.json",
+                                       "passion-api30-audio-render-mix.json"})}}},
               {"MonzaCarService",
                {{"input", "original:MonzaCarService"},
                 {"type", "apk"},
                 {"steps", Json::array({"framework-libraries.json", "passion-api30-diagnostics.json",
-                                       "passion-api30-mcu-property.json"})}}}}}};
+                                       "passion-api30-mcu-property.json"})}}}}},
+            {"target",
+             {{"name", "arm64"},
+              {"guestAbi", "arm64-v8a"},
+              {"preparation", "sdk"},
+              {"carAudio", {{"sdkHookDexSha256", std::string(64, 'd')}}}}}};
     // Deliberately preserve insertion order different from Json's sorted object order.
     nlohmann::ordered_json producer;
 
@@ -1657,6 +1665,7 @@ void passion_wheel_refresh_checks(const std::filesystem::path &stage) {
                       {{"api", 30},
                        {"abi", "arm64-v8a"},
                        {"base_archive_sha256", definition.at("android").at("sha256")},
+                       {"target", "arm64"},
                        {"images", images}}}};
     auto bind_candidate = [&](Json &target, const Json &proof) {
         for (const auto *role : {"display_power", "mcu_property"}) {
@@ -1860,12 +1869,20 @@ void passion_system_upgrade_checks(const std::filesystem::path &stage,
             {"patches",
              {{"MegaNexusService", {{"steps", Json::array({"passion-api30-nexus-power.json"})}}},
               {"passion-api30-secondary-navigation",
-               {{"steps", Json::array({"passion-api30-display-power.json"})}}},
+               {{"steps", Json::array({"passion-api30-secondary-navigation.json",
+                                       "passion-api30-display-power.json",
+                                       "passion-api30-startup-volume.json",
+                                       "passion-api30-audio-render-mix.json"})}}},
               {"MonzaCarService",
                {{"input", "original:MonzaCarService"},
                 {"type", "apk"},
                 {"steps", Json::array({"framework-libraries.json", "passion-api30-diagnostics.json",
-                                       "passion-api30-mcu-property.json"})}}}}}};
+                                       "passion-api30-mcu-property.json"})}}}}},
+            {"target",
+             {{"name", "arm64"},
+              {"guestAbi", "arm64-v8a"},
+              {"preparation", "sdk"},
+              {"carAudio", {{"sdkHookDexSha256", std::string(64, 'd')}}}}}};
 
     write_private_json(seed / "profile.json", definition);
     const auto original_profile = sha256_file(seed / "profile.json");
@@ -1900,6 +1917,7 @@ void passion_system_upgrade_checks(const std::filesystem::path &stage,
                       {{"api", 30},
                        {"abi", "arm64-v8a"},
                        {"base_archive_sha256", definition.at("android").at("sha256")},
+                       {"target", "arm64"},
                        {"images", images}}}};
     put(seed / "observer/classes.dex", "accepted original observer");
     manifest["ui_observer"] = {{"file", "observer/classes.dex"},
