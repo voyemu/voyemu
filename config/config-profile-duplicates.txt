@@ -29,7 +29,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/components/base-svc/ after task/spike
 profiles/free-09-chinese-20221230-nxp-rc45/components/base-telephony-common/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/base-uiautomator/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20221230-nxp-rc45/components/base-voip-common/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20221230-nxp-rc45/components/canbus/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
@@ -76,7 +75,6 @@ profiles/free-09-chinese-20260106-6.0.3/components/base-svc/ after task/spike-ba
 profiles/free-09-chinese-20260106-6.0.3/components/base-telephony-common/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/base-uiautomator/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/base-voip-common/ after task/spike-base-603: base system swap
-profiles/free-09-chinese-20260106-6.0.3/components/canbus/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
 profiles/free-09-chinese-20260106-6.0.3/components/can-model-observer/ after task/beta7-a11: shared with qinggan11 copies
 profiles/free-09-chinese-20260106-6.0.3/components/can-simulator/ after task/beta7-a11: shared with qinggan11 copies
 profiles/free-09-chinese-20260106-6.0.3/components/login-provider/ after task/beta7-selinux: profile.json references

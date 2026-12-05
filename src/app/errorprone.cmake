@@ -35,6 +35,7 @@ set(voyemu_errorprone_oem_units
     profiles/free-09-chinese-20221230-nxp-rc45/components/canbus
     profiles/free-09-chinese-20221230-nxp-rc45/components/wheel
     profiles/common-qinggan-09/components/audiopolicy
+    profiles/common-qinggan-09/components/canbus
     profiles/free-09-chinese-20260106-6.0.3/components/media
     profiles/common-qinggan-09/components/oem-services
     profiles/common-qinggan-11/components/oem-power
@@ -269,6 +270,15 @@ foreach(voyemu_unit IN LISTS voyemu_guest_units)
                     endif()
                 endif()
             endforeach()
+        endif()
+    endif()
+    # A platform directory shares part of the declarations of a component whose other declarations
+    # are shared by all platforms in profiles/common.
+    if(voyemu_unit MATCHES "^profiles/common-[^/]+/components/([^/]+)$"
+            AND NOT EXISTS "${voyemu_root}/${voyemu_unit}/component.json")
+        set(voyemu_common_declarations "${voyemu_root}/profiles/common/components/${CMAKE_MATCH_1}/src/compile-only")
+        if(IS_DIRECTORY "${voyemu_common_declarations}")
+            list(APPEND voyemu_roots "${voyemu_common_declarations}")
         endif()
     endif()
     list(REMOVE_DUPLICATES voyemu_roots)

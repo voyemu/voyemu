@@ -76,6 +76,25 @@
     "src/com/qinggan/canbus/service/CanApplication.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/CanApplication.java",
     "src/com/qinggan/canbus/service/CanObservationJournal.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/CanObservationJournal.java",
     "src/com/qinggan/canbus/service/ModeCommandHistory.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/ModeCommandHistory.java",
-    "src/com/qinggan/canbus/service/PowerModeVehicle.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/PowerModeVehicle.java"
+    "src/com/qinggan/canbus/service/PowerModeVehicle.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/PowerModeVehicle.java",
+    "src/compile-only/com/qinggan/canbus/AirCondition.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/AirCondition.java",
+    "src/compile-only/com/qinggan/canbus/BrakePadStatus.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/BrakePadStatus.java",
+    "src/compile-only/com/qinggan/canbus/FunctionType.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/FunctionType.java",
+    "src/compile-only/com/qinggan/canbus/GearBoxType.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/GearBoxType.java",
+    "src/compile-only/com/qinggan/canbus/MediaPlayInfo.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/MediaPlayInfo.java",
+    "src/compile-only/com/qinggan/canbus/MediaPlayMode.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/MediaPlayMode.java",
+    "src/compile-only/com/qinggan/canbus/MediaPlayProgressInfo.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/MediaPlayProgressInfo.java",
+    "src/compile-only/com/qinggan/canbus/RadarData.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/RadarData.java",
+    "src/compile-only/com/qinggan/canbus/RealityWarningInfo.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/RealityWarningInfo.java",
+    "src/compile-only/com/qinggan/canbus/SWCAngle.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/SWCAngle.java",
+    "src/compile-only/com/qinggan/canbus/SeatBelt.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/SeatBelt.java",
+    "src/compile-only/com/qinggan/canbus/TravellingInfoType.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/TravellingInfoType.java",
+    "src/compile-only/com/qinggan/canbus/VehicleCenterControlEnabled.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/VehicleCenterControlEnabled.java",
+    "src/compile-only/com/qinggan/canbus/VehicleIO.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/VehicleIO.java",
+    "src/compile-only/com/qinggan/canbus/VehicleStateAutoTest.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/VehicleStateAutoTest.java",
+    "src/compile-only/com/qinggan/canbus/WheelCount.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/WheelCount.java",
+    "src/compile-only/com/qinggan/canbus/WheelSpeed.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/WheelSpeed.java",
+    "src/compile-only/com/qinggan/ipksync/IIpkSyncService.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/ipksync/IIpkSyncService.java",
+    "src/compile-only/com/qinggan/canbus/ICanBusService.java": "voyemu/profiles/common-qinggan-09/components/canbus/src/compile-only/com/qinggan/canbus/ICanBusService.java"
   }
 }
