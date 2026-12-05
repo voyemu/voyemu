@@ -516,15 +516,6 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             moved[target] = cache_file_identity(target);
         }
 
-        if (base_missing) {
-            const auto target = android_system_base_directory(root, profile);
-            ordinary(target);
-            std::filesystem::remove_all(target);
-            publish(stage / "publish/system-base", target);
-            need(resolve_android_system_base(root, profile, definition).has_value(),
-                 "published system base missing");
-        }
-
         if (missing_qnx) {
             for (auto it = qnx.at("originals").begin(); it != qnx.at("originals").end(); ++it) {
                 const auto target = destination / "qnx" / it.key();
@@ -568,6 +559,38 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         }
 
         unchanged();
+
+        // The base is published last, and a retained one moves aside until the new one resolves.
+        if (base_missing) {
+            const auto target = android_system_base_directory(root, profile),
+                       aside = stage / "retained-system-base";
+            ordinary(target);
+            const bool retained_target = std::filesystem::exists(target);
+            bool published_target = false;
+
+            if (retained_target) {
+                publish(target, aside);
+            }
+
+            try {
+                publish(stage / "publish/system-base", target);
+                published_target = true;
+                need(resolve_android_system_base(root, profile, definition).has_value(),
+                     "published system base missing");
+            } catch (...) {
+                std::error_code ignored;
+
+                if (published_target) {
+                    std::filesystem::remove_all(target, ignored);
+                }
+
+                if (retained_target) {
+                    std::filesystem::rename(aside, target, ignored);
+                }
+
+                throw;
+            }
+        }
     } catch (...) {
         for (const auto &[file, identity] : moved) {
             try {
