@@ -287,14 +287,14 @@ int main(int argc, char **argv) {
         }
 
         check(java_node_rejected,
-              "Java-owned shutdown route must not be promoted into the five-node native file planner");
+              "Java-owned shutdown route must not be promoted into the two-node native file planner");
         write_private_json(directory / "profile.json", definition);
         const auto nodes = plan_profile_file_nodes(root, profile, system, vendor);
-        check(nodes.patches.size() == 5 && nodes.patches.back().id == "disable-statsd-a9" &&
+        check(nodes.patches.size() == 2 && nodes.patches.back().id == "disable-rild-a9" &&
                       nodes.provenance.at("machine_ready") == false,
               "all file nodes/order/scope mismatch");
         nodes.revalidate();
-        put(system / "system/etc/init/incidentd.rc", "changed");
+        put(vendor / "etc/init/rild.rc", "changed");
         bool refused = false;
         try {
             nodes.revalidate();

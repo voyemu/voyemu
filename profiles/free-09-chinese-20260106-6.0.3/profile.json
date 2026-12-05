@@ -988,20 +988,6 @@
         "disable-rild-a9.json"
       ]
     },
-    "disable-statsd-a9": {
-      "type": "file",
-      "input": "android:/system/etc/init/statsd.rc",
-      "steps": [
-        "disable-statsd-a9.json"
-      ]
-    },
-    "disable-incidentd-a9": {
-      "type": "file",
-      "input": "android:/system/etc/init/incidentd.rc",
-      "steps": [
-        "disable-incidentd-a9.json"
-      ]
-    },
     "disable-broadcastradio-a9": {
       "type": "file",
       "input": "android:/vendor/etc/init/android.hardware.broadcastradio@1.1-service.rc",
@@ -1014,13 +1000,6 @@
       "input": "android:/vendor/etc/init/hw/init.ranchu.rc",
       "steps": [
         "shutdown-router-a9.json"
-      ]
-    },
-    "disable-mediametrics-a9": {
-      "type": "file",
-      "input": "android:/system/etc/init/mediametrics.rc",
-      "steps": [
-        "disable-mediametrics-a9.json"
       ]
     },
     "UserCenter": {
@@ -1461,18 +1440,6 @@
       "mode": "0644"
     },
     {
-      "artifact": "patched:disable-statsd-a9",
-      "type": "file",
-      "target": "/system/etc/init/statsd.rc",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:disable-incidentd-a9",
-      "type": "file",
-      "target": "/system/etc/init/incidentd.rc",
-      "mode": "0644"
-    },
-    {
       "artifact": "patched:disable-broadcastradio-a9",
       "type": "file",
       "target": "/vendor/etc/init/android.hardware.broadcastradio@1.1-service.rc",
@@ -1482,12 +1449,6 @@
       "artifact": "patched:shutdown-router-a9",
       "type": "file",
       "target": "/vendor/etc/init/hw/init.ranchu.rc",
-      "mode": "0644"
-    },
-    {
-      "artifact": "patched:disable-mediametrics-a9",
-      "type": "file",
-      "target": "/system/etc/init/mediametrics.rc",
       "mode": "0644"
     },
     {
@@ -1580,8 +1541,6 @@
       "persist.sys.locale": "en-US",
       "persist.sys.qg.default.theme_path": "/system/resc/defaulttheme/",
       "persist.clusterCardInfo": "[7,9,10]",
-      "persist.traced.enable": "0",
-      "persist.media.metrics.enabled": "0",
       "persist.app.feature.leavecar": "false",
       "persist.app.feature.washcar": "false",
       "persist.app.skin.support": "false"

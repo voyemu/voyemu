@@ -13,7 +13,7 @@ static void check(bool ok, const char *text) {
 int main(int argc, char **argv) {
     try {
         check(argc == 2, "profile steps directory required");
-        check(init_patch_recipes().size() == 5, "five native init recipes expected");
+        check(init_patch_recipes().size() == 2, "two native init recipes expected");
 
         for (const auto &recipe : init_patch_recipes()) {
             std::ifstream file(std::filesystem::path(argv[1]) / (std::string(recipe.id) + ".json"));
@@ -70,7 +70,7 @@ int main(int argc, char **argv) {
         }
 
         check(rejected, "unknown recipe rejected");
-        std::cout << "five native init patches match line-only profile recipes\n";
+        std::cout << "two native init patches match line-only profile recipes\n";
 
         return 0;
     } catch (const std::exception &e) {

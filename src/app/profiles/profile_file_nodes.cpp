@@ -26,19 +26,15 @@ const std::map<std::string, std::string> &input_paths() {
     static const std::map<std::string, std::string> value = {
             {"disable-broadcastradio-a9",
              "/vendor/etc/init/android.hardware.broadcastradio@1.1-service.rc"},
-            {"disable-incidentd-a9", "/system/etc/init/incidentd.rc"},
-            {"disable-mediametrics-a9", "/system/etc/init/mediametrics.rc"},
-            {"disable-rild-a9", "/vendor/etc/init/rild.rc"},
-            {"disable-statsd-a9", "/system/etc/init/statsd.rc"}};
+            {"disable-rild-a9", "/vendor/etc/init/rild.rc"}};
 
     return value;
 }
 } // namespace
 
 const std::set<std::string> &file_steps() {
-    static const std::set<std::string> value = {
-            "disable-broadcastradio-a9.json", "disable-incidentd-a9.json",
-            "disable-mediametrics-a9.json", "disable-rild-a9.json", "disable-statsd-a9.json"};
+    static const std::set<std::string> value = {"disable-broadcastradio-a9.json",
+                                                "disable-rild-a9.json"};
 
     return value;
 }
