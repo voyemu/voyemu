@@ -14,6 +14,8 @@ Everything Voyemu keeps locally, apart from machines, lives in five roots under 
 
 `fetch` publishes the verified inputs of a profile into `.local/profiles/<profile>/`, together with the import receipts. Inputs shared by several profiles, such as the base Android system images, live in `.local/profiles/common/`. These files do not change after import.
 
+A profile with `android.system_base` keeps the image of the vehicle system partition in `.local/profiles/<profile>/system-base/`: `system.img`, its manifest `manifest.tsv` and `receipt.json` with the SHA-256 and size of the image and the manifest pin of the profile. `build` uses the image only while the receipt matches the pin of the profile and the size of the image; otherwise `build` stops, and `fetch` imports the image again.
+
 ## .local/toolchains
 
 `deps` downloads pinned archives into `.local/toolchains/downloads/` and installs each tool into its own directory, for example `.local/toolchains/native-sdk/` for the Android SDK. There is one canonical copy of each pinned tool, shared by every machine. `installed.json` binds QEMU and ANGLE to this host. When the QNX engine is available, `deps` creates the binding on first installation and leaves existing bindings in place.
