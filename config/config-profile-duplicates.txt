@@ -42,12 +42,12 @@ profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-wifi-service/
 profiles/free-09-chinese-20221230-nxp-rc45/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20221230-nxp-rc45/files/voyemu-secondary-display.xml after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20221230-nxp-rc45/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20221230-nxp-rc45/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/nxp-phone-provider.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/qgapi-use-libraries.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20221230-nxp-rc45/patches/usercenter-network/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-09-chinese-20221230-nxp-rc45/patches/usercenter-network/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-09-chinese-20260106-6.0.3/components/base-am/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/base-android.hidl.base-v1.0-java/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/base-android.hidl.manager-v1.0-java/ after task/spike-base-603: base system swap
@@ -87,22 +87,22 @@ profiles/free-09-chinese-20260106-6.0.3/components/systemserver-com.android.loca
 profiles/free-09-chinese-20260106-6.0.3/components/systemserver-ethernet-service/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/systemserver-wifi-service/ after task/spike-base-603: base system swap
 profiles/free-09-chinese-20260106-6.0.3/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-09-chinese-20260106-6.0.3/files/can-simulator.rc after task/beta7-a11: shared with qinggan11 copies
-profiles/free-09-chinese-20260106-6.0.3/files/hybrid-nvram.img after task/beta7-a11: shared with qinggan11 copies
-profiles/free-09-chinese-20260106-6.0.3/files/qg-settings-guest.db after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/files/can-simulator.rc profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-09-chinese-20260106-6.0.3/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-09-chinese-20260106-6.0.3/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20260106-6.0.3/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/files/voyemu-can-model.fixture after task/beta7-a11: shared with qinggan11 copies
-profiles/free-09-chinese-20260106-6.0.3/files/voyemu-secondary-display.xml after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
+profiles/free-09-chinese-20260106-6.0.3/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20260106-6.0.3/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player/ after task/beta7-a11: shared with qinggan11 copies
+profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/media-card-music-fix.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/phone-provider.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/qgapi-use-libraries.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/systemui-display-routing.json after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/ after task/beta7-a11: Error Prone units in src/app/errorprone.cmake
+profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
