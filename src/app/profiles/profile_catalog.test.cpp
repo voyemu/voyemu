@@ -1197,10 +1197,8 @@ int main(int argc, char **argv) {
                                    {"phone", "components/phone"},
                                    {"view-observation", "components/view-observation"},
                                    {"statusbar-overlay", "components/statusbar-overlay"},
-                                   {"hab-socket", "components/hab-socket"},
-                                   {"caremu-audio", "components/caremu-audio"},
-                                   {"caremu-audio-service", "components/caremu-audio-service"}} &&
-                      passion.at("patches").size() == 16 && passion.at("install").size() == 174,
+                                   {"hab-socket", "components/hab-socket"}} &&
+                      passion.at("patches").size() == 16 && passion.at("install").size() == 172,
               "H53 shared graph requires its named compatibility and display "
               "adapters");
         const auto &passion_install = passion.at("install");

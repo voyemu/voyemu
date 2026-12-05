@@ -9,7 +9,23 @@
       "guestAbi": "arm64-v8a",
       "preparation": "sdk",
       "recipe": {
+        "components": {
+          "caremu-audio": "components/caremu-audio",
+          "caremu-audio-service": "components/caremu-audio-service"
+        },
         "install": [
+          {
+            "artifact": "component:caremu-audio",
+            "type": "file",
+            "target": "/vendor/lib64/hw/audio.primary.goldfish.so",
+            "mode": "0644"
+          },
+          {
+            "artifact": "component:caremu-audio-service",
+            "type": "file",
+            "target": "/vendor/bin/hw/android.hardware.audio.service.ranchu",
+            "mode": "0755"
+          },
           {
             "artifact": "original:audio-arm-audiocontrol",
             "type": "file",
@@ -188,10 +204,6 @@
             "bytes": 74840,
             "sha256": "6377b42be3f6b45a9540bbec41055c634e8e85f885b9d66d11d79bdc1caead75"
           }
-        },
-        "components": {
-          "caremu-audio": null,
-          "caremu-audio-service": null
         },
         "install": [
           {
@@ -406,11 +418,7 @@
             "bytes": 2553282560,
             "partition": "system"
           }
-        },
-        "removeInstall": [
-          "component:caremu-audio",
-          "component:caremu-audio-service"
-        ]
+        }
       },
       "emulator": {
         "acceleration": "required",
@@ -2759,9 +2767,7 @@
     "phone": "components/phone",
     "view-observation": "components/view-observation",
     "statusbar-overlay": "components/statusbar-overlay",
-    "hab-socket": "components/hab-socket",
-    "caremu-audio": "components/caremu-audio",
-    "caremu-audio-service": "components/caremu-audio-service"
+    "hab-socket": "components/hab-socket"
   },
   "patches": {
     "LY_CoreService": {
@@ -3937,18 +3943,6 @@
       "artifact": "original:VendorSelinux",
       "type": "tree",
       "target": "/vendor/etc/selinux"
-    },
-    {
-      "artifact": "component:caremu-audio",
-      "type": "file",
-      "target": "/vendor/lib64/hw/audio.primary.default.so",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:caremu-audio-service",
-      "type": "file",
-      "target": "/vendor/bin/hw/android.hardware.audio.service.ranchu",
-      "mode": "0755"
     }
   ],
   "configure": {
