@@ -5,7 +5,6 @@
 #include "ordinary_path.hpp"
 #include "os/digest.hpp"
 #include "os/fs.hpp"
-#include "os/library.hpp"
 #include "os/zero_view.hpp"
 #include "process.hpp"
 #include <algorithm>
@@ -13,6 +12,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <vector>
+#include <zstd.h>
 namespace voyemu {
 namespace {
 constexpr CodeCheck need{"invalid OEM update"};
@@ -21,18 +21,6 @@ void ordinary(const std::filesystem::path &path) {
     ordinary_path(path, need, PathForm::Normalized, "QNX_UPDATE_PATH", "QNX_UPDATE_LINK");
 }
 
-struct Library {
-    os::Library library;
-
-    explicit Library(const std::filesystem::path &file) : library(file) {}
-
-    template <class Function> Function symbol(const char *name) {
-        auto value = reinterpret_cast<Function>(library.symbol(name));
-        need(value != nullptr, "QNX_UPDATE_CODEC_SYMBOL");
-
-        return value;
-    }
-};
 struct ZeroReference {
     os::ZeroView view;
     const void *data{};
@@ -66,25 +54,14 @@ struct ZeroReference {
         need(false, "QNX_UPDATE_REFERENCE_MAP");
     }
 };
-struct InBuffer {
-    const void *src;
-    std::size_t size, pos;
-};
-struct OutBuffer {
-    void *dst;
-    std::size_t size, pos;
-};
 } // namespace
 
 static void decode_patch(const std::filesystem::path &patch, std::string_view patch_sha256,
                          std::uint64_t image_bytes, std::string_view image_sha256,
-                         const std::filesystem::path &library, std::string_view library_sha256,
                          const std::filesystem::path &output) {
     ordinary(patch);
-    ordinary(library);
     ordinary(output);
-    need(sha256_text(patch_sha256) && (image_sha256.empty() || sha256_text(image_sha256)) &&
-                 sha256_text(library_sha256),
+    need(sha256_text(patch_sha256) && (image_sha256.empty() || sha256_text(image_sha256)),
          "QNX_UPDATE_SHA_FORMAT");
     need(image_bytes > 0 && image_bytes <= (4ULL << 30), "QNX_UPDATE_IMAGE_BOUNDS");
     need(std::filesystem::is_regular_file(patch) && std::filesystem::hard_link_count(patch) == 1 &&
@@ -92,36 +69,22 @@ static void decode_patch(const std::filesystem::path &patch, std::string_view pa
                  std::filesystem::file_size(patch) <= (4ULL << 30) &&
                  sha256_file(patch) == patch_sha256,
          "QNX_UPDATE_PATCH_SHA");
-    need(std::filesystem::is_regular_file(library) &&
-                 std::filesystem::file_size(library) <= (64ULL << 20) &&
-                 sha256_file(library) == library_sha256,
-         "QNX_UPDATE_LIBRARY_SHA");
     need(!std::filesystem::exists(output) && std::filesystem::is_directory(output.parent_path()),
          "QNX_UPDATE_FRESH_OUTPUT");
     const auto patch_size = std::filesystem::file_size(patch);
-    Library codec(library);
-    need(codec.library.loaded(), "QNX_UPDATE_CODEC_LOAD");
-    const auto create = codec.symbol<void *(*)()>("ZSTD_createDCtx");
-    const auto release = codec.symbol<std::size_t (*)(void *)>("ZSTD_freeDCtx");
-    const auto prefix =
-            codec.symbol<std::size_t (*)(void *, const void *, std::size_t)>("ZSTD_DCtx_refPrefix");
-    const auto parameter =
-            codec.symbol<std::size_t (*)(void *, int, int)>("ZSTD_DCtx_setParameter");
-    const auto decode =
-            codec.symbol<std::size_t (*)(void *, OutBuffer *, InBuffer *)>("ZSTD_decompressStream");
-    const auto error = codec.symbol<unsigned (*)(std::size_t)>("ZSTD_isError");
-    void *context = create();
+    ZSTD_DCtx *context = ZSTD_createDCtx();
     need(context != nullptr, "QNX_UPDATE_CODEC_CONTEXT");
     struct Context {
-        void *value;
-        std::size_t (*release)(void *);
+        ZSTD_DCtx *value;
 
         ~Context() {
-            release(value);
+            ZSTD_freeDCtx(value);
         }
-    } context_guard{context, release};
+    } context_guard{context};
     ZeroReference zero(static_cast<std::size_t>(image_bytes), output.parent_path());
-    need(!error(parameter(context, 100, 31)) && !error(prefix(context, zero.data, zero.bytes)),
+    // The factory patches reference the whole zero-filled image, up to a 2 GiB window.
+    need(!ZSTD_isError(ZSTD_DCtx_setParameter(context, ZSTD_d_windowLogMax, 31)) &&
+                 !ZSTD_isError(ZSTD_DCtx_refPrefix(context, zero.data, zero.bytes)),
          "QNX_UPDATE_CODEC_REFERENCE");
     std::ifstream input(patch, std::ios::binary);
     std::ofstream out(output, std::ios::binary);
@@ -158,14 +121,14 @@ static void decode_patch(const std::filesystem::path &patch, std::string_view pa
         }
 
         need(!ended, "QNX_UPDATE_TRAILING_STREAM");
-        InBuffer in{packed.data(), count, 0};
+        ZSTD_inBuffer in{packed.data(), count, 0};
         bool flush = false;
 
         while (in.pos < in.size || flush) {
             const auto before = in.pos;
-            OutBuffer decoded{plain.data(), plain.size(), 0};
-            const auto remaining = decode(context, &decoded, &in);
-            need(!error(remaining), "QNX_UPDATE_DECODE");
+            ZSTD_outBuffer decoded{plain.data(), plain.size(), 0};
+            const auto remaining = ZSTD_decompressStream(context, &decoded, &in);
+            need(!ZSTD_isError(remaining), "QNX_UPDATE_DECODE");
             need(decoded.pos <= image_bytes - extent, "QNX_UPDATE_OUTPUT_BOUNDS");
 
             if (decoded.pos) {
@@ -206,8 +169,7 @@ static void decode_patch(const std::filesystem::path &patch, std::string_view pa
     need(bool(out), "QNX_UPDATE_CLOSE");
     os::resize_file(output, image_bytes);
     need(image_sha256.empty() || sha256_file(output) == image_sha256, "QNX_UPDATE_IMAGE_SHA");
-    need(std::filesystem::file_size(patch) == patch_size && sha256_file(patch) == patch_sha256 &&
-                 sha256_file(library) == library_sha256,
+    need(std::filesystem::file_size(patch) == patch_size && sha256_file(patch) == patch_sha256,
          "QNX_UPDATE_INPUT_CHANGED");
     complete = true;
 }
@@ -237,7 +199,6 @@ std::string md5(const std::filesystem::path &path) {
 
 std::string collect(const std::vector<QnxUpdateSegment> &segments, std::uint64_t image_bytes,
                     std::string_view image_sha256, std::string_view image_md5,
-                    const std::filesystem::path &library, std::string_view library_sha256,
                     const std::filesystem::path &output,
                     const std::function<void(std::uint64_t)> &advance = {}) {
     ordinary(output);
@@ -282,8 +243,7 @@ std::string collect(const std::vector<QnxUpdateSegment> &segments, std::uint64_t
 
     for (const auto &segment : segments) {
         const auto part = stage / "part.img";
-        decode_patch(segment.patch, segment.sha256, segment.bytes, {}, library, library_sha256,
-                     part);
+        decode_patch(segment.patch, segment.sha256, segment.bytes, {}, part);
         std::ifstream source(part, std::ios::binary);
         std::array<char, 65536> buffer{};
         std::uint64_t copied = 0;
@@ -338,37 +298,28 @@ std::string collect(const std::vector<QnxUpdateSegment> &segments, std::uint64_t
 
 void restore_qnx_zero_base_patch(const std::filesystem::path &patch, std::string_view patch_sha256,
                                  std::uint64_t bytes, std::string_view image_sha256,
-                                 const std::filesystem::path &library,
-                                 std::string_view library_sha256,
                                  const std::filesystem::path &output) {
     need(sha256_text(image_sha256), "QNX_UPDATE_SHA_FORMAT");
-    decode_patch(patch, patch_sha256, bytes, image_sha256, library, library_sha256, output);
+    decode_patch(patch, patch_sha256, bytes, image_sha256, output);
 }
 
 std::string acquire_qnx_zero_base_patch(const std::filesystem::path &patch,
                                         std::string_view patch_sha256, std::uint64_t bytes,
                                         std::string_view image_md5,
-                                        const std::filesystem::path &library,
-                                        std::string_view library_sha256,
                                         const std::filesystem::path &output) {
-    return collect({{patch, std::string(patch_sha256), bytes, 0}}, bytes, {}, image_md5, library,
-                   library_sha256, output);
+    return collect({{patch, std::string(patch_sha256), bytes, 0}}, bytes, {}, image_md5, output);
 }
 
 void restore_qnx_zero_base_segments(const std::vector<QnxUpdateSegment> &segments,
                                     std::uint64_t bytes, std::string_view image_sha256,
-                                    const std::filesystem::path &library,
-                                    std::string_view library_sha256,
                                     const std::filesystem::path &output,
                                     const std::function<void(std::uint64_t)> &advance) {
-    collect(segments, bytes, image_sha256, {}, library, library_sha256, output, advance);
+    collect(segments, bytes, image_sha256, {}, output, advance);
 }
 
 std::string acquire_qnx_zero_base_segments(const std::vector<QnxUpdateSegment> &segments,
                                            std::uint64_t bytes, std::string_view image_md5,
-                                           const std::filesystem::path &library,
-                                           std::string_view library_sha256,
                                            const std::filesystem::path &output) {
-    return collect(segments, bytes, {}, image_md5, library, library_sha256, output);
+    return collect(segments, bytes, {}, image_md5, output);
 }
 } // namespace voyemu

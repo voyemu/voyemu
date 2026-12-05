@@ -8,12 +8,10 @@ class PinnedUpdateSource;
 // fails with the disk space error.
 Json import_android_update_image(const std::filesystem::path &archive,
                                  std::string_view archive_sha256, const Json &original,
-                                 const std::filesystem::path &codec, std::string_view codec_sha256,
                                  const std::filesystem::path &fresh_directory,
                                  std::uint64_t reserve_bytes = 20ULL << 30,
                                  const std::function<void(std::uint64_t)> &advance = {});
 Json import_android_update_image(PinnedUpdateSource &source, const Json &original,
-                                 const std::filesystem::path &codec, std::string_view codec_sha256,
                                  const std::filesystem::path &fresh_directory,
                                  std::uint64_t reserve_bytes = 20ULL << 30,
                                  const std::function<void(std::uint64_t)> &advance = {});

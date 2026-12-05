@@ -13,11 +13,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
-#ifdef _WIN32
-#include <windows.h>
-#else
-#include <dlfcn.h>
-#endif
+#include <zstd.h>
 using namespace voyemu;
 
 static void check(bool value, const char *why) {
@@ -44,65 +40,13 @@ static bool ordered(const std::string &text, const std::vector<std::string> &lin
 }
 
 namespace {
-// The pinned codec of this host, or the system zstd library on Linux; empty when neither exists.
-std::filesystem::path zstd_library(const std::filesystem::path &project) {
-    const auto manifest = read_private_json(project / "src/app/toolchain.json", 256 * 1024)
-                                  .at("qnxUpdateCodec")
-                                  .at(std::string(os::dependency_system));
-    const auto pinned = project / manifest.at("file").get<std::string>();
-
-    if (std::filesystem::is_regular_file(pinned)) {
-        return std::filesystem::canonical(pinned);
-    }
-
-#ifdef __linux__
-    if (void *handle = dlopen("libzstd.so.1", RTLD_NOW | RTLD_LOCAL)) {
-        Dl_info info{};
-
-        if (dladdr(dlsym(handle, "ZSTD_compress"), &info) && info.dli_fname) {
-            return std::filesystem::canonical(info.dli_fname);
-        }
-    }
-#endif
-
-    return {};
-}
-
 // A synthetic segmented owner update: segmented system and resc images, four QNX images and a role
 // without an update source, imported through the shared Free update route.
 int segmented_synthetic_import(const std::filesystem::path &project) {
-    const auto library = zstd_library(project);
-
-    if (library.empty()) {
-        std::cout << "No zstd codec on this host; run voyemu deps\n";
-
-        return 77;
-    }
-
-#ifdef _WIN32
-    const auto handle =
-            LoadLibraryExW(library.c_str(), nullptr,
-                           LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-    check(handle != nullptr, "codec load");
-    auto symbol = [&](const char *name) {
-        return reinterpret_cast<void *>(GetProcAddress(handle, name));
-    };
-#else
-    const auto handle = dlopen(library.c_str(), RTLD_NOW | RTLD_LOCAL);
-    check(handle != nullptr, "codec load");
-    auto symbol = [&](const char *name) {
-        return dlsym(handle, name);
-    };
-#endif
-    const auto compress =
-            reinterpret_cast<std::size_t (*)(void *, std::size_t, const void *, std::size_t, int)>(
-                    symbol("ZSTD_compress"));
-    const auto is_error = reinterpret_cast<unsigned (*)(std::size_t)>(symbol("ZSTD_isError"));
-    check(compress && is_error, "codec symbols");
     auto packed = [&](const std::string &bytes) {
         std::string output(bytes.size() + 1024, '\0');
-        const auto size = compress(output.data(), output.size(), bytes.data(), bytes.size(), 3);
-        check(!is_error(size), "fixture compression");
+        const auto size = ZSTD_compress(output.data(), output.size(), bytes.data(), bytes.size(), 3);
+        check(!ZSTD_isError(size), "fixture compression");
         output.resize(size);
 
         return output;
@@ -119,14 +63,8 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
         }
     } cleanup{root};
     const std::string profile = "test-qinggan09-1.0.0";
-    const auto codec = root / ".local/toolchains/codec" / library.filename();
-    ensure_private_directory(codec.parent_path());
-    std::filesystem::copy_file(library, codec);
-    const Json codec_pin = {{"file", codec.lexically_relative(root).generic_string()},
-                            {"sha256", sha256_file(codec)}};
-    write_private_json(root / "src/app/toolchain.json",
-                       {{"qnxUpdateCodec",
-                         {{"darwin", codec_pin}, {"linux", codec_pin}, {"win32", codec_pin}}}});
+    // The project installs no zstd codec: fetch decodes the segments itself.
+    write_private_json(root / "src/app/toolchain.json", Json::object());
 
     const std::map<std::string, std::string> system_files = {
             {"/system/media/bootanimation.zip", "synthetic screen 1 animation"},
@@ -266,21 +204,6 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
         check(denied, "invalid segmented plan accepted");
     }
 
-    // Without deps the missing codec asks for voyemu deps instead of failing on the file.
-    const auto codec_away = codec.string() + ".away";
-    std::filesystem::rename(codec, codec_away);
-    bool asked_for_deps = false;
-    try {
-        import_segmented_profile_inputs(root, profile, update, 0);
-    } catch (const cli::LocalizedError &error) {
-        asked_for_deps = error.code() == "FETCH_UPDATE" &&
-                         error.render(cli::Language::english).find("Run: voyemu deps " + profile) !=
-                                 std::string::npos;
-    }
-
-    check(asked_for_deps && !std::filesystem::exists(root / ".local/profiles" / profile),
-          "fetch without deps did not ask for voyemu deps");
-    std::filesystem::rename(codec_away, codec);
     // A missing archive names its path and the update it should be.
     bool named_missing = false;
     try {
@@ -442,11 +365,6 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
     }
 
     check(denied, "unpinned owner archive accepted without naming the expected update");
-#ifdef _WIN32
-    FreeLibrary(handle);
-#else
-    dlclose(handle);
-#endif
     std::cout << "Synthetic segmented owner update: seven plan rejections, segmented system/resc "
                  "originals, four QNX images, cache reuse, cache refresh with an added original "
                  "and archive pin passed\n";

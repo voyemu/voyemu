@@ -1,15 +1,13 @@
 #include "qnx_update_import.hpp"
 #include "cli_messages.hpp"
 #include "error.hpp"
-#include "os/library.hpp"
-#include "os/platform.hpp"
 #include "process.hpp"
 #include "qnx_qinggan11.hpp"
 #include <fstream>
 #include <iostream>
 #include <limits>
-#include <memory>
 #include <vector>
+#include <zstd.h>
 using namespace voyemu;
 namespace {
 void check(bool value, const char *reason) {
@@ -109,14 +107,9 @@ int main(int argc, char **argv) {
             const auto root = std::filesystem::canonical(argv[2]);
             const auto config = read_private_json(root / "profiles" / argv[3] / "profile-qnx.json",
                                                   128 * 1024);
-            const auto tools = read_private_json(root / "src/app/toolchain.json", 256 * 1024)
-                                       .at("qnxUpdateCodec")
-                                       .at(voyemu::os::host_windows ? "win32" : "darwin");
             std::cout << import_qnx_update(std::filesystem::canonical(argv[4]),
                                            config.at("update").at("sha256").get<std::string>(),
                                            config.at("originals"),
-                                           root / tools.at("file").get<std::string>(),
-                                           tools.at("sha256").get<std::string>(),
                                            std::filesystem::absolute(argv[5]))
                                  .dump()
                       << '\n';
@@ -184,20 +177,14 @@ int main(int argc, char **argv) {
         wrong["ifs2_recovery_la.img"] = {{"file", "ifs2_recovery_la.img"}};
         check(!qnx_qinggan11_pinned_originals(wrong), "foreign recovery selected");
 
-        if (argc != 4) {
-            rejects([] {
-                import_qnx_update({}, "", Json::object(), {}, "", {}, 0);
-            });
-            std::cout << "QNX owner update import argument guards passed\n";
-
-            return 0;
-        }
-
-        const auto library = std::filesystem::canonical(argv[1]),
-                   root = std::filesystem::absolute(argv[3]);
-        const std::string codec_pin = argv[2];
-        check(!std::filesystem::exists(root), "fresh fixture root");
-        std::filesystem::create_directory(root);
+        check(argc == 1, "usage: qnx_update_import_test [--owner ROOT PROFILE ARCHIVE OUTPUT]");
+        rejects([] {
+            import_qnx_update({}, "", Json::object(), {}, 0);
+        });
+        ensure_private_directory(".local/build/tmp");
+        const auto root =
+                std::filesystem::absolute(".local/build/tmp/qnx-update-import-" + random_token());
+        check(std::filesystem::create_directory(root), "fresh fixture root");
         struct Cleanup {
             std::filesystem::path path;
 
@@ -225,8 +212,7 @@ int main(int argc, char **argv) {
         const auto archive_pin = sha256_file(archive);
         auto run = [&](const Json &spec, const std::string &name,
                        std::string_view pin = std::string_view{}) {
-            return import_qnx_update(archive, pin.empty() ? archive_pin : pin, spec, library,
-                                     codec_pin, root / name, 0);
+            return import_qnx_update(archive, pin.empty() ? archive_pin : pin, spec, root / name, 0);
         };
         const auto result = run(definitions, "raw");
         check(result.at("native") == true && result.at("originals").size() == 4, "raw receipt");
@@ -280,14 +266,14 @@ int main(int argc, char **argv) {
             declared += definition.at("bytes").get<std::uint64_t>();
         }
 
-        import_qnx_update(archive, archive_pin, definitions, library, codec_pin, root / "progress",
+        import_qnx_update(archive, archive_pin, definitions, root / "progress",
                           0, [&imported](std::uint64_t bytes) {
                               imported += bytes;
                           });
         check(imported == declared, "QNX import reports its image bytes");
         bool short_space = false;
         try {
-            import_qnx_update(archive, archive_pin, definitions, library, codec_pin, root / "space",
+            import_qnx_update(archive, archive_pin, definitions, root / "space",
                               std::numeric_limits<std::uint64_t>::max() / 4);
         } catch (const cli::LocalizedError &error) {
             short_space =
@@ -297,20 +283,11 @@ int main(int argc, char **argv) {
 
         check(short_space && !std::filesystem::exists(root / "space"),
               "a volume without the reserve names the disk space");
-        auto handle = std::make_unique<voyemu::os::Library>(std::filesystem::path(library));
-        check(handle->loaded(), "codec load");
-        auto symbol = [&](const char *name) {
-            return handle->symbol(name);
-        };
-        const auto compress = reinterpret_cast<std::size_t (*)(
-                void *, std::size_t, const void *, std::size_t, int)>(symbol("ZSTD_compress"));
-        const auto is_error = reinterpret_cast<unsigned (*)(std::size_t)>(symbol("ZSTD_isError"));
-        check(compress && is_error, "codec symbols");
         std::string source(131072, 0);
         source.replace(65534, 5, "value");
         std::string packed(source.size() + 1024, 0);
-        const auto size = compress(packed.data(), packed.size(), source.data(), source.size(), 3);
-        check(!is_error(size) && size > 2, "compressed fixture");
+        const auto size = ZSTD_compress(packed.data(), packed.size(), source.data(), source.size(), 3);
+        check(!ZSTD_isError(size) && size > 2, "compressed fixture");
         packed.resize(size);
         members.erase(members.begin());
         const auto half = packed.size() / 2;
@@ -394,7 +371,6 @@ int main(int argc, char **argv) {
         });
         check(!std::filesystem::exists(root / "trailing-segment-frame"),
               "undeclared trailing frame not accepted as segment");
-        handle.reset();
         std::cout
                 << "Native owner update raw/ordered-zstd import, exact pins and transaction guards passed\n";
 

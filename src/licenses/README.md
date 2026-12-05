@@ -16,6 +16,8 @@ macOS curl and Apple frameworks are system-linked libraries, rather than product
 
 The QNX boot stream unpacks with lzokay (MIT, Jack Andersen 2018), compiled statically into Voyemu on every host from the commit pinned in `src/app/dependencies.lock.json`; `lzokay.txt` is byte-identical to its `LICENSE` and checked against that pin. Voyemu uses only its decompressor, which follows the LZO1X format description in the Linux kernel documentation; the packer in `src/app/qnx/qnx_lzo_pack.cpp` is Voyemu's own code written from the same description. Together they replace the GPL-2.0-or-later liblzo2 shared library.
 
+The factory update patches of the Android and QNX images decode with Zstandard (BSD-3-Clause of its dual BSD-3-Clause or GPL-2.0 license, Meta Platforms), compiled statically into Voyemu on every host from the release pinned in `src/app/dependencies.lock.json`; `zstd.txt` is byte-identical to its `LICENSE` and checked against that pin. The launcher compiles only the decoder; the update tests also compile the compressor to build their patches.
+
 ZIP archives, and on Linux PNG captures, are read and written with miniz (MIT), compiled statically into Voyemu on every host from the release pinned in `src/app/dependencies.lock.json`; the catalogue embeds its `LICENSE` from that verified download with LF line ends. The embedded ADB builds on Android Open Source Project sources under the Apache License 2.0, kept in `src/app/third_party/aosp_adb/` with their notice in `NOTICES.txt`.
 
 The `Runtime` install component copies every notice of the catalogue into `notices/`, together with `dependencies.lock.json`.
