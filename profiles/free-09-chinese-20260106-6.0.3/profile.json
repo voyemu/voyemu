@@ -66,19 +66,6 @@
       }
     },
     "development_kernel": "qinggan-09",
-    "system_base": {
-      "manifest_sha256": "999104915b6e34bcf2b3b8ac2c5587d214695f8baafe17147780db1c5729d0d4",
-      "removed_services": [
-        "bootwatchd"
-      ]
-    },
-    "vehicle_services": [
-      {
-        "service": "qvm_telnetd",
-        "original": "VendorTargetInit",
-        "target": "/vendor/etc/init/qvm_telnetd.rc"
-      }
-    ],
     "features": {
       "MultiDisplay": "on",
       "VirtioInput": "on",
@@ -173,30 +160,6 @@
       "acquisition": {
         "image": "system",
         "path": "/system/bin/busybox"
-      }
-    },
-    "VendorTargetInit": {
-      "file": "vendor/init.target.rc",
-      "bytes": 20647,
-      "sha256": "1a8e0eb6c1eec8feb70549dda27184ef16abd6fd875dd5193934ebe07d0a44d4",
-      "source": {
-        "path": "/vendor/etc/init/hw/init.target.rc"
-      },
-      "acquisition": {
-        "image": "vendor",
-        "path": "/vendor/etc/init/hw/init.target.rc"
-      }
-    },
-    "VendorTelnetdScript": {
-      "file": "vendor/qvm_telnetd.sh",
-      "bytes": 57,
-      "sha256": "7c0cf82e9c51bd7f8c4329f3203fd8a8743ec7109fe8114f1a39d064d113c67e",
-      "source": {
-        "path": "/vendor/etc/qvm_telnetd.sh"
-      },
-      "acquisition": {
-        "image": "vendor",
-        "path": "/vendor/etc/qvm_telnetd.sh"
       }
     },
     "VendorSelinux": {
@@ -1536,15 +1499,6 @@
       "uid": 0,
       "gid": 2000,
       "context": "u:object_r:system_file:s0"
-    },
-    {
-      "artifact": "original:VendorTelnetdScript",
-      "type": "file",
-      "target": "/vendor/etc/qvm_telnetd.sh",
-      "mode": "0644",
-      "uid": 0,
-      "gid": 0,
-      "context": "u:object_r:vendor_configs_file:s0"
     },
     {
       "artifact": "component:multidisplay",
