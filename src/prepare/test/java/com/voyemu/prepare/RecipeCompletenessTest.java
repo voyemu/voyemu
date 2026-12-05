@@ -182,7 +182,6 @@ public final class RecipeCompletenessTest {
                 Map.of(
                         "schema", 1,
                         "original_sha256", owner,
-                        "shared_libraries", List.of("QGAPI", "QGMOD", "QGVehicle"),
                         "browser_classes", Map.of(),
                         "added_browser_services", List.of("fixture.MediaBrowser"),
                         "removed_arm32_libraries", List.of("lib/armeabi-v7a/libfixture.so"));
@@ -210,7 +209,6 @@ public final class RecipeCompletenessTest {
         check(
                 target.events.equals(
                         List.of(
-                                "libraries:[QGAPI, QGMOD, QGVehicle]",
                                 "classes:component:media:{}",
                                 "services:[fixture.MediaBrowser]",
                                 "remove:lib/armeabi-v7a/libfixture.so")),

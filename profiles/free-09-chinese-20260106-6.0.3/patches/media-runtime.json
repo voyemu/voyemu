@@ -58,11 +58,6 @@
       "lib/armeabi-v7a/libtmefriendship.so"
     ],
     "scope": "retain OEM UI/SRC/key handling and USB queue/session; platform USB decoding; unavailable cloud/BT backends remain bounded adapters",
-    "shared_libraries": [
-      "QGAPI",
-      "QGMOD",
-      "QGVehicle"
-    ],
     "browser_classes": {
       "com.qinggan.media.btmusic.BTMediaBrowserService": "replace",
       "com.qinggan.media.radio.LocalRadioBrowserService": "replace",

@@ -654,20 +654,12 @@ final class Recipes {
                 Json.integer(contract, "schema") == 1
                         && Json.str(contract, "original_sha256").equals(target.originalSha256()),
                 "Media original/contract mismatch");
-        List<String> libraries =
-                Json.list(contract.get("shared_libraries")).stream()
-                        .map(value -> (String) value)
-                        .toList();
-        require(
-                libraries.equals(List.of("QGAPI", "QGMOD", "QGVehicle")),
-                "Unexpected media shared libraries");
         DexEdits.MethodEdit application =
                 DexEdits.MethodEdit.parse(
                         Json.list(Json.obj(metadata, "constants").get("applicationEdit")));
         require(
                 application.method().equals("Lcom/qinggan/media/MediaApplication;->onCreate()V"),
                 "Expected OEM MediaApplication.onCreate");
-        target.useLibraries(libraries);
         target.mergeClasses("component:media", Json.obj(contract, "browser_classes"));
         target.useServices(
                 Json.list(contract.get("added_browser_services")).stream()

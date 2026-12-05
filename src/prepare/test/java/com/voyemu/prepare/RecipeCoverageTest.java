@@ -103,7 +103,7 @@ public final class RecipeCoverageTest {
 
         if (Json.integer(mediaContract, "schema") != 1
                 || Json.str(mediaContract, "original_sha256").length() != 64
-                || Json.list(mediaContract.get("shared_libraries")).isEmpty()) {
+                || mediaContract.containsKey("shared_libraries")) {
             throw new AssertionError("self-contained media contract lost during profile loading");
         }
 
