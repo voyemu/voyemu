@@ -180,15 +180,21 @@ std::string refusal(const std::filesystem::path &directory, const std::string &i
 void launch_identity_waits_for_same_process_publication() {
     constexpr std::int64_t pid = 123;
     const std::vector<std::string> command{"/test/worker", "--hold"};
-    const auto refuses = [&](const session_detail::ProcessIdentityReader &observations,
-                             const std::optional<std::string> &expected_start = std::nullopt) {
+    const auto refusal_code = [&](const session_detail::ProcessIdentityReader &observations,
+                                  const std::optional<std::string> &expected_start = std::nullopt,
+                                  std::chrono::milliseconds wait = std::chrono::milliseconds(100)) {
         try {
-            (void)session_detail::read_launch_process_identity(pid, observations, expected_start);
+            (void)session_detail::read_launch_process_identity(pid, observations, expected_start,
+                                                               wait);
         } catch (const VoyemuError &error) {
-            return std::string_view(error.what()).starts_with("SESSION_PROCESS_IDENTITY_UNKNOWN:");
+            return std::string(error.code());
         }
 
-        return false;
+        return std::string{};
+    };
+    const auto refuses = [&](const session_detail::ProcessIdentityReader &observations,
+                             const std::optional<std::string> &expected_start = std::nullopt) {
+        return refusal_code(observations, expected_start) == "SESSION_PROCESS_IDENTITY_UNKNOWN";
     };
     unsigned sample = 0;
     const session_detail::ProcessIdentityReader delayed{
@@ -221,7 +227,8 @@ void launch_identity_waits_for_same_process_publication() {
     unavailable.executable = [](std::int64_t) -> std::filesystem::path {
         throw std::runtime_error("launch read the image without the expected birth");
     };
-    check(refuses(unavailable), "launch accepted a missing initial birth");
+    check(refusal_code(unavailable) == "SESSION_PROCESS_EXITED",
+          "launch did not report a process that exited before its first reading");
     unavailable.start = delayed.start;
     check(refuses(unavailable, std::optional<std::string>{"boot:43"}),
           "launch accepted a different birth than the caller observed");
@@ -240,9 +247,76 @@ void launch_identity_waits_for_same_process_publication() {
                     return command;
                 }};
 
-        check(refuses(unstable) && observations == 1,
+        check(refusal_code(unstable) == (lost ? "SESSION_PROCESS_IDENTITY_UNKNOWN"
+                                              : "SESSION_PROCESS_EXITED") &&
+                      observations == 1,
               "launch accepted a missing or changed birth identity");
     }
+
+    // A loaded host can keep a child between its spawn and its complete image far longer than a
+    // scheduler tick: argv stays empty for 300 ms, then the same birth publishes it.
+    const auto spawned = std::chrono::steady_clock::now();
+    const auto published = [&] {
+        return std::chrono::steady_clock::now() - spawned >= std::chrono::milliseconds(300);
+    };
+    session_detail::ProcessIdentityReader late = delayed;
+    late.executable = [](std::int64_t) -> std::filesystem::path {
+        return "/test/worker";
+    };
+    late.arguments = [&](std::int64_t) {
+        return published() ? command : std::vector<std::string>{};
+    };
+    check(session_detail::read_launch_process_identity(pid, late).at("executable") ==
+                          "/test/worker" &&
+                  published(),
+          "launch gave up on a late argv of a living process");
+
+    // The wait is bounded: argv that never appears fails at the deadline and names it.
+    auto never = late;
+    never.arguments = [](std::int64_t) {
+        return std::vector<std::string>{};
+    };
+    const auto waited = std::chrono::steady_clock::now();
+    std::string bounded;
+    try {
+        (void)session_detail::read_launch_process_identity(pid, never, std::nullopt,
+                                                           std::chrono::milliseconds(150));
+    } catch (const VoyemuError &error) {
+        bounded = error.what();
+    }
+
+    const auto spent = std::chrono::steady_clock::now() - waited;
+    check(bounded == "SESSION_PROCESS_IDENTITY_UNKNOWN: launched process arguments unavailable "
+                     "within 150 ms" &&
+                  spent >= std::chrono::milliseconds(150) && spent < std::chrono::seconds(2),
+          "launch identity wait is not bounded by its deadline");
+
+    // A child that exits while its image is incomplete is reported as exited, not as unknown.
+    const auto exiting = std::chrono::steady_clock::now();
+    auto gone = never;
+    gone.start = [&](std::int64_t) -> std::optional<std::string> {
+        if (std::chrono::steady_clock::now() - exiting >= std::chrono::milliseconds(50)) {
+            return std::nullopt;
+        }
+
+        return "boot:42";
+    };
+    check(refusal_code(gone, std::nullopt, std::chrono::seconds(5)) == "SESSION_PROCESS_EXITED",
+          "launch did not report a child that exited during the identity wait");
+
+    // An exec between the reads of the executable and argv is read again as one image.
+    unsigned images = 0;
+    auto reexec = late;
+    reexec.arguments = [&](std::int64_t) {
+        return command;
+    };
+    reexec.executable = [&](std::int64_t) -> std::filesystem::path {
+        return ++images <= 2 ? (images == 1 ? "/test/wrapper" : "/test/worker") : "/test/worker";
+    };
+    check(session_detail::read_launch_process_identity(pid, reexec).at("executable") ==
+                          "/test/worker" &&
+                  images == 4,
+          "launch recorded the executable of an image replaced during the read");
 }
 
 void exited_sdk_has_no_identity() {

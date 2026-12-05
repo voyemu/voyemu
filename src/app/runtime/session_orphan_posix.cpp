@@ -1,5 +1,4 @@
 #include "error.hpp"
-#include "os/platform.hpp"
 #include "os/process.hpp"
 #include "os/stat_time.hpp"
 #include "session.hpp"
@@ -222,44 +221,67 @@ void retire_endpoint(const std::filesystem::path &directory, const std::string &
 }
 } // namespace
 
-Json session_detail::read_launch_process_identity(
-        std::int64_t pid, const ProcessIdentityReader &reader,
-        const std::optional<std::string> &expected_start) {
+Json session_detail::read_launch_process_identity(std::int64_t pid,
+                                                  const ProcessIdentityReader &reader,
+                                                  const std::optional<std::string> &expected_start,
+                                                  std::chrono::milliseconds wait) {
+    const auto exited = [] {
+        return VoyemuError("SESSION_PROCESS_EXITED",
+                           "launched process exited before its identity was read");
+    };
+    const auto changed = [] {
+        return VoyemuError("SESSION_PROCESS_IDENTITY_UNKNOWN", "launched process birth changed");
+    };
     const auto start = reader.start(pid);
 
-    if (expected_start && start != expected_start) {
-        throw VoyemuError("SESSION_PROCESS_IDENTITY_UNKNOWN",
-                          "launched process birth lost or changed");
-    }
-
     if (!start) {
-        throw VoyemuError("SESSION_PROCESS_IDENTITY_UNKNOWN", "launched process birth unavailable");
+        throw exited();
     }
 
-    using namespace std::chrono_literals;
-    const auto deadline = Clock::now() + 50ms;
-    // Linux can publish the PID before /proc exposes the executable and argv of its new image.
-    std::string_view unavailable;
+    if (expected_start && start != expected_start) {
+        throw changed();
+    }
 
-    do {
+    // A process publishes its PID before its image is complete: Linux exposes an empty argv while
+    // the new image is set up, and a child that execs again repeats that state. A loaded host can
+    // deschedule it there for long, so the read retries until the deadline while the same birth
+    // lives, and takes the executable and arguments of one image.
+    const auto deadline = Clock::now() + wait;
+    auto pause = std::chrono::milliseconds(1);
+    std::string unavailable;
+
+    for (;;) {
         const auto executable = reader.executable(pid);
         const auto arguments = reader.arguments(pid);
+        const auto current = reader.start(pid);
 
-        if (reader.start(pid) != start) {
-            throw VoyemuError("SESSION_PROCESS_IDENTITY_UNKNOWN",
-                              "launched process birth lost or changed");
+        if (!current) {
+            throw exited();
         }
 
-        if (!executable.empty() && !arguments.empty()) {
+        if (current != start) {
+            throw changed();
+        }
+
+        if (executable.empty() || arguments.empty()) {
+            unavailable = executable.empty() ? "launched process executable unavailable"
+                                             : "launched process arguments unavailable";
+        } else if (reader.executable(pid) != executable) {
+            unavailable = "launched process image changed during the read";
+        } else {
             return process_identity_record(pid, *start, executable, arguments);
         }
 
-        unavailable = executable.empty() ? "launched process executable unavailable"
-                                         : "launched process arguments unavailable";
-        std::this_thread::sleep_for(1ms);
-    } while (Clock::now() < deadline);
+        const auto now = Clock::now();
 
-    throw VoyemuError("SESSION_PROCESS_IDENTITY_UNKNOWN", std::string(unavailable));
+        if (now >= deadline) {
+            throw VoyemuError("SESSION_PROCESS_IDENTITY_UNKNOWN",
+                              unavailable + " within " + std::to_string(wait.count()) + " ms");
+        }
+
+        std::this_thread::sleep_for(std::min<Clock::duration>(pause, deadline - now));
+        pause = std::min(pause * 2, std::chrono::milliseconds(50));
+    }
 }
 
 Json session_process_identity(std::int64_t pid) {
@@ -297,10 +319,9 @@ void record_session_process(const std::filesystem::path &directory, const std::s
         throw VoyemuError("SESSION_PROCESS_PENDING_UNKNOWN", "launch registration intent differs");
     }
 
-    auto identity =
-            os::platform_name == "Linux" && !launch_intent.empty()
-                    ? session_detail::read_launch_process_identity(pid, process_identity_reader())
-                    : session_process_identity(pid);
+    auto identity = !launch_intent.empty() ? session_detail::read_launch_process_identity(
+                                                     pid, process_identity_reader())
+                                           : session_process_identity(pid);
     identity["nonce"] = nonce;
     auto &processes = receipt["processes"];
     processes.erase(std::remove_if(processes.begin(), processes.end(),
@@ -369,9 +390,18 @@ Json android_launch_identity(std::int64_t pid) {
         return Json::object();
     }
 
-    auto identity = os::platform_name == "Linux" ? session_detail::read_launch_process_identity(
-                                                           pid, process_identity_reader(), start)
-                                                 : session_process_identity(pid);
+    Json identity;
+
+    try {
+        identity = session_detail::read_launch_process_identity(pid, process_identity_reader(),
+                                                                start);
+    } catch (const VoyemuError &error) {
+        if (error.code() != "SESSION_PROCESS_EXITED") {
+            throw;
+        }
+
+        return Json::object();
+    }
 
     return {{"sdk_start", *start}, {"sdk_identity", std::move(identity)}};
 }
