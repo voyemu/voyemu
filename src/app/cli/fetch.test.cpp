@@ -198,6 +198,10 @@ static void companion_inputs(const std::filesystem::path &root) {
     shared_recipe["companion"]["files"]["edit"]["transform"] = {{"operation", "editXmlText"}};
     write_private_json(profile_path, shared_source);
     rejected_prepare("SDK_COMPANION:", "separate image inputs");
+    // Two unchanged outputs of one image entry would share the staged file.
+    shared_recipe["companion"]["files"]["edit"].erase("transform");
+    write_private_json(profile_path, shared_source);
+    rejected_prepare("SDK_COMPANION:", "separate image inputs");
 
     auto &variant = definition["targets"]["sdk"]["recipe"];
     variant["original"] = {
