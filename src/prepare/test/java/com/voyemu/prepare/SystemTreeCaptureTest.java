@@ -8,6 +8,7 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Proves the live capture of the system partition yields the canonical manifest that the native
@@ -346,6 +347,95 @@ public final class SystemTreeCaptureTest {
         rejected(() -> SystemTreeCapture.capability("01000003" + "0".repeat(32)));
     }
 
+    /**
+     * Runs the device command of the capability pass in a local shell on a tree under dir, with
+     * getfattr replaced by the given script body or missing when body is null, and returns the
+     * parsed capabilities.
+     */
+    static Map<String, String> capabilityPass(Path dir, String name, String body) throws Exception {
+        Path work = dir.resolve(name);
+        Path tree = work.resolve("tree");
+        Path bin = work.resolve("bin");
+
+        Files.createDirectories(tree.resolve("system"));
+        Files.createDirectories(bin);
+        Files.writeString(tree.resolve("init"), "init\n");
+        Files.writeString(tree.resolve("system/logd"), "logd");
+
+        // The pass needs find, od, tr and sh from the host; getfattr is the only fake.
+        for (String tool : List.of("find", "od", "tr", "sh")) {
+            for (String directory : List.of("/usr/bin", "/bin")) {
+                Path found = Path.of(directory, tool);
+
+                if (Files.isExecutable(found) && !Files.exists(bin.resolve(tool))) {
+                    Files.createSymbolicLink(bin.resolve(tool), found);
+                }
+            }
+        }
+
+        if (body != null) {
+            Path getfattr = bin.resolve("getfattr");
+            Files.writeString(getfattr, "#!/bin/sh\n" + body);
+            Files.setPosixFilePermissions(getfattr, PosixFilePermissions.fromString("rwx------"));
+        }
+
+        String command =
+                SystemTreeCapture.FIND_CAPABILITIES.replace(
+                        SystemTreeCapture.MOUNT, tree.toString());
+        ProcessBuilder builder = new ProcessBuilder("/bin/sh", "-c", command);
+        builder.environment().put("PATH", bin.toString());
+        builder.redirectErrorStream(false);
+        builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        Process process = builder.start();
+        String stdout = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        check(process.waitFor() == 0, "capability pass exited with an error");
+
+        return SystemTreeCapture.parseCapabilities(
+                stdout.replace(tree.toString(), SystemTreeCapture.MOUNT));
+    }
+
+    /**
+     * The capability pass reports a capability, passes over a file without one and fails closed
+     * when getfattr is missing, rejects an option or cannot read the attribute.
+     */
+    static void capabilityPasses(Path dir) throws Exception {
+        String logd =
+                "\\001\\000\\000\\002\\100\\000\\000\\100\\000\\000\\000\\000\\004\\000\\000\\000"
+                        + "\\000\\000\\000\\000";
+        String value = "case \"$5\" in */system/logd) printf '" + logd + "';; *) ";
+        var toybox =
+                capabilityPass(
+                        dir,
+                        "toybox",
+                        value
+                                + "echo 'getfattr: getxattr failed: No data available' >&2; exit"
+                                + " 1;; esac\n");
+
+        check(
+                toybox.equals(
+                        Map.of(
+                                "/system/logd",
+                                "permitted=0000000440000040,inheritable=0000000000000000,"
+                                        + "effective=1")),
+                "capability pass with ENODATA errors");
+        check(
+                capabilityPass(dir, "silent", value + "exit 0;; esac\n").size() == 1,
+                "capability pass with a silent missing attribute");
+        rejected(() -> capabilityPass(dir, "missing", null));
+        rejected(() ->
+                capabilityPass(
+                        dir,
+                        "option",
+                        "echo 'getfattr: Unknown option only-values' >&2; exit 1\n"));
+        rejected(() ->
+                capabilityPass(
+                        dir,
+                        "denied",
+                        value
+                                + "echo 'getfattr: getxattr failed: Permission denied' >&2; exit"
+                                + " 1;; esac\n"));
+    }
+
     public static void main(String[] args) throws Exception {
         parserUnit();
 
@@ -367,6 +457,8 @@ public final class SystemTreeCaptureTest {
                         .toRealPath();
 
         try {
+            capabilityPasses(root);
+
             // Equivalence and safe state handling on a vehicle starting Enforcing and not rooted.
             Path adb = fakeAdb(root, entries, true, null);
             Path state = stateDir(adb);

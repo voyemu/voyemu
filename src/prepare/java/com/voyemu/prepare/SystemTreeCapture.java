@@ -224,7 +224,10 @@ final class SystemTreeCapture {
         return result;
     }
 
-    /** Parses the capability pass: each line is "<hex value> <path>" for a file that has one. */
+    /**
+     * Parses the capability pass: each line is "<hex value> <path>" for a file that has one; a line
+     * "! <path>" for a file whose capability could not be read fails the capture.
+     */
     static Map<String, String> parseCapabilities(String stdout) {
         Map<String, String> result = new TreeMap<>();
 
@@ -233,6 +236,11 @@ final class SystemTreeCapture {
                 continue;
             }
 
+            require(
+                    !raw.startsWith("! "),
+                    "Capability unreadable: "
+                            + raw.substring(2)
+                            + "; getfattr must work on the vehicle");
             int space = raw.indexOf(' ');
             require(space > 0, "Malformed capability line");
             String path = partitionPath(raw.substring(space + 1));
@@ -372,14 +380,21 @@ final class SystemTreeCapture {
     static final String FIND_LABELS = "find " + MOUNT + " -xdev -exec ls -dZ {} +";
     static final String FIND_LINK_PATHS = "find " + MOUNT + " -xdev -type l";
     static final String FIND_LINK_TARGETS = "find " + MOUNT + " -xdev -type l -exec readlink {} +";
-    // getfattr writes the raw value of the attribute and od its hex bytes; only a file that carries
-    // a capability prints a line.
+    // getfattr writes the raw value of the attribute and od its hex bytes; a file that carries a
+    // capability prints "<hex> <path>". A file without one is told apart by a silent success or the
+    // ENODATA error of getfattr ("No data available", or "No such attribute" of attr); any other
+    // outcome, such as
+    // a missing getfattr, an unsupported option or a denied read, prints "! <path>" and fails the
+    // capture instead of passing for a file without a capability.
     static final String FIND_CAPABILITIES =
             "find "
                     + MOUNT
                     + " -xdev -type f -exec sh -c 'for f; do v=$(getfattr -h -n security.capability"
-                    + " --only-values \"$f\" 2>/dev/null | od -An -tx1 -v | tr -d \" \\n\");"
-                    + " [ -n \"$v\" ] && echo \"$v $f\"; done; true' sh {} +";
+                    + " --only-values \"$f\" 2>/dev/null | od -An -tx1 -v | tr -d \" \\n\"); if ["
+                    + " -n \"$v\" ]; then echo \"$v $f\"; else e=$(getfattr -h -n"
+                    + " security.capability --only-values \"$f\" 2>&1 >/dev/null); case \"$?:$e\""
+                    + " in 0:|*\"No data available\"*|*\"No such attribute\"*) ;; *) echo \"!"
+                    + " $f\";; esac; fi; done; true' sh {} +";
     // A leftover directory is not taken over: mkdir fails when it exists.
     static final String MAKE_MOUNT = "mkdir " + MOUNT;
     // The bind shows the partition itself; its build.prop proves it is the system partition.
