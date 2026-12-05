@@ -4,6 +4,7 @@
 #include "ext4_fixture.hpp"
 #include "ext4_image.hpp"
 #include "os/fs.hpp"
+#include "os/platform.hpp"
 #include "process.hpp"
 #include "system_base.hpp"
 #include <fstream>
@@ -93,8 +94,94 @@ int main() {
                       content(directory / "system.img") == partition &&
                       resolve_android_system_base(root, profile, definition).has_value(),
               "a failed publication lost the retained system base");
+
+        // A shell script stands in for adb on hosts whose executables are not PE files.
+        if (os::executable_format != "PE") {
+            // A fake adb stands in for the vehicle: root state, mounts, the partition and its read.
+            const auto state = root / "adb-state";
+            ensure_private_directory(state);
+            write(state / "image", partition);
+            write(state / "size", std::to_string(partition.size()) + "\n");
+            const auto adb = root / "adb";
+            write(adb,
+                  "#!/bin/sh\nS='" + state.string() +
+                          "'\nshift 2\n"
+                          "case \"$1\" in\n"
+                          "root) [ -e \"$S/noroot\" ] || : > \"$S/root\";;\n"
+                          "unroot) rm -f \"$S/root\";;\n"
+                          "wait-for-device) ;;\n"
+                          "shell) case \"$2\" in\n"
+                          "  'id -u') if [ -e \"$S/root\" ]; then echo 0; else echo 2000; fi;;\n"
+                          "  'cat /proc/mounts') cat \"$S/mounts\";;\n"
+                          "  'getprop ro.boot.slot_suffix') echo _a;;\n"
+                          "  'readlink -f /dev/block/by-name/system_a') [ -e \"$S/root\" ] && "
+                          "echo /dev/block/sde12;;\n"
+                          "  'blockdev --getsize64 /dev/block/sde12') [ -e \"$S/root\" ] && "
+                          "cat \"$S/size\";;\n"
+                          "  *) exit 1;;\n"
+                          "  esac;;\n"
+                          "exec-out) [ -e \"$S/root\" ] || exit 1\n"
+                          "  [ \"$2\" = 'dd if=/dev/block/sde12 bs=4194304 2>/dev/null' ] || exit 1\n"
+                          "  if [ -e \"$S/short\" ]; then head -c 1000 \"$S/image\"; else cat "
+                          "\"$S/image\"; fi;;\n"
+                          "*) exit 1;;\n"
+                          "esac\n");
+            std::filesystem::permissions(adb, std::filesystem::perms::owner_all);
+            const auto read = [&](const std::string &name) {
+                return failure([&] {
+                    read_vehicle_system_partition(adb, "vehicle-1", root, root / name, 0);
+                });
+            };
+            write(state / "mounts", "rootfs / rootfs ro 0 0\n/dev/root / ext4 ro 0 0\n");
+            // An unrooted vehicle is read as root and returns to an unrooted adbd.
+            check(read("read.img") == "" && content(root / "read.img") == partition &&
+                          !std::filesystem::exists(state / "root"),
+                  "the vehicle partition read differs or left a root adbd");
+            // A vehicle that already runs a root adbd keeps it.
+            write(state / "root", "");
+            check(read("rooted.img") == "" && std::filesystem::exists(state / "root"),
+                  "a rooted vehicle lost its root adbd");
+            std::filesystem::remove(state / "root");
+            // A short read, an unknown device and a root adbd that does not engage fail, and each
+            // returns the vehicle to an unrooted adbd.
+            write(state / "short", "");
+            check(read("short.img") == "FETCH_ADB" && !std::filesystem::exists(state / "root"),
+                  "a short partition read was accepted or left a root adbd");
+            std::filesystem::remove(state / "short");
+            write(state / "mounts", "tmpfs / tmpfs rw 0 0\n");
+            check(read("unknown.img") == "SYSTEM_BASE" && !std::filesystem::exists(state / "root"),
+                  "an unknown system device was read or left a root adbd");
+            write(state / "mounts", "/dev/root / ext4 ro 0 0\n");
+            write(state / "noroot", "");
+            check(read("noroot.img") == "FETCH_ADB", "a vehicle without a root adbd was read");
+            std::filesystem::remove(state / "noroot");
+            // The vehicle fetch publishes the base with a vehicle receipt, and a retained base that
+            // matches its receipt is kept without contacting the vehicle.
+            const std::string vehicle_profile = "test-vehicle-system-base";
+            fetch_vehicle_system_base(
+                    root, vehicle_profile, vehicle_profile, definition,
+                    [&] {
+                        return adb;
+                    },
+                    "vehicle-1", 0);
+            const auto fetched = resolve_android_system_base(root, vehicle_profile, definition);
+            check(fetched.has_value() &&
+                          read_private_json(android_system_base_directory(root, vehicle_profile) /
+                                            "receipt.json")
+                                          .at("source") == "vehicle" &&
+                          !std::filesystem::exists(state / "root"),
+                  "the vehicle system base was not published");
+            fetch_vehicle_system_base(
+                    root, vehicle_profile, vehicle_profile, definition,
+                    [&]() -> std::filesystem::path {
+                        throw std::runtime_error("the vehicle was contacted for a retained base");
+                    },
+                    "vehicle-1", 0);
+        }
+
         std::filesystem::remove_all(root);
-        std::cout << "system base staging and publication with rollback passed\n";
+        std::cout
+                << "system base staging, publication with rollback and vehicle partition read passed\n";
 
         return 0;
     } catch (const std::exception &error) {

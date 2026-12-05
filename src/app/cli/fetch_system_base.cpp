@@ -6,11 +6,29 @@
 #include "process.hpp"
 #include "progress.hpp"
 #include "system_base.hpp"
+#include <chrono>
+#include <exception>
 #include <fstream>
+#include <optional>
+#include <regex>
+#include <sstream>
+#include <thread>
 namespace voyemu {
 namespace {
+// The bound of a system partition image, as build bounds the base.
+constexpr std::uint64_t partition_limit = 8ULL << 30;
+
 void fail(const std::string &message) {
     throw VoyemuError("SYSTEM_BASE", message);
+}
+
+std::string trim(std::string value) {
+    while (!value.empty() &&
+           (value.back() == '\n' || value.back() == '\r' || value.back() == ' ')) {
+        value.pop_back();
+    }
+
+    return value;
 }
 } // namespace
 
@@ -109,5 +127,221 @@ void publish_system_base(const std::filesystem::path &root, std::string_view pro
 
         throw;
     }
+}
+
+void read_vehicle_system_partition(const std::filesystem::path &adb, const std::string &serial,
+                                   const std::filesystem::path &directory,
+                                   const std::filesystem::path &image, std::uint64_t reserve) {
+    if (std::filesystem::exists(std::filesystem::symlink_status(image))) {
+        fail("fresh system partition image required");
+    }
+
+    const auto run = [&](std::vector<std::string> arguments, int timeout = 120000) {
+        ProcessSpec command;
+        command.executable = adb;
+        command.arguments = {"-s", serial};
+        command.arguments.insert(command.arguments.end(), arguments.begin(), arguments.end());
+        command.directory = directory;
+        command.output = directory / "adb.log";
+        const auto result = execute(command, timeout, 128 * 1024);
+
+        if (result.exit_code || result.timed_out) {
+            throw VoyemuError("FETCH_ADB", "vehicle operation failed: " + arguments.front());
+        }
+
+        return trim(result.output);
+    };
+    const auto shell = [&](const std::string &command) {
+        return run({"shell", command});
+    };
+    const bool was_root = shell("id -u") == "0";
+    std::exception_ptr primary;
+
+    try {
+        if (!was_root) {
+            progress::block();
+            progress::report("fetch_vehicle_root");
+            run({"root"});
+            run({"wait-for-device"}, 60000);
+
+            if (shell("id -u") != "0") {
+                throw VoyemuError("FETCH_ADB", "root adbd did not engage on the vehicle");
+            }
+        }
+
+        // The partition mounted as the root of a system-as-root vehicle, or as /system.
+        const auto mounts = shell("cat /proc/mounts");
+        std::string source;
+
+        for (const auto *mount : {"/", "/system"}) {
+            std::istringstream lines(mounts);
+
+            for (std::string line; source.empty() && std::getline(lines, line);) {
+                std::istringstream fields(line);
+                std::string device, point;
+
+                if (fields >> device >> point && point == mount) {
+                    source = device;
+                }
+            }
+
+            if (!source.empty()) {
+                break;
+            }
+        }
+
+        if (source == "/dev/root") {
+            const auto suffix = shell("getprop ro.boot.slot_suffix");
+
+            if (!std::regex_match(suffix, std::regex("(_a|_b)?"))) {
+                throw cli::LocalizedError("SYSTEM_BASE", "error.system_base_device");
+            }
+
+            source = "/dev/block/by-name/system" + suffix;
+        }
+
+        if (!std::regex_match(
+                    source,
+                    std::regex(
+                            R"(/dev/block/(dm-[0-9]+|([A-Za-z0-9._-]+/)*by-name/system(_a|_b)?))"))) {
+            throw cli::LocalizedError("SYSTEM_BASE", "error.system_base_device");
+        }
+
+        const auto device = shell("readlink -f " + source);
+
+        if (!std::regex_match(device, std::regex(R"(/dev/block/[A-Za-z0-9_-]+)"))) {
+            throw cli::LocalizedError("SYSTEM_BASE", "error.system_base_device");
+        }
+
+        const auto size_text = shell("blockdev --getsize64 " + device);
+
+        if (!std::regex_match(size_text, std::regex("[1-9][0-9]{0,11}"))) {
+            throw VoyemuError("FETCH_ADB", "system partition size unreadable");
+        }
+
+        const auto size = std::stoull(size_text);
+
+        if (size > partition_limit) {
+            throw VoyemuError("FETCH_BOUND", "system partition exceeds the 8 GiB bound");
+        }
+
+        if (std::filesystem::space(directory).available < size + reserve) {
+            throw VoyemuError("FETCH_SPACE", "acquisition reserve reached");
+        }
+
+        // dd writes its record counts to stderr, which exec-out would mix into the image.
+        ProcessSpec stream;
+        stream.executable = adb;
+        stream.arguments = {"-s", serial, "exec-out",
+                            "dd if=" + device + " bs=4194304 2>/dev/null"};
+        stream.directory = directory;
+        stream.output = image;
+        progress::block();
+        progress::Meter reading("fetch_system_base", {});
+        reading.length(size);
+        auto child = ChildProcess::launch(stream);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(1);
+        std::uint64_t shown = 0;
+        const auto advance = [&] {
+            std::error_code error;
+            const auto now = std::filesystem::file_size(image, error);
+
+            if (!error && now > shown) {
+                reading.advance(now - shown);
+                shown = now;
+            }
+        };
+
+        while (child.alive()) {
+            if (std::chrono::steady_clock::now() > deadline || shown > size) {
+                child.terminate();
+                throw VoyemuError("FETCH_ADB", "system partition read did not finish");
+            }
+
+            advance();
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+        }
+
+        advance();
+
+        if (child.exit_code() != 0 || std::filesystem::file_size(image) != size) {
+            throw VoyemuError("FETCH_ADB", "system partition read incomplete");
+        }
+    } catch (...) {
+        primary = std::current_exception();
+    }
+
+    std::string restore_error;
+
+    if (!was_root) {
+        try {
+            run({"unroot"});
+            run({"wait-for-device"}, 60000);
+
+            if (shell("id -u") == "0") {
+                restore_error = "vehicle adbd still runs as root";
+            }
+        } catch (const std::exception &error) {
+            restore_error = std::string("vehicle adbd root state not restored: ") + error.what();
+        }
+    }
+
+    if (primary) {
+        if (restore_error.empty()) {
+            std::rethrow_exception(primary);
+        }
+
+        try {
+            std::rethrow_exception(primary);
+        } catch (const std::exception &error) {
+            throw VoyemuError("FETCH_ADB", std::string(error.what()) + "; " + restore_error);
+        }
+    }
+
+    if (!restore_error.empty()) {
+        throw VoyemuError("FETCH_ADB", restore_error);
+    }
+}
+
+void fetch_vehicle_system_base(const std::filesystem::path &root, std::string_view profile,
+                               const std::string &profile_name, const Json &definition,
+                               const std::function<std::filesystem::path()> &adb,
+                               const std::string &serial, std::uint64_t reserve) {
+    std::optional<AndroidSystemBase> retained;
+
+    try {
+        retained = resolve_android_system_base(root, profile, definition);
+    } catch (const VoyemuError &) { /* Ignored: an invalid retained base is read again. */
+    }
+
+    if (retained) {
+        progress::block();
+        progress::Meter checking("verify", {{"label", "originals"}, {"version", profile_name}});
+        checking.length(std::filesystem::file_size(retained->image));
+
+        if (sha256_file(retained->image, [&checking](std::uint64_t block) {
+                checking.advance(block);
+            }) == retained->image_sha256) {
+            checking.finish();
+
+            return;
+        }
+    }
+
+    const auto program = adb();
+    const auto stage = root / ".local/build/tmp" / ("system-base-" + random_token());
+    ensure_private_directory(stage);
+    struct Cleanup {
+        std::filesystem::path path;
+
+        ~Cleanup() {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{stage};
+    read_vehicle_system_partition(program, serial, stage, stage / "system.img", reserve);
+    stage_system_base(definition, profile_name, stage / "system.img", {}, "vehicle",
+                      stage / "publish");
+    publish_system_base(root, profile, definition, stage / "publish", stage / "retained");
 }
 } // namespace voyemu

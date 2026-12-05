@@ -8,6 +8,7 @@
 #include "fetch_internal.hpp"
 #include "fetch_segmented.hpp"
 #include "fetch_snapshot.hpp"
+#include "fetch_system_base.hpp"
 #include "os/fs.hpp"
 #include "owner_update_archive.hpp"
 #include "pinned_asset.hpp"
@@ -19,6 +20,7 @@
 #include "profile_originals.hpp"
 #include "qnx_originals_directory.hpp"
 #include "quickboot.hpp"
+#include "system_base.hpp"
 #include "vehicle_capture.hpp"
 #include "zip_archive.hpp"
 #include <algorithm>
@@ -2157,6 +2159,27 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
     retained_meter.reset();
 
+    // The physical device is read with the adb that deps installed.
+    const auto vehicle_adb = [&] {
+        try {
+            install_native_dependencies(root, true, reserve);
+        } catch (const std::runtime_error &error) {
+            if (message_code(error.what()) != "DOWNLOAD_OFFLINE") {
+                throw;
+            }
+
+            throw cli::LocalizedError("DOWNLOAD_OFFLINE", "error.deps_missing",
+                                      {{"profile", std::string(profile)}});
+        }
+
+        return root / ".local/toolchains/native-sdk/platform-tools" /
+#ifdef _WIN32
+               "adb.exe";
+#else
+               "adb";
+#endif
+    };
+
     if (!missing.empty()) {
         if (originals != own_originals) {
             throw VoyemuError("FETCH_MISSING",
@@ -2170,24 +2193,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                                        {"archive", "update.zip"}});
         }
 
-        // The physical device is read with the adb that deps installed.
-        try {
-            install_native_dependencies(root, true, reserve);
-        } catch (const std::runtime_error &error) {
-            if (message_code(error.what()) != "DOWNLOAD_OFFLINE") {
-                throw;
-            }
-
-            throw cli::LocalizedError("DOWNLOAD_OFFLINE", "error.deps_missing",
-                                      {{"profile", std::string(profile)}});
-        }
-
-        const auto adb = root / ".local/toolchains/native-sdk/platform-tools" /
-#ifdef _WIN32
-                         "adb.exe";
-#else
-                         "adb";
-#endif
+        const auto adb = vehicle_adb();
         const auto stage = root / ".local/build/tmp" / ("native-fetch-" + random_token());
         ensure_private_directory(stage);
         struct Cleanup {
@@ -2277,6 +2283,12 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                             {"vehicle_modified", false},
                             {"files", missing.size()},
                             {"checked_at", utc_now()}});
+    }
+
+    // A profile on the vehicle system base reads it from the vehicle after the originals.
+    if (!serial.empty() && !android_system_base(definition).is_null()) {
+        fetch_vehicle_system_base(root, input_profile, profile_name, definition, vehicle_adb,
+                                  serial, reserve);
     }
 
     const auto original_result = verify_original_inputs(root, profile, inputs);

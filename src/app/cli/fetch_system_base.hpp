@@ -1,6 +1,7 @@
 #pragma once
 #include "model.hpp"
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 namespace voyemu {
@@ -17,4 +18,19 @@ void stage_system_base(const Json &definition, const std::string &profile_name,
 void publish_system_base(const std::filesystem::path &root, std::string_view profile,
                          const Json &definition, const std::filesystem::path &staged,
                          const std::filesystem::path &aside);
+// Reads the system partition of the vehicle serial over the adb executable into image, a fresh
+// file in directory: the block device mounted as / (or /system), a dm device or a by-name system
+// partition, streamed with dd under the byte meter. A vehicle without a root adbd switches to root
+// for the read and back afterwards on every exit path; a failed switch back is reported with the
+// error.
+void read_vehicle_system_partition(const std::filesystem::path &adb, const std::string &serial,
+                                   const std::filesystem::path &directory,
+                                   const std::filesystem::path &image, std::uint64_t reserve);
+// Fetches the system base of profile from the vehicle serial unless a retained base matches its
+// receipt: reads the partition, checks its manifest against the profile pin and publishes it with
+// a receipt of source vehicle. adb returns the pinned adb once the vehicle is needed.
+void fetch_vehicle_system_base(const std::filesystem::path &root, std::string_view profile,
+                               const std::string &profile_name, const Json &definition,
+                               const std::function<std::filesystem::path()> &adb,
+                               const std::string &serial, std::uint64_t reserve);
 } // namespace voyemu
