@@ -42,14 +42,15 @@ jobs:
               run: |
                   bash src/dev/mirror/fetch.sh src/app/mirror.json .local/build/mirror/asset \
                       .local/build/mirror/published
-            # VOYEMU_DEPS_TOKEN allows writing the releases of voyemu-deps, such as a fine-grained token
-            # with Contents write access to that repository. Without it, the run only checks the files.
+            # The GitHub App of the voyemu organization writes the releases of voyemu-deps.
+            - id: token
+              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              with:
+                  client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
+                  private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
+                  owner: voyemu
+                  repositories: voyemu-deps
             - name: Publish the missing files
               env:
-                  GH_TOKEN: ${{ secrets.VOYEMU_DEPS_TOKEN }}
-              run: |
-                  if [[ -z "$GH_TOKEN" ]]; then
-                      echo "::warning::VOYEMU_DEPS_TOKEN is not set; the missing files are checked but not published"
-                      exit 0
-                  fi
-                  bash src/dev/mirror/publish.sh voyemu/voyemu-deps .local/build/mirror/asset
+                  GH_TOKEN: ${{ steps.token.outputs.token }}
+              run: bash src/dev/mirror/publish.sh voyemu/voyemu-deps .local/build/mirror/asset

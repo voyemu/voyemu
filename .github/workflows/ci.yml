@@ -89,12 +89,12 @@ jobs:
             # Tests labeled deps need toolchains installed by deps and tests labeled oem need imported OEM inputs.
             - name: Check workflow pin reader
               run: bash src/dev/ci/workflow-pin.test.sh
-            - name: Check the download and pin pull request scripts
+            - name: Check the download and pin scripts
               run: |
                   bash src/dev/ci/toolchains-install.test.sh
                   bash src/dev/ci/wine-install.test.sh
                   bash src/dev/mirror/fetch.test.sh
-                  bash src/dev/ci/pin-pr.test.sh
+                  bash src/dev/ci/asset-pins.test.sh
             - name: Mount a second filesystem for the external machine fixture
               run: |
                   volume="$RUNNER_TEMP/machine-volume"

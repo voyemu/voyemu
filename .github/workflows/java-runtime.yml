@@ -1,11 +1,17 @@
-# Java runtimes of preparation. A tag java-runtime-<sha8> links the javaRuntime modules of src/app/toolchain.json
-# from the pinned Temurin jmods of darwin-arm64, linux-x64 and win32-x64 twice with the jlink of the pinned JDK,
-# checks the archives against the javaRuntime.assets pins and publishes them as the release assets that deps downloads.
+# Java runtimes of preparation: links the javaRuntime modules of src/app/toolchain.json from the pinned Temurin
+# jmods of darwin-arm64, linux-x64 and win32-x64 twice with the jlink of the pinned JDK.
+# assets.yml calls this workflow with the input key of the asset, restores the files built from that key from the
+# cache or builds them, requires both builds to be equal byte for byte and hands the files with their SHA256SUMS to
+# assets.yml, which compares them with the pins and publishes changed ones. A manual run builds without the cache.
 name: java-runtime
 
 on:
-    push:
-        tags: ["java-runtime-*"]
+    workflow_call:
+        inputs:
+            key:
+                description: Input key of the asset; empty builds without the cache
+                type: string
+                default: ""
     workflow_dispatch:
 
 permissions:
@@ -13,26 +19,27 @@ permissions:
 
 jobs:
     build:
-        name: Build ${{ github.ref_name }}
+        name: Build java-runtime
         runs-on: ubuntu-24.04
         timeout-minutes: 30
-        outputs:
-            tag: ${{ steps.select.outputs.tag }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Check selection fixtures
-              run: bash src/dev/ci/java-runtime-select.test.sh
-            - name: Select the pinned runtimes
-              id: select
-              run: bash src/dev/ci/java-runtime-select.sh .local/build/java-runtime/SHA256SUMS
+            - id: cache
+              if: inputs.key != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/java-runtime/asset
+                  key: asset-java-runtime-${{ inputs.key }}
             # Restores or installs Zig, CMake, Ninja, the JDK and the 7-Zip of the ZIP packer of the linux set; the recipe
             # downloads the pinned jmods.
             - uses: ./.github/actions/toolchains
+              if: steps.cache.outputs.cache-hit != 'true'
               with:
                   set: linux
             - name: Build every runtime twice
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/java-runtime"
                   javac --release 25 -d "$out/recipe" src/prepare/java/com/voyemu/prepare/Json.java \
@@ -41,47 +48,19 @@ jobs:
                       java -cp "$out/recipe" com.voyemu.prepare.JavaRuntimeBuild "$PWD" "$out/downloads" "$out/$copy"
                   done
                   diff -r "$out/asset" "$out/repeat"
-            - name: Check the runtimes against the pins
+            - name: List the built files
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  cd .local/build/java-runtime
-                  (cd asset && sha256sum -c ../SHA256SUMS)
-                  test "$(find asset -type f | wc -l)" -eq "$(wc -l < SHA256SUMS)"
-                  cp SHA256SUMS asset/
+                  cd .local/build/java-runtime/asset
+                  rm -f SHA256SUMS
+                  find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+            - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/java-runtime/asset
+                  key: asset-java-runtime-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ steps.select.outputs.tag }}
+                  name: asset-java-runtime
                   path: .local/build/java-runtime/asset/
                   if-no-files-found: error
-
-    release:
-        name: Release ${{ needs.build.outputs.tag }}
-        needs: build
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-        permissions:
-            contents: write
-        steps:
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: ${{ needs.build.outputs.tag }}
-                  path: asset
-            - name: Create the release with the runtimes
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAG: ${{ needs.build.outputs.tag }}
-              run: |
-                  gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$TAG" \
-                      --notes "Java runtimes of preparation linked at $GITHUB_SHA by src/prepare/JavaRuntimeBuild.java from the pinned Temurin 25 jmods with the jlink of the pinned JDK; modules and jmods are pinned in src/app/toolchain.json javaRuntime. Assets are java-runtime-<host>.zip; the GPLv2 with Classpath Exception texts of the JDK are under java-runtime/legal." \
-                      asset/*
-
-    pins:
-        name: Pin ${{ needs.build.outputs.tag }}
-        needs: [build, release]
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        uses: ./.github/workflows/pin-pr.yml
-        with:
-            tag: ${{ needs.build.outputs.tag }}
-            pins: .javaRuntime.assets
-        secrets:
-            VOYEMU_PIN_PR_TOKEN: ${{ secrets.VOYEMU_PIN_PR_TOKEN }}

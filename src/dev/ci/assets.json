@@ -1,0 +1,93 @@
+{
+    "schema": 1,
+    "inputs": [
+        ".github/actions/toolchains",
+        "src/dev/ci/toolchain-pins.cmake",
+        "src/dev/ci/toolchains.sh",
+        "src/dev/package/zip.cmake",
+        "src/dev/toolchains",
+        "src/prepare/libraries.json",
+        "src/prepare/toolchain.json"
+    ],
+    "outputs": [
+        ["androidJava"],
+        ["androidNativeComponents"],
+        ["developerTools", "uncrustify", "binaries"],
+        ["developmentKernels"],
+        ["e2fsprogs", "helpers"],
+        ["javaHelper"],
+        ["javaRuntime", "assets"],
+        ["qnxEngines"],
+        ["qnxGuestModules"]
+    ],
+    "kinds": {
+        "android-java": {
+            "pins": [["androidJava"]],
+            "inputs": [
+                ".github/workflows/android-java.yml",
+                "profiles",
+                "src/dev/package/android-java.cmake",
+                "src/guest/android",
+                "src/prepare/java"
+            ],
+            "notes": "Guest Java and component resources of the profiles built by src/dev/package/android-java.cmake with javac of the pinned JDK, D8 and aapt2 of the pinned build tools against the pinned android.jar; no OEM input. android-java.zip holds <unit-key>/classes*.dex, <resource-key>/resources.apk, observer/classes.dex and index.json."
+        },
+        "android-native": {
+            "pins": [["androidNativeComponents"]],
+            "inputs": [
+                ".github/workflows/android-native.yml",
+                "profiles",
+                "src/app/prepare",
+                "src/app/profiles"
+            ],
+            "notes": "Native Android components built by build_native_component_recipe from the profile components and their pinned AOSP sources with the pinned NDK; no OEM input. Assets are <profile>-<component>-<output>."
+        },
+        "e2fs-helpers": {
+            "pins": [["e2fsprogs", "helpers"]],
+            "extra": ["NOTICE"],
+            "inputs": [
+                ".github/workflows/e2fs-helpers.yml",
+                "src/app/prepare/e2fsprogs_build.cmake",
+                "src/app/prepare/*_helper*"
+            ],
+            "notes": "Reproducible e2fsprogs image helpers built by src/app/prepare/e2fsprogs_build.cmake from the pinned e2fsprogs release tarball and the helper sources with the pinned Zig. NOTICE is the e2fsprogs license notice."
+        },
+        "java-helper": {
+            "pins": [["javaHelper"]],
+            "inputs": [
+                ".github/workflows/java-helper.yml",
+                "src/prepare/JavaHelperBuild.java",
+                "src/prepare/java"
+            ],
+            "notes": "Java helper of preparation built by src/prepare/JavaHelperBuild.java with javac of the pinned JDK from src/prepare/java and the Maven libraries pinned in src/prepare/libraries.json; no OEM input. java-helper.zip holds voyemu-java-helper.jar, build-receipt.json and lib/ without d8.jar and apksigner.jar, which preparation takes from the pinned build tools."
+        },
+        "java-runtime": {
+            "pins": [["javaRuntime", "assets"]],
+            "inputs": [
+                ".github/workflows/java-runtime.yml",
+                "src/prepare/JavaRuntimeBuild.java",
+                "src/prepare/java/com/voyemu/prepare/Json.java"
+            ],
+            "notes": "Java runtimes of preparation linked by src/prepare/JavaRuntimeBuild.java from the pinned Temurin 25 jmods with the jlink of the pinned JDK; modules and jmods are pinned in src/app/toolchain.json javaRuntime. Assets are java-runtime-<host>.zip; the GPLv2 with Classpath Exception texts of the JDK are under java-runtime/legal."
+        },
+        "qnx-guest": {
+            "pins": [["qnxGuestModules"]],
+            "inputs": [
+                ".github/workflows/qnx-guest.yml",
+                "profiles/*/profile-qnx.json",
+                "profiles/common/components/hab-socket",
+                "src/app/qnx",
+                "src/guest/qnx"
+            ],
+            "notes": "QNX guest modules built by build_qnx_guest_recipe from src/guest/qnx and the pinned Khronos headers with the pinned Zig; no OEM input. Assets are <set>-<file>."
+        },
+        "uncrustify": {
+            "pins": [["developerTools", "uncrustify", "binaries"]],
+            "inputs": [
+                ".github/workflows/uncrustify.yml",
+                "src/dev/format/uncrustify.cmake"
+            ],
+            "notes": "Reproducible Uncrustify binaries built by src/dev/format/uncrustify.cmake from the pinned upstream release tarball with the pinned Zig."
+        }
+    }
+}

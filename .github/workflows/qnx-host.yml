@@ -367,15 +367,3 @@ jobs:
                   gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$TAG" \
                       --notes "QNX engine built at $producer from the recipe in src/app/qnx-host.json: QEMU 11.1.2 with the patches of the repository; licenses and SOURCE-INFO.txt inside the binary archive; source companion and its checksum beside it, build instructions inside the source companion, build record in build.json." \
                       asset/*
-
-    pins:
-        name: Pin ${{ needs.select.outputs.tag }}
-        needs: [select, release]
-        # Windows also needs the executable identity in qnx-host.json, which pin-pr does not copy.
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag' && needs.select.outputs.host != 'windows-x64'
-        uses: ./.github/workflows/pin-pr.yml
-        with:
-            tag: ${{ needs.select.outputs.tag }}
-            pins: .qnxEngines.${{ needs.select.outputs.section }}
-        secrets:
-            VOYEMU_PIN_PR_TOKEN: ${{ secrets.VOYEMU_PIN_PR_TOKEN }}

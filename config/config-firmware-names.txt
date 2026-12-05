@@ -40,8 +40,6 @@ src/app/qnx/qnx_qinggan11_mcu_layout.hpp after task/beta7-a11: file in its diff
 src/app/runtime/session_cluster.cpp after task/beta7-a11: file in its diff
 src/app/runtime/session_events.cpp after task/beta7-a11: file in its diff
 src/app/runtime/windows_startup_session.cpp after task/beta7-selinux: file in its diff
-src/dev/ci/e2fs-helpers-select.sh after task/beta7-selinux: offline SELinux labels and step suffixes
-src/dev/ci/host-asset-pin.cmake after task/beta7-selinux: offline SELinux labels and step suffixes
 src/guest/qnx/native_mcu_nv.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11.h after task/beta7-a11: MCU catalogs
