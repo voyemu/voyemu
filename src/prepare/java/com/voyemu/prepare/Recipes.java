@@ -32,7 +32,6 @@ final class Recipes {
                     "nxp-music-media-compat.json",
                     "ivoka-display-tasks.json",
                     "launcher-display-routing/launcher-display-routing.json",
-                    "media-card-music-fix.json",
                     "media-runtime.json",
                     "api28-usb-player.json",
                     "api28-gallery-arm64.json",
@@ -54,7 +53,6 @@ final class Recipes {
                     "add-qg-runtime.json",
                     "qgime-arm64-natives.json",
                     "launcher-display-routing/launcher-display-routing.json",
-                    "media-card-music-fix.json",
                     "usercenter-network/usercenter-network.json",
                     "systemservice-network.json",
                     "systemui-display-routing.json",
@@ -593,7 +591,6 @@ final class Recipes {
             case "qgime-arm64-natives.json" -> RecipesQinggan09.qgimeNatives(target);
             case "launcher-display-routing/launcher-display-routing.json" ->
                     RecipesQinggan09.launcherRouting(constants, target);
-            case "media-card-music-fix.json" -> RecipesQinggan09.mediaCardMusic(target);
             case "usercenter-network/usercenter-network.json" ->
                     RecipesQinggan09.usercenterNetwork(target);
             case "systemui-display-routing.json" -> systemUi(target);

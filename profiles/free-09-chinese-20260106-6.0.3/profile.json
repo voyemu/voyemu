@@ -884,7 +884,6 @@
       ],
       "steps": [
         "launcher-display-routing/launcher-display-routing.json",
-        "media-card-music-fix.json",
         "aiqiyi-netutil-ethernet-guard.json",
         "add-qg-runtime.json"
       ],

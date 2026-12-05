@@ -129,50 +129,6 @@ final class RecipesQinggan09 {
                                         + "->postOnUiThread(Ljava/lang/Runnable;)V")));
     }
 
-    static void mediaCardMusic(Recipes.Target target) throws Exception {
-        String utils = "Lcom/qinggan/media/helper/app/MediaJumpUtils;";
-        String wecar = utils + "->toWeCarFlowPage(Ljava/lang/String;Z)V",
-                music = utils + "->toMusicPage(Ljava/lang/String;Z)V";
-
-        Recipes.method(
-                target,
-                "Lcom/pateo/voyah/mediaCard/home/view/HomeBaseView;->toMediaHomePage()V",
-                DexEdits.Edit.replace(
-                        List.of("invoke-static {v1, v0}, " + wecar),
-                        List.of("invoke-static {v1, v0}, " + music)));
-        Recipes.method(
-                target,
-                "Lcom/qinggan/launcher/base/utils/AppLauncher;->openMusicPage(Ljava/lang/String;Z)V",
-                DexEdits.Edit.replace(
-                        List.of(
-                                "invoke-static {p0, p1}, " + wecar,
-                                "goto :goto_79",
-                                "sget-object v1, Lcom/qinggan/media/helper/MediaEnum;"
-                                        + "->USB_MUSIC:Lcom/qinggan/media/helper/MediaEnum;"),
-                        List.of(
-                                "invoke-static {p0, p1}, " + music,
-                                "goto :goto_79",
-                                "sget-object v1, Lcom/qinggan/media/helper/MediaEnum;"
-                                        + "->USB_MUSIC:Lcom/qinggan/media/helper/MediaEnum;")),
-                DexEdits.Edit.replace(
-                        List.of(
-                                "invoke-static {p0, p1}, " + wecar,
-                                "goto :goto_79",
-                                "invoke-static {p0, p1}, " + music),
-                        List.of(
-                                "invoke-static {p0, p1}, " + music,
-                                "goto :goto_79",
-                                "invoke-static {p0, p1}, " + music)));
-        Recipes.method(
-                target,
-                utils
-                        + "->toMediaHomePage(Landroid/content/Context;"
-                        + "Lcom/qinggan/media/helper/MediaEnum;Z)V",
-                DexEdits.Edit.replace(
-                        List.of("invoke-static {v3, p2}, " + wecar),
-                        List.of("invoke-static {v3, p2}, " + music)));
-    }
-
     static void usercenterNetwork(Recipes.Target target) throws Exception {
         target.addDex("src");
         Recipes.network(target, "util", 1);

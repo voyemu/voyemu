@@ -33,7 +33,6 @@ profiles/free-09-chinese-20260106-6.0.3/files/voyemu-secondary-display.xml profi
 profiles/free-09-chinese-20260106-6.0.3/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player.json after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20260106-6.0.3/patches/media-card-music-fix.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/phone-provider.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/systemui-display-routing.json after task/beta7-selinux: profile.json references
