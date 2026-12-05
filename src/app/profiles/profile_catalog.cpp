@@ -164,8 +164,9 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
                                          ? declared_companion.value("files", Json::object())
                                          : Json{};
     const auto shared_originals = definition.value("original", Json::object());
+    const auto target_originals = recipe.value("original", Json::object());
 
-    for (const auto &[id, entry] : recipe.value("original", Json::object()).items()) {
+    for (const auto &[id, entry] : target_originals.items()) {
         (void)entry;
         need(companion_files.is_object() && companion_files.contains(id) &&
                      !shared_originals.contains(id),
