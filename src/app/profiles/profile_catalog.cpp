@@ -99,19 +99,33 @@ Json merge_target_recipe(Json recipe, const Json &variant) {
     need(only_fields(variant, {"original", "components", "install", "removeInstall",
                                "companionFiles", "companionImages"}),
          "invalid target recipe overrides");
+    need(recipe.is_object(), "shared profile recipe must be an object");
 
+    // A target may extend a section that the shared recipe leaves empty.
     for (const auto *section : {"original", "components"}) {
         if (variant.contains(section)) {
             const auto &entries = variant.at(section);
-            need(entries.is_object(), "target artifact declarations must be objects");
-            recipe.at(section).update(entries);
+            auto &shared = recipe[section];
+
+            if (shared.is_null()) {
+                shared = Json::object();
+            }
+
+            need(entries.is_object() && shared.is_object(),
+                 "target artifact declarations must be objects");
+            shared.update(entries);
         }
     }
 
     for (const auto *section : {"install", "removeInstall"}) {
         if (variant.contains(section)) {
             const auto &entries = variant.at(section);
-            auto &install = recipe.at(section);
+            auto &install = recipe[section];
+
+            if (install.is_null()) {
+                install = Json::array();
+            }
+
             need(entries.is_array() && install.is_array(), "target installations must be arrays");
 
             for (const auto &entry : entries) {
@@ -124,8 +138,11 @@ Json merge_target_recipe(Json recipe, const Json &variant) {
          {std::pair{"companionFiles", "files"}, std::pair{"companionImages", "images"}}) {
         if (variant.contains(field)) {
             const auto &entries = variant.at(field);
-            need(entries.is_object(), "target companion declarations must be objects");
-            recipe.at("companion").at(section).update(entries);
+            const auto companion = recipe.find("companion");
+            need(entries.is_object() && companion != recipe.end() && companion->is_object() &&
+                         companion->value(section, Json{}).is_object(),
+                 "target companion declarations require a shared companion");
+            (*companion)[section].update(entries);
         }
     }
 
@@ -163,6 +180,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
         }
     }
 
+    need(definition.contains("install"), "shared installation list required");
     auto &install = definition.at("install");
     const auto removed = recipe.value("removeInstall", Json::array());
     const auto added = recipe.value("install", Json::array());
@@ -171,7 +189,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
 
     for (const auto &artifact : removed) {
         const auto matches = [&](const Json &entry) {
-            return entry.at("artifact") == artifact;
+            return entry.is_object() && entry.value("artifact", Json{}) == artifact;
         };
         need(artifact.is_string() && std::ranges::count_if(install, matches) == 1,
              "target must remove exactly one shared installation");
@@ -191,7 +209,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
         const auto &companion = recipe.at("companion");
         need(companion.is_object() && companion.value("files", Json{}).is_object(),
              "target companion must declare its files");
-        const auto &originals = recipe.at("original");
+        const auto originals = recipe.value("original", Json::object());
         Json pins = Json::object();
 
         for (const auto &[id, file] : companion.at("files").items()) {
@@ -208,6 +226,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
     if (recipe.contains("carAudio")) {
         const auto &audio = recipe.at("carAudio");
         need(only_fields(audio, {"sdkHookDexSha256"}) && audio.size() == 1 &&
+                     audio.at("sdkHookDexSha256").is_string() &&
                      sha256_text(audio.at("sdkHookDexSha256").get<std::string>()),
              "target car audio must pin the SDK hook digest");
         target["carAudio"] = audio;

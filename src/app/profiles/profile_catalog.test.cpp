@@ -583,6 +583,44 @@ static void verify_profile_target_hosts() {
                   boot(resolved("intel-api28")) == boot(definition),
           "target boot properties extend the common properties only for the selected target");
 
+    // A target recipe extends sections that the shared recipe leaves out and rejects malformed
+    // ones with the target error instead of a JSON access failure.
+    const auto from_recipe = [&](const Json &shared, const Json &variant) {
+        auto changed = files;
+        auto &profile = changed[root / "profiles/synthetic-targets/profile.json"];
+        profile["install"] = Json::array();
+        profile["recipe"] = shared;
+        profile["targets"]["native"]["recipe"] = variant;
+
+        return Json::parse(authoring_profile_bytes(
+                root, "synthetic-targets",
+                [&](const std::filesystem::path &file) {
+                    return changed.at(file).dump();
+                },
+                "native"));
+    };
+    const Json native_input = {{"file", "native.bin"}, {"sha256", std::string(64, 'a')}};
+    const Json native_install = {{"artifact", "original:native-input"}, {"type", "file"}};
+    const auto extended = from_recipe(Json::object(),
+                                      {{"original", {{"native-input", native_input}}},
+                                       {"install", Json::array({native_install})}});
+    check(extended.at("original").at("native-input") == native_input &&
+                  extended.at("install") == Json::array({native_install}),
+          "a target recipe adds sections that the shared recipe does not declare");
+
+    for (const auto &[shared, variant] : std::array<std::pair<Json, Json>, 4>{
+                 {{Json::array(), Json::object()},
+                  {{{"original", Json::array()}}, {{"original", {{"native-input", native_input}}}}},
+                  {Json::object(), {{"companionFiles", {{"native-input", Json::object()}}}}},
+                  {{{"carAudio", {{"sdkHookDexSha256", 7}}}}, Json::object()}}}) {
+        check(target_rejected(
+                      [&] {
+                          (void)from_recipe(shared, variant);
+                      },
+                      ""),
+              "a malformed target recipe fails with the target error");
+    }
+
     // A target emulator takes the renderers that start accepts, guest included, and no other.
     for (const auto &[mode, accepted] : std::array<std::pair<const char *, bool>, 3>{
                  {{"guest", true}, {"swiftshader_indirect", true}, {"software", false}}}) {
