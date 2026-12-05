@@ -410,19 +410,26 @@ final class SystemTreeCapture {
     }
 
     /**
-     * Restores the recorded baseline and returns an error message when it cannot be verified again,
-     * or null on success. Never throws, so it is safe in a finally that may run while another
-     * exception propagates: it releases the bind directory the capture made, re-enables Enforcing
-     * when the vehicle was Enforcing and drops the root adbd when the vehicle was not already
-     * rooted.
+     * Restores the recorded baseline and returns the error messages of every step that cannot be
+     * verified again, joined, or null on success. Never throws, so it is safe on the path of
+     * another propagating exception. Each step runs even when an earlier one fails: it releases the
+     * bind directory the capture made, re-enables Enforcing when the vehicle was Enforcing and
+     * drops the root adbd when the vehicle was not already rooted.
      */
     private static String restore(
             Path adb, String serial, Path root, boolean wasRoot, String enforce, boolean mounted) {
+        List<String> errors = new ArrayList<>();
+
         try {
             if (mounted && !line(adb, serial, root, UNBIND).equals("released")) {
-                return "Vehicle bind directory " + MOUNT + " not released";
+                errors.add("Vehicle bind directory " + MOUNT + " not released");
             }
+        } catch (Exception error) {
+            // checkstyle-allow IllegalCatch: the remaining restore steps must still run
+            errors.add("Vehicle bind release failed: " + error.getMessage());
+        }
 
+        try {
             if (enforce.equals("Enforcing")) {
                 shell(adb, serial, root, List.of("shell", "setenforce 1"), true);
             }
@@ -436,18 +443,18 @@ final class SystemTreeCapture {
             boolean rooted = line(adb, serial, root, "id -u").equals("0");
 
             if (!mode.equals(enforce)) {
-                return "Vehicle SELinux not restored to " + enforce + " (now " + mode + ")";
+                errors.add("Vehicle SELinux not restored to " + enforce + " (now " + mode + ")");
             }
 
             if (rooted != wasRoot) {
-                return "Vehicle root adbd state not restored (was rooted=" + wasRoot + ")";
+                errors.add("Vehicle root adbd state not restored (was rooted=" + wasRoot + ")");
             }
-
-            return null;
         } catch (Exception error) {
             // checkstyle-allow IllegalCatch: restore must never mask the primary outcome
-            return "Vehicle state restore failed: " + error.getMessage();
+            errors.add("Vehicle state restore failed: " + error.getMessage());
         }
+
+        return errors.isEmpty() ? null : String.join("; ", errors);
     }
 
     /**
@@ -477,7 +484,6 @@ final class SystemTreeCapture {
                 "Unexpected vehicle SELinux mode: " + enforce);
 
         List<Entry> captured;
-        String restoreError;
         boolean mounted = false;
 
         try {
@@ -547,10 +553,19 @@ final class SystemTreeCapture {
             }
 
             captured = assemble(meta, labels, capabilities, links, hashes);
-        } finally {
-            restoreError = restore(adb, serial, root, wasRoot, enforce, mounted);
+        } catch (Throwable error) {
+            // checkstyle-allow IllegalCatch: every exit path restores the vehicle
+            String restoreError = restore(adb, serial, root, wasRoot, enforce, mounted);
+
+            if (restoreError != null) {
+                throw new Failure(
+                        "SYSTEM_TREE_CAPTURE", error.getMessage() + "; " + restoreError, 3);
+            }
+
+            throw error;
         }
 
+        String restoreError = restore(adb, serial, root, wasRoot, enforce, mounted);
         require(restoreError == null, restoreError);
 
         return captured;

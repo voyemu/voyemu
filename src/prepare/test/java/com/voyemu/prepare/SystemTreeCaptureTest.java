@@ -120,9 +120,19 @@ public final class SystemTreeCaptureTest {
      * the device-side enumeration of the bound partition, tracks root, Permissive and the bind
      * directory across commands, and refuses an over-long command line the way a real adb/device
      * would. rootGrants=false models a build where `adb root` does not grant root; failPullPath
-     * makes one pull fail mid-capture.
+     * makes one pull fail mid-capture; unbindFails models a bind that cannot be released.
      */
     static Path fakeAdb(Path dir, List<Fixture> entries, boolean rootGrants, String failPullPath)
+            throws Exception {
+        return fakeAdb(dir, entries, rootGrants, failPullPath, false);
+    }
+
+    static Path fakeAdb(
+            Path dir,
+            List<Fixture> entries,
+            boolean rootGrants,
+            String failPullPath,
+            boolean unbindFails)
             throws Exception {
         StringBuilder stat = new StringBuilder();
         StringBuilder labels = new StringBuilder();
@@ -214,8 +224,10 @@ public final class SystemTreeCaptureTest {
                         + " : > \"$S/directory\";;\n"
                         + "    'mount -o bind / '*) if [ -e \"$S/directory\" ]; then"
                         + " : > \"$S/bound\"; printf 'bound\\n'; fi;;\n"
-                        + "    'umount '*) rm -f \"$S/bound\" \"$S/directory\";"
-                        + " printf 'released\\n';;\n"
+                        + (unbindFails
+                                ? "    'umount '*) : ;;\n"
+                                : "    'umount '*) rm -f \"$S/bound\" \"$S/directory\";"
+                                        + " printf 'released\\n';;\n")
                         + "    *getfattr*) cat <<'CP'\n"
                         + capabilities
                         + "CP\n;;\n"
@@ -405,6 +417,18 @@ public final class SystemTreeCaptureTest {
                             noRootAdb, "fixture-car", root, root.resolve("n"), 64L << 20));
             check(restored(stateDir(noRootAdb)), "vehicle left changed after a failed root");
 
+            // A bind that cannot be released still fails the capture, and the vehicle still returns
+            // to Enforcing and an unrooted adbd.
+            Path busyAdb = fakeAdb(root, entries, true, null, true);
+            Path busy = stateDir(busyAdb);
+            rejected(() ->
+                    SystemTreeCapture.capture(
+                            busyAdb, "fixture-car", root, root.resolve("b"), 64L << 20));
+            check(
+                    Files.readString(busy.resolve("enforce")).strip().equals("Enforcing")
+                            && !Files.exists(busy.resolve("root")),
+                    "vehicle left Permissive or rooted after an unreleased bind");
+
             // A bind directory left by someone else is neither used nor removed.
             Path leftoverAdb = fakeAdb(root, entries, true, null);
             Path leftover = stateDir(leftoverAdb).resolve("directory");
@@ -417,8 +441,8 @@ public final class SystemTreeCaptureTest {
             System.out.println(
                     "System partition capture equals the ext4 manifest of the same tree;"
                             + " device-side enumeration, verified root/Permissive/bind and baseline"
-                            + " restore (success, mid-capture failure, no-root and foreign bind"
-                            + " directory) proven; no device contacted");
+                            + " restore (success, mid-capture failure, no-root, unreleased bind and"
+                            + " foreign bind directory) proven; no device contacted");
         } finally {
             FilesSupport.removeOwnedTree(root);
         }
