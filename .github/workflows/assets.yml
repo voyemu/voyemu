@@ -37,8 +37,6 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Check the pin script fixtures
-              run: bash src/dev/ci/asset-pins.test.sh
             # Restores or installs the JDK of the linux set.
             - uses: ./.github/actions/toolchains
               with:
@@ -48,7 +46,7 @@ jobs:
               env:
                   VERIFY: ${{ github.event_name == 'schedule' || inputs.verify == true }}
               run: |
-                  keys=$(java src/dev/ci/AssetInputs.java . | jq -R -n -c --arg verify "$VERIFY" \
+                  keys=$(java src/dev/ci/AssetPins.java . key | jq -R -n -c --arg verify "$VERIFY" \
                       '[inputs | split("\t") | {(.[0]): (if $verify == "true" then "" else .[1] end)}] | add')
                   echo "$keys" | jq .
                   echo "keys=$keys" >> "$GITHUB_OUTPUT"
@@ -104,22 +102,34 @@ jobs:
               with:
                   pattern: asset-*
                   path: .local/build/assets
+            # Restores or installs the JDK of the linux set.
+            - uses: ./.github/actions/toolchains
+              with:
+                  set: linux
+            # A kind is changed when its build differs from its pins, and unpublished when its pins equal the
+            # build but name a release that does not exist, as after a commit of locally built pins.
             - name: Compare the builds with the pins
               id: compare
               env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   KEYS: ${{ needs.plan.outputs.keys }}
               run: |
                   changed=
+                  unpublished=
                   for kind in $(jq -r 'keys[]' <<< "$KEYS"); do
                       status=0
-                      bash src/dev/ci/asset-pins.sh check "$kind" ".local/build/assets/asset-$kind" || status=$?
+                      java src/dev/ci/AssetPins.java . check "$kind" ".local/build/assets/asset-$kind" || status=$?
                       case "$status" in
-                          0) ;;
+                          0)
+                              tag=$(java src/dev/ci/AssetPins.java . release "$kind")
+                              gh release view "$tag" --repo voyemu/voyemu-deps > /dev/null 2>&1 || unpublished+="$kind "
+                              ;;
                           1) changed+="$kind " ;;
                           *) exit "$status" ;;
                       esac
                   done
                   echo "changed=$changed" >> "$GITHUB_OUTPUT"
+                  echo "unpublished=$unpublished" >> "$GITHUB_OUTPUT"
             - name: Fail a verifying run with changed bytes
               if: steps.compare.outputs.changed != '' && (github.event_name == 'schedule' || inputs.verify == true)
               env:
@@ -130,28 +140,27 @@ jobs:
             # The GitHub App of the voyemu organization may write both repositories and push past the rulesets
             # of main; its pushes, unlike those of GITHUB_TOKEN, run the workflows of the pin commit.
             - id: token
-              if: steps.compare.outputs.changed != '' && github.event_name != 'schedule' && inputs.verify != true
+              if: (steps.compare.outputs.changed != '' || steps.compare.outputs.unpublished != '') && github.event_name != 'schedule' && inputs.verify != true
               uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
               with:
                   client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
                   private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
                   owner: voyemu
                   repositories: voyemu,voyemu-deps
-            - name: Publish the changed files and commit their pins
-              if: steps.compare.outputs.changed != '' && github.event_name != 'schedule' && inputs.verify != true
+            - name: Publish the files and commit the changed pins
+              if: (steps.compare.outputs.changed != '' || steps.compare.outputs.unpublished != '') && github.event_name != 'schedule' && inputs.verify != true
               env:
                   GH_TOKEN: ${{ steps.token.outputs.token }}
                   BOT: ${{ steps.token.outputs.app-slug }}
                   CHANGED: ${{ steps.compare.outputs.changed }}
+                  UNPUBLISHED: ${{ steps.compare.outputs.unpublished }}
                   KEYS: ${{ needs.plan.outputs.keys }}
               run: |
-                  bot_id=$(gh api "/users/$BOT%5Bbot%5D" --jq .id)
                   deps="https://x-access-token:$GH_TOKEN@github.com/voyemu/voyemu-deps.git"
-                  tags=
-                  for kind in $CHANGED; do
+                  # Publishes the build of the kind $1 as the release $2.
+                  publish() {
+                      local kind=$1 tag=$2 dir=".local/build/assets/asset-$1" key notes
                       key=$(jq -r --arg kind "$kind" '.[$kind]' <<< "$KEYS")
-                      tag="$kind-${key:0:8}"
-                      dir=".local/build/assets/asset-$kind"
                       # A cancelled run may have left the tag or a release without all its files.
                       if ! gh release view "$tag" --repo voyemu/voyemu-deps > /dev/null 2>&1; then
                           [[ -n "$(git ls-remote "$deps" "refs/tags/$tag")" ]] || git push "$deps" "$GITHUB_SHA:refs/tags/$tag"
@@ -169,9 +178,20 @@ jobs:
                               xargs -0 gh release upload "$tag" --repo voyemu/voyemu-deps --clobber
                           gh release upload "$tag" --repo voyemu/voyemu-deps "$dir/SHA256SUMS"
                       fi
-                      bash src/dev/ci/asset-pins.sh write "$kind" "$dir" "$tag"
+                  }
+                  for kind in $UNPUBLISHED; do
+                      publish "$kind" "$(java src/dev/ci/AssetPins.java . release "$kind")"
+                  done
+                  [[ -n "$CHANGED" ]] || exit 0
+                  tags=
+                  for kind in $CHANGED; do
+                      key=$(jq -r --arg kind "$kind" '.[$kind]' <<< "$KEYS")
+                      tag="$kind-${key:0:8}"
+                      publish "$kind" "$tag"
+                      java src/dev/ci/AssetPins.java . write "$kind" ".local/build/assets/asset-$kind" "$tag"
                       tags+="$tag "
                   done
+                  bot_id=$(gh api "/users/$BOT%5Bbot%5D" --jq .id)
                   git add src/app/toolchain.json
                   git -c user.name="$BOT[bot]" -c user.email="$bot_id+$BOT[bot]@users.noreply.github.com" \
                       commit -q -m "Pin ${tags% }" \

@@ -712,8 +712,8 @@ if(BUILD_TESTING)
     voyemu_add_test(check_firmware_names LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckFirmwareNamesTest.java" "${voyemu_project_root}/src/dev/checks/CheckFirmwareNames.java" "${voyemu_project_root}/.local/build/tmp/check-firmware-names")
     # The pin checker runs on synthetic trees; lint runs it on the pins of src/ and profiles/.
     voyemu_add_test(check_pins LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPinsTest.java" "${voyemu_project_root}/src/dev/checks/CheckPins.java" "${voyemu_project_root}/.local/build/tmp/check-pins")
-    # The input keys of the CI-built assets on synthetic Git trees; the assets workflow computes them for the tree.
-    voyemu_add_test(asset_inputs LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/ci/test/AssetInputsTest.java" "${voyemu_project_root}/src/dev/ci/AssetInputs.java" "${voyemu_project_root}/.local/build/tmp/asset-inputs")
+    # The input keys and pins of the CI-built assets on synthetic Git trees; the assets workflow runs the tool on the tree.
+    voyemu_add_test(asset_pins LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/ci/test/AssetPinsTest.java" "${voyemu_project_root}/src/dev/ci/AssetPins.java" "${voyemu_project_root}/.local/build/tmp/asset-pins")
     # The platform macro checker runs on synthetic trees; lint runs it on src/.
     voyemu_add_test(check_platform_macros LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPlatformMacrosTest.java" "${voyemu_project_root}/src/dev/checks/CheckPlatformMacros.java" "${voyemu_project_root}/.local/build/tmp/check-platform-macros")
     foreach(GROUP qinggan09 qinggan11_611 qinggan11_731 passion launcher_apps)

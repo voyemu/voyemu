@@ -94,7 +94,6 @@ jobs:
                   bash src/dev/ci/toolchains-install.test.sh
                   bash src/dev/ci/wine-install.test.sh
                   bash src/dev/mirror/fetch.test.sh
-                  bash src/dev/ci/asset-pins.test.sh
             - name: Mount a second filesystem for the external machine fixture
               run: |
                   volume="$RUNNER_TEMP/machine-volume"
