@@ -23,7 +23,6 @@ runs:
               {
                   echo "CCACHE_CONFIGPATH=$WORKSPACE/config/config-ccache.conf"
                   echo "CCACHE_DIR=$WORKSPACE/.local/build/ccache"
-                  echo "CCACHE_BASEDIR=$WORKSPACE"
                   echo "CCACHE_MAXSIZE=500M"
               } >> "$GITHUB_ENV"
         - if: inputs.save != 'true'
