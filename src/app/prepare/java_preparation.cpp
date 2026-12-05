@@ -252,9 +252,8 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
                              profile.at("files").contains(artifact.key().substr(6)),
                      "artifact outside project data");
                 const auto &declared = profile.at("files").at(artifact.key().substr(6));
-                const auto name = declared.at("file").get<std::string>();
-                relative(name);
-                need(file == authoring_directory(root, request.profile) / "files" / name,
+                need(file == profile_path(root, request.profile, ProfileSection::files,
+                                          declared.at("file").get<std::string>()),
                      "artifact outside declared profile files");
 
                 if (declared.contains("sha256")) {
@@ -546,9 +545,8 @@ static Json request_document(const std::filesystem::path &root,
     Json components = Json::object();
 
     for (auto it = profile.at("components").begin(); it != profile.at("components").end(); ++it) {
-        const auto relative_name = it.value().get<std::string>();
-        relative(relative_name);
-        const auto source = authoring_directory(root, request.profile) / relative_name;
+        const auto source = profile_path(root, request.profile, ProfileSection::components,
+                                         it.value().get<std::string>());
         const auto definition = read_private_json(source / "component.json");
 
         if (definition.value("type", std::string{}) != "native") {

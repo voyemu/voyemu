@@ -4,7 +4,7 @@ A profile changes the OEM firmware only through declared recipes and components.
 
 ## Components
 
-A component is a directory `components/<name>/` with `component.json`, inside a profile or in `profiles/common/`. `profile.json` lists the components it uses under `components` as a name and a path. The `type` field of `component.json` says what preparation builds:
+A component is a directory `components/<name>/` with `component.json`, inside a profile or, as a [shared file](profiles-machines.md#shared-files), in `profiles/common/` or `profiles/common-<platform>/`. `profile.json` lists the components it uses under `components` as a name and a path. The `type` field of `component.json` says what preparation builds:
 
 | Type | Result |
 | --- | --- |
@@ -23,7 +23,7 @@ The `abi` field of a native library names the architecture of the process that l
 
 ## Recipes and guards
 
-A recipe is an entry under `patches` in `profile.json`. It names its input, such as `original:Launcher` for an OEM APK, the components it uses, the list of steps and the signing key. A step is a JSON file in `patches/` with a list of operations: line edits in decompiled sources, added DEX files, removed entries, library declarations and class merges.
+A recipe is an entry under `patches` in `profile.json`. It names its input, such as `original:Launcher` for an OEM APK, the components it uses, the list of steps and the signing key. A step is a JSON file in `patches/` of the profile or a [shared](profiles-machines.md#shared-files) one, with a list of operations: line edits in decompiled sources, added DEX files, removed entries, library declarations and class merges.
 
 The guard is the exact original bytes: each OEM input is pinned by SHA-256 in `profile.json`, and a line edit also pins the SHA-256 of its result. Any difference stops preparation before a changed file reaches a machine. OEM package identities stay unchanged; Voyemu's own Android components and the Java classes of preparation use `com.voyemu.*`.
 

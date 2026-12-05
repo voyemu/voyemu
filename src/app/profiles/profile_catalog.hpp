@@ -34,6 +34,19 @@ Json profile_target_identity(const Json &definition);
 // The authoring directory profiles/PROFILE of a valid profile id.
 std::filesystem::path authoring_directory(const std::filesystem::path &root,
                                           std::string_view profile);
+// The section of an authoring profile that a path of profile.json names: a file of files/, a recipe
+// step of patches/ or a component directory.
+enum class ProfileSection {
+    files,
+    patches,
+    components
+};
+// Resolves a path of profile.json: relative to the section of the profile, or to the profile
+// directory for a component, or an explicit shared resource voyemu/profiles/common*/SECTION/PATH
+// of the section of its field. Traversal, a link from profiles/ onward, a linked or hard-linked
+// file and a component tree with such an entry stop with PROFILE_PATH.
+std::filesystem::path profile_path(const std::filesystem::path &root, std::string_view profile,
+                                   ProfileSection section, const std::string &value);
 // Every bundled definition declares a valid platform, board and title.
 const Json &embedded_profile_catalog();
 const Json &embedded_profile(std::string_view id);

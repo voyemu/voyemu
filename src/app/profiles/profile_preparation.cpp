@@ -296,9 +296,9 @@ std::vector<std::string> native_profile_android_inputs(const std::filesystem::pa
     }
 
     for (auto it = profile.at("components").begin(); it != profile.at("components").end(); ++it) {
-        const auto relative_name = it.value().get<std::string>();
-        relative(relative_name);
-        const auto file = authoring_directory(root, name) / relative_name / "component.json";
+        const auto file = profile_path(root, name, ProfileSection::components,
+                                       it.value().get<std::string>()) /
+                          "component.json";
         hash(file, 512 * 1024);
         const auto component = read_private_json(file, 512 * 1024);
 
@@ -351,14 +351,12 @@ Json profile_patch_metadata(const std::filesystem::path &root, std::string_view 
                             std::string_view target) {
     const auto definition = profile_definition(root, name, target);
     Json result = Json::object();
-    const auto directory = authoring_directory(root, name) / "patches";
 
     for (const auto &node : definition.at("patches")) {
         for (const auto &item : node.at("steps")) {
             const auto step = item.get<std::string>();
-            relative(step);
             need(step.ends_with(".json"), "JSON recipe required");
-            const auto file = directory / step;
+            const auto file = profile_path(root, name, ProfileSection::patches, step);
             const auto pin = hash(file, 1 << 20);
             auto data = read_private_json(file, 1 << 20);
             need(data.at("schema") == 1 &&
@@ -655,10 +653,9 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     }
 
     for (auto it = profile.at("components").begin(); it != profile.at("components").end(); ++it) {
-        const auto relative_name = it.value().get<std::string>();
-        relative(relative_name);
         relative(it.key());
-        const auto component_source = authoring_directory(root, name) / relative_name;
+        const auto component_source = profile_path(root, name, ProfileSection::components,
+                                                   it.value().get<std::string>());
         const auto definition = read_private_json(component_source / "component.json");
 
         if (definition.value("type", std::string{}) != "native") {

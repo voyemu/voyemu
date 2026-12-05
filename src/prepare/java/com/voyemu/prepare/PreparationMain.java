@@ -649,8 +649,9 @@ public final class PreparationMain {
                 sourcePins.put(
                         name,
                         FilesSupport.hash(
-                                Storage.confined(
-                                        root.resolve("profiles/" + profile.id() + "/patches"),
+                                ProfileRegistry.path(
+                                        root.resolve("profiles/" + profile.id()),
+                                        "patches",
                                         name)));
             }
         }

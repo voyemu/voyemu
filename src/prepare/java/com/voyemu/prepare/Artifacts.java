@@ -138,7 +138,7 @@ final class Artifacts {
                 "PREPARATION_NATIVE_COMPONENT",
                 "Unknown native component",
                 3);
-        Path source = Storage.confined(recipe, (String) selected);
+        Path source = ProfileRegistry.path(recipe, "components", (String) selected);
         Map<String, Object> definition =
                 Json.object(Json.parse(Files.readString(source.resolve("component.json"))));
         long recipeApi = Json.integer(definition, "minSdk");
@@ -209,7 +209,9 @@ final class Artifacts {
                     && components.get(reference.substring("component:".length()))
                             instanceof String directory) {
                 Path config =
-                        Storage.confined(Storage.confined(recipe, directory), "component.json");
+                        Storage.confined(
+                                ProfileRegistry.path(recipe, "components", directory),
+                                "component.json");
                 // A missing definition fails where the build resolves the component.
                 node = Files.isRegularFile(config) ? Json.parse(Files.readString(config)) : null;
             }
@@ -274,8 +276,7 @@ final class Artifacts {
                 case "files" -> {
                     Map<String, Object> definition =
                             Json.object(Json.obj(profile.data(), "files").get(name));
-                    output =
-                            Storage.confined(recipe.resolve("files"), Json.str(definition, "file"));
+                    output = ProfileRegistry.path(recipe, "files", Json.str(definition, "file"));
 
                     if (definition.containsKey("simulation")) {
                         var simulation = Json.obj(definition, "simulation");
@@ -332,7 +333,7 @@ final class Artifacts {
         Failure.require(
                 selected instanceof String, "ARTIFACT_MISSING", "Unknown component: " + name, 2);
 
-        return Storage.confined(recipe, (String) selected);
+        return ProfileRegistry.path(recipe, "components", (String) selected);
     }
 
     private Materialized materialize(String name) throws Exception {
@@ -364,6 +365,25 @@ final class Artifacts {
         }
 
         return new Materialized(definition, source, dir);
+    }
+
+    /**
+     * The patches directory of the profile, where present, and the directory of every shared step.
+     */
+    private Set<Path> patchRoots() throws Exception {
+        Set<Path> roots = new java.util.LinkedHashSet<>(List.of(recipe.resolve("patches")));
+
+        for (Object node : Json.obj(profile.data(), "patches").values()) {
+            for (Object step : Json.list(Json.object(node).get("steps"))) {
+                if (((String) step).startsWith("voyemu/")) {
+                    roots.add(ProfileRegistry.path(recipe, "patches", (String) step).getParent());
+                }
+            }
+        }
+
+        roots.removeIf(root -> !Files.isDirectory(root));
+
+        return roots;
     }
 
     /**
@@ -417,9 +437,7 @@ final class Artifacts {
             }
         }
 
-        Path patchRoot = recipe.resolve("patches");
-
-        if (Files.isDirectory(patchRoot)) {
+        for (Path patchRoot : patchRoots()) {
             try (var walk = Files.walk(patchRoot)) {
                 for (Path dir :
                         walk.filter(Files::isDirectory)
@@ -1069,7 +1087,7 @@ final class Artifacts {
                         "PATCH_STEP_UNSUPPORTED",
                         "Native patch step must have a registered handler",
                         2);
-                Path stepRoot = Storage.confined(recipe.resolve("patches"), step).getParent();
+                Path stepRoot = ProfileRegistry.path(recipe, "patches", step).getParent();
                 Map<String, Object> metadata = Json.object(patches.get(step));
                 Recipes.Target target =
                         new PatchTarget(

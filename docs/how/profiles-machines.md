@@ -55,6 +55,10 @@ The `fonts` field of `profile.json` names the fonts of the vehicle that the [win
 
 OEM inputs never enter the repository. The user imports them into `.local/profiles/<profile>/`, and the profile records only their names, sizes and SHA-256.
 
+## Shared files
+
+A file under `files`, a step under `patches` and a component under `components` of `profile.json` are paths relative to `files/`, to `patches/` and to the profile directory. Several profiles share one copy instead: the path then names the file in `profiles/common/` or `profiles/common-<platform>/` as `voyemu/profiles/<directory>/<section>/<path>`, where the section is `files`, `patches` or `components` as in the field, for example `"file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"`. A shared step keeps the directories of its sources next to it. Preparation never looks for a file of the profile in `profiles/common*` by itself. A path that leaves its directory, names another profile or another section, or passes through a symbolic link, and a shared file with another hard link, stop preparation with `PROFILE_PATH`. The shared files that a profile names belong to its source revision, so a change of one during preparation stops it like a change of the profile directory. A prepared machine carries their bytes in its images, as it carries the files of the profile.
+
 ## Machine
 
 A machine is a prepared directory under `machines/<name>/`. `voyemu build PROFILE` creates `machines/PROFILE` by default, also for the build target of the host ABI; a target of another ABI creates `machines/PROFILE-TARGET`. `build PROFILE machines/NAME` picks another name. The destination must be a new directory directly inside the installation's `machines/`.

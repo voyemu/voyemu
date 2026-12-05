@@ -6,6 +6,7 @@
 #include "embedded_data.hpp"
 #include "error.hpp"
 #include "file_patch.hpp"
+#include "os/fs.hpp"
 #include "process.hpp"
 #include "qinggan11_startup.hpp"
 #include "quickboot.hpp"
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <regex>
 #include <stdexcept>
 namespace voyemu {
 #include "profile_catalog.inc"
@@ -338,6 +340,91 @@ std::filesystem::path authoring_directory(const std::filesystem::path &root,
     }
 
     return root / "profiles" / std::string(name);
+}
+
+std::filesystem::path profile_path(const std::filesystem::path &root, std::string_view profile,
+                                   ProfileSection section, const std::string &value) {
+    const std::string kind = section == ProfileSection::files     ? "files"
+                             : section == ProfileSection::patches ? "patches"
+                                                                  : "components";
+    const auto fail = [](const char *message) {
+        throw VoyemuError("PROFILE_PATH", message);
+    };
+    const auto profiles = root / "profiles";
+    std::filesystem::path path;
+
+    if (value.starts_with("voyemu/")) {
+        static const std::regex shared(
+                R"(voyemu/profiles/(common(?:-[a-z0-9]+)*)/(files|patches|components)/)"
+                R"(([a-z0-9][a-z0-9._-]{0,127}(?:/[a-z0-9][a-z0-9._-]{0,127})*))");
+        std::smatch match;
+
+        if (!std::regex_match(value, match, shared) || match[2].str() != kind) {
+            fail("shared resource of profiles/common* in the section of its field required");
+        }
+
+        path = profiles / match[1].str() / kind / match[3].str();
+    } else {
+        const std::filesystem::path relative(value);
+        bool safe = !value.empty() && value.size() <= 1024 && !relative.has_root_path() &&
+                    relative.lexically_normal() == relative &&
+                    value.find_first_of("\\:\r\n") == std::string::npos;
+
+        for (const auto &part : relative) {
+            safe = safe && part != "." && part != "..";
+        }
+
+        if (!safe) {
+            fail("safe profile-relative path required");
+        }
+
+        path = section == ProfileSection::components
+                       ? authoring_directory(root, profile) / relative
+                       : authoring_directory(root, profile) / kind / relative;
+    }
+
+    auto probe = profiles;
+
+    for (const auto &part : path.lexically_relative(profiles)) {
+        probe /= part;
+
+        if (std::filesystem::is_symlink(std::filesystem::symlink_status(probe)) ||
+            os::reparse_point(probe)) {
+            fail("linked profile path rejected");
+        }
+    }
+
+    const auto status = std::filesystem::symlink_status(path);
+
+    if (!std::filesystem::exists(status)) {
+        return path;
+    }
+
+    if (section != ProfileSection::components) {
+        if (!std::filesystem::is_regular_file(status) ||
+            std::filesystem::hard_link_count(path) != 1) {
+            fail("ordinary profile file required");
+        }
+
+        return path;
+    }
+
+    if (!std::filesystem::is_directory(status)) {
+        fail("component directory required");
+    }
+
+    for (const auto &entry : std::filesystem::recursive_directory_iterator(path)) {
+        const auto type = entry.symlink_status();
+
+        if (std::filesystem::is_symlink(type) || os::reparse_point(entry.path()) ||
+            (!std::filesystem::is_directory(type) &&
+             !(std::filesystem::is_regular_file(type) &&
+               std::filesystem::hard_link_count(entry.path()) == 1))) {
+            fail("ordinary component tree required");
+        }
+    }
+
+    return path;
 }
 
 std::string authoring_profile_bytes(const std::filesystem::path &root, std::string_view name,

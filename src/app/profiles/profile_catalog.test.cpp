@@ -182,6 +182,92 @@ static void verify_profile_properties() {
           "empty or malformed title and definition rejected");
 }
 
+// A path of profile.json resolves inside its profile section or to an explicit shared resource of
+// profiles/common* of the same section, and nothing else.
+static void verify_profile_paths() {
+    namespace fs = std::filesystem;
+    const auto root = fs::canonical(fs::temp_directory_path()) /
+                      ("voyemu-profile-path-" + random_token());
+    const auto write = [](const fs::path &file) {
+        fs::create_directories(file.parent_path());
+        std::ofstream(file) << "x";
+    };
+    const auto profile = root / "profiles/fixture";
+    const auto common = root / "profiles/common-fixture";
+    write(profile / "files/own.xml");
+    write(profile / "patches/own.json");
+    write(profile / "components/own/component.json");
+    write(common / "files/shared.xml");
+    write(common / "patches/shared/shared.json");
+    write(common / "components/shared/src/main.c");
+    write(root / "profiles/other/files/shared.xml");
+    const auto rejected = [&](ProfileSection section, const std::string &value) {
+        try {
+            (void)profile_path(root, "fixture", section, value);
+        } catch (const VoyemuError &error) {
+            return error.code() == "PROFILE_PATH";
+        }
+
+        return false;
+    };
+
+    check(profile_path(root, "fixture", ProfileSection::files, "own.xml") ==
+                  profile / "files/own.xml",
+          "profile file differs");
+    check(profile_path(root, "fixture", ProfileSection::patches, "own.json") ==
+                  profile / "patches/own.json",
+          "profile step differs");
+    check(profile_path(root, "fixture", ProfileSection::components, "components/own") ==
+                  profile / "components/own",
+          "profile component differs");
+    check(profile_path(root, "fixture", ProfileSection::files,
+                       "voyemu/profiles/common-fixture/files/shared.xml") ==
+                  common / "files/shared.xml",
+          "shared file differs");
+    check(profile_path(root, "fixture", ProfileSection::patches,
+                       "voyemu/profiles/common-fixture/patches/shared/shared.json") ==
+                  common / "patches/shared/shared.json",
+          "shared step differs");
+    check(profile_path(root, "fixture", ProfileSection::components,
+                       "voyemu/profiles/common-fixture/components/shared") ==
+                  common / "components/shared",
+          "shared component differs");
+
+    for (const auto *value :
+         {"", "../fixture/files/own.xml", "a/../own.xml", "./own.xml", "/own.xml", "a\\own.xml",
+          "a:own.xml", "voyemu/profiles/other/files/shared.xml",
+          "voyemu/profiles/common-fixture/patches/shared/shared.json",
+          "voyemu/profiles/common-fixture/files/../files/shared.xml",
+          "voyemu/profiles/common-fixture/files/Shared.xml",
+          "voyemu/profiles/common-fixture/files/",
+          "voyemu/profiles/common-fixture/files//shared.xml", "voyemu/src/app/toolchain.json"}) {
+        check(rejected(ProfileSection::files, value), "unsafe or foreign file reference accepted");
+    }
+
+    check(rejected(ProfileSection::components, "voyemu/profiles/common-fixture/files/shared.xml"),
+          "file accepted as a component");
+    check(rejected(ProfileSection::patches, "voyemu/profiles/common-fixture/files/shared.xml"),
+          "file accepted as a recipe step");
+
+    // A Windows host without the right to create symbolic links skips the link cases.
+    std::error_code link;
+    fs::create_directory_symlink(common, root / "profiles/common-link", link);
+    check(link || rejected(ProfileSection::files, "voyemu/profiles/common-link/files/shared.xml"),
+          "linked shared directory accepted");
+    fs::create_symlink(common / "files/shared.xml", common / "files/linked.xml", link);
+    check(link || rejected(ProfileSection::files,
+                           "voyemu/profiles/common-fixture/files/linked.xml"),
+          "linked shared file accepted");
+    fs::create_hard_link(common / "files/shared.xml", common / "files/hard.xml");
+    check(rejected(ProfileSection::files, "voyemu/profiles/common-fixture/files/shared.xml"),
+          "hard-linked shared file accepted");
+    fs::create_symlink(profile / "files/own.xml", common / "components/shared/src/linked.c", link);
+    check(link || rejected(ProfileSection::components,
+                           "voyemu/profiles/common-fixture/components/shared"),
+          "component tree with a link accepted");
+    fs::remove_all(root);
+}
+
 static void verify_can_model_binding() {
     const std::string p(64, 'a'), s(64, 'b'), h(64, 'c'),
             name = "profile", path = "/system/bin/voyemu-can-model-observer",
@@ -853,6 +939,7 @@ int main(int argc, char **argv) {
         verify_profile_properties();
         verify_profile_target_hosts();
         verify_can_model_binding();
+        verify_profile_paths();
         verify_startup_volume_patch_plan();
 
         if (argc == 4 && std::string_view(argv[1]) == "--profile-parity") {

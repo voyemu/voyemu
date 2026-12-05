@@ -8,9 +8,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Immutable compiled-in definitions; mutable owner receipts live in Storage. */
 final class ProfileRegistry {
+    private static final Pattern SHARED =
+            Pattern.compile(
+                    "voyemu/profiles/(common(?:-[a-z0-9]+)*)/(files|patches|components)/"
+                            + "([a-z0-9][a-z0-9._-]{0,127}(?:/[a-z0-9][a-z0-9._-]{0,127})*)");
+
     record Profile(
             String id,
             String revision,
@@ -216,6 +224,136 @@ final class ProfileRegistry {
         return Storage.confined(root, "profiles/common/android-bases/" + name + ".json");
     }
 
+    /**
+     * Checks an explicit shared resource voyemu/profiles/common*&#47;SECTION/PATH of the section of
+     * its field and returns its match.
+     */
+    private static Matcher shared(String section, String value) {
+        Matcher match = SHARED.matcher(value);
+
+        Failure.require(
+                match.matches() && match.group(2).equals(section),
+                "PROFILE_PATH",
+                "Shared resource of profiles/common* in the section of its field required",
+                2);
+
+        return match;
+    }
+
+    /**
+     * Resolves a path of profile.json, as profile_path of the launcher does: relative to the
+     * section files or patches of the profile directory, or to that directory for a component, or
+     * an explicit shared resource of profiles/common* of the same section. A link or, where the
+     * host counts them, a hard link stops with PROFILE_PATH.
+     */
+    static Path path(Path directory, String section, String value) throws Exception {
+        Failure.require(
+                Set.of("files", "patches", "components").contains(section),
+                "PROFILE_PATH",
+                "Unknown profile section",
+                2);
+        Path target;
+
+        if (value.startsWith("voyemu/")) {
+            Matcher match = shared(section, value);
+            target =
+                    Storage.confined(
+                            directory.getParent(),
+                            match.group(1) + "/" + section + "/" + match.group(3));
+        } else {
+            Failure.require(
+                    !value.isEmpty()
+                            && value.length() <= 1024
+                            && !value.contains(":")
+                            && !value.contains("//")
+                            && !value.endsWith("/")
+                            && Path.of(value)
+                                    .normalize()
+                                    .toString()
+                                    .equals(Path.of(value).toString())
+                            && !value.startsWith("./")
+                            && !value.equals("."),
+                    "PROFILE_PATH",
+                    "Safe profile-relative path required",
+                    2);
+            target =
+                    Storage.confined(
+                            section.equals("components") ? directory : directory.resolve(section),
+                            value);
+        }
+
+        if (!Files.exists(target, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return target;
+        }
+
+        for (Path file :
+                section.equals("components")
+                        ? FilesSupport.tree(target).values()
+                        : List.of(target)) {
+            Failure.require(
+                    Files.isRegularFile(file, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                            && (!file.getFileSystem().supportedFileAttributeViews().contains("unix")
+                                    || ((Integer) Files.getAttribute(file, "unix:nlink")) == 1),
+                    "PROFILE_PATH",
+                    "Ordinary profile file required",
+                    2);
+        }
+
+        return target;
+    }
+
+    /** The project resource of a recipe step: its shared name or that of the profile. */
+    static String stepResource(Profile profile, String step) {
+        return step.startsWith("voyemu/")
+                ? shared("patches", step).group()
+                : profile.resourcePrefix() + "patches/" + step;
+    }
+
+    /**
+     * The shared resources of profiles/common* that a definition names: a file, the whole directory
+     * of a recipe step, whose helper sources lie next to it, and a component tree.
+     */
+    private static void sharedInventory(
+            Path root, String id, Object value, Map<String, String> pins) throws Exception {
+        Set<String> names = new TreeSet<>();
+
+        collectShared(value, names);
+
+        for (String name : names) {
+            Matcher match = SHARED.matcher(name);
+            String section = match.matches() ? match.group(2) : "components";
+            Path target = path(Storage.confined(root, "profiles/" + id), section, name);
+            Failure.require(
+                    Files.exists(target),
+                    "PROFILE_PATH",
+                    "Shared profile resource required: " + name,
+                    2);
+            Path base = section.equals("patches") ? target.getParent() : target;
+            Map<String, Path> files =
+                    section.equals("files") ? Map.of("", target) : FilesSupport.tree(base);
+
+            for (Path file : files.values()) {
+                pins.put(
+                        "voyemu/" + root.relativize(file).toString().replace('\\', '/'),
+                        FilesSupport.hash(file));
+            }
+        }
+    }
+
+    private static void collectShared(Object value, Set<String> names) {
+        if (value instanceof String text && text.startsWith("voyemu/")) {
+            names.add(text);
+        } else if (value instanceof Map<?, ?> map) {
+            for (Object item : map.values()) {
+                collectShared(item, names);
+            }
+        } else if (value instanceof List<?> list) {
+            for (Object item : list) {
+                collectShared(item, names);
+            }
+        }
+    }
+
     private static Map<String, String> inventory(Path root, String id, Map<String, Object> data)
             throws Exception {
         Map<String, String> pins = new java.util.TreeMap<>();
@@ -238,6 +376,8 @@ final class ProfileRegistry {
             Path file = androidBase(root, selection);
             pins.put("common/android-bases/" + file.getFileName(), FilesSupport.hash(file));
         }
+
+        sharedInventory(root, id, data, pins);
 
         return pins;
     }
@@ -328,7 +468,7 @@ final class ProfileRegistry {
             for (Object item : Json.list(Json.object(node).get("steps"))) {
                 String step = (String) item;
                 Failure.require(step.endsWith(".json"), "PATCH_SOURCE", "JSON recipe required", 3);
-                byte[] source = bytes(profile, profile.resourcePrefix() + "patches/" + step);
+                byte[] source = bytes(profile, stepResource(profile, step));
                 Map<String, Object> data =
                         Json.object(Json.parse(new String(source, StandardCharsets.UTF_8)));
                 Failure.require(

@@ -281,6 +281,57 @@ std::string current_profile_revision(const std::filesystem::path &root, std::str
         }
     }
 
+    // The shared resources of profiles/common* that the definition names, with the whole
+    // directory of a recipe step, whose helper sources lie next to it, and of a component.
+    std::set<std::string> shared;
+    std::function<void(const Json &)> collect = [&](const Json &value) {
+        if (value.is_string() && value.get_ref<const std::string &>().starts_with("voyemu/")) {
+            shared.insert(value.get<std::string>());
+        } else if (value.is_structured()) {
+            for (const auto &item : value) {
+                collect(item);
+            }
+        }
+    };
+    collect(read_private_json(directory / "profile.json", 4ULL << 20));
+    const auto add = [&](const std::filesystem::path &file) {
+        const auto bytes = std::filesystem::file_size(file);
+        need(bytes <= 32ULL << 20 && total <= 128ULL << 20 && bytes <= (128ULL << 20) - total,
+             "bounded profile source closure required");
+        total += bytes;
+        files["voyemu/" + file.lexically_relative(root).generic_string()] = hash(file, 32ULL << 20);
+    };
+
+    for (const auto &value : shared) {
+        // voyemu/profiles/COMMON/SECTION/PATH; profile_path rejects any other form.
+        const auto start = value.find('/', std::string_view("voyemu/profiles/").size());
+        const auto kind = start == std::string::npos
+                                  ? std::string{}
+                                  : value.substr(start + 1, value.find('/', start + 1) - start - 1);
+        const auto section = kind == "files"     ? ProfileSection::files
+                             : kind == "patches" ? ProfileSection::patches
+                                                 : ProfileSection::components;
+        auto path = profile_path(root, profile, section, value);
+        need(std::filesystem::exists(path), "shared profile resource required");
+
+        if (section == ProfileSection::files) {
+            add(path);
+            continue;
+        }
+
+        if (section == ProfileSection::patches) {
+            path = path.parent_path();
+        }
+
+        for (const auto &entry : std::filesystem::recursive_directory_iterator(path)) {
+            ordinary(entry.path());
+
+            if (entry.is_regular_file()) {
+                add(entry.path());
+            }
+        }
+    }
+
     return sha256_bytes(files.dump());
 }
 
@@ -291,7 +342,6 @@ static void validate_qinggan09_equipment_artifact(const std::filesystem::path &r
                                                   std::string_view profile,
                                                   const std::filesystem::path &work,
                                                   const Json &artifact) {
-    const auto directory = authoring_directory(root, profile);
     const auto definition = authoring_profile(root, profile);
 
     need(record_declares(definition, ProfilePlatform::qinggan09, ProfileBoard::sa8155) &&
@@ -309,8 +359,7 @@ static void validate_qinggan09_equipment_artifact(const std::filesystem::path &r
          "exact explicit equipment simulation and shared JNI seed required");
     const auto powertrain = simulation.at("powertrain").get<std::string>();
     need(powertrain == "hybrid" || powertrain == "ev", "explicit equipment powertrain required");
-    const auto seed = directory / "files" / raw.at("file").get<std::string>();
-    inside(directory / "files", seed);
+    const auto seed = profile_path(root, profile, ProfileSection::files, raw.at("file"));
     hash(seed, 65536);
     std::ifstream seed_input(seed, std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(seed_input)), {});
@@ -564,7 +613,13 @@ Json validate_profile_artifact_resume(const std::filesystem::path &root, std::st
                 validate_qinggan09_equipment_artifact(root, profile, work, artifact);
             } else {
                 const std::filesystem::path source = artifact.at("file").get<std::string>();
-                inside(authoring_directory(root, profile) / "files", source);
+                need(definition.contains("files") &&
+                             definition.at("files").contains(at.key().substr(6)) &&
+                             source == profile_path(root, profile, ProfileSection::files,
+                                                    definition.at("files")
+                                                            .at(at.key().substr(6))
+                                                            .at("file")),
+                     "artifact outside declared profile files");
                 need(hash(source) == artifact.at("sha256").get<std::string>() &&
                              std::filesystem::file_size(source) ==
                                      artifact.at("bytes").get<std::uint64_t>(),

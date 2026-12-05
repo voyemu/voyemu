@@ -369,6 +369,34 @@ void verify_candidate_profile_artifact_boundary() {
     changed = result;
     changed["artifacts"]["files:declared"]["bytes"] = 0;
     reject(changed);
+
+    // A file shared from profiles/common* is an artifact of the profile, and its bytes belong to
+    // the profile revision.
+    const auto shared = root / "profiles/common-fixture/files/shared.xml";
+    ensure_private_directory(shared.parent_path());
+    {
+        std::ofstream out(shared);
+        out << "shared profile input";
+    }
+    const auto own_revision = current_profile_revision(root, "fixture");
+    profile["files"]["shared"] = {{"file", "voyemu/profiles/common-fixture/files/shared.xml"}};
+    write_private_json(root / "profiles/fixture/profile.json", profile);
+    request.profile_sha256 = sha256_file(root / "profiles/fixture/profile.json");
+    const auto shared_revision = current_profile_revision(root, "fixture");
+    check(shared_revision != own_revision);
+    changed = result;
+    changed["revision"] = shared_revision;
+    changed["artifacts"]["files:shared"] = {{"file", shared.string()},
+                                            {"sha256", sha256_file(shared)},
+                                            {"bytes", std::filesystem::file_size(shared)}};
+    validate_android_candidate_artifacts(root, request, changed);
+    changed["artifacts"]["files:declared"] = changed["artifacts"]["files:shared"];
+    reject(changed);
+    {
+        std::ofstream out(shared);
+        out << "changed shared profile input";
+    }
+    check(current_profile_revision(root, "fixture") != shared_revision);
     std::filesystem::remove_all(root);
 }
 
