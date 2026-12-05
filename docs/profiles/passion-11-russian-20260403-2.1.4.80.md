@@ -17,8 +17,6 @@ The shared recipe uses the OEM CarService, MegaConfig and vehicle audio settings
 
 The native audio policy keeps one RENDER mix for each device type and address. When CarAudio registers a mix for a BUS or A2DP address that already has one, preparation of both targets makes the SDK `AudioService` drop the earlier mix for that address before it registers the new set. Both targets prepare the same pinned SDK `services.jar`, so they share one pin of the adapted class file, `carAudio.sdkHookDexSha256`.
 
-The shared ODM audio policy allows the emulator's Bluetooth HAL to expose the RootCanal HCI test console. This lets a virtual Bluetooth peer exercise pairing and A2DP routing through the OEM CarService on a host without the vehicle's radio. The console is off by default. Audio tests that enable it use an owned loopback ADB forward, and the guest policy gives the HAL and `adbd` a dedicated label for port 6211.
-
 ## x86 target
 
 The `x86` target runs the multimedia in an x86_64 guest with hardware acceleration on a host with an x86_64 processor; the pinned Android Emulator boots it on no other host, see [guests](../how/guests.md). It uses the x86_64 image of the `passion` [development kernel](../how/components.md#development-kernels), `kernel-passion-x86_64`. Preparation checks the two OEM home screens and their Android Binder services. This target includes the [Voyemu MCU adapter](../how/vehicle.md#passion-multimedia-vehicle-input) for the battery state of charge and other vehicle inputs, and separate power control for each multimedia display.

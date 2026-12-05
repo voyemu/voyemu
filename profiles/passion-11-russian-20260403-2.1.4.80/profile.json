@@ -490,8 +490,7 @@
       "additions": [
         "adb-root",
         "hab-socket",
-        "interguest-eth0",
-        "passion-car-audio"
+        "interguest-eth0"
       ],
       "exclude_file_contexts": [
         "/dev/block/vdb",

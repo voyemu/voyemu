@@ -1154,9 +1154,6 @@ int main(int argc, char **argv) {
                                             return entry.at("id") == "AudioCarService";
                                         }) == 1,
                   "the patch planner prepares exactly one OEM automotive service");
-            const auto &additions = resolved->at("android").at("selinux_layer").at("additions");
-            check(std::ranges::count(additions, Json("passion-car-audio")) == 1,
-                  "both targets select the same ODM audio policy");
             auto undeclared = *resolved;
             undeclared["target"].erase("carAudio");
             bool rejected_mix = false;
@@ -1232,8 +1229,7 @@ int main(int argc, char **argv) {
         }
 
         check(passion.at("android").at("selinux_layer").at("additions") ==
-                              Json::array({"adb-root", "hab-socket", "interguest-eth0",
-                                           "passion-car-audio"}) &&
+                              Json::array({"adb-root", "hab-socket", "interguest-eth0"}) &&
                       !passion.at("android")
                                .at("selinux_layer")
                                .at("exclude_file_contexts")
