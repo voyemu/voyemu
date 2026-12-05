@@ -1597,7 +1597,7 @@
       "file": "nvram-active.txt"
     },
     "early-inputs-init": {
-      "file": "early-inputs.rc"
+      "file": "voyemu/profiles/common-qinggan-11/files/early-inputs.rc"
     },
     "qg-settings-guest": {
       "file": "qg-settings-guest.db"

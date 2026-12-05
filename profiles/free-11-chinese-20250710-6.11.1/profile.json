@@ -1631,7 +1631,7 @@
       "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
     },
     "early-inputs-init": {
-      "file": "early-inputs.rc"
+      "file": "voyemu/profiles/common-qinggan-11/files/early-inputs.rc"
     },
     "can-simulator-init": {
       "file": "voyemu/profiles/common/files/can-simulator.rc"
