@@ -1010,20 +1010,23 @@ int main(int argc, char **argv) {
         }
 
         // API28 Free machines install the car SELinux trees and busybox unchanged, and request
-        // the ODM layer instead of patched SELinux files.
+        // the ODM layer instead of patched SELinux files. A machine whose system is the system
+        // base of the car already has the system tree and busybox of the car.
         for (const auto *api28_id :
              {"free-09-chinese-20260106-6.0.3", "free-09-chinese-20221230-nxp-rc45"}) {
             const auto &definition = embedded_profile(api28_id).at("definition");
             const auto &install = definition.at("install");
+            const bool system_base = definition.at("android").contains("system_base");
 
             for (const auto &[role, target] : std::array<std::pair<const char *, const char *>, 2>{
                          {{"PlatSelinux", "/system/etc/selinux"},
                           {"VendorSelinux", "/vendor/etc/selinux"}}}) {
+                const bool from_base = system_base && std::string_view(role) == "PlatSelinux";
                 check(definition.at("original").at(role).at("type") == "tree" &&
                               std::count(install.begin(), install.end(),
                                          Json{{"artifact", "original:" + std::string(role)},
                                               {"type", "tree"},
-                                              {"target", target}}) == 1,
+                                              {"target", target}}) == (from_base ? 0 : 1),
                       "API28 Free installs each car SELinux tree unchanged");
             }
 
@@ -1036,6 +1039,18 @@ int main(int argc, char **argv) {
             check(definition.at("android").at("selinux_layer").at("additions").is_array() &&
                           !definition.at("android").contains("offline_selinux_labels"),
                   "API28 Free declares the ODM SELinux layer");
+
+            if (system_base) {
+                check(!definition.at("original").contains("Busybox") &&
+                              std::none_of(install.begin(), install.end(),
+                                           [](const Json &entry) {
+                                               return entry.value("target", std::string{}) ==
+                                                      "/system/bin/busybox";
+                                           }),
+                      "A system base machine keeps the busybox of the car");
+                continue;
+            }
+
             check(std::count(install.begin(), install.end(),
                              Json{{"artifact", "original:Busybox"},
                                   {"type", "file"},

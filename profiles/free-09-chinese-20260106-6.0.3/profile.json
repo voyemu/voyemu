@@ -163,18 +163,6 @@
         "path": "/system/etc/selinux"
       }
     },
-    "Busybox": {
-      "file": "bin/busybox",
-      "bytes": 1914688,
-      "sha256": "2b063f1011c24f89b7f9da216bde330ff897e3d1fac9db9816af079258837b50",
-      "source": {
-        "path": "/system/bin/busybox"
-      },
-      "acquisition": {
-        "image": "system",
-        "path": "/system/bin/busybox"
-      }
-    },
     "VendorTargetInit": {
       "file": "vendor/init.target.rc",
       "bytes": 20647,
@@ -1477,15 +1465,6 @@
       "type": "apk"
     },
     {
-      "artifact": "original:Busybox",
-      "type": "file",
-      "target": "/system/bin/busybox",
-      "mode": "0755",
-      "uid": 0,
-      "gid": 2000,
-      "context": "u:object_r:system_file:s0"
-    },
-    {
       "artifact": "original:VendorTelnetdScript",
       "type": "file",
       "target": "/vendor/etc/qvm_telnetd.sh",
@@ -1622,11 +1601,6 @@
     {
       "artifact": "patched:FreeBaike",
       "type": "apk"
-    },
-    {
-      "artifact": "original:PlatSelinux",
-      "type": "tree",
-      "target": "/system/etc/selinux"
     },
     {
       "artifact": "original:VendorSelinux",

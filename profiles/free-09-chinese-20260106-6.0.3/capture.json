@@ -182,13 +182,6 @@
       }
     },
     {
-      "name": "Busybox",
-      "file": "bin/busybox",
-      "source": {
-        "path": "/system/bin/busybox"
-      }
-    },
-    {
       "name": "VendorTargetInit",
       "file": "vendor/init.target.rc",
       "source": {
