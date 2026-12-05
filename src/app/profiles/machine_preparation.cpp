@@ -1,5 +1,6 @@
 #include "machine_preparation_internal.hpp"
 #include "selinux_patch.hpp"
+#include "system_base.hpp"
 
 namespace voyemu {
 using namespace machine_preparation_detail;
@@ -904,6 +905,10 @@ std::uint64_t android_candidate_overlay_scratch_bytes(const Json &profile, std::
              "complete finite Passion API30 media scratch required");
     }
 
+    // The scratch is seeded into the stock dynamic system image that a machine system base
+    // replaces.
+    need(android_system_base(profile).is_null(),
+         "machine system base cannot take an overlay scratch");
     need(payload > 0 && payload <= 2ULL << 30, "bounded system install payload required");
     constexpr std::uint64_t quantum = 256ULL << 20;
     const auto required = (payload + (384ULL << 20)) * 5 / 4;

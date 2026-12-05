@@ -3887,6 +3887,19 @@ int main(int argc, char **argv) {
         auto other_media = passion_media;
         other_media["platform"] = "qinggan09";
         check(android_candidate_overlay_scratch_bytes(other_media, 1ULL << 30) == 0);
+        // The overlay scratch is seeded into the stock dynamic system image, so a profile that
+        // swaps in its machine system base is rejected before the base is copied.
+        auto swapped_media = passion_media;
+        swapped_media["android"]["system_base"] = {{"manifest_sha256", std::string(64, 'a')},
+                                                   {"removed_services", Json::array()}};
+        bool swapped_rejected = false;
+        try {
+            (void)android_candidate_overlay_scratch_bytes(swapped_media, 1ULL << 30);
+        } catch (const VoyemuError &) {
+            swapped_rejected = true;
+        }
+
+        check(swapped_rejected);
 
         for (unsigned mode = 0; mode < 5; ++mode) {
             auto bad = passion_media;
