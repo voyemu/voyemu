@@ -10,7 +10,6 @@ src/app/core/model.test.cpp later: CAN branch pending
 src/app/profiles/image_clone.hpp later: macOS clonefile used only by the data-out and profile-sweep files
 src/app/profiles/machine_preparation.test.cpp later: data-out and profile-sweep branches pending
 src/app/profiles/machine_preparation_internal.hpp later: data-out and profile-sweep branches pending
-src/app/profiles/machine_preparation_verify.cpp later: data-out and profile-sweep branches pending
 src/app/profiles/portable_runtime.cpp later: data-out and profile-sweep branches pending
 src/app/profiles/portable_runtime.test.cpp later: data-out and profile-sweep branches pending
 src/app/profiles/portable_runtime_activate.cpp later: data-out and profile-sweep branches pending
