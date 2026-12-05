@@ -933,7 +933,6 @@
       ],
       "steps": [
         "navi-gles-msaa.json",
-        "navi-consent/navi-consent.json",
         "navi-silent-foreground.json",
         "add-qg-runtime.json"
       ],

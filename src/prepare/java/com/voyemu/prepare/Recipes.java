@@ -38,7 +38,6 @@ final class Recipes {
                     "api28-usb-player.json",
                     "api28-gallery-arm64.json",
                     "music-arm64-libs.json",
-                    "navi-consent/navi-consent.json",
                     "navi-gles-msaa.json",
                     "navi-silent-foreground.json",
                     "network-ap-host-stub.json",
