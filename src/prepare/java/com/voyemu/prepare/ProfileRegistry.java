@@ -302,6 +302,14 @@ final class ProfileRegistry {
         return target;
     }
 
+    /**
+     * The name of a recipe step within its patches directory, which selects its handler wherever
+     * the step lies.
+     */
+    static String stepName(String step) {
+        return step.startsWith("voyemu/") ? shared("patches", step).group(3) : step;
+    }
+
     /** The project resource of a recipe step: its shared name or that of the profile. */
     static String stepResource(Profile profile, String step) {
         return step.startsWith("voyemu/")

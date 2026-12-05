@@ -1100,9 +1100,9 @@ final class Artifacts {
                 log.accept("Applying patch " + name + ": " + step);
 
                 if (pass == 0) {
-                    Recipes.validateApi30(step, metadata, target);
+                    Recipes.validateApi30(ProfileRegistry.stepName(step), metadata, target);
                 } else {
-                    Recipes.apply(step, metadata, target);
+                    Recipes.apply(ProfileRegistry.stepName(step), metadata, target);
                 }
             }
         }

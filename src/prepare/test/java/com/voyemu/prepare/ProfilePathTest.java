@@ -81,6 +81,22 @@ public final class ProfilePathTest {
         check(
                 rejected(profile, "components", "voyemu/profiles/common-fixture/files/shared.xml"),
                 "file accepted as a component");
+        // A shared step selects its handler by its name within its patches directory.
+        check(
+                ProfileRegistry.stepName(
+                                        "voyemu/profiles/common-fixture/patches/shared/shared.json")
+                                .equals("shared/shared.json")
+                        && ProfileRegistry.stepName("own.json").equals("own.json"),
+                "step handler name differs");
+        boolean foreignStep = false;
+
+        try {
+            ProfileRegistry.stepName("voyemu/profiles/common-fixture/files/shared.json");
+        } catch (Failure expected) {
+            foreignStep = expected.code.equals("PROFILE_PATH");
+        }
+
+        check(foreignStep, "step of another section accepted");
         Files.createLink(common.resolve("files/hard.xml"), common.resolve("files/shared.xml"));
 
         if (common.getFileSystem().supportedFileAttributeViews().contains("unix")) {
