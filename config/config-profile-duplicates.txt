@@ -16,7 +16,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/patches/add-qg-runtime.json after tas
 profiles/free-09-chinese-20221230-nxp-rc45/patches/nxp-phone-provider.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/usercenter-network/ profile-relative: patch sources compile only from the profile patches directory
-profiles/free-09-chinese-20260106-6.0.3/components/login-provider/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-jni/ after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/components/multidisplay-shim/ after task/beta7-selinux: profile.json references
