@@ -10,6 +10,7 @@
 #include "progress.hpp"
 #include "qinggan11_startup.hpp"
 #include "quickboot.hpp"
+#include "sdk_companion.hpp"
 #include <algorithm>
 #include <array>
 #include <csignal>
@@ -134,6 +135,100 @@ static std::string contents(const std::filesystem::path &file) {
     std::ifstream input(file, std::ios::binary);
 
     return {(std::istreambuf_iterator<char>(input)), {}};
+}
+
+static Json companion_definition() {
+    const Json owner = {{"file", "owner.bin"},
+                        {"bytes", 5u},
+                        {"sha256", sha256_bytes("owner")},
+                        {"acquisition", {{"image", "system"}, {"path", "/system/own"}}}};
+    const Json derived = {
+            {"file", "sdk-companion/asset.bin"}, {"bytes", 6u}, {"sha256", sha256_bytes("native")}};
+    const Json image_source = {{"image", "system"}, {"path", "/system/own"}};
+    const Json companion = {{"archive",
+                             {{"url", "https://dl.google.com/android/repository/"
+                                      "sys-img/android-automotive/fixture.zip"},
+                              {"bytes", 6u},
+                              {"sha256", sha256_bytes("absent")}}},
+                            {"images", {{"system", Json::object()}}},
+                            {"files", {{"copy", {{"source", image_source}}}}}};
+
+    return {{"schema", 1},
+            {"id", "companion"},
+            {"android",
+             {{"package", "system-images;android-30;default;arm64-v8a"},
+              {"url", "https://dl.google.com/android/repository/sys-img/android/"
+                      "fixture.zip"},
+              {"sha256", sha256_bytes("base")}}},
+            {"original", {{"owner", owner}}},
+            {"install", Json::array()},
+            {"targets", {{"sdk", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}}}},
+            {"recipe", {{"original", {{"copy", derived}}}, {"companion", companion}}}};
+}
+
+static void companion_inputs(const std::filesystem::path &root) {
+    const auto profile_path = root / "profiles/companion/profile.json";
+    const auto originals = root / ".local/profiles/companion/originals";
+
+    ensure_private_directory(originals);
+    auto definition = companion_definition();
+    const auto rejected_prepare = [&](std::string_view code, std::string_view detail) {
+        std::string error;
+        try {
+            prepare_sdk_companion(root, authoring_profile(root, "companion", "sdk"), {}, true, 0);
+        } catch (const std::exception &failure) {
+            error = failure.what();
+        }
+
+        check(error.starts_with(code) && error.find(detail) != std::string::npos, error.c_str());
+    };
+    auto &recipe = definition["recipe"];
+    recipe["companion"]["files"]["copy"]["source"] = {{"original", "owner"}};
+    recipe["companion"]["files"]["copy"]["transform"] = {{"operation", "packageDexLibrary"}};
+    write_private_json(profile_path, definition);
+    rejected_prepare("FETCH_MISSING:", "owner.bin");
+    std::ofstream(originals / "owner.bin") << "owner";
+
+    definition = companion_definition();
+    auto shared_source = definition;
+    auto &shared_recipe = shared_source["recipe"];
+    shared_recipe["original"]["edit"] = shared_recipe["original"]["copy"];
+    shared_recipe["original"]["edit"]["file"] = "sdk-companion/edited.bin";
+    shared_recipe["companion"]["files"]["edit"] = shared_recipe["companion"]["files"]["copy"];
+    shared_recipe["companion"]["files"]["edit"]["transform"] = {{"operation", "editXmlText"}};
+    write_private_json(profile_path, shared_source);
+    rejected_prepare("SDK_COMPANION:", "separate image inputs");
+
+    auto &variant = definition["targets"]["sdk"]["recipe"];
+    variant["original"] = {
+            {"target", {{"file", "target.bin"}, {"sha256", sha256_bytes("target")}}}};
+    write_private_json(profile_path, definition);
+    const auto rejected_fetch = [&](std::string_view code) {
+        std::string error;
+        try {
+            fetch_native_inputs(root, "companion", true, "", 0, {}, "sdk");
+        } catch (const std::exception &failure) {
+            error = failure.what();
+        }
+
+        check(error.starts_with(code), error.c_str());
+    };
+    rejected_fetch("FETCH_MISSING:");
+    std::ofstream(originals / "target.bin") << "wrong!";
+    rejected_fetch("FETCH_SHA:");
+    std::ofstream(originals / "target.bin") << "target";
+    rejected_fetch("DOWNLOAD_OFFLINE:");
+
+    const auto resolved = authoring_profile(root, "companion", "sdk");
+    const auto key = resolved.at("target").at("companionKey").get<std::string>();
+    const auto old_cache = root / ".local/profiles/common/sdk-companion/companion" / key;
+    ensure_private_directory(old_cache);
+    std::ofstream(old_cache / "asset.bin") << "native";
+    rejected_prepare("DOWNLOAD_OFFLINE:", "Android SDK companion");
+    const auto cache = originals.parent_path() / "sdk-companion" / key;
+    ensure_private_directory(cache);
+    std::ofstream(cache / "asset.bin") << "native";
+    prepare_sdk_companion(root, resolved, {}, true, 0);
 }
 
 static void flat_owner_payload(const std::filesystem::path &project) {
@@ -261,6 +356,21 @@ static void flat_owner_payload(const std::filesystem::path &project) {
     fetch_detail::bind_owner_inputs(root, "flat-owner", definition, flat_result, ordinary);
     check(ordinary.at("owner_inputs_sha256") == owner_pin,
           "ordinary fetch binds the flat owner receipt to the shared originals");
+    auto targeted = ordinary;
+    targeted.erase("owner_inputs_sha256");
+    auto target_inputs = original_input_plan(definition);
+    const auto extra_original = flat_destination / "originals/target.bin";
+    std::ofstream(extra_original) << "extra";
+    target_inputs.push_back({"target", "target.bin", sha256_bytes("extra"), "", ""});
+    const auto target_proof = verify_original_inputs(root, "flat-owner", target_inputs);
+    targeted["originals"] = target_proof;
+    fetch_detail::bind_owner_inputs(root, "flat-owner", definition, flat_result, targeted, true);
+    check(targeted.at("owner_inputs_sha256") == owner_pin &&
+                  targeted.at("originals") == target_proof &&
+                  targeted.at("originals") != ordinary.at("originals"),
+          "target-specific originals keep their own verified digest alongside "
+          "the shared receipt");
+    std::filesystem::remove(extra_original);
     const auto reject = [&](const char *id, std::string_view expected_code) {
         bool denied = false;
         try {
@@ -271,6 +381,20 @@ static void flat_owner_payload(const std::filesystem::path &project) {
 
         check(denied, "missing or corrupted flat member must fail verification");
     };
+    auto with_companion = definition;
+    with_companion["recipe"] = companion_definition().at("recipe");
+    write_private_json(root / "profiles/flat-owner/profile.json", with_companion);
+    const auto companion_cache = flat_destination / "sdk-companion" / std::string(64, 'a');
+    ensure_private_directory(companion_cache);
+    std::ofstream(companion_cache / "fixture.bin") << "derived";
+    check(import_owner_profile_inputs(root, "flat-owner", flat, 0).at("cached") == true &&
+                  contents(companion_cache / "fixture.bin") == "derived" &&
+                  sha256_file(flat_destination / "owner-inputs.json") == owner_pin,
+          "companion cache does not change the exact owner input receipt");
+    const auto unlisted = flat_destination / "originals/unlisted.bin";
+    std::ofstream(unlisted) << "extra";
+    reject("flat-owner", "FETCH_UPDATE:");
+    std::filesystem::remove(unlisted);
     const auto rejected = root / ".local/profiles/flat-reject";
 
     for (const auto &[name, data] :
@@ -1180,6 +1304,7 @@ int main(int argc, char **argv) {
             }
         } cleanup{root};
         owner_binding_capabilities(root / "owner-boundary");
+        companion_inputs(root / "companion-fixture");
         const auto originals = root / ".local/profiles/fixture/originals";
         ensure_private_directory(originals / "framework");
         {

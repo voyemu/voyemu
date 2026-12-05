@@ -798,11 +798,22 @@ int main(int argc, char **argv) {
         // A profile with build targets of two guest ABIs publishes one asset per output ABI.
         std::filesystem::copy_file(x86_component / "src/fixture.elf",
                                    component / "src/fixture-x86.elf");
+        const auto catalog_path = root / "profiles/p/profile.json";
+        ensure_private_directory(root / "profiles/common/android-bases");
         write_private_json(
-                root / "profiles/p/profile.json",
-                {{"components", {{"own", "components/own"}}},
-                 {"targets",
-                  {{"arm", {{"guestAbi", "arm64-v8a"}}}, {"x86", {{"guestAbi", "x86_64"}}}}}});
+                root / "profiles/common/android-bases/sdk.json",
+                {{"package", "system-images;android-30;default;x86_64"}, {"clean_base", true}});
+        Json catalog = {
+                {"id", "p"},
+                {"android", {{"package", "system-images;android-30;default;arm64-v8a"}}},
+                {"components", {{"own", "components/own"}}},
+                {"install", Json::array()},
+                {"recipe", {{"components", Json::object()}}},
+                {"targets",
+                 {{"arm", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}},
+                  {"x86",
+                   {{"guestAbi", "x86_64"}, {"preparation", "sdk"}, {"androidBase", "sdk"}}}}}};
+        write_private_json(catalog_path, catalog);
         const auto targeted = build_native_component_recipe(root, compiler, pin,
                                                             root / "targeted-export", true);
         check(targeted.size() == 2 && targeted.at("p/own").at("asset") == "p-own-libown.so" &&
@@ -810,6 +821,65 @@ int main(int argc, char **argv) {
                               Json{{"asset", "p-own-x86_64-libown.so"}, {"sha256", x86_sha}} &&
                       std::filesystem::exists(root / "targeted-export/p-own-x86_64-libown.so"),
               "public native assets include each output ABI of the build targets");
+        catalog["targets"]["x86"]["recipe"]["components"]["own"] = nullptr;
+        write_private_json(catalog_path, catalog);
+        const auto arm_only = build_native_component_recipe(root, compiler, pin,
+                                                            root / "arm-only-export", true);
+        check(arm_only.size() == 1 && arm_only.contains("p/own"),
+              "public native assets skip components removed by the selected target recipe");
+
+        const auto shared_component = component.parent_path() / "shared";
+        const auto alternate_component = component.parent_path() / "alternate";
+        std::filesystem::copy(component, shared_component,
+                              std::filesystem::copy_options::recursive);
+        std::filesystem::copy(x86_component, alternate_component,
+                              std::filesystem::copy_options::recursive);
+        auto shared_definition = local;
+        shared_definition["abi"] = "arm64-v8a";
+        write_private_json(shared_component / "component.json", shared_definition);
+        auto alternate_definition = x86_definition;
+        alternate_definition["output"] = "libalternate.so";
+        write_private_json(alternate_component / "component.json", alternate_definition);
+        catalog["components"]["removed"] = "components/own";
+        catalog["recipe"]["components"] = {{"removed", nullptr}, {"shared", "components/shared"}};
+        catalog["targets"]["x86"]["recipe"]["components"] = {
+                {"own", "components/alternate"}, {"target-only", "components/alternate"}};
+        write_private_json(catalog_path, catalog);
+        const auto overlay = build_native_component_recipe(root, compiler, pin,
+                                                           root / "overlay-export", true);
+        check(overlay ==
+                      Json{{"p/own", {{"asset", "p-own-libown.so"}, {"sha256", private_sha}}},
+                           {"p/shared", {{"asset", "p-shared-libown.so"}, {"sha256", private_sha}}},
+                           {"p/own/x86_64",
+                            {{"asset", "p-own-x86_64-libalternate.so"}, {"sha256", x86_sha}}},
+                           {"p/target-only/x86_64",
+                            {{"asset", "p-target-only-x86_64-libalternate.so"},
+                             {"sha256", x86_sha}}}},
+              "public native assets follow shared and selected target component overlays");
+        const auto alternate_asset = overlay.at("p/own/x86_64").at("asset").get<std::string>();
+        std::filesystem::copy_file(root / "overlay-export" / alternate_asset,
+                                   x86_cache / "libalternate.so");
+        const Json overlay_pins{
+                {"p/own/x86_64",
+                 {{"sha256", x86_sha}, {"url", "https://example.invalid/" + alternate_asset}}}};
+        const auto alternate_receipt = read_private_json(install_native_component(
+                root, "p", "own", overlay_pins, true, {}, "x86_64", "x86"));
+        check(alternate_receipt.at("output") == "libalternate.so" &&
+                      alternate_receipt.at("abi") == "x86_64",
+              "native installation uses the selected target's component path and ABI");
+
+        catalog["targets"]["other-x86"] = catalog["targets"]["x86"];
+        catalog["targets"]["other-x86"]["recipe"]["components"]["own"] = "components/own";
+        write_private_json(catalog_path, catalog);
+        bool conflicting_sources = false;
+        try {
+            (void)build_native_component_recipe(root, compiler, pin, root / "conflicting-export",
+                                                true);
+        } catch (const VoyemuError &error) {
+            conflicting_sources = error.code() == "COMPONENT_PIN";
+        }
+
+        check(conflicting_sources, "different sources cannot claim the same component ABI pin");
         std::cout
                 << "native component recipe, output confinement, materialization and guest library guards passed\n";
 

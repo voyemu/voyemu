@@ -261,8 +261,9 @@ int main(int argc, char **argv) {
             const std::string profile = "passion-11-russian-20260403-2.1.4.80";
             const auto source = project / "profiles" / profile;
             const auto expected = root / "profiles" / profile;
-            const auto definition = read_private_json(source / "profile.json");
-            write_private_json(expected / "profile.json", definition);
+            constexpr std::size_t profile_limit = 1 << 20;
+            const auto definition = read_private_json(source / "profile.json", profile_limit);
+            write_private_json(expected / "profile.json", definition, profile_limit);
 
             for (const auto &[name, entry] : definition.at("targets").items()) {
                 if (entry.contains("androidBase")) {

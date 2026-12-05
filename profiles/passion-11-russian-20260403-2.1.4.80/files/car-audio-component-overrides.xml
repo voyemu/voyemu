@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<config>
+    <!-- The stock per-user bridge expects Passion's Bluetooth role-switch classes. -->
+    <component-override package="com.android.car">
+        <component class=".PerUserCarService" enabled="false" />
+    </component-override>
+</config>

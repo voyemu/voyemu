@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "3074e733100b4040bca2689faa997da0890cf8b8129c700283945ef9acbf1659"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardPassionAudioGroupMute",
+      "args": []
+    }
+  ]
+}

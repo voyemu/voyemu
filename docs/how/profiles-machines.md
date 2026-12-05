@@ -28,7 +28,7 @@ The `emulator` field of `profile.json` sets the Android emulator of the machine:
 
 ## Build targets
 
-A build target prepares one firmware for one guest ABI. The OEM inputs and recipes stay those of the profile; the `targets` field of `profile.json` names each target and declares what differs:
+A build target prepares one firmware for one guest ABI. Targets share the profile's OEM import. The `targets` field of `profile.json` names each target and declares what differs.
 
 | Field | Meaning |
 | --- | --- |
@@ -36,7 +36,14 @@ A build target prepares one firmware for one guest ABI. The OEM inputs and recip
 | `preparation` | `sdk` for the preparation of the SDK image on its running guest |
 | `androidBase` | A pinned Android base in `profiles/common/android-bases/` instead of the `android` base of the profile |
 | `developmentKernel` | The [development kernel](components.md#development-kernels) of the target ABI; a target of another ABI than the kernel of the profile declares its own |
-| `emulator` | Emulator settings of the target: `memory`, `gpuMode`, and `acceleration` set to `required` for a guest that needs hardware acceleration |
+| `emulator` | Emulator settings of the target. `memory` gives the size in MiB, `gpuMode` selects the renderer, `acceleration: required` requires hardware acceleration, and `audioOutput` selects whether Android plays through the host audio output. |
+| `bootProperties` | Properties the x86 target adds to the profile's boot properties, such as the firmware display ID. Preparation accepts only allowed properties. |
+| `sdkElfPatch` | A bounded edit to a pinned x86_64 SDK shared library. Preparation verifies the library path, byte size, input SHA-256, exact bytes at each edit and output SHA-256. |
+| `recipe` | ABI-specific additions to the shared profile recipe. A target can add native inputs, components, install destinations and pinned companion image entries. The shared recipe declares the services and startup order and can pin a modified SDK hook through `carAudio`. |
+
+Declare OEM inputs that `fetch` must import from the firmware or device in the profile's shared `original` map.
+
+`build` verifies the imported OEM files before downloading a declared companion archive from its pinned source. It extracts the selected files from the verified Android images and derives files from the extracted bytes or imported OEM files. Several transforms can read the same image entry. An output that installs an entry unchanged must have its own entry. Preparation checks every result before publishing the group in the profile's cache. An offline build needs the matching outputs or the pinned archive in the download cache.
 
 `deps` and `build` take the target whose guest ABI is that of the host processor. `--target` selects any declared target, but the pinned Android Emulator boots only a guest of the host processor ABI, see [guests](guests.md). The Passion, Free 7.3.1, Free RC1 and Free 6.11.1 profiles declare the `arm` and `x86` targets. See [selecting a target](preparation.md#build).
 

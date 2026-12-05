@@ -4,6 +4,7 @@
 #include "selinux_assembly.hpp"
 
 #include <algorithm>
+#include <array>
 #include <regex>
 
 // Builds the ODM SELinux layer of a guest whose profile installs the unchanged SELinux files of the
@@ -12,13 +13,13 @@
 namespace voyemu::machine_preparation_detail {
 namespace {
 // The emulator files the layer keeps, captured before the machine files replace them.
-const std::vector<std::pair<std::string, std::string>> emulator_inputs{
-        {"policy", "/vendor/etc/selinux/vendor_sepolicy.cil"},
-        {"public", "/vendor/etc/selinux/plat_pub_versioned.cil"},
-        {"file_contexts", "/vendor/etc/selinux/vendor_file_contexts"},
-        {"property_contexts", "/vendor/etc/selinux/vendor_property_contexts"},
-        {"signers", "/system/etc/selinux/plat_mac_permissions.xml"}};
-const std::string vendor_file_contexts = "/vendor/etc/selinux/vendor_file_contexts";
+constexpr std::array<std::pair<const char *, const char *>, 5> emulator_inputs{
+        {{"policy", "/vendor/etc/selinux/vendor_sepolicy.cil"},
+         {"public", "/vendor/etc/selinux/plat_pub_versioned.cil"},
+         {"file_contexts", "/vendor/etc/selinux/vendor_file_contexts"},
+         {"property_contexts", "/vendor/etc/selinux/vendor_property_contexts"},
+         {"signers", "/system/etc/selinux/plat_mac_permissions.xml"}}};
+constexpr auto vendor_file_contexts = "/vendor/etc/selinux/vendor_file_contexts";
 
 // The SELinux files of one Android API as its init and libselinux read them.
 struct Layout {
@@ -39,46 +40,6 @@ struct Layout {
     std::vector<std::string> pinned;
 };
 
-const Layout api28{
-        "28.0",
-        {"/system/etc/selinux/plat_sepolicy.cil", "/system/etc/selinux/mapping/28.0.cil",
-         "/vendor/etc/selinux/plat_pub_versioned.cil", "/vendor/etc/selinux/vendor_sepolicy.cil"},
-        {"/system/etc/selinux/plat_file_contexts"},
-        {"/system/etc/selinux/plat_property_contexts",
-         "/vendor/etc/selinux/vendor_property_contexts"},
-        {{"/system/etc/selinux/plat_and_mapping_sepolicy.cil.sha256",
-          "precompiled_sepolicy.plat_and_mapping.sha256"}},
-        // The API 28 base links /odm/etc to /vendor/odm/etc, which its vendor image lacks.
-        "/vendor/odm/etc/selinux/",
-        {"/system", "/vendor"},
-        true,
-        {"/system/bin/secilc", "/init"}};
-const Layout api30{"30.0",
-                   {"/system/etc/selinux/plat_sepolicy.cil", "/system/etc/selinux/mapping/30.0.cil",
-                    "/system/system_ext/etc/selinux/system_ext_sepolicy.cil",
-                    "/system/system_ext/etc/selinux/mapping/30.0.cil",
-                    "/system/product/etc/selinux/product_sepolicy.cil",
-                    "/system/product/etc/selinux/mapping/30.0.cil",
-                    "/vendor/etc/selinux/plat_pub_versioned.cil",
-                    "/vendor/etc/selinux/vendor_sepolicy.cil"},
-                   {"/system/etc/selinux/plat_file_contexts",
-                    "/system/system_ext/etc/selinux/system_ext_file_contexts",
-                    "/system/product/etc/selinux/product_file_contexts"},
-                   {"/system/etc/selinux/plat_property_contexts",
-                    "/system/system_ext/etc/selinux/system_ext_property_contexts",
-                    "/system/product/etc/selinux/product_property_contexts",
-                    "/vendor/etc/selinux/vendor_property_contexts"},
-                   {{"/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
-                     "precompiled_sepolicy.plat_sepolicy_and_mapping.sha256"},
-                    {"/system/system_ext/etc/selinux/system_ext_sepolicy_and_mapping.sha256",
-                     "precompiled_sepolicy.system_ext_sepolicy_and_mapping.sha256"},
-                    {"/system/product/etc/selinux/product_sepolicy_and_mapping.sha256",
-                     "precompiled_sepolicy.product_sepolicy_and_mapping.sha256"}},
-                   "/odm/etc/selinux/",
-                   {"/system", "/system_ext", "/product", "/vendor", "/odm"},
-                   false,
-                   {}};
-
 const Json *layer_request(const Json &profile) {
     const auto &android = profile.at("android");
 
@@ -93,6 +54,48 @@ const Json *layer_request(const Json &profile) {
 }
 
 const Layout &layout(const Json &profile) {
+    static const Layout api28{
+            "28.0",
+            {"/system/etc/selinux/plat_sepolicy.cil", "/system/etc/selinux/mapping/28.0.cil",
+             "/vendor/etc/selinux/plat_pub_versioned.cil",
+             "/vendor/etc/selinux/vendor_sepolicy.cil"},
+            {"/system/etc/selinux/plat_file_contexts"},
+            {"/system/etc/selinux/plat_property_contexts",
+             "/vendor/etc/selinux/vendor_property_contexts"},
+            {{"/system/etc/selinux/plat_and_mapping_sepolicy.cil.sha256",
+              "precompiled_sepolicy.plat_and_mapping.sha256"}},
+            // The API 28 base links /odm/etc to /vendor/odm/etc, which its vendor image lacks.
+            "/vendor/odm/etc/selinux/",
+            {"/system", "/vendor"},
+            true,
+            {"/system/bin/secilc", "/init"}};
+    static const Layout api30{
+            "30.0",
+            {"/system/etc/selinux/plat_sepolicy.cil", "/system/etc/selinux/mapping/30.0.cil",
+             "/system/system_ext/etc/selinux/system_ext_sepolicy.cil",
+             "/system/system_ext/etc/selinux/mapping/30.0.cil",
+             "/system/product/etc/selinux/product_sepolicy.cil",
+             "/system/product/etc/selinux/mapping/30.0.cil",
+             "/vendor/etc/selinux/plat_pub_versioned.cil",
+             "/vendor/etc/selinux/vendor_sepolicy.cil"},
+            {"/system/etc/selinux/plat_file_contexts",
+             "/system/system_ext/etc/selinux/system_ext_file_contexts",
+             "/system/product/etc/selinux/product_file_contexts"},
+            {"/system/etc/selinux/plat_property_contexts",
+             "/system/system_ext/etc/selinux/system_ext_property_contexts",
+             "/system/product/etc/selinux/product_property_contexts",
+             "/vendor/etc/selinux/vendor_property_contexts"},
+            {{"/system/etc/selinux/plat_sepolicy_and_mapping.sha256",
+              "precompiled_sepolicy.plat_sepolicy_and_mapping.sha256"},
+             {"/system/system_ext/etc/selinux/system_ext_sepolicy_and_mapping.sha256",
+              "precompiled_sepolicy.system_ext_sepolicy_and_mapping.sha256"},
+             {"/system/product/etc/selinux/product_sepolicy_and_mapping.sha256",
+              "precompiled_sepolicy.product_sepolicy_and_mapping.sha256"}},
+            "/odm/etc/selinux/",
+            {"/system", "/system_ext", "/product", "/vendor", "/odm"},
+            false,
+            {}};
+
     return android_candidate_api(profile) == 28 ? api28 : api30;
 }
 

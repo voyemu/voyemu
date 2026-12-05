@@ -261,10 +261,7 @@ final class Artifacts {
                 case "original" -> {
                     Map<String, Object> definition =
                             Json.object(Json.obj(profile.data(), "original").get(name));
-                    output =
-                            Storage.confined(
-                                    Inputs.originals(profile, storage),
-                                    Json.str(definition, "file"));
+                    output = Inputs.source(profile, storage, name, definition).path();
                 }
                 case "android" -> {
                     Failure.require(

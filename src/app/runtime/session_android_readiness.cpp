@@ -814,15 +814,17 @@ void Session::prepare_android_displays() {
     if (passion && deliveries_["android"]
                                    .value("startup_services", Json::object())
                                    .value("boot_id", std::string{}) != android_boot_nonce_) {
+        const auto service = passion_startup_car_service(android_spec_);
+
         for (const auto *component :
-             {"com.android.car/com.voyemu.oem.car.CarAvailabilityService",
-              "com.mega.nexus.server/.BootService", "com.mega.car/.MegaCarService",
+             {service.c_str(), "com.mega.nexus.server/.BootService", "com.mega.car/.MegaCarService",
               "com.voyah.coreservice/.CoreService"}) {
             const auto started = adb({"shell", "am", "startservice", "-n", component}, 10000);
 
             if (started.exit_code || started.timed_out ||
                 started.output.find("Error") != std::string::npos) {
-                throw VoyemuError("PASSION_STARTUP", "source-defined ordinary service failed");
+                throw VoyemuError("PASSION_STARTUP",
+                                  "ordinary service start failed: " + std::string(component));
             }
         }
 

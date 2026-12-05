@@ -5,6 +5,100 @@ import java.nio.file.Path;
 import java.util.Map;
 
 public final class InputsTest {
+    private static void sdkCompanion(Path root) throws Exception {
+        String id = "companion-fixture", key = "a".repeat(64), other = "b".repeat(64);
+        Storage storage =
+                Storage.resolve(root.resolve("cache-home").toString(), Map.of(), "mac", root);
+        Path originals = storage.originals(id);
+        Path legacy = originals.resolve("sdk-companion/asset.bin");
+
+        Files.createDirectories(legacy.getParent());
+        Files.writeString(legacy, "expected companion");
+        Path owner = Files.writeString(originals.resolve("owner.bin"), "owner data");
+        String pin = FilesSupport.hash(legacy);
+        var profile =
+                new ProfileRegistry.Profile(
+                        id,
+                        "revision",
+                        Map.of(
+                                "android",
+                                        Map.of(
+                                                "package",
+                                                "system-images;android-30;default;x86_64"),
+                                "original",
+                                        Map.of(
+                                                "owner",
+                                                        Map.of(
+                                                                "file",
+                                                                "owner.bin",
+                                                                "sha256",
+                                                                FilesSupport.hash(owner)),
+                                                "derived",
+                                                        Map.of(
+                                                                "file",
+                                                                "sdk-companion/asset.bin",
+                                                                "bytes",
+                                                                Files.size(legacy),
+                                                                "sha256",
+                                                                pin)),
+                                "target",
+                                        Map.of(
+                                                "companionKey",
+                                                key,
+                                                "companion",
+                                                Map.of("files", Map.of("derived", Map.of())))),
+                        "unused");
+        Path legacyCommon =
+                storage.data().resolve("profiles/common/sdk-companion").resolve(id).resolve(key);
+        Files.createDirectories(legacyCommon);
+        Files.copy(legacy, legacyCommon.resolve("asset.bin"));
+        Path cache = storage.data().resolve("profiles").resolve(id).resolve("sdk-companion");
+        Path wrongKey = cache.resolve(other).resolve("asset.bin");
+        Files.createDirectories(wrongKey.getParent());
+        Files.copy(legacy, wrongKey);
+        HostTestRunner.require(
+                !Inputs.check(profile, storage).ok(),
+                "Legacy and other cache paths cannot satisfy a companion input");
+
+        Path selected = cache.resolve(key).resolve("asset.bin");
+        Files.createDirectories(selected.getParent());
+        Files.copy(legacy, selected);
+        Files.delete(legacy);
+        HostTestRunner.require(
+                Inputs.check(profile, storage).ok(),
+                "Selected cache satisfies the pinned companion input");
+        var builder =
+                new Artifacts(
+                        new Artifacts.PatchedProfile(profile, Map.of()),
+                        storage,
+                        null,
+                        root,
+                        root.resolve("companion-artifacts"),
+                        name -> null,
+                        message -> {});
+        HostTestRunner.require(
+                builder.resolve("original:derived").equals(selected),
+                "Artifact graph reads the verified cache file");
+        HostTestRunner.require(
+                builder.resolve("original:owner").equals(owner),
+                "Owner artifact still uses imported originals");
+
+        Files.writeString(selected, "untrusted companion");
+        Files.writeString(
+                originals.getParent().resolve("receipt.json"),
+                Json.write(
+                        Map.of(
+                                "schema",
+                                1,
+                                "profile",
+                                id,
+                                "pins",
+                                Map.of("derived", FilesSupport.hash(selected)))));
+        HostTestRunner.require(
+                !Inputs.check(profile, storage).ok(),
+                "Owner receipt cannot override a companion pin");
+    }
+
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("voyemu-native-input-test-").toRealPath();
 
@@ -63,6 +157,7 @@ public final class InputsTest {
                     Json.obj(profile.data(), "original")
                             .get("own")
                             .equals(Map.of("file", "own.txt", "sha256", pin)));
+            sdkCompanion(root);
         } finally {
             FilesSupport.removeOwnedTree(root);
         }

@@ -956,6 +956,34 @@ void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
     }
 }
 
+void install_sdk_elf_patch(Candidate &c, const Json &profile, std::vector<Installed> &installed) {
+    const auto target = profile.value("target", Json::object());
+
+    if (!target.contains("sdkElfPatch")) {
+        return;
+    }
+
+    const auto &recipe = target.at("sdkElfPatch");
+    const auto path = recipe.at("target").get<std::string>();
+    const auto bytes = recipe.at("bytes").get<std::uint64_t>();
+    need(android_guest_abi(profile) == "x86_64" && bytes >= 64 && bytes <= 16U << 20 &&
+                 std::regex_match(path, std::regex(R"(/system/lib64/lib[A-Za-z0-9_]+\.so)")) &&
+                 std::ranges::none_of(installed,
+                                      [&](const Installed &entry) {
+                                          return entry.target == path;
+                                      }),
+         "SDK ELF patch needs a distinct, bounded x86 system library");
+    c.shell({"test", "-f", path});
+    c.shell({"test", "!", "-L", path});
+    need(c.shell({"stat", "-c", "%s", path}) == std::to_string(bytes),
+         "SDK ELF input size differs: " + path);
+    const auto input = c.stage / "sdk-elf-input", output = c.stage / "sdk-elf-output";
+    c.adbd({"pull", path, input.string()});
+    write(output, android_candidate_patch_sdk_elf(text(input, bytes), recipe));
+    installed.push_back(install_file(c, {{"artifact", "sdk-elf-patch"}}, output,
+                                     recipe.at("outputSha256").get<std::string>(), path));
+}
+
 void install_native_bridge(Candidate &c, const NativeBridge &bridge,
                            std::vector<Installed> &installed) {
     const auto receipt = verify_native_bridge(bridge);

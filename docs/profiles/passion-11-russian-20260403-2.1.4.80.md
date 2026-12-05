@@ -13,6 +13,10 @@ The profile declares two [build targets](../how/profiles-machines.md#build-targe
 
 Both targets use API 30 and the `passion-2024` steering wheel.
 
+The shared recipe uses the OEM CarService, MegaConfig and vehicle audio settings. The native inputs match the guest ABI. ARM uses AudioControl, the default vehicle HAL and car watchdog from the imported firmware. The Android 11 passthrough audio service opens the AOSP `caremu` driver for the primary device and its BUS outputs. The SDK Ranchu service uses its own primary device and has no BUS support. For its native link checks, preparation reads `libc`, `libm` and `libdl` directly from the pinned SDK Runtime APEX. The pinned Android Automotive API 30 SDK image, revision 2, supplies the x86 native inputs and the emulator audio configuration for both targets. `build` also derives the API 30 adaptations and the MegaConfig class library from the pinned inputs. Both targets require a Java helper whose pin declares `sdkCompanionInputs: true`.
+
+The shared ODM audio policy allows the emulator's Bluetooth HAL to expose the RootCanal HCI test console. This lets a virtual Bluetooth peer exercise pairing and A2DP routing through the OEM CarService on a host without the vehicle's radio. The console is off by default. Audio tests that enable it use an owned loopback ADB forward, and the guest policy gives the HAL and `adbd` a dedicated label for port 6211.
+
 ## x86 target
 
 The `x86` target runs the multimedia in an x86_64 guest with hardware acceleration on a host with an x86_64 processor; the pinned Android Emulator boots it on no other host, see [guests](../how/guests.md). It uses the x86_64 image of the `passion` [development kernel](../how/components.md#development-kernels), `kernel-passion-x86_64`. Preparation checks the two OEM home screens and their Android Binder services. This target includes the [Voyemu MCU adapter](../how/vehicle.md#passion-multimedia-vehicle-input) for the battery state of charge and other vehicle inputs, and separate power control for each multimedia display.
@@ -22,6 +26,8 @@ Android plays sound through the host audio output, see [audio](../how/launch.md#
 The target uses API 30 `default` x86_64 r11 and prepares it like the `arm` target on its running guest. The first-stage mount of r11 verifies the vbmeta chain, so the machine boots with its own boot parameters, and dm-verity stays off; see [preparation](../how/preparation.md#build). The ARM code of the firmware runs through the pinned Native Bridge from Google APIs r16: `MonzaCarService` needs its ARM64 JNI library to register the service that both OEM home screens use. See [profiles as sources, machines as results](../why/profiles-machines.md).
 
 The two OEM home activities share an Android process. On x86, preparation adapts the legacy resume policy so the first activity stays resumed when focus moves to the second. Preparing this target requires a pinned [Java helper](../dev/ci.md#the-java-helper-workflow) that declares `legacyActivityResume: true`. A pin without that capability stops artifact preparation with `JAVA_HELPER_ASSET_MISSING`.
+
+The x86 target uses the original CarAudio service for per-UID audio zones. The r11 audio policy normally reapplies every active output patch after a UID affinity change. Each reapplication waits for part of the output latency, and the waits add up across BUS and Bluetooth outputs. During guest preparation, the target adapts the pinned SDK library so affinity changes reuse existing patches when their devices are unchanged. New or changed routes and audio-policy checks still run. Preparation checks the original SHA-256, the exact instruction bytes, the installed SHA-256 and the file after a cold boot.
 
 ### Prepare and run
 
@@ -51,6 +57,8 @@ Repeat `status` to watch Android boot. Stop the session when finished. The machi
 ## OEM inputs
 
 Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `fetch` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. If you already unpacked the TGZ, point [`fetch --source`](../how/preparation.md#fetch) at its `otaPack` directory, with `system_1.img` through `system_18.img`, `vendor_1.img` through `vendor_29.img`, and the five QNX images declared in `profile-qnx.json`. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, as in the vehicle.
+
+When updating an existing import, move `.local/profiles/passion-11-russian-20260403-2.1.4.80` aside and rerun `fetch` with the original archive. The audio and SELinux files change the receipt for the import. Use a new machine directory if you want to keep running the previous machine.
 
 The `arm` target follows the [common preparation steps](../how/preparation.md). On Apple Silicon it is the default target, and the machine goes to `machines/passion-11-russian-20260403-2.1.4.80`. The pinned Android Emulator does not boot it on a host with an x86_64 processor. `--cluster=off` prepares only multimedia.
 
