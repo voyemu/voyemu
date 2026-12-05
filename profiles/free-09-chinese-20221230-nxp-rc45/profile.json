@@ -4602,7 +4602,7 @@
   {
    "artifact": "files:secondary-display-feature",
    "type": "file",
-   "target": "/system/etc/permissions/voyemu-secondary-display.xml",
+   "target": "/system/etc/permissions/android.software.activities_on_secondary_displays.xml",
    "mode": "0644"
   },
   {
@@ -6777,7 +6777,7 @@
  },
  "files": {
   "secondary-display-feature": {
-   "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
+   "file": "voyemu/profiles/common-qinggan-09/files/android.software.activities_on_secondary_displays.xml"
   },
   "usb-drive-fstab": {
    "file": "fstab.ranchu"

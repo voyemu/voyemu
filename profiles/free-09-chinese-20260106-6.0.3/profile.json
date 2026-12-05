@@ -1380,7 +1380,7 @@
     {
       "artifact": "files:secondary-display-feature",
       "type": "file",
-      "target": "/system/etc/permissions/voyemu-secondary-display.xml",
+      "target": "/system/etc/permissions/android.software.activities_on_secondary_displays.xml",
       "mode": "0644"
     },
     {
@@ -2028,7 +2028,7 @@
       "file": "system_version.xml"
     },
     "secondary-display-feature": {
-      "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
+      "file": "voyemu/profiles/common-qinggan-09/files/android.software.activities_on_secondary_displays.xml"
     },
     "idc-touch-1": {
       "file": "virtio_input_multi_touch_1.idc"

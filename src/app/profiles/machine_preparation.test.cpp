@@ -5408,7 +5408,6 @@ int main(int argc, char **argv) {
                                                         "component:qg-runtime",
                                                         "patched:public-qg-runtime-api30",
                                                         "files:qinggan-framework",
-                                                        "files:secondary-display-feature",
                                                         "component:wheel-platform",
                                                         "patched:KeyManagerService",
                                                         "files:launcher-privapp",

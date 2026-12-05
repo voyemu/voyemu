@@ -930,12 +930,6 @@
       "mode": "0644"
     },
     {
-      "artifact": "files:secondary-display-feature",
-      "type": "file",
-      "target": "/system/etc/permissions/voyemu-secondary-display.xml",
-      "mode": "0644"
-    },
-    {
       "artifact": "component:wheel-platform",
       "type": "file",
       "target": "/system/framework/voyemu-free-wheel.jar",
@@ -1626,9 +1620,6 @@
   "files": {
     "qinggan-framework": {
       "file": "qinggan-framework.xml"
-    },
-    "secondary-display-feature": {
-      "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
     },
     "early-inputs-init": {
       "file": "voyemu/profiles/common-qinggan-11/files/early-inputs.rc"

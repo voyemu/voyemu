@@ -2265,7 +2265,6 @@ int main(int argc, char **argv) {
                           reference == "component:can-simulator" ||
                           reference == "component:early-inputs" ||
                           reference == "component:can-model-observer" ||
-                          reference == "files:secondary-display-feature" ||
                           reference == "files:launcher-privapp" || reference == "files:nvram" ||
                           reference == "files:can-simulator-fixture" ||
                           reference == "files:can-simulator-init" || install == a11_usb_fstab ||

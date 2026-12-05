@@ -973,12 +973,6 @@
       "mode": "0644"
     },
     {
-      "artifact": "files:secondary-display-feature",
-      "type": "file",
-      "target": "/system/etc/permissions/voyemu-secondary-display.xml",
-      "mode": "0644"
-    },
-    {
       "artifact": "component:wheel-platform",
       "type": "file",
       "target": "/system/framework/voyemu-free-wheel.jar",
@@ -1219,9 +1213,6 @@
     },
     "qinggan-framework": {
       "file": "voyemu-qinggan-framework.xml"
-    },
-    "secondary-display-feature": {
-      "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
     },
     "nvram": {
       "file": "nvram-active.txt"
