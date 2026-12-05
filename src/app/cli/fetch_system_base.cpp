@@ -169,14 +169,15 @@ void read_vehicle_system_partition(const std::filesystem::path &adb, const std::
             }
         }
 
-        // The partition mounted as the root of a system-as-root vehicle, or as /system.
+        // The partition mounted as the root of a system-as-root vehicle, or as /system; the last
+        // mount of a point covers the earlier ones, such as the initial rootfs.
         const auto mounts = shell("cat /proc/mounts");
         std::string source;
 
         for (const auto *mount : {"/", "/system"}) {
             std::istringstream lines(mounts);
 
-            for (std::string line; source.empty() && std::getline(lines, line);) {
+            for (std::string line; std::getline(lines, line);) {
                 std::istringstream fields(line);
                 std::string device, point;
 
