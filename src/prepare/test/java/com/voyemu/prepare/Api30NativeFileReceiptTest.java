@@ -73,7 +73,7 @@ public final class Api30NativeFileReceiptTest {
 
             checkMissingReceipt(handoff);
             rejected++;
-            rejected += checkApi30Graph(scratch, outputs, text, handoff);
+            rejected += checkApi30Graph(handoff);
         } finally {
             FilesSupport.removeOwnedTree(scratch);
         }
@@ -104,9 +104,7 @@ public final class Api30NativeFileReceiptTest {
         return qinggan11Graph(profile) ? 14 : outputs.size() == 4 ? 20 : 12;
     }
 
-    private static int checkApi30Graph(
-            Path scratch, Map<String, Path> outputs, String text, Handoff handoff)
-            throws Exception {
+    private static int checkApi30Graph(Handoff handoff) throws Exception {
         var profile = handoff.profile();
         int rejected = 0;
 
