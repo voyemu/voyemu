@@ -18,6 +18,10 @@ void stage_system_base(const Json &definition, const std::string &profile_name,
 void publish_system_base(const std::filesystem::path &root, std::string_view profile,
                          const Json &definition, const std::filesystem::path &staged,
                          const std::filesystem::path &aside);
+// Whether a retained system base of profile matches its receipt, its image hashed in the meter of
+// the retained originals; an invalid or differing base is fetched again.
+bool retained_system_base(const std::filesystem::path &root, std::string_view profile,
+                          const std::string &profile_name, const Json &definition);
 // Reads the system partition of the vehicle serial over the adb executable into image, a fresh
 // file in directory: the block device mounted as / (or /system), a dm device or a by-name system
 // partition, streamed with dd under the byte meter. A vehicle without a root adbd switches to root

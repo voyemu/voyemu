@@ -501,7 +501,14 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
         }
     };
 
-    if (missing.empty()) {
+    // A profile on its own system partition keeps the whole system image as its base; a retained
+    // base is hashed against its receipt.
+    const bool has_base = !android_system_base(definition).is_null();
+    const auto profile_name = profile_display_name(root, profile);
+    const bool base_missing = has_base &&
+                              !retained_system_base(root, profile, profile_name, definition);
+
+    if (missing.empty() && !base_missing) {
         stable();
 
         Json receipt = {{"schema", 1},
@@ -568,7 +575,15 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
         extraction["batches"].push_back(batch_receipt);
     }
 
-    progress::report("fetch_extracted", {{"count", std::to_string(extraction.at("files").size())}});
+    progress::report("fetch_extracted", {{"count", std::to_string(extraction.at("files").size() +
+                                                                  (base_missing ? 1 : 0))}});
+    meter.reset();
+
+    if (base_missing) {
+        stage_system_base(definition, profile_name, stage / "image/system.img",
+                          image.at("sha256").get<std::string>(), "owner-update",
+                          stage / "publish/system-base");
+    }
 
     const auto resource_extracted = stage / "resource-extracted";
     Json resource_import = Json::object(), resource_extraction = Json::object();
@@ -654,6 +669,13 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
                    {"vendor_ext4", vendor_extraction}};
         receipt.update(owner.provenance());
         stable();
+
+        // The base is published last, and a retained one moves aside until the new one resolves.
+        if (base_missing) {
+            publish_system_base(root, profile, definition, stage / "publish/system-base",
+                                stage / "retained-system-base");
+        }
+
         write_private_json(destination / "nxp-owner-inputs.json", receipt);
     } catch (...) {
         for (const auto &[file, identity] : published) {
@@ -671,7 +693,7 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
     }
 
     meter.reset();
-    report_saved(inputs.size(), 0, started);
+    report_saved(inputs.size() + (has_base ? 1 : 0), 0, started);
 
     return receipt;
 }

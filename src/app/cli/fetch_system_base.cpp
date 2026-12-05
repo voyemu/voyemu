@@ -303,29 +303,40 @@ void read_vehicle_system_partition(const std::filesystem::path &adb, const std::
     }
 }
 
-void fetch_vehicle_system_base(const std::filesystem::path &root, std::string_view profile,
-                               const std::string &profile_name, const Json &definition,
-                               const std::function<std::filesystem::path()> &adb,
-                               const std::string &serial, std::uint64_t reserve) {
+bool retained_system_base(const std::filesystem::path &root, std::string_view profile,
+                          const std::string &profile_name, const Json &definition) {
     std::optional<AndroidSystemBase> retained;
 
     try {
         retained = resolve_android_system_base(root, profile, definition);
-    } catch (const VoyemuError &) { /* Ignored: an invalid retained base is read again. */
+    } catch (const VoyemuError &) { /* Ignored: an invalid retained base is fetched again. */
     }
 
-    if (retained) {
-        progress::block();
-        progress::Meter checking("verify", {{"label", "originals"}, {"version", profile_name}});
-        checking.length(std::filesystem::file_size(retained->image));
+    if (!retained) {
+        return false;
+    }
 
-        if (sha256_file(retained->image, [&checking](std::uint64_t block) {
-                checking.advance(block);
-            }) == retained->image_sha256) {
-            checking.finish();
+    progress::block();
+    progress::Meter checking("verify", {{"label", "originals"}, {"version", profile_name}});
+    checking.length(std::filesystem::file_size(retained->image));
 
-            return;
-        }
+    if (sha256_file(retained->image, [&checking](std::uint64_t block) {
+            checking.advance(block);
+        }) != retained->image_sha256) {
+        return false;
+    }
+
+    checking.finish();
+
+    return true;
+}
+
+void fetch_vehicle_system_base(const std::filesystem::path &root, std::string_view profile,
+                               const std::string &profile_name, const Json &definition,
+                               const std::function<std::filesystem::path()> &adb,
+                               const std::string &serial, std::uint64_t reserve) {
+    if (retained_system_base(root, profile, profile_name, definition)) {
+        return;
     }
 
     const auto program = adb();
