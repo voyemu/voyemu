@@ -24,7 +24,7 @@
         "android-java": {
             "pins": [["androidJava"]],
             "inputs": [
-                ".github/workflows/android-java.yml",
+                ".github/workflows/java.yml",
                 "profiles",
                 "src/dev/package/android-java.cmake",
                 "src/guest/android",
@@ -55,7 +55,7 @@
         "java-helper": {
             "pins": [["javaHelper"]],
             "inputs": [
-                ".github/workflows/java-helper.yml",
+                ".github/workflows/java.yml",
                 "src/prepare/JavaHelperBuild.java",
                 "src/prepare/java"
             ],
@@ -64,7 +64,7 @@
         "java-runtime": {
             "pins": [["javaRuntime", "assets"]],
             "inputs": [
-                ".github/workflows/java-runtime.yml",
+                ".github/workflows/java.yml",
                 "src/prepare/JavaRuntimeBuild.java",
                 "src/prepare/java/com/voyemu/prepare/Json.java"
             ],

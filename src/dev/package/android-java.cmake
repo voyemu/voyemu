@@ -1,7 +1,7 @@
 # Builds android-java.zip, the guest Java and component resources of the profiles, into the new
 # directory OUTPUT: javac of the pinned JDK compiles the helper sources, GuestJavaRecipe compiles
 # every guest Java unit and the UI observer with javac and D8 and links the resources of every APK
-# component with aapt2, and the ZIP packer packs the tree. The android-java workflow runs this
+# component with aapt2, and the ZIP packer packs the tree. The java workflow runs this
 # recipe, and a developer runs it to test a changed guest source or resource before the asset is
 # published. LOCAL=ON also includes the profiles marked local, for an asset that is used only on the
 # developer's machine. No OEM input is read.

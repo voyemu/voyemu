@@ -992,7 +992,7 @@ Json prepare_profile_ui_observer(const std::filesystem::path &root) {
     const auto [observer_sources, observer_tests] = observer_inventory(root);
     inputs["sources"] = observer_sources;
     inputs["test_sources"] = observer_tests;
-    // The android-java workflow does not run the host tests; CTest guest_android_api_java does.
+    // The java workflow does not run the host tests; CTest guest_android_api_java does.
     inputs["host_test_policy"] = "android-java-v1";
     const auto fingerprint = sha256_bytes(inputs.dump());
     const auto folder = root / ".local/toolchains/ui-observer" / fingerprint,

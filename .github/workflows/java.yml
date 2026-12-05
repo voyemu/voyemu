@@ -1,0 +1,154 @@
+# Assets that the pinned JDK builds, in one job on the linux set with the source-fixture inputs:
+# - android-java: src/dev/package/android-java.cmake compiles every guest Java unit of every profile with javac and
+#   D8 of the pinned JDK and build tools and links the resources of every APK component with aapt2 into
+#   android-java.zip;
+# - java-helper: src/prepare/JavaHelperBuild.java builds java-helper.zip, the helper JAR with its pinned libraries;
+# - java-runtime: src/prepare/JavaRuntimeBuild.java links the javaRuntime modules of src/app/toolchain.json from the
+#   pinned Temurin jmods of darwin-arm64, linux-x64 and win32-x64 with the jlink of the pinned JDK.
+# assets.yml calls this workflow with the input key of each asset, restores the files built from that key from the
+# cache or builds them twice, requires both builds to be equal byte for byte and hands the files of each kind with
+# their SHA256SUMS to assets.yml, which compares them with the pins and publishes changed ones. A manual run builds
+# without the cache.
+name: java
+
+on:
+    workflow_call:
+        inputs:
+            android-java:
+                description: Input key of android-java; empty builds without the cache
+                type: string
+                default: ""
+            java-helper:
+                description: Input key of java-helper; empty builds without the cache
+                type: string
+                default: ""
+            java-runtime:
+                description: Input key of java-runtime; empty builds without the cache
+                type: string
+                default: ""
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    build:
+        name: Build android-java, java-helper and java-runtime
+        runs-on: ubuntu-24.04
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - id: android-java
+              if: inputs.android-java != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/android-java/asset
+                  key: asset-android-java-${{ inputs.android-java }}
+            - id: java-helper
+              if: inputs.java-helper != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/java-helper/asset
+                  key: asset-java-helper-${{ inputs.java-helper }}
+            - id: java-runtime
+              if: inputs.java-runtime != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/java-runtime/asset
+                  key: asset-java-runtime-${{ inputs.java-runtime }}
+            # Restores or installs Zig, CMake, Ninja, the JDK and the 7-Zip of the ZIP packer of the linux set and, as
+            # source-fixture inputs, the pinned Maven libraries, build tools and platform JAR; the recipes download the
+            # pinned external sources and jmods.
+            - uses: ./.github/actions/toolchains
+              if: steps.android-java.outputs.cache-hit != 'true' || steps.java-helper.outputs.cache-hit != 'true' || steps.java-runtime.outputs.cache-hit != 'true'
+              with:
+                  set: linux
+                  fixture-inputs: 'true'
+            # The recipe of developers: GuestJavaRecipe of the preparation helper sources and the ZIP packer.
+            - name: Build the guest Java twice
+              if: steps.android-java.outputs.cache-hit != 'true'
+              run: |
+                  out="$PWD/.local/build/android-java"
+                  mkdir -p "$out"
+                  # Each retry reuses the recipe's SHA256-verified download cache on this runner.
+                  for copy in asset repeat; do
+                      for delay in 30 60 120 0; do
+                          if cmake "-DOUTPUT=$out/$copy" -P src/dev/package/android-java.cmake > "$out/recipe.log" 2>&1; then
+                              cat "$out/recipe.log"
+                              break
+                          else
+                              status=$?
+                          fi
+                          cat "$out/recipe.log"
+                          if [[ "$delay" == 0 ]] || ! grep -Fxq 'Exception in thread "main" com.voyemu.prepare.Failure: Pinned download returned HTTP 429' "$out/recipe.log"; then
+                              exit "$status"
+                          fi
+                          echo "Pinned download returned HTTP 429. Retrying in $delay seconds."
+                          sleep "$delay"
+                      done
+                  done
+                  diff -r "$out/asset" "$out/repeat"
+            - name: Build the helper twice
+              if: steps.java-helper.outputs.cache-hit != 'true'
+              run: |
+                  out="$PWD/.local/build/java-helper"
+                  javac --release 25 -d "$out/recipe" src/prepare/java/com/voyemu/prepare/Json.java \
+                      src/prepare/JavaHelperBuild.java
+                  for copy in asset repeat; do
+                      java -cp "$out/recipe" com.voyemu.prepare.JavaHelperBuild asset "$PWD" \
+                          "$PWD/.local/toolchains/java/libraries" "$out/$copy"
+                  done
+                  diff -r "$out/asset" "$out/repeat"
+            - name: Build every runtime twice
+              if: steps.java-runtime.outputs.cache-hit != 'true'
+              run: |
+                  out="$PWD/.local/build/java-runtime"
+                  javac --release 25 -d "$out/recipe" src/prepare/java/com/voyemu/prepare/Json.java \
+                      src/prepare/JavaRuntimeBuild.java
+                  for copy in asset repeat; do
+                      java -cp "$out/recipe" com.voyemu.prepare.JavaRuntimeBuild "$PWD" "$out/downloads" "$out/$copy"
+                  done
+                  diff -r "$out/asset" "$out/repeat"
+            - name: List the built files
+              env:
+                  BUILT: ${{ steps.android-java.outputs.cache-hit != 'true' && 'android-java ' || '' }}${{ steps.java-helper.outputs.cache-hit != 'true' && 'java-helper ' || '' }}${{ steps.java-runtime.outputs.cache-hit != 'true' && 'java-runtime' || '' }}
+              run: |
+                  for kind in $BUILT; do
+                      (
+                          cd ".local/build/$kind/asset"
+                          rm -f SHA256SUMS
+                          find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+                      )
+                  done
+            - if: inputs.android-java != '' && steps.android-java.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/android-java/asset
+                  key: asset-android-java-${{ inputs.android-java }}
+            - if: inputs.java-helper != '' && steps.java-helper.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/java-helper/asset
+                  key: asset-java-helper-${{ inputs.java-helper }}
+            - if: inputs.java-runtime != '' && steps.java-runtime.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/java-runtime/asset
+                  key: asset-java-runtime-${{ inputs.java-runtime }}
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: asset-android-java
+                  path: .local/build/android-java/asset/
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: asset-java-helper
+                  path: .local/build/java-helper/asset/
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: asset-java-runtime
+                  path: .local/build/java-runtime/asset/
+                  if-no-files-found: error

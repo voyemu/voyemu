@@ -51,11 +51,6 @@ jobs:
                   echo "$keys" | jq .
                   echo "keys=$keys" >> "$GITHUB_OUTPUT"
 
-    android-java:
-        needs: plan
-        uses: ./.github/workflows/android-java.yml
-        with:
-            key: ${{ fromJSON(needs.plan.outputs.keys)['android-java'] }}
     android-native:
         needs: plan
         uses: ./.github/workflows/android-native.yml
@@ -66,16 +61,13 @@ jobs:
         uses: ./.github/workflows/e2fs-helpers.yml
         with:
             key: ${{ fromJSON(needs.plan.outputs.keys)['e2fs-helpers'] }}
-    java-helper:
+    java:
         needs: plan
-        uses: ./.github/workflows/java-helper.yml
+        uses: ./.github/workflows/java.yml
         with:
-            key: ${{ fromJSON(needs.plan.outputs.keys)['java-helper'] }}
-    java-runtime:
-        needs: plan
-        uses: ./.github/workflows/java-runtime.yml
-        with:
-            key: ${{ fromJSON(needs.plan.outputs.keys)['java-runtime'] }}
+            android-java: ${{ fromJSON(needs.plan.outputs.keys)['android-java'] }}
+            java-helper: ${{ fromJSON(needs.plan.outputs.keys)['java-helper'] }}
+            java-runtime: ${{ fromJSON(needs.plan.outputs.keys)['java-runtime'] }}
     qnx-guest:
         needs: plan
         uses: ./.github/workflows/qnx-guest.yml
@@ -89,7 +81,7 @@ jobs:
 
     publish:
         name: Publish and pin
-        needs: [plan, android-java, android-native, e2fs-helpers, java-helper, java-runtime, qnx-guest, uncrustify]
+        needs: [plan, android-native, e2fs-helpers, java, qnx-guest, uncrustify]
         runs-on: ubuntu-24.04
         timeout-minutes: 30
         steps:
