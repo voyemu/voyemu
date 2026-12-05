@@ -1363,12 +1363,6 @@
       "target": "/system/resc/defaulttheme"
     },
     {
-      "artifact": "files:system-version",
-      "type": "file",
-      "target": "/system/etc/system_version.xml",
-      "mode": "0644"
-    },
-    {
       "artifact": "files:secondary-display-feature",
       "type": "file",
       "target": "/system/etc/permissions/voyemu-secondary-display.xml",
@@ -1747,9 +1741,6 @@
     },
     "can-simulator-fixture": {
       "file": "voyemu-can-model.fixture"
-    },
-    "system-version": {
-      "file": "system_version.xml"
     },
     "secondary-display-feature": {
       "file": "voyemu-secondary-display.xml"
