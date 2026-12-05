@@ -15,6 +15,8 @@ Both targets use API 30 and the `passion-2024` steering wheel.
 
 The shared recipe uses the OEM CarService, MegaConfig and vehicle audio settings. The native inputs match the guest ABI. ARM uses AudioControl, the default vehicle HAL and car watchdog from the imported firmware. The Android 11 passthrough audio service opens the AOSP `caremu` driver for the primary device and its BUS outputs. The SDK Ranchu service uses its own primary device and has no BUS support. For its native link checks, preparation reads `libc`, `libm` and `libdl` directly from the pinned SDK Runtime APEX. The pinned Android Automotive API 30 SDK image, revision 2, supplies the x86 native inputs and the emulator audio configuration for both targets. `build` also derives the API 30 adaptations and the MegaConfig class library from the pinned inputs. Both targets require a Java helper whose pin declares `sdkCompanionInputs: true`.
 
+The native audio policy keeps one RENDER mix for each device type and address. When CarAudio registers a mix for a BUS or A2DP address that already has one, preparation of both targets makes the SDK `AudioService` drop the earlier mix for that address before it registers the new set. Both targets prepare the same pinned SDK `services.jar`, so they share one pin of the adapted class file, `carAudio.sdkHookDexSha256`.
+
 The shared ODM audio policy allows the emulator's Bluetooth HAL to expose the RootCanal HCI test console. This lets a virtual Bluetooth peer exercise pairing and A2DP routing through the OEM CarService on a host without the vehicle's radio. The console is off by default. Audio tests that enable it use an owned loopback ADB forward, and the guest policy gives the HAL and `adbd` a dedicated label for port 6211.
 
 ## x86 target

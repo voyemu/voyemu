@@ -135,10 +135,7 @@ inline std::string passion_power_sdk_hook_pin(const Json &definition) {
         const auto pin = target.at("carAudio").at("sdkHookDexSha256").get<std::string>();
         power_need(power_pin(pin), "car audio SDK hook digest required");
 
-        // The shared render-mix step changes the SDK hook only on x86.
-        if (target.at("guestAbi") == "x86_64") {
-            return pin;
-        }
+        return pin;
     }
 
     return "b8d882888bd7575d78db9797a9b8f81e1897f786b0687d59ac79dffb40eba558";

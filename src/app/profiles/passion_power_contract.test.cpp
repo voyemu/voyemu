@@ -295,13 +295,16 @@ int main() try {
     auto arm_render = with_render_mix;
     arm_render["target"] = {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}};
     arm_render["target"]["carAudio"]["sdkHookDexSha256"] = audio_dex_pin;
-    // The shared render-mix step leaves the ARM SDK hook unchanged.
-    assert(validate_passion_power_candidate(arm_render, current, images, std::string(64, 'c')) ==
+    // The render-mix step adapts the same SDK services archive on both guest ABIs.
+    auto arm_render_candidate = current;
+    arm_render_candidate["display_power"] = passion_power_contract(arm_render, arm_render_candidate,
+                                                                   pins, helpers);
+    assert(arm_render_candidate["display_power"]["sdk_hook_dex_sha256"] == audio_dex_pin);
+    assert(validate_passion_power_candidate(arm_render, arm_render_candidate, images,
+                                            std::string(64, 'c')) ==
            media::PassionPowerOwner::capability());
-    auto wrong_arm_pin = current;
-    wrong_arm_pin["display_power"]["sdk_hook_dex_sha256"] = audio_dex_pin;
     rejects([&] {
-        validate_passion_power_candidate(arm_render, wrong_arm_pin, images, std::string(64, 'c'));
+        validate_passion_power_candidate(arm_render, current, images, std::string(64, 'c'));
     });
     arm_render["patches"]["passion-api30-secondary-navigation"]["steps"].erase(3);
     rejects([&] {

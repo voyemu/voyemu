@@ -1367,19 +1367,15 @@ final class PatchTarget implements Recipes.Target {
 
     @Override
     public void guardPassionAudioRenderMix(boolean apply) throws Exception {
-        if ("arm64-v8a".equals(abi)) {
-            return;
-        }
-
         Failure.require(
-                "x86_64".equals(abi)
+                ("arm64-v8a".equals(abi) || "x86_64".equals(abi))
                         && profile.data().get("target") instanceof Map<?, ?> selected
                         && abi.equals(selected.get("guestAbi"))
                         && "sdk".equals(selected.get("preparation"))
                         && "jar".equals(type)
                         && "android:/system/framework/services.jar".equals(reference),
                 "PASSION_AUDIO_RENDER_MIX_CONTRACT",
-                "Exact Passion x86 SDK services input required",
+                "Exact Passion SDK services input required",
                 3);
         String dex = PassionAudioRenderMixGuard.DEX;
         byte[] output = PassionAudioRenderMixGuard.process(api, input, entries.get(dex), apply);
