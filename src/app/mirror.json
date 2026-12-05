@@ -1019,6 +1019,12 @@
             "license": "Apache-2.0 WITH LLVM-exception AND NCSA"
         },
         {
+            "name": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8-zstd-1.6.0.tar.gz",
+            "url": "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz",
+            "sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+            "license": "BSD-3-Clause"
+        },
+        {
             "name": "2bb6416ee7ca1ad5ec2f8abc11b9b18b4c1432e5ea0e2de6e8a7fa712a97688e-Timers.h",
             "url": "https://android.googlesource.com/platform/prebuilts/vndk/v30/+/68f677b4f959ebacdc4a4bc0d16d302b6c9de4d9/arm64/include/system/core/libutils/include/utils/Timers.h?format=TEXT",
             "sha256": "2bb6416ee7ca1ad5ec2f8abc11b9b18b4c1432e5ea0e2de6e8a7fa712a97688e",
