@@ -658,9 +658,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         if (record_declares(definition, ProfilePlatform::passion, ProfileBoard::sa8155)) {
             const auto capability = passion_wheel_capability(definition);
 
-            if (launch.value("wheel_capability", Json{}) != capability ||
-                launch.value("passion_car_service", Json(passion_availability_service)) !=
-                        passion_prepared_car_service(definition)) {
+            if (launch.value("wheel_capability", Json{}) != capability) {
                 return false;
             }
 

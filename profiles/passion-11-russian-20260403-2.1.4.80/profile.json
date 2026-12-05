@@ -2744,7 +2744,6 @@
     }
   },
   "components": {
-    "car-availability": "components/car-availability",
     "platform-callbacks": "components/platform-callbacks",
     "window-compat": "components/window-compat",
     "mega-compat": "components/mega-compat",
@@ -2949,12 +2948,6 @@
       "artifact": "files:message-center-vintf",
       "type": "file",
       "target": "/vendor/etc/vintf/manifest/vendor.mega.message_center.xml",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:car-availability",
-      "type": "file",
-      "target": "/system/priv-app/VoyemuCarAvailability/VoyemuCarAvailability.apk",
       "mode": "0644"
     },
     {
@@ -3959,7 +3952,7 @@
     "homeActivity": "com.voyah.os.carlauncher/com.voyah.os.carlauncher.LauncherActivityMain",
     "start": [
       {
-        "component": "com.android.car/com.voyemu.oem.car.CarAvailabilityService",
+        "component": "com.android.car/.CarService",
         "mode": "service"
       },
       {
@@ -4639,8 +4632,7 @@
       }
     },
     "components": {
-      "audio-focus-overlay": "components/audio-focus-overlay",
-      "car-availability": null
+      "audio-focus-overlay": "components/audio-focus-overlay"
     },
     "patches": {
       "AudioCarService": {
@@ -4678,9 +4670,6 @@
         "file": "car-audio-library.xml"
       }
     },
-    "removeInstall": [
-      "component:car-availability"
-    ],
     "install": [
       {
         "artifact": "component:audio-focus-overlay",
@@ -4789,24 +4778,6 @@
         "type": "file",
         "target": "/system/etc/vintf/manifest/carwatchdogd.xml",
         "mode": "0644"
-      }
-    ],
-    "start": [
-      {
-        "component": "com.android.car/.CarService",
-        "mode": "service"
-      },
-      {
-        "component": "com.mega.nexus.server/.BootService",
-        "mode": "service"
-      },
-      {
-        "component": "com.mega.car/.MegaCarService",
-        "mode": "service"
-      },
-      {
-        "component": "com.voyah.coreservice/.CoreService",
-        "mode": "service"
       }
     ],
     "companion": {

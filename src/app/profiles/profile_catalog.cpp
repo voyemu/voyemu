@@ -153,7 +153,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
     const Check need{"PROFILE_TARGET"};
 
     need(only_fields(recipe, {"original", "components", "patches", "files", "removeInstall",
-                              "install", "start", "companion", "carAudio"}),
+                              "install", "companion", "carAudio"}),
          "invalid shared target recipe");
 
     for (const auto *section : {"original", "components", "patches", "files"}) {
@@ -198,11 +198,6 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
 
     for (const auto &entry : added) {
         install.push_back(entry);
-    }
-
-    if (recipe.contains("start")) {
-        need(recipe.at("start").is_array(), "target service starts must be an array");
-        definition["configure"]["start"] = recipe.at("start");
     }
 
     if (recipe.contains("companion")) {
