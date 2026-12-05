@@ -5,15 +5,15 @@
     "sign": "platform",
     "externalSources": {
         "src/com/android/emulator/multidisplay/MultiDisplayService.java": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/344362321627ae3a2410aed33c7ef378755f9506b6a3a50f67ea5b39bf69f01f-MultiDisplayService.java",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/344362321627ae3a2410aed33c7ef378755f9506b6a3a50f67ea5b39bf69f01f-MultiDisplayService.java",
             "sha256": "344362321627ae3a2410aed33c7ef378755f9506b6a3a50f67ea5b39bf69f01f"
         },
         "src/com/android/emulator/multidisplay/MultiDisplayServiceReceiver.java": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/52d19a5ba21a2ce09c7169b34f49b8c5b9f6ba7b6fdc08548e2d83eb833aca89-MultiDisplayServiceReceiver.java",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/52d19a5ba21a2ce09c7169b34f49b8c5b9f6ba7b6fdc08548e2d83eb833aca89-MultiDisplayServiceReceiver.java",
             "sha256": "52d19a5ba21a2ce09c7169b34f49b8c5b9f6ba7b6fdc08548e2d83eb833aca89"
         },
         "AndroidManifest.xml": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-edb70382/6588cf9854bb1b8a3cc5b5955321330590b250caae606c80d0bd6f648ddd9643-AndroidManifest.xml",
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/6588cf9854bb1b8a3cc5b5955321330590b250caae606c80d0bd6f648ddd9643-AndroidManifest.xml",
             "sha256": "6588cf9854bb1b8a3cc5b5955321330590b250caae606c80d0bd6f648ddd9643"
         }
     },
