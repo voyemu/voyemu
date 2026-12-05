@@ -42,7 +42,6 @@ profiles/free-09-chinese-20221230-nxp-rc45/components/systemserver-wifi-service/
 profiles/free-09-chinese-20221230-nxp-rc45/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
-profiles/free-09-chinese-20221230-nxp-rc45/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20221230-nxp-rc45/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/nxp-phone-provider.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20221230-nxp-rc45/patches/qgapi-use-libraries.json after task/beta7-selinux: profile.json references
@@ -93,7 +92,6 @@ profiles/free-09-chinese-20260106-6.0.3/files/qg-settings-guest.db profile-relat
 profiles/free-09-chinese-20260106-6.0.3/files/virtio_input_multi_touch_1.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/files/virtio_input_multi_touch_2.idc after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-09-chinese-20260106-6.0.3/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-09-chinese-20260106-6.0.3/patches/add-qg-runtime.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-09-chinese-20260106-6.0.3/patches/api28-usb-player.json after task/beta7-selinux: profile.json references
@@ -121,7 +119,6 @@ profiles/free-11-chinese-20250710-6.11.1/files/fstab.ranchu profile-relative: pr
 profiles/free-11-chinese-20250710-6.11.1/files/qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-chinese-20250710-6.11.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-launcher-dvr/ profile-relative: patch sources compile only from the profile patches directory
@@ -154,7 +151,6 @@ profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt profile-relative: profil
 profiles/free-11-chinese-20260731-7.3.1/files/qg-settings-guest.db profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-top-gesture/ profile-relative: patch sources compile only from the profile patches directory
@@ -195,7 +191,6 @@ profiles/free-11-russian-20250510-rc7.1/files/qg-settings-guest.db profile-relat
 profiles/free-11-russian-20250510-rc7.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-russian-20250510-rc7.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/patches/api30-startup-volume.json profile-relative: recipe steps resolve only inside the profile patches directory
@@ -236,7 +231,6 @@ profiles/free-11-russian-20251113-rc13.1/files/qg-settings-guest.db profile-rela
 profiles/free-11-russian-20251113-rc13.1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-russian-20251113-rc13.1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20251113-rc13.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
@@ -280,7 +274,6 @@ profiles/free-11-russian-20260318-rc1/files/qg-settings-guest.db profile-relativ
 profiles/free-11-russian-20260318-rc1/files/voyemu-can-model.fixture profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-russian-20260318-rc1/files/voyemu-secondary-display.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20260318-rc1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory

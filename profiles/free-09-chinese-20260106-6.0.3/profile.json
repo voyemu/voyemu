@@ -2028,7 +2028,7 @@
       "file": "system_version.xml"
     },
     "secondary-display-feature": {
-      "file": "voyemu-secondary-display.xml"
+      "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
     },
     "idc-touch-1": {
       "file": "virtio_input_multi_touch_1.idc"

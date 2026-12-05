@@ -1221,7 +1221,7 @@
       "file": "voyemu-qinggan-framework.xml"
     },
     "secondary-display-feature": {
-      "file": "voyemu-secondary-display.xml"
+      "file": "voyemu/profiles/common/files/voyemu-secondary-display.xml"
     },
     "nvram": {
       "file": "nvram-active.txt"
