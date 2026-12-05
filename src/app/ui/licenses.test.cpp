@@ -36,18 +36,19 @@ int main() try {
     }
 
     assert(json && imgui);
-    assert(entries[4].component == "lzokay" && entries[5].component == "miniz");
+    assert(entries[4].component == "lzokay" && entries[5].component == "Zstandard" &&
+           entries[6].component == "miniz");
     assert(license_site(entries[0], Language::russian) == "https://voyemu.ru");
     assert(license_site(entries[0], Language::english) == "https://voyemu.com");
     assert(license_site(entries[0], Language::chinese) == "https://voyemu.com");
 
     // Every host links the same pinned curl, nghttp2 and Mbed TLS.
-    assert(entries.size() == 11);
-    assert(entries[6].component == "curl" && entries[7].component == "nghttp2" &&
-           entries[8].component == "Mbed TLS" &&
-           entries[8].text.find("Apache License") != std::string_view::npos &&
-           entries[9].component == "Android Debug Bridge (AOSP)" &&
-           entries[10].component == "SDL3");
+    assert(entries.size() == 12);
+    assert(entries[7].component == "curl" && entries[8].component == "nghttp2" &&
+           entries[9].component == "Mbed TLS" &&
+           entries[9].text.find("Apache License") != std::string_view::npos &&
+           entries[10].component == "Android Debug Bridge (AOSP)" &&
+           entries[11].component == "SDL3");
 
     // SDL3 carries the notices of the third-party code it compiles into the static library.
     const auto &sdl = entries.back().text;
