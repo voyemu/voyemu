@@ -1634,7 +1634,7 @@
       "file": "early-inputs.rc"
     },
     "can-simulator-init": {
-      "file": "can-simulator.rc"
+      "file": "voyemu/profiles/common/files/can-simulator.rc"
     },
     "can-simulator-fixture": {
       "file": "voyemu-can-model.fixture"
