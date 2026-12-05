@@ -42,17 +42,11 @@ jobs:
                   # The upstream build generates its option tables with the Python 3 of the runner.
                   python3 --version
                   out=.local/build/uncrustify
-                  # Each pinned host names its binary by the file of its URL.
-                  jq -r '.developerTools.uncrustify.binaries | to_entries[] | [.key, (.value.url | split("/") | last)] | @tsv' \
-                      src/app/toolchain.json |
-                  while IFS=$'\t' read -r target file; do
-                      # Each build runs in its own randomly named directory.
-                      for copy in asset repeat; do
-                          cmake -DVOYEMU_UNCRUSTIFY_TARGET="$target" -DVOYEMU_UNCRUSTIFY_OUTPUT="$PWD/$out/$copy/$file" \
-                              -P src/dev/format/uncrustify.cmake
-                      done
-                      cmp "$out/asset/$file" "$out/repeat/$file"
+                  # Each build of each pinned host runs in its own randomly named directory.
+                  for copy in asset repeat; do
+                      cmake -DKIND=uncrustify "-DOUTPUT=$PWD/$out/$copy" -P src/dev/ci/asset-build.cmake
                   done
+                  diff -r "$out/asset" "$out/repeat"
             - name: List the built files
               if: steps.cache.outputs.cache-hit != 'true'
               run: |

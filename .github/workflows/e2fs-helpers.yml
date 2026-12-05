@@ -41,18 +41,15 @@ jobs:
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out=.local/build/e2fs-helpers
-                  # Each build runs in its own randomly named directory.
-                  for target in darwin-arm64 linux-x64 win32-x64; do
-                      cmake -DVOYEMU_E2FS_TARGET="$target" -DVOYEMU_E2FS_OUTPUT="$PWD/$out/asset" \
-                          -P src/app/prepare/e2fsprogs_build.cmake
-                      # Invalid ambient flags must not affect the recipe or its output bytes.
-                      env CPPFLAGS='-include /voyemu-ambient-header-must-not-exist.h' \
-                          LDFLAGS='-Wl,--voyemu-ambient-linker-must-not-exist' \
-                          PKG_CONFIG_PATH="$PWD/$out/missing-pkg-config" \
-                          PKG_CONFIG_LIBDIR="$PWD/$out/missing-pkg-config" \
-                          cmake -DVOYEMU_E2FS_TARGET="$target" -DVOYEMU_E2FS_OUTPUT="$PWD/$out/repeat" \
-                              -P src/app/prepare/e2fsprogs_build.cmake
-                  done
+                  # The recipe of src/dev/ci/asset-build.cmake builds each pinned host in its own randomly named
+                  # directory.
+                  cmake -DKIND=e2fs-helpers "-DOUTPUT=$PWD/$out/asset" -P src/dev/ci/asset-build.cmake
+                  # Invalid ambient flags must not affect the recipe or its output bytes.
+                  env CPPFLAGS='-include /voyemu-ambient-header-must-not-exist.h' \
+                      LDFLAGS='-Wl,--voyemu-ambient-linker-must-not-exist' \
+                      PKG_CONFIG_PATH="$PWD/$out/missing-pkg-config" \
+                      PKG_CONFIG_LIBDIR="$PWD/$out/missing-pkg-config" \
+                      cmake -DKIND=e2fs-helpers "-DOUTPUT=$PWD/$out/repeat" -P src/dev/ci/asset-build.cmake
                   diff -r "$out/asset" "$out/repeat"
             - name: Run the helper behavior tests with the Linux helpers
               if: steps.cache.outputs.cache-hit != 'true'

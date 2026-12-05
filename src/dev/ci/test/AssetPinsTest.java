@@ -218,6 +218,12 @@ public final class AssetPinsTest {
                 "the local list names the local file",
                 Files.readString(work.resolve(".local/build/assets/SHA256SUMS"))
                         .equals(sha("local zip") + "  .local/build/second/asset/s.zip\n"));
+        String repinned = Files.readString(work.resolve("src/app/toolchain.json"));
+        check(
+                "local keeps the pins that a local build matches",
+                run("local", "second").output().contains("matches its pins")
+                        && Files.readString(work.resolve("src/app/toolchain.json"))
+                                .equals(repinned));
         check(
                 "local without a kind removes the list",
                 run("local").code() == 0

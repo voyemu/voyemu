@@ -66,7 +66,7 @@ jobs:
               with:
                   set: linux
                   fixture-inputs: 'true'
-            # The recipe of developers: GuestJavaRecipe of the preparation helper sources and the ZIP packer.
+            # Each copy runs the recipe of src/dev/ci/asset-build.cmake, which developers run as well.
             - name: Build the guest Java twice
               if: steps.android-java.outputs.cache-hit != 'true'
               run: |
@@ -75,7 +75,7 @@ jobs:
                   # Each retry reuses the recipe's SHA256-verified download cache on this runner.
                   for copy in asset repeat; do
                       for delay in 30 60 120 0; do
-                          if cmake "-DOUTPUT=$out/$copy" -P src/dev/package/android-java.cmake > "$out/recipe.log" 2>&1; then
+                          if cmake -DKIND=android-java "-DOUTPUT=$out/$copy" -P src/dev/ci/asset-build.cmake > "$out/recipe.log" 2>&1; then
                               cat "$out/recipe.log"
                               break
                           else
@@ -94,21 +94,16 @@ jobs:
               if: steps.java-helper.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/java-helper"
-                  javac --release 25 -d "$out/recipe" src/prepare/java/com/voyemu/prepare/Json.java \
-                      src/prepare/JavaHelperBuild.java
                   for copy in asset repeat; do
-                      java -cp "$out/recipe" com.voyemu.prepare.JavaHelperBuild asset "$PWD" \
-                          "$PWD/.local/toolchains/java/libraries" "$out/$copy"
+                      cmake -DKIND=java-helper "-DOUTPUT=$out/$copy" -P src/dev/ci/asset-build.cmake
                   done
                   diff -r "$out/asset" "$out/repeat"
             - name: Build every runtime twice
               if: steps.java-runtime.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/java-runtime"
-                  javac --release 25 -d "$out/recipe" src/prepare/java/com/voyemu/prepare/Json.java \
-                      src/prepare/JavaRuntimeBuild.java
                   for copy in asset repeat; do
-                      java -cp "$out/recipe" com.voyemu.prepare.JavaRuntimeBuild "$PWD" "$out/downloads" "$out/$copy"
+                      cmake -DKIND=java-runtime "-DOUTPUT=$out/$copy" -P src/dev/ci/asset-build.cmake
                   done
                   diff -r "$out/asset" "$out/repeat"
             - name: List the built files

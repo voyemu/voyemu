@@ -21,10 +21,9 @@
 // --indent 4. release prints the one release of voyemu/voyemu-deps that the pins of KIND name.
 //
 // local pins the files that the recipe of each KIND built into .local/build/<kind>/asset to the
-// release <kind>-<key8> that CI will publish for them and lists the files in
-// .local/build/assets/SHA256SUMS, from which the launcher of the source checkout takes them;
-// without
-// a KIND it removes that list.
+// release <kind>-<key8> that CI will publish for them, unless the files match their pins, and
+// lists the files in .local/build/assets/SHA256SUMS, from which the launcher of the source checkout
+// takes them; without a KIND it removes that list.
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -251,7 +250,13 @@ public final class AssetPins {
         for (String kind : selected) {
             Path directory = root.resolve(".local/build/" + kind + "/asset");
             String tag = kind + "-" + key(kind).substring(0, 8);
-            write(kind, directory, tag);
+
+            if (differing(kind, directory).isEmpty()) {
+                System.out.println("The local build of " + kind + " matches its pins");
+            } else {
+                write(kind, directory, tag);
+                System.out.println("Pinned the local build of " + kind + " to " + tag);
+            }
 
             for (Map.Entry<String, String> built : built(kind, directory).entrySet()) {
                 String file = root.relativize(directory.resolve(built.getKey())).toString();
@@ -260,8 +265,6 @@ public final class AssetPins {
                         .append(file.replace('\\', '/'))
                         .append('\n');
             }
-
-            System.out.println("Pinned the local build of " + kind + " to " + tag);
         }
 
         Files.createDirectories(list.getParent());

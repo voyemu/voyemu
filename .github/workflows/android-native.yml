@@ -39,19 +39,14 @@ jobs:
               with:
                   set: linux
                   fixture-inputs: 'true'
-            # The recipe is build_native_component_recipe of the launcher sources, run by native_component_test.
-            - name: Build the recipe runner
-              if: steps.cache.outputs.cache-hit != 'true'
-              run: |
-                  cmake -S src/app -B .local/build/android-native/build -G Ninja \
-                      -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_CLUSTER=OFF
-                  cmake --build .local/build/android-native/build --target native_component_test --parallel 4
+            # src/dev/ci/asset-build.cmake builds native_component_test, which runs build_native_component_recipe of the
+            # launcher sources.
             - name: Build every native component twice
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/android-native"
                   for copy in asset repeat; do
-                      "$out/build/native_component_test" --recipe "$PWD" "$out/$copy" --online
+                      cmake -DKIND=android-native "-DOUTPUT=$out/$copy" -DPARALLEL=4 -P src/dev/ci/asset-build.cmake
                   done
                   diff -r "$out/asset" "$out/repeat"
             - name: List the built files

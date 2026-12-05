@@ -2,6 +2,7 @@
     "schema": 1,
     "inputs": [
         ".github/actions/toolchains",
+        "src/dev/ci/asset-build.cmake",
         "src/dev/ci/toolchain-pins.cmake",
         "src/dev/ci/toolchains.sh",
         "src/dev/package/zip.cmake",

@@ -36,19 +36,14 @@ jobs:
               if: steps.cache.outputs.cache-hit != 'true'
               with:
                   set: linux
-            # The recipe is build_qnx_guest_recipe of the launcher sources, run by the qnx_guest_build test.
-            - name: Build the recipe runner
-              if: steps.cache.outputs.cache-hit != 'true'
-              run: |
-                  cmake -S src/app -B .local/build/qnx-guest/build -G Ninja \
-                      -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_CLUSTER=OFF
-                  cmake --build .local/build/qnx-guest/build --target qnx_guest_build_test --parallel 4
+            # src/dev/ci/asset-build.cmake builds qnx_guest_build_test, which runs build_qnx_guest_recipe of the launcher
+            # sources.
             - name: Build every module set twice
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/qnx-guest"
                   for copy in asset repeat; do
-                      "$out/build/qnx_guest_build_test" --recipe "$PWD" "$out/$copy"
+                      cmake -DKIND=qnx-guest "-DOUTPUT=$out/$copy" -DPARALLEL=4 -P src/dev/ci/asset-build.cmake
                   done
                   diff -r "$out/asset" "$out/repeat"
             - name: List the built files
