@@ -2,7 +2,6 @@
   "schema": 1,
   "kind": "development-kernel-variant",
   "base": "common-qinggan-11",
-  "release_name": "passion",
   "patches": [
     "vlan-kabi.patch"
   ],

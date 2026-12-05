@@ -1,7 +1,10 @@
 # Builds the files of one asset kind of src/dev/ci/assets.json into the new directory OUTPUT with the recipe of
 # that kind. The workflows of the assets workflow run it twice and compare both copies; assets-local.cmake runs it
 # once for a developer. A recipe that runs a test executable of the launcher sources builds it in the build
-# directory beside OUTPUT with PARALLEL jobs, 3 by default. The Java recipes and android-java run on Linux x64.
+# directory beside OUTPUT with PARALLEL jobs, 3 by default. The Java recipes, android-java and the development
+# kernels run on Linux x64; a kernel kind builds the recipe that its "kernel" member in src/dev/ci/assets.json
+# names in .local/build/kernel/work with the toolchain set of the kind name, which for an API 30 recipe extracts
+# the kernel and ramdisk of the emulator image into .local/build/kernel/base.
 # Usage: cmake -DKIND=<kind> -DOUTPUT=<directory> [-DPARALLEL=<jobs>] -P src/dev/ci/asset-build.cmake
 cmake_minimum_required(VERSION 3.19)
 
@@ -77,6 +80,38 @@ elseif(KIND STREQUAL "java-runtime")
         "${root}/src/prepare/JavaRuntimeBuild.java")
     run("${jdk}/java" -cp "${work}/recipe" com.voyemu.prepare.JavaRuntimeBuild "${root}" "${work}/downloads"
         "${output}")
+elseif(KIND MATCHES "^kernel-")
+    linux_jdk(jdk)
+    get_filename_component(jdk "${jdk}" DIRECTORY)
+    set(ENV{JAVA_HOME} "${jdk}")
+    file(READ "${root}/src/dev/ci/assets.json" assets)
+    string(JSON kernel GET "${assets}" kinds "${KIND}" kernel)
+    set(recipe "profiles/common-${kernel}/components/kernel")
+    file(READ "${root}/${recipe}/component.json" component)
+    string(JSON type GET "${component}" kind)
+    if(type STREQUAL "development-kernel-variant")
+        # A variant builds the source of its base recipe.
+        string(JSON base GET "${component}" base)
+        file(READ "${root}/profiles/${base}/components/kernel/component.json" component)
+    endif()
+    string(JSON api GET "${component}" android_api)
+    set(workspace "${root}/.local/build/kernel/work")
+    set(images "")
+    if(api EQUAL 30)
+        set(images "${root}/.local/build/kernel/base")
+    endif()
+    file(REMOVE_RECURSE "${workspace}")
+    set(tool bash "${root}/src/prepare/kernel/kernel-tool.sh" "${recipe}")
+    run(${tool} prepare "${root}" "${workspace}" ${images})
+    run(${tool} build "${root}" "${workspace}" "${PARALLEL}")
+    run(${tool} publish "${root}" "${workspace}")
+    file(READ "${workspace}/development-kernel.json" descriptor)
+    string(JSON sha GET "${descriptor}" sha256)
+    set(published "${root}/.local/profiles/common/development-kernel/${sha}")
+    file(MAKE_DIRECTORY "${output}")
+    file(COPY_FILE "${published}/Image" "${output}/Image")
+    file(COPY_FILE "${published}/build.json" "${output}/build.json")
+    file(COPY_FILE "${workspace}/development-kernel.json" "${output}/development-kernel.json")
 elseif(KIND STREQUAL "qnx-guest")
     recipe_runner(runner qnx_guest_build_test)
     run("${runner}" --recipe "${root}" "${output}")

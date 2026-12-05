@@ -59,4 +59,4 @@ On macOS arm64 and Linux x64, `brew install voyemu/tap/voyemu` installs the arch
 
 ## Release assets
 
-Development kernels and the other CI-built inputs of preparation are published as GitHub release assets under their own tags by their workflows, see [CI](ci.md).
+Development kernels and the other CI-built inputs of preparation are published as GitHub release assets under their own tags by the assets workflow, see [CI](ci.md).

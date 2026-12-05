@@ -3228,9 +3228,18 @@ int main(int argc, char **argv) {
             check(portable_development_kernel(legacy) == legacy_kernel,
                   "old release URL survives in prepared machine descriptors");
 
-            // Only the release asset named by the Image pin is accepted.
+            // A release names the input key of the build that published the Image.
+            auto keyed = definition;
+            auto &keyed_kernel = keyed["android"]["development_kernel"];
+            keyed_kernel["url"] = "https://github.com/voyemu/voyemu-deps/releases/download/"
+                                  "kernel-fixture-bbbbbbbb/Image";
+            check(portable_development_kernel(keyed) == keyed_kernel,
+                  "development kernel release of its input key rejected");
+
+            // Only the Image asset of a kernel release is accepted.
             for (const auto *url :
-                 {"https://github.com/voyemu/voyemu-deps/releases/download/kernel-fixture-bbbbbbbb/Image",
+                 {"https://github.com/voyemu/voyemu-deps/releases/download/kernel-fixture/Image",
+                  "https://github.com/voyemu/voyemu-deps/releases/download/kernel-fixture-bbbbbbbz/Image",
                   "https://example.com/voyemu/voyemu/releases/download/kernel-fixture-aaaaaaaa/Image",
                   "https://github.com/voyemu/voyemu-deps/releases/download/fixture-aaaaaaaa/Image",
                   "https://github.com/voyemu/voyemu-deps/releases/download/kernel-fixture-aaaaaaaa/Image?x"}) {

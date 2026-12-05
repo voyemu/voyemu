@@ -1,136 +1,44 @@
-# Verify reproducibility on demand. A resource tag dispatch reuses a checked archive
-# from a successful producer run or builds once against the published recipe pin.
+# QNX engines: builds the QNX engine of the host HOST, macos-arm64, linux-x64 or windows-x64, from the recipe in
+# src/app/qnx-host.json twice, on two runners of that host and in project roots of different paths and depths, packs
+# each engine on Linux with the ZIP packer and packs its source companion from the pushed commit.
+# assets.yml calls this workflow with the input key of the kind qnx-host-HOST, restores the files built from that
+# key from the cache or builds them, requires both engine archives to be equal byte for byte and hands the archive,
+# its build.json and its source companion with their SHA256SUMS to assets.yml, which compares them with the pins and
+# publishes changed ones. A manual run builds without the cache.
 name: qnx-host
 
 on:
+    workflow_call:
+        inputs:
+            host:
+                description: Engine host
+                type: string
+                required: true
+            key:
+                description: Input key of the kind qnx-host-HOST; empty builds without the cache
+                type: string
+                default: ""
     workflow_dispatch:
         inputs:
             host:
                 description: Engine to build
                 type: choice
                 options: [macos-arm64, linux-x64, windows-x64]
-            reproducible:
-                description: Build twice in different roots and compare (branch only)
-                type: boolean
-                default: false
-            verified_run:
-                description: Successful reproducibility run to reuse (resource tag only)
-                type: string
 
 permissions:
     contents: read
 
 jobs:
-    select:
-        name: Select ${{ github.event.inputs.host || github.ref_name }}
-        runs-on: ubuntu-24.04
-        timeout-minutes: 5
-        outputs:
-            host: ${{ steps.select.outputs.host }}
-            section: ${{ steps.select.outputs.section }}
-            runner: ${{ steps.select.outputs.runner }}
-            set: ${{ steps.select.outputs.set }}
-            fixtures: ${{ steps.select.outputs.fixtures }}
-            toolchain: ${{ steps.select.outputs.toolchain }}
-            test: ${{ steps.select.outputs.test }}
-            asset: ${{ steps.select.outputs.asset }}
-            sha: ${{ steps.select.outputs.sha }}
-            tag: ${{ steps.select.outputs.tag }}
-            commit: ${{ github.sha }}
-            reproducible: ${{ steps.select.outputs.reproducible }}
-            verified_run: ${{ steps.select.outputs.verified_run }}
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-                  ref: ${{ github.sha }}
-            - name: Check selection and reuse fixtures
-              run: |
-                  bash src/dev/ci/qnx-host-select.test.sh
-                  bash src/dev/ci/qnx-host-reuse.test.sh
-            - name: Select the engine and its pin
-              id: select
-              env:
-                  INPUT_HOST: ${{ inputs.host }}
-                  REPRODUCIBLE: ${{ inputs.reproducible }}
-                  VERIFIED_RUN: ${{ inputs.verified_run }}
-              run: bash src/dev/ci/qnx-host-select.sh
-
-    reuse:
-        name: Retrieve verified ${{ needs.select.outputs.host }} archive
-        needs: select
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-        permissions:
-            actions: read
-            contents: read
-        outputs:
-            reused: ${{ steps.retrieve.outputs.reused }}
-        steps:
-            - if: needs.select.outputs.verified_run != ''
-              uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-                  ref: ${{ needs.select.outputs.commit }}
-            - name: Verify producer and download archive
-              id: retrieve
-              env:
-                  GH_TOKEN: ${{ secrets.QNX_ARTIFACT_READ_TOKEN || secrets.GITHUB_TOKEN }}
-                  PRODUCER_REPO: ${{ secrets.QNX_ARTIFACT_READ_TOKEN != '' && 'voyemu/voyemu' || github.repository }}
-                  VERIFIED_RUN: ${{ needs.select.outputs.verified_run }}
-                  HOST: ${{ needs.select.outputs.host }}
-                  ASSET: ${{ needs.select.outputs.asset }}
-                  PIN: ${{ needs.select.outputs.sha }}
-                  COMMIT: ${{ needs.select.outputs.commit }}
-              run: |
-                  if [[ -z "$VERIFIED_RUN" ]]; then
-                      echo "reused=false" >> "$GITHUB_OUTPUT"
-                  else
-                      bash src/dev/ci/qnx-host-reuse.sh "$VERIFIED_RUN" "$HOST" "$ASSET" "$PIN" "$COMMIT" out "$PRODUCER_REPO"
-                  fi
-            - if: steps.retrieve.outputs.reused == 'true'
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: ${{ needs.select.outputs.tag }}-asset
-                  path: |
-                      out/${{ needs.select.outputs.asset }}
-                      out/build.json
-                  if-no-files-found: error
-
-    sources:
-        name: Sources ${{ needs.select.outputs.host }}
-        needs: select
-        runs-on: ubuntu-24.04
-        timeout-minutes: 30
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-                  ref: ${{ needs.select.outputs.commit }}
-            - name: Check source companion fixtures
-              run: bash src/dev/ci/qnx-host-sources.test.sh
-            - name: Pack the source companion from the frozen snapshot
-              env:
-                  QNX_SOURCE_DOWNLOAD: "1"
-                  HOST: ${{ needs.select.outputs.host }}
-                  COMMIT: ${{ needs.select.outputs.commit }}
-              run: bash src/dev/ci/qnx-host-sources.sh "$HOST" "$COMMIT" .local/build/qnx-host/sources
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: ${{ needs.select.outputs.tag }}-sources
-                  path: .local/build/qnx-host/sources/
-                  if-no-files-found: error
-
     build:
-        name: Build ${{ needs.select.outputs.host }} (${{ matrix.copy }})
-        needs: [select, reuse]
-        if: needs.reuse.outputs.reused == 'false'
+        name: Build ${{ inputs.host }} (${{ matrix.copy }})
         strategy:
             fail-fast: false
             matrix:
-                copy: ${{ fromJSON(needs.select.outputs.reproducible == 'true' && '["asset","repeat"]' || '["asset"]') }}
-        runs-on: ${{ needs.select.outputs.runner }}
+                copy: [asset, repeat]
+        runs-on: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].runner }}
         timeout-minutes: 180
+        outputs:
+            cached: ${{ steps.cache.outputs.cache-hit }}
         defaults:
             run:
                 shell: bash
@@ -138,26 +46,37 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-                  ref: ${{ needs.select.outputs.commit }}
-            # The ci set of the runner: Zig, CMake, Ninja and the JDK; the recipe runs that Ninja.
-            - uses: ./.github/actions/toolchains
+            - id: cache
+              if: inputs.key != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  set: ${{ needs.select.outputs.set }}
-                  fixture-inputs: ${{ needs.select.outputs.fixtures }}
-            - if: runner.os == 'macOS'
+                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
+                  lookup-only: true
+            # The set of the runner: Zig, CMake, Ninja and the JDK; the recipe runs that Ninja.
+            - uses: ./.github/actions/toolchains
+              if: steps.cache.outputs.cache-hit != 'true'
+              with:
+                  set: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].set }}
+            - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
               run: sudo xcode-select --switch /Library/Developer/CommandLineTools
             - name: Build the recipe runner
+              if: steps.cache.outputs.cache-hit != 'true'
+              env:
+                  TOOLCHAIN: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].toolchain }}
+                  TEST: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].test }}
               run: |
-                  cmake -S src/app -B .local/build/qnx-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/${{ needs.select.outputs.toolchain }}.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
-                  cmake --build .local/build/qnx-host --target ${{ needs.select.outputs.test }} --parallel 3
+                  cmake -S src/app -B .local/build/qnx-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/$TOOLCHAIN.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
+                  cmake --build .local/build/qnx-host --target "$TEST" --parallel 3
             # Each copy builds in its own project root outside the workspace, so the toolchain cache never
             # takes in the build, and the two roots differ in path and depth.
             # macOS and Linux build with the CMake recipe, and qnx_host_test checks its payload and
             # writes the asset tree; Windows still builds with the C++ recipe of qnx_host_windows_test.
             - name: Build the engine from the recipe
+              if: steps.cache.outputs.cache-hit != 'true'
               env:
                   COPY: ${{ matrix.copy }}
-                  HOST: ${{ needs.select.outputs.host }}
+                  HOST: ${{ inputs.host }}
               run: |
                   temp=$RUNNER_TEMP
                   if [[ "$RUNNER_OS" == Windows ]]; then
@@ -199,6 +118,7 @@ jobs:
             # the Windows recipe pins all its tools.
             # The pack job adds the archive and its SHA-256 to these runner fields of build.json.
             - name: Record the build
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   if [[ "$RUNNER_OS" == macOS ]]; then
                       tools="\"macOS $(sw_vers --productVersion)\", \"$(xcrun clang --version | sed -n 1p)\", \"$(/usr/bin/python3 --version)\""
@@ -210,37 +130,38 @@ jobs:
                   printf '"runner": "%s %s", "tools": [%s]\n' "$ImageOS" "$ImageVersion" "$tools" \
                       > .local/build/qnx-host/out/runner.txt
                   cat .local/build/qnx-host/out/runner.txt
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            - if: steps.cache.outputs.cache-hit != 'true'
+              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}-${{ matrix.copy }}-tree
+                  name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}-tree
                   path: .local/build/qnx-host/out/
                   if-no-files-found: error
 
     # Every published ZIP is packed on Linux by src/dev/package/zip.cmake with the pinned 7-Zip. The
     # macOS and Linux engine archives are then installed as deps installs them.
     pack:
-        name: Pack ${{ needs.select.outputs.host }} (${{ matrix.copy }})
-        needs: [select, build]
+        name: Pack ${{ inputs.host }} (${{ matrix.copy }})
+        needs: build
+        if: needs.build.outputs.cached != 'true'
         strategy:
             fail-fast: false
             matrix:
-                copy: ${{ fromJSON(needs.select.outputs.reproducible == 'true' && '["asset","repeat"]' || '["asset"]') }}
+                copy: [asset, repeat]
         runs-on: ubuntu-24.04
         timeout-minutes: 60
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-                  ref: ${{ needs.select.outputs.commit }}
             - name: Install the 7-Zip of the ZIP packer
               run: cmake -DTOOLS=package -P src/dev/toolchains/install.cmake
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}-${{ matrix.copy }}-tree
+                  name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}-tree
                   path: .local/build/qnx-host/built
             - name: Pack the engine archive
               env:
-                  ASSET: ${{ needs.select.outputs.asset }}
+                  ASSET: qnx-host-${{ inputs.host }}.zip
               run: |
                   work=.local/build/qnx-host
                   mkdir -p "$work/out"
@@ -250,120 +171,114 @@ jobs:
                   printf '{"schema": 1, "commit": "%s", %s, "asset": "%s", "sha256": "%s"}\n' \
                       "$GITHUB_SHA" "$(cat "$work/built/runner.txt")" "$ASSET" "$sha" > "$work/out/build.json"
                   cat "$work/out/build.json"
-            - if: needs.select.outputs.host != 'windows-x64'
+            - if: inputs.host != 'windows-x64'
               uses: ./.github/actions/toolchains
               with:
                   set: linux
                   fixture-inputs: false
             - name: Install the engine archive
-              if: needs.select.outputs.host != 'windows-x64'
+              if: inputs.host != 'windows-x64'
               env:
-                  ASSET: ${{ needs.select.outputs.asset }}
-                  HOST: ${{ needs.select.outputs.host }}
+                  ASSET: qnx-host-${{ inputs.host }}.zip
+                  HOST: ${{ inputs.host }}
               run: |
                   cmake -S src/app -B .local/build/qnx-check -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
                   cmake --build .local/build/qnx-check --target qnx_host_test --parallel 3
                   .local/build/qnx-check/qnx_host_test --check-asset "$HOST" "$PWD/.local/build/qnx-host/out/$ASSET"
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}-${{ matrix.copy }}
+                  name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}
                   path: .local/build/qnx-host/out/
                   if-no-files-found: error
 
-    check:
-        name: Check ${{ needs.select.outputs.tag }}
-        needs: [select, reuse, pack, sources]
-        if: >-
-            ${{ !cancelled() && needs.select.result == 'success' && needs.reuse.result == 'success' &&
-                needs.sources.result == 'success' && (needs.pack.result == 'success' ||
-                (needs.reuse.outputs.reused == 'true' && needs.pack.result == 'skipped')) }}
+    sources:
+        name: Sources ${{ inputs.host }}
+        needs: build
+        if: needs.build.outputs.cached != 'true'
         runs-on: ubuntu-24.04
-        timeout-minutes: 10
+        timeout-minutes: 30
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-                  ref: ${{ needs.select.outputs.commit }}
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            - name: Check source companion fixtures
+              run: bash src/dev/ci/qnx-host-sources.test.sh
+            - name: Pack the source companion from the frozen snapshot
+              env:
+                  QNX_SOURCE_DOWNLOAD: "1"
+                  HOST: ${{ inputs.host }}
+              run: bash src/dev/ci/qnx-host-sources.sh "$HOST" "$GITHUB_SHA" .local/build/qnx-host/sources
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}-asset
-                  path: asset
-            - if: needs.select.outputs.reproducible == 'true'
+                  name: qnx-host-${{ inputs.host }}-sources
+                  path: .local/build/qnx-host/sources/
+                  if-no-files-found: error
+
+    asset:
+        name: Compare ${{ inputs.host }}
+        needs: [build, pack, sources]
+        if: >-
+            ${{ !cancelled() && needs.build.result == 'success' && (needs.build.outputs.cached == 'true' ||
+                (needs.pack.result == 'success' && needs.sources.result == 'success')) }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - id: cache
+              if: inputs.key != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
+            - if: steps.cache.outputs.cache-hit != 'true'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}-repeat
-                  path: repeat
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+                  name: qnx-host-${{ inputs.host }}-asset
+                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+            - if: steps.cache.outputs.cache-hit != 'true'
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}-sources
-                  path: asset
-            - name: Verify the source companion
+                  name: qnx-host-${{ inputs.host }}-repeat
+                  path: .local/build/qnx-host-${{ inputs.host }}/repeat
+            - if: steps.cache.outputs.cache-hit != 'true'
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: qnx-host-${{ inputs.host }}-sources
+                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+            # The Windows engine inside the archive must be the executable that qnx-host.json pins.
+            - name: Compare both engines and list the files
+              if: steps.cache.outputs.cache-hit != 'true'
               env:
-                  HOST: ${{ needs.select.outputs.host }}
-              run: cd asset && sha256sum -c "qnx-host-$HOST-sources.tar.sha256"
-            - name: Verify the engine archive and the pin
-              env:
-                  ASSET: ${{ needs.select.outputs.asset }}
-                  PIN: ${{ needs.select.outputs.sha }}
-                  HOST: ${{ needs.select.outputs.host }}
-                  REPRODUCIBLE: ${{ needs.select.outputs.reproducible }}
+                  HOST: ${{ inputs.host }}
               run: |
-                  if [[ "$REPRODUCIBLE" == true ]]; then
-                      cmp "asset/$ASSET" "repeat/$ASSET" || { echo "The two builds differ" >&2; exit 1; }
-                  fi
-                  built=$(sha256sum "asset/$ASSET" | cut -d' ' -f1)
-                  echo "Verified $ASSET $built; pin ${PIN:-pending}"
-                  if [[ -z "$PIN" ]]; then
-                      echo "Pin https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-$HOST-${built:0:8}/$ASSET with SHA-256 $built" >> "$GITHUB_STEP_SUMMARY"
-                  else
-                      [[ "$built" == "$PIN" ]] || { echo "Built asset differs from the prebuilt pin" >&2; exit 1; }
-                  fi
-                  if [[ "$HOST" == windows-x64 && -n "$PIN" ]]; then
+                  ASSET="qnx-host-$HOST.zip"
+                  cd ".local/build/qnx-host-$HOST"
+                  cmp "asset/$ASSET" "repeat/$ASSET" || { echo "The two builds differ" >&2; exit 1; }
+                  cd asset
+                  sha256sum -c "qnx-host-$HOST-sources.tar.sha256"
+                  if [[ "$HOST" == windows-x64 ]]; then
                       engine=qemu-system-aarch64.exe
-                      expected=$(cmake -DMODE=windows-engine -P src/dev/ci/qnx-host-json.cmake)
+                      expected=$(cd "$GITHUB_WORKSPACE" && cmake -DMODE=windows-engine -P src/dev/ci/qnx-host-json.cmake)
                       IFS=$'\t' read -r sha bytes <<< "$expected"
-                      [[ $(unzip -p "asset/$ASSET" "$engine" | sha256sum | cut -d' ' -f1) == "$sha" ]] || {
+                      [[ $(unzip -p "$ASSET" "$engine" | sha256sum | cut -d' ' -f1) == "$sha" ]] || {
                           echo "Windows QNX engine differs from the pinned SHA-256" >&2
                           exit 1
                       }
-                      [[ $(unzip -p "asset/$ASSET" "$engine" | wc -c) -eq "$bytes" ]] || {
+                      [[ $(unzip -p "$ASSET" "$engine" | wc -c) -eq "$bytes" ]] || {
                           echo "Windows QNX engine differs from the pinned byte extent" >&2
                           exit 1
                       }
                   fi
-                  if [[ "$REPRODUCIBLE" == true ]]; then
-                      cmake -DMODE=write-verification "-DCOMMIT=$GITHUB_SHA" "-DHOST=$HOST" "-DSHA256=$built" \
-                          -P src/dev/ci/qnx-host-json.cmake > asset/verification.json
-                  fi
+                  find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+            - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ needs.select.outputs.tag }}
-                  path: asset/
+                  name: asset-qnx-host-${{ inputs.host }}
+                  path: .local/build/qnx-host-${{ inputs.host }}/asset/
                   if-no-files-found: error
-
-    release:
-        name: Release ${{ needs.select.outputs.tag }}
-        needs: [select, check]
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-        permissions:
-            contents: write
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-                  ref: ${{ needs.select.outputs.commit }}
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: ${{ needs.select.outputs.tag }}
-                  path: asset
-            - name: Create the release with the engine
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAG: ${{ needs.select.outputs.tag }}
-              run: |
-                  producer=$(cmake -DMODE=build-producer -DFILE=asset/build.json -P src/dev/ci/qnx-host-json.cmake)
-                  gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$TAG" \
-                      --notes "QNX engine built at $producer from the recipe in src/app/qnx-host.json: QEMU 11.1.2 with the patches of the repository; licenses and SOURCE-INFO.txt inside the binary archive; source companion and its checksum beside it, build instructions inside the source companion, build record in build.json." \
-                      asset/*

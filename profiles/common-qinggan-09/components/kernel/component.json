@@ -3,7 +3,6 @@
   "kind": "development-kernel-source",
   "android_api": 28,
   "abi": "arm64-v8a",
-  "release_name": "qinggan-09",
   "freeze_pending": false,
   "source": {
     "url": "https://android.googlesource.com/kernel/goldfish/+archive/cc24b0a8f68af21e7fc2a6480646866d3ccdf83e.tar.gz",
