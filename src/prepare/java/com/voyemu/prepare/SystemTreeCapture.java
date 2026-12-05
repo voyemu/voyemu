@@ -128,7 +128,9 @@ final class SystemTreeCapture {
                 (magic & ~0xFF000001L) == 0
                         && (revision == 0x02000000L
                                 ? value.length == 20
-                                : revision == 0x03000000L && littleEndian(value, 20) == 0),
+                                : revision == 0x03000000L
+                                        && value.length == 24
+                                        && littleEndian(value, 20) == 0),
                 "Unsupported file capability");
         long permitted = littleEndian(value, 4) | (littleEndian(value, 12) << 32);
         long inheritable = littleEndian(value, 8) | (littleEndian(value, 16) << 32);

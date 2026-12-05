@@ -342,6 +342,8 @@ public final class SystemTreeCaptureTest {
         rejected(() -> SystemTreeCapture.parseLabels("u:object_r:x:s0 /vendor/lib\n"));
         rejected(() -> SystemTreeCapture.capability("05000000" + "0".repeat(32)));
         rejected(() -> SystemTreeCapture.capability("01000003" + "0".repeat(32) + "01000000"));
+        // A revision 3 value without its root id is a capture failure, not an index error.
+        rejected(() -> SystemTreeCapture.capability("01000003" + "0".repeat(32)));
     }
 
     public static void main(String[] args) throws Exception {
