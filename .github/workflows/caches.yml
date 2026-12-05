@@ -25,7 +25,6 @@ jobs:
                     - { set: windows-cross, runner: ubuntu-24.04 }
                     - { set: uncrustify, runner: ubuntu-24.04 }
                     - { set: macos, runner: macos-15 }
-                    - { set: windows, runner: windows-2022 }
                     - { set: linux, runner: ubuntu-24.04, fixtures: 'true' }
                     - { set: macos, runner: macos-15, fixtures: 'true' }
                     - { set: windows, runner: windows-2022, fixtures: 'true' }

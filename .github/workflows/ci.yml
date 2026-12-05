@@ -27,45 +27,6 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
-    source-fixtures:
-        needs: lint
-        name: Preparation ${{ matrix.host == 'macos-arm64' && 'macOS' || matrix.host == 'windows-x64' && 'Windows' || 'Linux' }}
-        strategy:
-            fail-fast: false
-            matrix:
-                host: ${{ fromJSON(inputs.macos_only && '["macos-arm64"]' || inputs.windows_only && '["linux-x64","windows-x64"]' || '["linux-x64","macos-arm64","windows-x64"]') }}
-        runs-on: ${{ matrix.host == 'macos-arm64' && 'macos-15' || matrix.host == 'windows-x64' && 'windows-2022' || 'ubuntu-24.04' }}
-        # A cold Windows fixture run also packs the NDK and SDK toolchain cache.
-        timeout-minutes: ${{ matrix.host == 'windows-x64' && 60 || 45 }}
-        defaults:
-            run:
-                shell: bash
-        env:
-            JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-            - uses: ./.github/actions/toolchains
-              with:
-                  set: ${{ matrix.host == 'macos-arm64' && 'macos' || matrix.host == 'windows-x64' && 'windows' || 'linux' }}
-                  fixture-inputs: 'true'
-            - if: runner.os == 'macOS'
-              run: sudo xcode-select --switch /Library/Developer/CommandLineTools
-            - uses: ./.github/actions/compiler-cache
-              with:
-                  variant: source-fixtures-${{ matrix.host }}
-            - run: cmake -S src/app -B .local/build/source-fixtures -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-${{ matrix.host }}.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            - run: cmake --build .local/build/source-fixtures --target native_component_test --parallel 1
-            # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
-            - run: ctest --test-dir .local/build/source-fixtures --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
-            - run: cmake -DRESULT="$PWD/.local/build/source-fixtures/source-fixtures.xml" -P src/dev/ci/test-result.cmake
-            - if: always()
-              uses: ./.github/actions/compiler-cache
-              with:
-                  variant: source-fixtures-${{ matrix.host }}
-                  save: 'true'
-
     # The gate of every other job: the fast checks and the scope of the change. Pull requests and manual
     # runs of other branches than main check only what the change needs; every other run checks all.
     lint:
@@ -134,7 +95,7 @@ jobs:
         if: ${{ !inputs.macos_only }}
         name: Build Linux
         runs-on: ubuntu-24.04
-        timeout-minutes: 75
+        timeout-minutes: 90
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -142,11 +103,13 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: linux
+                  fixture-inputs: 'true'
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: linux
             - run: cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            - run: cmake --build .local/build/linux --parallel 4
+            - id: build
+              run: cmake --build .local/build/linux --parallel 4
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
@@ -175,8 +138,18 @@ jobs:
             - run: |
                   ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure --parallel 2 --no-tests=error --output-junit host-tests.xml
                   cmake -DHOST=linux-x64 "-DRESULT=$PWD/.local/build/linux/host-tests.xml" -P src/dev/ci/test-result.cmake
+            # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
+            - name: Run the source-fixture suites
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+              shell: bash
+              env:
+                  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
+              run: |
+                  ctest --test-dir .local/build/linux --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
+                  cmake -DRESULT="$PWD/.local/build/linux/source-fixtures.xml" -P src/dev/ci/test-result.cmake
             # The tree is built, so generated headers and the recorded dependencies exist.
             - name: Run clang-tidy
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
               env:
                   FULL: ${{ needs.lint.outputs.full }}
                   CHANGES: ${{ needs.lint.outputs.files }}
@@ -187,7 +160,7 @@ jobs:
         if: ${{ !inputs.windows_only }}
         name: Build macOS
         runs-on: macos-15
-        timeout-minutes: 45
+        timeout-minutes: 75
         env:
             TMPDIR: ${{ github.workspace }}/.local/build/tmp/ci
         steps:
@@ -198,13 +171,15 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: macos
+                  fixture-inputs: 'true'
             - run: sudo xcode-select --switch /Library/Developer/CommandLineTools && xcrun --sdk macosx --show-sdk-path
             # Graphics is on as in the release build; real ANGLE tests are labeled deps and need the pinned SDK.
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: macos
             - run: cmake -S src/app -B .local/build/native-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
-            - run: cmake --build .local/build/native-host --parallel 3
+            - id: build
+              run: cmake --build .local/build/native-host --parallel 3
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
@@ -216,6 +191,15 @@ jobs:
             - run: |
                   ctest --test-dir .local/build/native-host --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
                   cmake -DHOST=macos-arm64 "-DRESULT=$PWD/.local/build/native-host/host-tests.xml" -P src/dev/ci/test-result.cmake
+            # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
+            - name: Run the source-fixture suites
+              if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.lint.outputs.prepare == 'true' }}
+              shell: bash
+              env:
+                  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
+              run: |
+                  ctest --test-dir .local/build/native-host --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
+                  cmake -DRESULT="$PWD/.local/build/native-host/source-fixtures.xml" -P src/dev/ci/test-result.cmake
 
     windows-cross:
         needs: lint
@@ -239,7 +223,8 @@ jobs:
               with:
                   variant: windows-cross
             - run: cmake -S src/app -B .local/build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            - run: cmake --build .local/build/windows-cross --parallel 4
+            - id: build
+              run: cmake --build .local/build/windows-cross --parallel 4
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
@@ -248,16 +233,17 @@ jobs:
             # Cross-built binaries run through Wine below; no PDB may be produced.
             - run: test -f .local/build/windows-cross/voyemu.exe && test -z "$(find .local/build/windows-cross -name '*.pdb' -print -quit)"
             - run: ls -l .local/build/windows-cross/voyemu.exe && objdump -h .local/build/windows-cross/voyemu.exe
-            - name: Run clang-tidy
-              env:
-                  FULL: ${{ needs.lint.outputs.full }}
-                  CHANGES: ${{ needs.lint.outputs.files }}
-              run: bash src/dev/ci/tidy.sh .local/build/windows-cross
             - run: bash src/dev/ci/wine-install.sh
             - run: |
                   mkdir -p "$WINEPREFIX"
                   xvfb-run -a wineboot -u
             - run: xvfb-run -a cmake -DBUILD="$PWD/.local/build/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
+            - name: Run clang-tidy
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+              env:
+                  FULL: ${{ needs.lint.outputs.full }}
+                  CHANGES: ${{ needs.lint.outputs.files }}
+              run: bash src/dev/ci/tidy.sh .local/build/windows-cross
             - if: always()
               run: |
                   if [[ -d "$WINEPREFIX" ]]; then
@@ -278,7 +264,7 @@ jobs:
         if: ${{ !inputs.macos_only }}
         name: Build Windows
         runs-on: windows-2022
-        timeout-minutes: 60
+        timeout-minutes: 90
         defaults:
             run:
                 shell: pwsh
@@ -300,11 +286,13 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: windows
+                  fixture-inputs: 'true'
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: windows
             - run: cmake -S src/app -B .local/build/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            - run: cmake --build .local/build/windows-native --parallel 4
+            - id: build
+              run: cmake --build .local/build/windows-native --parallel 4
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
@@ -319,6 +307,15 @@ jobs:
                   ctest --test-dir .local/build/windows-native --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
                   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
                   cmake -DHOST=windows-x64 "-DRESULT=$PWD/.local/build/windows-native/host-tests.xml" -P src/dev/ci/test-result.cmake
+            # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
+            - name: Run the source-fixture suites
+              if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.lint.outputs.prepare == 'true' }}
+              shell: bash
+              env:
+                  JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
+              run: |
+                  ctest --test-dir .local/build/windows-native --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
+                  cmake -DRESULT="$PWD/.local/build/windows-native/source-fixtures.xml" -P src/dev/ci/test-result.cmake
             # Failed CLI fixtures retain supervisor logs and state; passing fixtures remove their roots.
             - name: Upload retained native fixture diagnostics
               if: failure() && steps.host-tests.outcome == 'failure'
