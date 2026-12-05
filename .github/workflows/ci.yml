@@ -5,6 +5,9 @@ on:
     pull_request:
     push:
         branches: [main]
+    # A nightly full run of main.
+    schedule:
+        - cron: "17 1 * * *"
     workflow_dispatch:
     # The release workflow runs the same checks before it builds the archives.
     workflow_call:
@@ -25,6 +28,7 @@ concurrency:
 
 jobs:
     source-fixtures:
+        needs: lint
         name: Preparation ${{ matrix.host == 'macos-arm64' && 'macOS' || matrix.host == 'windows-x64' && 'Windows' || 'Linux' }}
         strategy:
             fail-fast: false
@@ -62,10 +66,60 @@ jobs:
                   variant: source-fixtures-${{ matrix.host }}
                   save: 'true'
 
+    # The gate of every other job: the fast checks and the scope of the change. Pull requests and manual
+    # runs of other branches than main check only what the change needs; every other run checks all.
     lint:
         name: Lint
         runs-on: ubuntu-24.04
-        timeout-minutes: 60
+        timeout-minutes: 20
+        outputs:
+            full: ${{ steps.scope.outputs.full }}
+            files: ${{ steps.scope.outputs.files }}
+            prepare: ${{ steps.scope.outputs.prepare }}
+            java: ${{ steps.scope.outputs.java }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  # The history without file contents finds the base of the change.
+                  fetch-depth: 0
+                  filter: blob:none
+            - uses: ./.github/actions/toolchains
+              with:
+                  set: lint
+            - name: Select the scope of the change
+              id: scope
+              env:
+                  EVENT: ${{ github.event_name }}
+                  FULL: ${{ github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main' && contains(github.workflow_ref, '/ci.yml@')) }}
+              run: |
+                  if [[ "$FULL" == true ]]; then
+                      printf 'full=true\nprepare=true\njava=true\n' >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
+                  # A pull request runs on its merge commit, whose first parent is the base branch.
+                  if [[ "$EVENT" == pull_request ]]; then base=HEAD^1; else base=$(git merge-base origin/main HEAD); fi
+                  mkdir -p .local/build
+                  git diff --name-only --no-renames "$base" HEAD > .local/build/changes.txt
+                  {
+                      echo full=false
+                      java src/dev/ci/ChangeScope.java scope .local/build/changes.txt
+                      echo 'files<<CHANGES_END'
+                      cat .local/build/changes.txt
+                      echo CHANGES_END
+                  } >> "$GITHUB_OUTPUT"
+                  cat .local/build/changes.txt
+            - run: cmake -DJAVA="$JAVA_HOME/bin/java" -P src/dev/checks/checks.cmake
+            # The formatter fixtures first, so the rules are proven on known inputs before they judge the tree.
+            - run: cmake -DWORK="$PWD/.local/build/format-test" -P src/dev/format/format.test.cmake
+            - run: cmake -DVOYEMU_FORMAT_MODE=check -P src/dev/format/format.cmake
+
+    errorprone:
+        needs: lint
+        if: ${{ needs.lint.outputs.java == 'true' }}
+        name: Error Prone
+        runs-on: ubuntu-24.04
+        timeout-minutes: 45
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -73,23 +127,14 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: lint
-            - uses: ./.github/actions/compiler-cache
-              with:
-                  variant: lint
-            - run: cmake -S src/app -B .local/build/lint -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            # lint builds every checked target first, so generated headers exist; -k 0 reports every failing check.
-            - run: cmake --build .local/build/lint --target lint --parallel 4 -- -k 0
-            - if: always()
-              uses: ./.github/actions/compiler-cache
-              with:
-                  variant: lint
-                  save: 'true'
+            - run: cmake -DVOYEMU_ERRORPRONE_OUTPUT="$PWD/.local/build/errorprone" -P src/app/errorprone.cmake
 
     linux:
+        needs: lint
         if: ${{ !inputs.macos_only }}
         name: Build Linux
         runs-on: ubuntu-24.04
-        timeout-minutes: 60
+        timeout-minutes: 75
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
@@ -130,32 +175,15 @@ jobs:
             - run: |
                   ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure --parallel 2 --no-tests=error --output-junit host-tests.xml
                   cmake -DHOST=linux-x64 "-DRESULT=$PWD/.local/build/linux/host-tests.xml" -P src/dev/ci/test-result.cmake
-
-    tidy-check-windows:
-        if: ${{ !inputs.macos_only }}
-        name: Lint Windows
-        runs-on: ubuntu-24.04
-        timeout-minutes: 60
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  persist-credentials: false
-            - uses: ./.github/actions/toolchains
-              with:
-                  set: tidy-windows
-            - uses: ./.github/actions/compiler-cache
-              with:
-                  variant: tidy-windows
-            - run: cmake -S src/app -B .local/build/tidy-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-            # The target first builds every checked target, so generated headers exist.
-            - run: cmake --build .local/build/tidy-windows --target tidy-check --parallel 4
-            - if: always()
-              uses: ./.github/actions/compiler-cache
-              with:
-                  variant: tidy-windows
-                  save: 'true'
+            # The tree is built, so generated headers and the recorded dependencies exist.
+            - name: Run clang-tidy
+              env:
+                  FULL: ${{ needs.lint.outputs.full }}
+                  CHANGES: ${{ needs.lint.outputs.files }}
+              run: bash src/dev/ci/tidy.sh .local/build/linux
 
     macos-native:
+        needs: lint
         if: ${{ !inputs.windows_only }}
         name: Build macOS
         runs-on: macos-15
@@ -190,10 +218,11 @@ jobs:
                   cmake -DHOST=macos-arm64 "-DRESULT=$PWD/.local/build/native-host/host-tests.xml" -P src/dev/ci/test-result.cmake
 
     windows-cross:
+        needs: lint
         if: ${{ !inputs.macos_only }}
         name: Build WINE Linux
         runs-on: ubuntu-24.04
-        timeout-minutes: 45
+        timeout-minutes: 75
         env:
             WINEPREFIX: ${{ github.workspace }}/.local/build/wine-ci/prefix
             WINEARCH: win64
@@ -219,6 +248,11 @@ jobs:
             # Cross-built binaries run through Wine below; no PDB may be produced.
             - run: test -f .local/build/windows-cross/voyemu.exe && test -z "$(find .local/build/windows-cross -name '*.pdb' -print -quit)"
             - run: ls -l .local/build/windows-cross/voyemu.exe && objdump -h .local/build/windows-cross/voyemu.exe
+            - name: Run clang-tidy
+              env:
+                  FULL: ${{ needs.lint.outputs.full }}
+                  CHANGES: ${{ needs.lint.outputs.files }}
+              run: bash src/dev/ci/tidy.sh .local/build/windows-cross
             - run: bash src/dev/ci/wine-install.sh
             - run: |
                   mkdir -p "$WINEPREFIX"
@@ -240,6 +274,7 @@ jobs:
                   fi
 
     windows-native:
+        needs: lint
         if: ${{ !inputs.macos_only }}
         name: Build Windows
         runs-on: windows-2022

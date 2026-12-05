@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.19)
 if(NOT MODE MATCHES "^(install|env|suffix)$" OR
-   NOT SET_NAME MATCHES "^(lint|linux|tidy-windows|windows-cross|uncrustify|macos|kernel-qinggan-09|kernel-qinggan-11|kernel-passion|kernel-qinggan-11-x86_64|kernel-passion-x86_64)$" OR
+   NOT SET_NAME MATCHES "^(lint|linux|windows-cross|uncrustify|macos|kernel-qinggan-09|kernel-qinggan-11|kernel-passion|kernel-qinggan-11-x86_64|kernel-passion-x86_64)$" OR
    (MODE STREQUAL "suffix" AND NOT SET_NAME MATCHES "^kernel-"))
     message(FATAL_ERROR "Expected a supported toolchain bootstrap invocation")
 endif()
@@ -316,10 +316,10 @@ else()
         if(SET_NAME STREQUAL "lint")
             row(dev-tools "build,lint")
             lint_inputs()
-        elseif(SET_NAME STREQUAL "tidy-windows")
-            row(dev-tools "build,clangTidy")
         elseif(SET_NAME STREQUAL "linux")
-            row(dev-tools "build,test,package")
+            row(dev-tools "build,test,package,clangTidy")
+        elseif(SET_NAME STREQUAL "windows-cross")
+            row(dev-tools "build,clangTidy")
         else()
             row(dev-tools "build")
         endif()

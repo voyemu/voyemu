@@ -4,19 +4,28 @@ Fourteen GitHub Actions workflows live in `.github/workflows/`: `ci` checks the 
 
 ## The ci workflow
 
-`ci` runs for pull requests, pushes to `main` and manual dispatch, with read-only repository access; the `release` workflow calls it as well. A newer run on the same branch cancels the older one.
+`ci` runs for pull requests, pushes to `main`, every night on `main` and by manual dispatch, with read-only repository access; the `release` workflow calls it as well. A newer run on the same branch cancels the older one. Every other job waits for `lint`, so a formatting or check finding stops the run within minutes.
 
 | Job | Runner | What it does |
 | --- | --- | --- |
 | `source-fixtures`, Preparation Linux/macOS/Windows | Ubuntu 24.04, macOS 15, Windows Server 2022 | Installs pinned public fixture prerequisites, builds `native_component_test` and runs the behavior suites labeled `source-fixture` with `oem` excluded; missing suites and skips fail the job |
-| `lint`, Lint | Ubuntu 24.04 | Configures a Linux tree with Zig and runs `lint` with the pinned formatters, Checkstyle, clang-tidy, Error Prone, Java libraries, D8 and apksigner |
-| `linux`, Build Linux | Ubuntu 24.04 | Builds a Linux tree with Zig, runs `voyemu --help`, checks the download and pin scripts on their fixtures and runs CTest without the `oem` and `deps` labels |
-| `tidy-check-windows`, Lint Windows | Ubuntu 24.04 | Configures a Windows cross tree with Zig and runs `tidy-check` |
+| `lint`, Lint | Ubuntu 24.04 | Selects the [scope of the change](#scope-of-a-change), runs the Java checks of `src/dev/checks/checks.cmake` and the format check with the pinned formatters and Checkstyle, without a build |
+| `errorprone`, Error Prone | Ubuntu 24.04 | Runs `src/app/errorprone.cmake` with the pinned Error Prone, Java libraries, D8, apksigner and `android.jar` |
+| `linux`, Build Linux | Ubuntu 24.04 | Builds a Linux tree with Zig, runs `voyemu --help`, checks the download and pin scripts on their fixtures, runs CTest without the `oem` and `deps` labels and runs clang-tidy in the built tree |
 | `macos-native`, Build macOS | macOS 15 | Builds with the Command Line Tools SDK and graphics on, as the release does, runs `voyemu --help`, verifies the code signature and runs CTest without the `oem` and `deps` labels |
-| `windows-cross`, Build WINE Linux | Ubuntu 24.04 | Cross-builds Windows executables, checks that no PDB was produced and runs selected PE behavior suites under pinned Wine |
+| `windows-cross`, Build WINE Linux | Ubuntu 24.04 | Cross-builds Windows executables, checks that no PDB was produced, runs clang-tidy in the built tree and runs selected PE behavior suites under pinned Wine |
 | `windows-native`, Build Windows | Windows Server 2022 | Builds natively, runs `voyemu.exe --help` and runs CTest without the `oem` and `deps` labels |
 
 The jobs repeat the commands of [checks](checks.md), [build](build.md) and [tests](tests.md), so a local run reproduces a CI failure. After the build, `linux`, `macos-native` and `windows-cross` print the size of the launcher and of its sections (`size -A`, `size -m`, `objdump -h`) and `windows-native` its size, so size changes can be compared between commits. Native build jobs run the host-only layer with `--label-exclude 'oem|deps'`. The `source-fixtures` matrix adds dependency behavior suites with pinned public tools and checks that each required named suite ran. The native jobs require the host JVM observer and Passion MCU tests on every host, plus the warm reboot and QNX portability fixtures on POSIX. Native CI reports allowed skips for optional host codecs and Wine/POSIX fixtures on native Windows and rejects other skips. Guest acceptance requires a separate run. Strict OEM runners need imported originals and fail when inputs are absent. See [test labels](tests.md#registration-and-labels).
+
+### Scope of a change
+
+A pull request and a manual run of a branch other than `main` check what the change needs; a push to `main`, the nightly run, a manual run of `main` and a run that `release` calls check everything. `lint` lists the paths that the change touches with `git diff --name-only --no-renames` against the base of the pull request, or against the merge base with `main` for a manual run, and `src/dev/ci/ChangeScope.java` selects the work:
+
+- clang-tidy runs in the tree that `linux` and `windows-cross` have built, through `src/dev/ci/tidy.sh`. It checks each source of `tidy-check` that changed or that includes a changed file by the dependencies that Ninja recorded during the build. A change of `config/config-clang-tidy.yaml`, of `src/app/CMakeLists.txt` or another CMake file directly in `src/app/`, or of the toolchain files in `src/dev/toolchains/` checks every source.
+- `errorprone` runs when the change touches a Java source, a `component.json`, `src/app/errorprone.cmake`, `src/app/source_files.cmake`, the pins of `src/app/toolchain.json`, `src/prepare/toolchain.json` or `src/prepare/libraries.json`, or `.github/`.
+
+A finding that the narrower scope misses appears at the latest in the full run of the merge on `main`.
 
 ### Cross-built Windows tests under Wine
 

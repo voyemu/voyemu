@@ -79,7 +79,7 @@ for set in macos linux; do
     test -f ".local/toolchains/downloads/native/$sha.blob"
     grep -Fxq "download https://fixture.invalid/library.jar $sha .local/toolchains/java/libraries/library.jar" "$CALLS"
     expected=build
-    [[ "$set" == linux ]] && expected=build,test,package
+    [[ "$set" == linux ]] && expected=build,test,package,clangTidy
     test "$(head -n 1 "$CALLS")" == "install $expected"
     test ! -e .local/build/tmp/ci-fixture-ndk
     rm -rf .local

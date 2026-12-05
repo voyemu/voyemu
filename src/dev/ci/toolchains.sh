@@ -45,7 +45,7 @@ if $cache_key_only; then
     esac
 else
     case "$set_name" in
-        lint | linux | tidy-windows | windows-cross | uncrustify | macos | \
+        lint | linux | windows-cross | uncrustify | macos | \
         kernel-qinggan-09 | kernel-qinggan-11 | kernel-passion | kernel-qinggan-11-x86_64 | kernel-passion-x86_64) ;;
         *) echo "Unknown toolchain set: $set_name" >&2; exit 2 ;;
     esac

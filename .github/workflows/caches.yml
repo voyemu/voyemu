@@ -22,7 +22,6 @@ jobs:
                 include:
                     - { set: lint, runner: ubuntu-24.04 }
                     - { set: linux, runner: ubuntu-24.04 }
-                    - { set: tidy-windows, runner: ubuntu-24.04 }
                     - { set: windows-cross, runner: ubuntu-24.04 }
                     - { set: uncrustify, runner: ubuntu-24.04 }
                     - { set: macos, runner: macos-15 }
