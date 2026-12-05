@@ -1,13 +1,11 @@
 # Runs an e2fsprogs helper shell test against the helper that preparation installed from its pin.
-# Usage: cmake -DHELPER=a9-offline-labels|api30-root-layout|offline-system -DWORK=<fresh directory>
+# Usage: cmake -DHELPER=api30-root-layout|offline-system -DWORK=<fresh directory>
 #              [-DEXECUTABLE=<helper built by the recipe>] -P e2fs_helper.test.cmake
 # EXECUTABLE tests a helper built by e2fsprogs_build.cmake before its release is pinned.
 # Skips with 77 until the helper is pinned and installed and e2fsprogs mke2fs/debugfs/e2fsck are installed.
 cmake_minimum_required(VERSION 3.29)
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
-if(HELPER STREQUAL "a9-offline-labels")
-    set(script "${root}/src/app/prepare/a9_offline_labels_helper.test.sh")
-elseif(HELPER STREQUAL "api30-root-layout")
+if(HELPER STREQUAL "api30-root-layout")
     set(script "${root}/src/app/prepare/api30_root_layout_helper.test.sh")
 elseif(HELPER STREQUAL "offline-system")
     set(script "${root}/src/app/prepare/offline_system_helper.test.sh")

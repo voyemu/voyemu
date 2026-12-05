@@ -11,18 +11,15 @@ mkdir -p src/dev
 ln -s "$project/src/dev/ci" src/dev/ci
 export GITHUB_REPOSITORY=voyemu/voyemu GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main
 export GITHUB_OUTPUT="$work/output"
-a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
-c=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 d=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
-e=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
 f=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 g=1111111111111111111111111111111111111111111111111111111111111111
 h=2222222222222222222222222222222222222222222222222222222222222222
 i=3333333333333333333333333333333333333333333333333333333333333333
-printf '%s  %s\n' "$a" a9-offline-labels-darwin-arm64 "$b" api30-root-layout-darwin-arm64 "$g" offline-system-darwin-arm64 \
-    "$c" a9-offline-labels-linux-x64 "$d" api30-root-layout-linux-x64 "$h" offline-system-linux-x64 \
-    "$e" a9-offline-labels-win32-x64 "$f" api30-root-layout-win32-x64 "$i" offline-system-win32-x64 > expected-sums
+printf '%s  %s\n' "$b" api30-root-layout-darwin-arm64 "$g" offline-system-darwin-arm64 \
+    "$d" api30-root-layout-linux-x64 "$h" offline-system-linux-x64 \
+    "$f" api30-root-layout-win32-x64 "$i" offline-system-win32-x64 > expected-sums
 set_sha=$(sha256sum < expected-sums)
 tag="e2fs-helpers-${set_sha:0:8}"
 base="https://github.com/voyemu/voyemu-deps/releases/download/$tag/"
@@ -31,22 +28,19 @@ write() {
     mkdir -p src/app
     cat > src/app/toolchain.json << EOF
 {"e2fsprogs":{"version":"1.47.4","helpers":{
-"darwin-arm64":{"a9-offline-labels":{$darwin_url"sha256":"$darwin_sha"},
-"api30-root-layout":{"url":"${base}api30-root-layout-darwin-arm64","sha256":"$b"},
+"darwin-arm64":{"api30-root-layout":{$darwin_url"sha256":"$darwin_sha"},
 "offline-system":{"url":"${base}offline-system-darwin-arm64","sha256":"$g"}},
-"linux-x64":{"a9-offline-labels":{"url":"${base}a9-offline-labels-linux-x64",$linux_sha},
-"api30-root-layout":{"url":"$linux_url","sha256":"$d"},
+"linux-x64":{"api30-root-layout":{"url":"$linux_url",$linux_sha},
 "offline-system":{"url":"${base}offline-system-linux-x64","sha256":"$h"}},
-"win32-x64":{"a9-offline-labels":{"url":"${base}a9-offline-labels-win32-x64","sha256":"$e"},
-"api30-root-layout":{"url":"${base}api30-root-layout-win32-x64","sha256":"$f"},
+"win32-x64":{"api30-root-layout":{"url":"${base}api30-root-layout-win32-x64","sha256":"$f"},
 "offline-system":{"url":"${base}offline-system-win32-x64","sha256":"$i"}}}}}
 EOF
 }
 reset() {
     GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main GITHUB_REPOSITORY=voyemu/voyemu
-    darwin_url="\"url\":\"${base}a9-offline-labels-darwin-arm64\","
-    darwin_sha=$a
-    linux_sha="\"sha256\":\"$c\""
+    darwin_url="\"url\":\"${base}api30-root-layout-darwin-arm64\","
+    darwin_sha=$b
+    linux_sha="\"sha256\":\"$d\""
     linux_url="${base}api30-root-layout-linux-x64"
     rm -f sums
     printf 'previous=kept\n' > "$GITHUB_OUTPUT"
@@ -90,11 +84,8 @@ reset
 linux_url="${base}api30-root-layout-win32-x64"
 reject wrong-host
 reset
-linux_url="${base}a9-offline-labels-linux-x64"
-reject wrong-helper
-reset
 linux_url="${base}offline-system-linux-x64"
-reject other-helper
+reject wrong-helper
 reset
 GITHUB_REPOSITORY=fork/voyemu
 accept independent-checkout-repository
@@ -105,14 +96,14 @@ reset
 linux_sha='"size":1'
 reject missing-sha256
 reset
-linux_sha='"sha256":{"value":"'"$c"'"}'
+linux_sha='"sha256":{"value":"'"$d"'"}'
 reject non-string-sha256
 reset
 darwin_url='"url":false,'
 reject non-string-url
 reset
-darwin_sha=aaaaaaaa
+darwin_sha=bbbbbbbb
 reject malformed-sha256
 reset
-darwin_sha="$a\""
+darwin_sha="$b\""
 reject malformed-manifest

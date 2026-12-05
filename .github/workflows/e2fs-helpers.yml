@@ -57,13 +57,8 @@ jobs:
                   out="$PWD/.local/build/e2fs-helpers/asset"
                   work="$PWD/.local/build/e2fs-helpers/tests"
                   chmod +x "$out"/*-linux-x64
-                  # The A9 fixture compiles a Java 25 class with the pinned JDK of the linux set.
-                  jdk_dir=$(cmake -DPIN=linux-jdk-directory -P src/dev/ci/workflow-pin.cmake)
-                  export JAVA_HOME="$PWD/$jdk_dir"
                   bash src/app/prepare/api30_root_layout_helper.test.sh "$out/api30-root-layout-linux-x64" \
                       /sbin/mke2fs /sbin/debugfs "$work/api30"
-                  bash src/app/prepare/a9_offline_labels_helper.test.sh "$out/a9-offline-labels-linux-x64" \
-                      /sbin/mke2fs /sbin/debugfs /sbin/e2fsck "$work/a9"
                   bash src/app/prepare/offline_system_helper.test.sh "$out/offline-system-linux-x64" \
                       /sbin/mke2fs /sbin/debugfs /sbin/e2fsck "$work/offline-system"
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -91,7 +86,7 @@ jobs:
                   TAG: ${{ needs.build.outputs.tag }}
               run: |
                   gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$TAG" \
-                      --notes "Reproducible e2fsprogs image helpers a9-offline-labels, api30-root-layout and offline-system built at $GITHUB_SHA by src/app/prepare/e2fsprogs_build.cmake from the pinned e2fsprogs release tarball and the helper sources with the pinned Zig. NOTICE is the e2fsprogs license notice." \
+                      --notes "Reproducible e2fsprogs image helpers api30-root-layout and offline-system built at $GITHUB_SHA by src/app/prepare/e2fsprogs_build.cmake from the pinned e2fsprogs release tarball and the helper sources with the pinned Zig. NOTICE is the e2fsprogs license notice." \
                       asset/*
 
     pins:

@@ -1,4 +1,4 @@
-# Builds the e2fsprogs image helpers a9-offline-labels, api30-root-layout and offline-system of one host from the pinned
+# Builds the e2fsprogs image helpers api30-root-layout and offline-system of one host from the pinned
 # e2fsprogs release tarball and the helper sources with the pinned Zig: the recipe of the release assets
 # that preparation downloads by the e2fsprogs.helpers pins of src/app/toolchain.json. The build directory
 # has a random name and the file prefix map removes it, so every build of one target yields the same
@@ -86,7 +86,7 @@ if(compat_include)
     # As in the library build, the compatibility linux/types.h defines the integer types and dev_t first.
     set(compat_flags "-I${source}/${compat_include}" -include linux/types.h)
 endif()
-foreach(helper a9-offline-labels api30-root-layout offline-system)
+foreach(helper api30-root-layout offline-system)
     string(REPLACE "-" "_" name "${helper}")
     set(extra)
     if(helper STREQUAL offline-system)

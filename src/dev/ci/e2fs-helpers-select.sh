@@ -6,7 +6,7 @@ set -euo pipefail
 sums=${1:?SHA256SUMS path required}
 lines=
 for host in darwin-arm64 linux-x64 win32-x64; do
-    for helper in a9-offline-labels api30-root-layout offline-system; do
+    for helper in api30-root-layout offline-system; do
         sha=$(cmake -DASSET=e2fsprogs -DHOST="$host" -DHELPER="$helper" -DFIELD=sha256 -P src/dev/ci/host-asset-pin.cmake)
         [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid SHA-256 for $helper $host" >&2; exit 1; }
         lines+="$sha  $helper-$host"$'\n'
@@ -16,8 +16,7 @@ set_sha=$(printf '%s' "$lines" | sha256sum)
 tag="e2fs-helpers-${set_sha:0:8}"
 base="https://github.com/voyemu/voyemu-deps/releases/download/$tag/"
 while read -r sha file; do
-    host=${file#a9-offline-labels-}
-    host=${host#api30-root-layout-}
+    host=${file#api30-root-layout-}
     host=${host#offline-system-}
     helper=${file%-"$host"}
     url=$(cmake -DASSET=e2fsprogs -DHOST="$host" -DHELPER="$helper" -DFIELD=url -P src/dev/ci/host-asset-pin.cmake)

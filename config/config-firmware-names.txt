@@ -2,7 +2,6 @@
 # src/dev/checks/CheckFirmwareNames.java: "path reason", one line each; a directory path ends
 # with /. The list only shrinks: remove a line when its file names its code, steps and files by
 # mechanism or platform, and the lines of a branch when that branch lands.
-.github/workflows/e2fs-helpers.yml after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/ccodec-allocation-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-broadcastradio-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
 profiles/free-09-chinese-20260106-6.0.3/patches/disable-incidentd-a9.json after task/beta7-selinux: offline SELinux labels and step suffixes
@@ -15,9 +14,6 @@ profiles/free-11-chinese-20250710-6.11.1/components/bluetooth-611/ after task/be
 src/app/CMakeLists.txt after task/beta7-selinux and task/beta7-a11: file in their diffs
 src/app/errorprone.cmake after task/beta7-a11: file in its diff
 src/app/graphics/graphics.cpp after task/beta7-a11: file in its diff
-src/app/prepare/a9_offline_labels_helper.c after task/beta7-selinux: offline SELinux labels and step suffixes
-src/app/prepare/a9_offline_labels_helper.test.sh after task/beta7-selinux: offline SELinux labels and step suffixes
-src/app/prepare/e2fsprogs_build.cmake after task/beta7-selinux: offline SELinux labels and step suffixes
 src/app/prepare/file_patch.cpp after task/beta7-selinux: file in its diff
 src/app/prepare/init_patch.cpp after task/beta7-selinux: step suffixes
 src/app/prepare/java_preparation.cpp after task/beta7-selinux: file in its diff
@@ -39,8 +35,6 @@ src/app/qnx/qnx_qinggan11_mcu_layout.hpp after task/beta7-a11: file in its diff
 src/app/runtime/session_cluster.cpp after task/beta7-a11: file in its diff
 src/app/runtime/session_events.cpp after task/beta7-a11: file in its diff
 src/app/runtime/windows_startup_session.cpp after task/beta7-selinux: file in its diff
-src/dev/ci/e2fs-helpers-select.sh after task/beta7-selinux: offline SELinux labels and step suffixes
-src/dev/ci/host-asset-pin.cmake after task/beta7-selinux: offline SELinux labels and step suffixes
 src/guest/qnx/native_mcu_nv.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11.c after task/beta7-a11: MCU catalogs
 src/guest/qnx/native_mcu_qinggan11.h after task/beta7-a11: MCU catalogs

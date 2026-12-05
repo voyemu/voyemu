@@ -6,10 +6,6 @@
         "sha256": "2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da",
         "helpers": {
             "darwin-arm64": {
-                "a9-offline-labels": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/e2fs-helpers-a262b450/a9-offline-labels-darwin-arm64",
-                    "sha256": "05651736f53dc892cdc464fdd947b4755c147085599764401338ec0c4c5d6294"
-                },
                 "api30-root-layout": {
                     "url": "https://github.com/voyemu/voyemu-deps/releases/download/e2fs-helpers-a262b450/api30-root-layout-darwin-arm64",
                     "sha256": "a27b219e62263b28bf9ce40c2405af5156d36a84133983a239a784680f6d6b35"
@@ -20,10 +16,6 @@
                 }
             },
             "linux-x64": {
-                "a9-offline-labels": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/e2fs-helpers-a262b450/a9-offline-labels-linux-x64",
-                    "sha256": "cc42f32fb819452a7c76bd6ec30b858f6312bf777e4f0c31d827cf29b7464cfe"
-                },
                 "api30-root-layout": {
                     "url": "https://github.com/voyemu/voyemu-deps/releases/download/e2fs-helpers-a262b450/api30-root-layout-linux-x64",
                     "sha256": "fd10623bbeb6ebb7f59115cd865b35faf61a7cc1ec24ae075e782e2c7580ed2d"
@@ -34,10 +26,6 @@
                 }
             },
             "win32-x64": {
-                "a9-offline-labels": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/e2fs-helpers-a262b450/a9-offline-labels-win32-x64",
-                    "sha256": "16f5644d42c4a6d4966e6be8f966f60ea79b7526707a3adc816265de4572cd79"
-                },
                 "api30-root-layout": {
                     "url": "https://github.com/voyemu/voyemu-deps/releases/download/e2fs-helpers-a262b450/api30-root-layout-win32-x64",
                     "sha256": "ab0ed08fa9a208cb4910eed8175bae0b37f7003e6f5f58f65317bdee6d7872fe"

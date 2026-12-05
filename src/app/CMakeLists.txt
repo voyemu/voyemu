@@ -331,7 +331,7 @@ if(BUILD_TESTING)
     endif()
     if(NOT WIN32)
         # Runs the shell tests of the e2fsprogs image helpers that preparation installed from their pins.
-        foreach(helper a9-offline-labels api30-root-layout offline-system)
+        foreach(helper api30-root-layout offline-system)
             string(REPLACE "-" "_" helper_test "${helper}_helper")
             voyemu_add_test(${helper_test} LABELS deps TIMEOUT 180 COMMAND ${CMAKE_COMMAND} -DHELPER=${helper} "-DWORK=${voyemu_project_root}/.local/build/tmp/${helper}-helper-ctest" -P "${CMAKE_CURRENT_SOURCE_DIR}/prepare/e2fs_helper.test.cmake")
         endforeach()
