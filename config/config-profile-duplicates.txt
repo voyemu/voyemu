@@ -103,6 +103,7 @@ profiles/free-09-chinese-20260106-6.0.3/patches/qgapi-use-libraries.json after t
 profiles/free-09-chinese-20260106-6.0.3/patches/qgime-arm64-natives.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/systemui-display-routing.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory

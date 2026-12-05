@@ -4,7 +4,6 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <application android:label="EmulatorBootstrap" android:allowBackup="false">
-        <uses-library android:name="QGAPI" android:required="true" />
         <service android:name="com.voyemu.output.SecondScreenService" android:exported="true" />
         <receiver android:name="com.voyemu.output.BootReceiver" android:exported="true">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>

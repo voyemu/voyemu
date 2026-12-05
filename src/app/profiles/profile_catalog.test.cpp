@@ -2600,10 +2600,8 @@ int main(int argc, char **argv) {
                 bootstrap_manifest_resource.substr(std::string_view("voyemu/profiles/").size()));
         const std::string bootstrap_manifest(
                 (std::istreambuf_iterator<char>(bootstrap_manifest_source)), {});
-        check(bootstrap_manifest.find(
-                      "<uses-library android:name=\"QGAPI\" android:required=\"true\" />") !=
-                      std::string::npos,
-              "activation publisher bootstrap requires the installed original QGAPI library");
+        check(bootstrap_manifest.find("<uses-library") == std::string::npos,
+              "A11 display bootstrap links no OEM library");
         check(a11.at("configure").at("homeActivity") ==
                       "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity",
               "accepted A11 bootstrap must retain exact primary OEM HOME");

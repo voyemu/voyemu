@@ -50,8 +50,6 @@ public class SecondScreenService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        ActivationPublisher.publish();
-
         // Idempotent: if already running, don't restart the state machine
         if (state == State.READY) {
             Log.i(TAG, "already READY, ignoring duplicate start");
