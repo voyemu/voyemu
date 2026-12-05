@@ -190,15 +190,18 @@ std::uint64_t android_candidate_reserve_bytes(const Json &profile,
 AndroidCandidateBudget android_candidate_build_budget(const Json &profile, std::uint64_t base_bytes,
                                                       std::uint64_t payload_bytes,
                                                       std::string_view requested_profile = {});
-// Copy the clean base before admitting the remaining candidate/export budget.
-void prepare_android_candidate_base(const std::filesystem::path &source, const Json &files,
-                                    const std::filesystem::path &destination,
-                                    std::uint64_t reserve_bytes, std::uint64_t peak_extra_bytes,
-                                    std::function<std::uint64_t()> available = {},
-                                    const std::filesystem::path &development_kernel = {},
-                                    const std::string &development_sha = {},
-                                    const std::filesystem::path &system_image = {},
-                                    const std::string &system_sha = {});
+// Copy the clean base before admitting the remaining candidate/export budget. A machine system
+// image takes the system role as the partition of a stock-geometry disk; returns the SHA-256 of
+// that disk, or an empty string without one.
+std::string prepare_android_candidate_base(const std::filesystem::path &source, const Json &files,
+                                           const std::filesystem::path &destination,
+                                           std::uint64_t reserve_bytes,
+                                           std::uint64_t peak_extra_bytes,
+                                           std::function<std::uint64_t()> available = {},
+                                           const std::filesystem::path &development_kernel = {},
+                                           const std::string &development_sha = {},
+                                           const std::filesystem::path &system_image = {},
+                                           const std::string &system_sha = {});
 // Export only the cold-verified owned Free A11 provider APK; unrelated installed app data stays
 // private.
 Json export_android_candidate_camera_package(const Json &profile, const Json &artifacts,

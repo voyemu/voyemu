@@ -1,6 +1,7 @@
 #include "machine_preparation.hpp"
 #include "android_adb.hpp"
 #include "android_engine.hpp"
+#include "android_system_disk.hpp"
 #include "api30_framework_boot.hpp"
 #include "machine_preparation_internal.hpp"
 #include "process.hpp"
@@ -1203,8 +1204,9 @@ void verify_candidate_storage() {
         std::filesystem::remove_all(target);
     }
     // Base swap: the machine's own system image replaces the stock base system role, while every
-    // other base role stays the stock clean base. The copied base system carries the machine SHA,
-    // the stock system of the clean base is not read, and the machine input is left unchanged.
+    // other base role stays the stock clean base. The base system is a disk whose first partition
+    // at 1 MiB carries the machine partition unchanged, the stock system of the clean base is not
+    // read, and the machine input is left unchanged.
     {
         const auto swap = directory / "machine-system.img";
         {
@@ -1216,13 +1218,16 @@ void verify_candidate_storage() {
         check(swap_pin != pin);
         const std::uint64_t beyond = 1ULL << 50;
         const auto target = directory / "base-swap";
-        prepare_android_candidate_base(
+        const auto disk_sha = prepare_android_candidate_base(
                 source, files, target, beyond, peak_extra,
                 [&] {
                     return beyond + peak_extra;
                 },
                 {}, {}, swap, swap_pin);
-        check(sha256_file(target / "machine/base/system.img") == swap_pin);
+        const auto disk = target / "machine/base/system.img";
+        check(sha256_file(disk) == disk_sha && disk_sha != swap_pin);
+        check(std::filesystem::file_size(disk) == (5U << 20) + 2 * android_system_disk_margin &&
+              sha256_file_range(disk, android_system_disk_margin, 5U << 20) == swap_pin);
         check(sha256_file(swap) == swap_pin && sha256_file(input) == pin);
         std::filesystem::remove_all(target);
         // A machine system image whose SHA does not match the paired pin is rejected.
