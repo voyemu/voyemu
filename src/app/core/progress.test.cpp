@@ -56,10 +56,9 @@ int main() try {
     assert(progress::url_file("https://github.com/a/jdk-25.0.5%2B8/OpenJDK25U.tar.gz?x=1") ==
            "OpenJDK25U.tar.gz");
     assert(progress::url_file("https://example.invalid/v/jdk%2B8") == "jdk+8");
-    assert(progress::url_file(
-                   "https://github.com/voyemu/voyemu-deps/releases/download/mirror-0123abcd/"
-                   "2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da-"
-                   "e2fsprogs-1.47.4.tar.gz") == "e2fsprogs-1.47.4.tar.gz");
+    assert(progress::url_file("https://github.com/voyemu/voyemu-deps/releases/download/mirror-2/"
+                              "2cec05f39c20ee621f14926195664e66e6017190ac8e4bbdb16d86082e43c5da-"
+                              "e2fsprogs-1.47.4.tar.gz") == "e2fsprogs-1.47.4.tar.gz");
 
     // Log output: a status line at each further 10% of a known size, then the final line.
     {

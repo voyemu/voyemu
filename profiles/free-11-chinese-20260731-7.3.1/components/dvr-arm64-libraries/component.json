@@ -13,7 +13,7 @@
     "camera.aar": {
       "kind": "archive",
       "format": "aar",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/c6fae68081d9f3344c4ae2b39d095d2f6d7f670f9f4b37e54574d3183cbf9f08-camera-core-1.1.0.aar",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-c/c6fae68081d9f3344c4ae2b39d095d2f6d7f670f9f4b37e54574d3183cbf9f08-camera-core-1.1.0.aar",
       "sha256": "c6fae68081d9f3344c4ae2b39d095d2f6d7f670f9f4b37e54574d3183cbf9f08",
       "bytes": 594026
     }

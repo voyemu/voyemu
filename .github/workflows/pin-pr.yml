@@ -10,7 +10,7 @@ on:
                 type: string
                 required: true
             pins:
-                description: Space-separated jq paths of src/app/toolchain.json that the release sets, or mirror for the mirror release of src/app/mirror.json
+                description: Space-separated jq paths of src/app/toolchain.json that the release sets
                 type: string
                 required: true
         secrets:

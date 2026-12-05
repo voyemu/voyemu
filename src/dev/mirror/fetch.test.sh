@@ -60,9 +60,8 @@ grep -qF "$again" "$work/curl.log"
 echo "PASS second upstream URL of a file checked, one asset"
 cmp <(printf 'MIT text') "$work/out/LICENSE-MIT.txt"
 grep -qF "| $(sha "m4 bytes")-m4 | $blob | MIT | https://example.invalid/m4-src |" "$work/out/NOTICE.md"
-cmp "$work/mirror.json" "$work/out/mirror.json"
-(cd "$work/out" && sha256sum --quiet -c SHA256SUMS)
-echo "PASS license text, notice, manifest and checksums"
+[[ "$(jq -cS '.files | sort_by(.name, .url)' "$work/mirror.json")" == "$(jq -cS '.files' "$work/out/mirror.json")" ]]
+echo "PASS license text, notice and index"
 # The upstream host now serves other bytes for the pinned file.
 serve "$tool" "other bytes"
 if bash "$script" "$work/mirror.json" "$work/mismatch" > "$work/mismatch.log" 2>&1; then
@@ -71,3 +70,19 @@ if bash "$script" "$work/mirror.json" "$work/mismatch" > "$work/mismatch.log" 2>
 fi
 grep -q "differs from" "$work/mismatch.log"
 echo "PASS SHA-256 mismatch"
+# The mirror already holds the file that upstream now serves differently, and an earlier index lists
+# a file that the manifest dropped.
+old=https://example.invalid/releases/old-0.9.tar.gz
+mkdir -p "$work/published"
+printf '%s\n' "$(sha "tool bytes")-tool-1.0.tar.gz" "$(sha "old bytes")-old-0.9.tar.gz" > "$work/published/assets.txt"
+printf '{"schema": 1, "licenses": {}, "files": [{"name": "%s", "url": "%s", "sha256": "%s", "license": "MIT"}]}\n' \
+    "$(sha "old bytes")-old-0.9.tar.gz" "$old" "$(sha "old bytes")" > "$work/published/mirror.json"
+: > "$work/curl.log"
+bash "$script" "$work/mirror.json" "$work/missing" "$work/published" > /dev/null
+[[ ! -e "$work/missing/$(sha "tool bytes")-tool-1.0.tar.gz" ]] && ! grep -qF "$tool" "$work/curl.log"
+cmp <(printf 'm4 bytes') "$work/missing/$(sha "m4 bytes")-m4"
+echo "PASS only files that the mirror lacks downloaded"
+grep -qF "| $(sha "old bytes")-old-0.9.tar.gz | $old | MIT |" "$work/missing/NOTICE.md"
+grep -qF "| $(sha "tool bytes")-tool-1.0.tar.gz | $tool | MIT |" "$work/missing/NOTICE.md"
+jq -e --arg url "$old" 'any(.files[]; .url == $url)' "$work/missing/mirror.json" > /dev/null
+echo "PASS index and notice keep the files published before"

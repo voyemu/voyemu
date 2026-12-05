@@ -47,32 +47,3 @@ if bash "$script" "$work/product" "$tag" .e2fsprogs.helpers > refused.log 2>&1; 
 fi
 grep -q "outside the release" refused.log
 echo "PASS foreign URL"
-# A mirror release points the upstream pins of the product at its assets and adds the manifest.
-sha=$(printf 'tool bytes' | sha256sum | cut -d' ' -f1)
-origin=https://example.invalid/releases/tool-1.0.tar.gz
-mkdir -p "$work/mirror-tag/src/app" "$work/mirror-tag/src/dev/mirror"
-cp "$project/src/dev/mirror/switch.cmake" "$work/mirror-tag/src/dev/mirror/"
-printf '{\n    "schema": 1,\n    "licenses": {},\n    "files": [\n        {"name": "%s-tool-1.0.tar.gz", "url": "%s", "sha256": "%s", "license": "MIT"}\n    ]\n}\n' \
-    "$sha" "$origin" "$sha" > "$work/mirror-tag/src/app/mirror.json"
-mirror_tag="mirror-$(sha256sum "$work/mirror-tag/src/app/mirror.json" | cut -c1-8)"
-git -C "$work/product" checkout -q main
-mkdir -p "$work/product/profiles/sample"
-printf '{\n    "tool": {\n        "url": "%s",\n        "sha256": "%s"\n    }\n}\n' "$origin" "$sha" > "$work/product/profiles/sample/component.json"
-git -C "$work/product" add -A
-git -C "$work/product" -c user.name=t -c user.email=t@example.invalid commit -q -m upstream
-: > "$work/gh.log"
-cd "$work/mirror-tag"
-# The workflow passes the product checkout as a path relative to the tag checkout.
-bash "$script" ../product "$mirror_tag" mirror > /dev/null
-git -C "$work/origin.git" show "pins/$mirror_tag:profiles/sample/component.json" |
-    grep -qF "\"url\": \"https://github.com/voyemu/voyemu-deps/releases/download/$mirror_tag/$sha-tool-1.0.tar.gz\""
-cmp src/app/mirror.json <(git -C "$work/origin.git" show "pins/$mirror_tag:src/app/mirror.json")
-grep -q "^pr create --repo voyemu/voyemu --base main --head pins/$mirror_tag" "$work/gh.log"
-echo "PASS mirror pins"
-# A tag that is not the release of the manifest is refused.
-if bash "$script" "$work/product" mirror-00000000 mirror > refused.log 2>&1; then
-    echo "FAIL accepted a tag of another manifest" >&2
-    exit 1
-fi
-grep -q "is not the release of src/app/mirror.json" refused.log
-echo "PASS foreign mirror tag"

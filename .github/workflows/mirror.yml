@@ -1,59 +1,55 @@
-# Mirror of the third-party files that Voyemu pins. A tag mirror-<sha8>, where sha8 starts the SHA-256 of
-# src/app/mirror.json, downloads every file of the manifest from its upstream URL, checks its SHA-256,
-# publishes the files byte for byte with the license texts and notices as the assets of the release and
-# opens the pull request that points the pins of voyemu/voyemu at them.
+# Mirror of the third-party files that Voyemu pins. On a push that changes src/app/mirror.json or the
+# mirror scripts, it downloads every file of the manifest that the permanent releases mirror-0 to
+# mirror-f of voyemu/voyemu-deps lack from its upstream URL, checks its SHA-256 and uploads it byte
+# for byte to the release of the first digit of its SHA-256; then it updates the index, notices and
+# license texts of the release mirror. Asset URLs never change, so no pin changes with the mirror.
 name: mirror
 
 on:
     push:
-        tags: ["mirror-*"]
+        branches: ["**"]
+        paths:
+            - src/app/mirror.json
+            - src/dev/mirror/**
+            - .github/workflows/mirror.yml
     workflow_dispatch:
 
 permissions:
     contents: read
 
+# A newer push of the same branch replaces the run; runs of other branches upload concurrently, and
+# publish.sh accepts an asset that another run uploaded first.
+concurrency:
+    group: mirror-${{ github.ref }}
+    cancel-in-progress: true
+
 jobs:
     mirror:
-        name: Mirror ${{ github.ref_name }}
+        name: Mirror
         runs-on: ubuntu-24.04
         timeout-minutes: 300
-        # The files total gigabytes, so the job that checks them also publishes them instead of passing them
-        # to a release job; it writes only on a resource tag of voyemu-deps.
-        permissions:
-            contents: write
-        outputs:
-            tag: ${{ steps.tag.outputs.tag }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
             - name: Check the script fixtures
               run: bash src/dev/mirror/fetch.test.sh
-            - name: Select the mirror release of the manifest
-              id: tag
-              run: |
-                  tag="mirror-$(sha256sum src/app/mirror.json | cut -c1-8)"
-                  if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "$tag" ]]; then
-                      echo "Tag $GITHUB_REF_NAME differs from the manifest release $tag" >&2
-                      exit 1
-                  fi
-                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
-            - name: Download and check every file
-              run: bash src/dev/mirror/fetch.sh src/app/mirror.json .local/build/mirror/asset
-            - name: Publish the files
-              if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
+            - name: List the published files
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAG: ${{ steps.tag.outputs.tag }}
-              run: bash src/dev/mirror/publish.sh "$GITHUB_REPOSITORY" "$TAG" .local/build/mirror/asset
-
-    pins:
-        name: Pin ${{ needs.mirror.outputs.tag }}
-        needs: mirror
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        uses: ./.github/workflows/pin-pr.yml
-        with:
-            tag: ${{ needs.mirror.outputs.tag }}
-            pins: mirror
-        secrets:
-            VOYEMU_PIN_PR_TOKEN: ${{ secrets.VOYEMU_PIN_PR_TOKEN }}
+              run: bash src/dev/mirror/published.sh voyemu/voyemu-deps .local/build/mirror/published
+            - name: Download and check the missing files
+              run: |
+                  bash src/dev/mirror/fetch.sh src/app/mirror.json .local/build/mirror/asset \
+                      .local/build/mirror/published
+            # VOYEMU_DEPS_TOKEN allows writing the releases of voyemu-deps, such as a fine-grained token
+            # with Contents write access to that repository. Without it, the run only checks the files.
+            - name: Publish the missing files
+              env:
+                  GH_TOKEN: ${{ secrets.VOYEMU_DEPS_TOKEN }}
+              run: |
+                  if [[ -z "$GH_TOKEN" ]]; then
+                      echo "::warning::VOYEMU_DEPS_TOKEN is not set; the missing files are checked but not published"
+                      exit 0
+                  fi
+                  bash src/dev/mirror/publish.sh voyemu/voyemu-deps .local/build/mirror/asset

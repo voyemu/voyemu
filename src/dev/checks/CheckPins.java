@@ -1,20 +1,18 @@
 // Checks that every external pin names an asset of voyemu/voyemu-deps or an upstream-only prefix.
 // Usage: java src/dev/checks/CheckPins.java [project-root]
 // A pin is a JSON object with a "url" string in the JSON files of src/ and profiles/ outside tests.
-// A pin of a third-party file names its asset in the current mirror release mirror-<sha8>, where
-// sha8
-// starts the SHA-256 of src/app/mirror.json, and has the SHA-256 that the manifest records for that
-// asset; a pin that may stay upstream starts with a prefix of config/config-upstream-pins.txt. The
-// manifest names each asset <sha256>-<file name of its upstream URL> and every entry is pinned.
+// A pin of a third-party file names its asset in the permanent mirror release mirror-<h>, where h
+// is
+// the first hexadecimal digit of the asset SHA-256, and has the SHA-256 that src/app/mirror.json
+// records for that asset; a pin that may stay upstream starts with a prefix of
+// config/config-upstream-pins.txt. The manifest names each asset <sha256>-<file name of its
+// upstream URL> and every entry is pinned.
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,14 +37,13 @@ public final class CheckPins {
     private final Set<String> usedPrefixes = new TreeSet<>();
     private final Map<String, String> mirrored = new TreeMap<>();
     private final Set<String> pinnedNames = new TreeSet<>();
-    private String tag = "";
     private int pins;
 
     private CheckPins(Path root) {
         this.root = root;
     }
 
-    public static void main(String[] args) throws IOException, NoSuchAlgorithmException {
+    public static void main(String[] args) throws IOException {
         if (args.length > 1) {
             System.err.println("Usage: java src/dev/checks/CheckPins.java [project-root]");
             System.exit(2);
@@ -60,9 +57,7 @@ public final class CheckPins {
                         + check.pins
                         + " pins, "
                         + check.mirrored.size()
-                        + " mirrored files in "
-                        + check.tag
-                        + ", "
+                        + " mirrored files, "
                         + check.problems.size()
                         + " problems");
         System.exit(check.problems.isEmpty() ? 0 : 1);
@@ -77,7 +72,12 @@ public final class CheckPins {
         return sha256 + "-" + file.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
-    private void run() throws IOException, NoSuchAlgorithmException {
+    /** The permanent mirror release of an asset: mirror- and the first digit of its SHA-256. */
+    static String mirrorRelease(String name) {
+        return "mirror-" + name.charAt(0);
+    }
+
+    private void run() throws IOException {
         readUpstream();
         readManifest();
 
@@ -142,23 +142,17 @@ public final class CheckPins {
         }
     }
 
-    private void readManifest() throws IOException, NoSuchAlgorithmException {
+    private void readManifest() throws IOException {
         Path file = root.resolve(MANIFEST);
 
         if (!Files.isRegularFile(file)) {
             return;
         }
 
-        byte[] bytes = Files.readAllBytes(file);
-        tag =
-                "mirror-"
-                        + HexFormat.of()
-                                .formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
-                                .substring(0, 8);
         Object document;
 
         try {
-            document = new Json(new String(bytes, StandardCharsets.UTF_8)).parse();
+            document = new Json(Files.readString(file, StandardCharsets.UTF_8)).parse();
         } catch (IllegalArgumentException e) {
             problems.add(MANIFEST + ": " + e.getMessage());
 
@@ -292,10 +286,15 @@ public final class CheckPins {
             String release = asset.substring(0, slash), name = asset.substring(slash + 1);
             Object sha = pin.containsKey("sha256") ? pin.get("sha256") : pin.get("archive_sha256");
 
-            if (!release.equals(tag)) {
-                problems.add(where + ": mirror pin names " + release + " instead of " + tag);
-            } else if (!mirrored.containsKey(name)) {
+            if (!mirrored.containsKey(name)) {
                 problems.add(where + ": " + MANIFEST + " has no file " + name);
+            } else if (!release.equals(mirrorRelease(name))) {
+                problems.add(
+                        where
+                                + ": mirror pin names "
+                                + release
+                                + " instead of "
+                                + mirrorRelease(name));
             } else if (!mirrored.get(name).equals(sha)) {
                 problems.add(where + ": SHA-256 differs from " + MANIFEST + " for " + name);
             }
