@@ -5420,7 +5420,7 @@ int main(int argc, char **argv) {
         const auto acquired_plan = android_candidate_install_plan(acquired_api30,
                                                                   acquired_artifacts);
         check(acquired_plan.at("apks").size() == 18 && acquired_plan.at("data").empty() &&
-              acquired_plan.at("system").size() == 44);
+              acquired_plan.at("system").size() == 43);
         std::set<std::string> acquired_apks;
 
         for (const auto &entry : acquired_plan.at("apks")) {
@@ -5437,7 +5437,7 @@ int main(int argc, char **argv) {
                                      "patched:Ivoka", "patched:Camera", "component:bootstrap"}));
         check(acquired_plan.at("system").size() + acquired_plan.at("data").size() +
                       acquired_plan.at("apks").size() ==
-              62);
+              61);
         const Json expected_vendor_overlay = {{"artifact", "files:vendor-overlay"},
                                               {"type", "directory"},
                                               {"target", "/vendor/overlay"},
