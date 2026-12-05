@@ -229,6 +229,9 @@ static void companion_inputs(const std::filesystem::path &root) {
     ensure_private_directory(cache);
     std::ofstream(cache / "asset.bin") << "native";
     prepare_sdk_companion(root, resolved, {}, true, 0);
+    std::ofstream(cache / "asset.bin") << "stale!";
+    rejected_prepare("DOWNLOAD_OFFLINE:", "Android SDK companion");
+    check(!std::filesystem::exists(cache), "a cache file that fails its pin is rebuilt");
 }
 
 static void flat_owner_payload(const std::filesystem::path &project) {

@@ -43,7 +43,7 @@ A build target prepares one firmware for one guest ABI. Targets share the profil
 
 Declare OEM inputs that `fetch` must import from the firmware or device in the profile's shared `original` map.
 
-`build` verifies the imported OEM files before downloading a declared companion archive from its pinned source. It extracts the selected files from the verified Android images and derives files from the extracted bytes or imported OEM files. Several transforms can read the same image entry. An output that installs an entry unchanged must have its own entry. Preparation checks every result before publishing the group in the profile's cache. An offline build needs the matching outputs or the pinned archive in the download cache.
+`build` verifies the imported OEM files before downloading a declared companion archive from its pinned source. It extracts the selected files from the verified Android images and derives files from the extracted bytes or imported OEM files. Several transforms can read the same image entry. An output that installs an entry unchanged must have its own entry. Preparation checks every result before publishing the group in the profile's cache. When a cached file no longer matches its pin, `build` discards the group and derives it again. An offline build needs the matching outputs or the pinned archive in the download cache.
 
 `deps` and `build` take the target whose guest ABI is that of the host processor. `--target` selects any declared target, but the pinned Android Emulator boots only a guest of the host processor ABI, see [guests](guests.md). The Passion, Free 7.3.1, Free RC1 and Free 6.11.1 profiles declare the `arm` and `x86` targets. See [selecting a target](preparation.md#build).
 

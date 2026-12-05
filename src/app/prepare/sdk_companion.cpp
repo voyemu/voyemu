@@ -201,13 +201,28 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
     }
 
     if (std::filesystem::exists(output)) {
-        need(std::filesystem::is_directory(output), "companion cache must be a directory");
+        need(std::filesystem::is_directory(std::filesystem::symlink_status(output)),
+             "companion cache must be a directory");
+        bool valid = true;
 
         for (const auto &file : files) {
-            check_file(output / file.output, file.pin, max_file);
+            ordinary(output / file.output);
+
+            try {
+                check_file(output / file.output, file.pin, max_file);
+            } catch (const VoyemuError &) {
+                valid = false;
+                break;
+            }
         }
 
-        return;
+        if (valid) {
+            return;
+        }
+
+        // The import lock is held, so a damaged cache is rebuilt from the pinned archive.
+        std::filesystem::remove_all(output);
+        need(os::sync_directory(output.parent_path()), "companion cache removal sync failed");
     }
 
     const auto &archive = companion.at("archive");
