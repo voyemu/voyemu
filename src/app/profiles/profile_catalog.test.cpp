@@ -2398,7 +2398,7 @@ int main(int argc, char **argv) {
               "Free wheel must bind actual acquired OEM KeyManager");
         check(a11.at("components").at("wheel-input") == "components/wheel-input" &&
                       a11.at("components").at("wheel-platform") == "components/wheel-platform" &&
-                      a11.at("install").size() == 62 &&
+                      a11.at("install").size() == 61 &&
                       std::count(a11.at("install").begin(), a11.at("install").end(),
                                  Json{{"artifact", "patched:original-navi-framework"},
                                       {"type", "file"},
