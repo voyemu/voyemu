@@ -66,6 +66,12 @@
       }
     },
     "development_kernel": "qinggan-09",
+    "system_base": {
+      "manifest_sha256": "999104915b6e34bcf2b3b8ac2c5587d214695f8baafe17147780db1c5729d0d4",
+      "removed_services": [
+        "bootwatchd"
+      ]
+    },
     "features": {
       "MultiDisplay": "on",
       "VirtioInput": "on",
