@@ -68,11 +68,59 @@ jobs:
             android-java: ${{ fromJSON(needs.plan.outputs.keys)['android-java'] }}
             java-helper: ${{ fromJSON(needs.plan.outputs.keys)['java-helper'] }}
             java-runtime: ${{ fromJSON(needs.plan.outputs.keys)['java-runtime'] }}
+    kernel-passion:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-passion
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-passion'] }}
+    kernel-passion-x86_64:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-passion-x86_64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-passion-x86_64'] }}
+    kernel-qinggan-09:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-qinggan-09
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-qinggan-09'] }}
+    kernel-qinggan-11:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-qinggan-11
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-qinggan-11'] }}
+    kernel-qinggan-11-x86_64:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-qinggan-11-x86_64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-qinggan-11-x86_64'] }}
     qnx-guest:
         needs: plan
         uses: ./.github/workflows/qnx-guest.yml
         with:
             key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-guest'] }}
+    qnx-host-linux-x64:
+        needs: plan
+        uses: ./.github/workflows/qnx-host.yml
+        with:
+            host: linux-x64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-host-linux-x64'] }}
+    qnx-host-macos-arm64:
+        needs: plan
+        uses: ./.github/workflows/qnx-host.yml
+        with:
+            host: macos-arm64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-host-macos-arm64'] }}
+    qnx-host-windows-x64:
+        needs: plan
+        uses: ./.github/workflows/qnx-host.yml
+        with:
+            host: windows-x64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-host-windows-x64'] }}
     uncrustify:
         needs: plan
         uses: ./.github/workflows/uncrustify.yml
@@ -81,7 +129,21 @@ jobs:
 
     publish:
         name: Publish and pin
-        needs: [plan, android-native, e2fs-helpers, java, qnx-guest, uncrustify]
+        needs:
+            - plan
+            - android-native
+            - e2fs-helpers
+            - java
+            - kernel-passion
+            - kernel-passion-x86_64
+            - kernel-qinggan-09
+            - kernel-qinggan-11
+            - kernel-qinggan-11-x86_64
+            - qnx-guest
+            - qnx-host-linux-x64
+            - qnx-host-macos-arm64
+            - qnx-host-windows-x64
+            - uncrustify
         runs-on: ubuntu-24.04
         timeout-minutes: 30
         steps:

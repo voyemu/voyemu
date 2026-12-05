@@ -192,14 +192,19 @@ inline Json portable_development_kernel(const Json &definition) {
 
     const auto sha = d.at("sha256").get<std::string>();
     const auto url = d.at("url").get<std::string>();
-    const auto suffix = "-" + sha.substr(0, 8) + "/Image";
+    // The release of an Image ends with 8 hexadecimal digits: the start of the input key of its
+    // build, or of its SHA-256 for an earlier release.
+    const auto release = url.ends_with("/Image") ? url.substr(0, url.size() - 6) : std::string{};
+    const bool tagged = release.size() > 9 && release[release.size() - 9] == '-' &&
+                        release.find_first_not_of("0123456789abcdef", release.size() - 8) ==
+                                std::string::npos;
 
     // Prepared machines can carry the original release URL in their verified manifest.
     const bool release_url =
             url.starts_with(development_kernel_release_base() + "kernel-") ||
             url.starts_with("https://github.com/voyemu/voyemu/releases/download/kernel-");
 
-    if (!sha256_text(sha) || !release_url || !url.ends_with(suffix) ||
+    if (!sha256_text(sha) || !release_url || !tagged ||
         url.find_first_not_of("abcdefghijklmnopqrstuvwxyzI0123456789-_./:") != std::string::npos) {
         throw VoyemuError("PORTABLE_RUNTIME", "invalid development kernel URL or pin");
     }

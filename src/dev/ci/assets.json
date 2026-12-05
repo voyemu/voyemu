@@ -71,6 +71,93 @@
             ],
             "notes": "Java runtimes of preparation linked by src/prepare/JavaRuntimeBuild.java from the pinned Temurin 25 jmods with the jlink of the pinned JDK; modules and jmods are pinned in src/app/toolchain.json javaRuntime. Assets are java-runtime-<host>.zip; the GPLv2 with Classpath Exception texts of the JDK are under java-runtime/legal."
         },
+        "kernel-passion": {
+            "pins": [["developmentKernels", "passion", "arm64-v8a"]],
+            "extra": ["build.json", "development-kernel.json"],
+            "descriptor": "development-kernel.json",
+            "kernel": "passion",
+            "inputs": [
+                ".github/workflows/kernels.yml",
+                "profiles/common-passion/components/kernel",
+                "profiles/common-qinggan-11/components/kernel",
+                "src/prepare/kernel",
+                "src/prepare/java/com/voyemu/prepare/Downloads.java",
+                "src/prepare/java/com/voyemu/prepare/Failure.java",
+                "src/prepare/java/com/voyemu/prepare/FilesSupport.java",
+                "src/prepare/java/com/voyemu/prepare/Json.java",
+                "src/prepare/java/com/voyemu/prepare/Storage.java"
+            ],
+            "notes": "Reproducible development kernel passion for the arm64-v8a guest ABI built by src/prepare/kernel/kernel-tool.sh from the pinned upstream source and the patches of profiles/common-passion/components/kernel with the pinned compiler of the recipe. Image is the kernel, build.json its build record and development-kernel.json the descriptor of its pin."
+        },
+        "kernel-passion-x86_64": {
+            "pins": [["developmentKernels", "passion", "x86_64"]],
+            "extra": ["build.json", "development-kernel.json"],
+            "descriptor": "development-kernel.json",
+            "kernel": "passion",
+            "inputs": [
+                ".github/workflows/kernels.yml",
+                "profiles/common-passion/components/kernel",
+                "profiles/common-qinggan-11/components/kernel",
+                "src/prepare/kernel",
+                "src/prepare/java/com/voyemu/prepare/Downloads.java",
+                "src/prepare/java/com/voyemu/prepare/Failure.java",
+                "src/prepare/java/com/voyemu/prepare/FilesSupport.java",
+                "src/prepare/java/com/voyemu/prepare/Json.java",
+                "src/prepare/java/com/voyemu/prepare/Storage.java"
+            ],
+            "notes": "Reproducible development kernel passion for the x86_64 guest ABI built by src/prepare/kernel/kernel-tool.sh from the pinned upstream source and the patches of profiles/common-passion/components/kernel with the pinned compiler of the recipe. Image is the kernel, build.json its build record and development-kernel.json the descriptor of its pin."
+        },
+        "kernel-qinggan-09": {
+            "pins": [["developmentKernels", "qinggan-09", "arm64-v8a"]],
+            "extra": ["build.json", "development-kernel.json"],
+            "descriptor": "development-kernel.json",
+            "kernel": "qinggan-09",
+            "inputs": [
+                ".github/workflows/kernels.yml",
+                "profiles/common-qinggan-09/components/kernel",
+                "src/prepare/kernel",
+                "src/prepare/java/com/voyemu/prepare/Downloads.java",
+                "src/prepare/java/com/voyemu/prepare/Failure.java",
+                "src/prepare/java/com/voyemu/prepare/FilesSupport.java",
+                "src/prepare/java/com/voyemu/prepare/Json.java",
+                "src/prepare/java/com/voyemu/prepare/Storage.java"
+            ],
+            "notes": "Reproducible development kernel qinggan-09 for the arm64-v8a guest ABI built by src/prepare/kernel/kernel-tool.sh from the pinned upstream source and the patches of profiles/common-qinggan-09/components/kernel with the pinned compiler of the recipe. Image is the kernel, build.json its build record and development-kernel.json the descriptor of its pin."
+        },
+        "kernel-qinggan-11": {
+            "pins": [["developmentKernels", "qinggan-11", "arm64-v8a"]],
+            "extra": ["build.json", "development-kernel.json"],
+            "descriptor": "development-kernel.json",
+            "kernel": "qinggan-11",
+            "inputs": [
+                ".github/workflows/kernels.yml",
+                "profiles/common-qinggan-11/components/kernel",
+                "src/prepare/kernel",
+                "src/prepare/java/com/voyemu/prepare/Downloads.java",
+                "src/prepare/java/com/voyemu/prepare/Failure.java",
+                "src/prepare/java/com/voyemu/prepare/FilesSupport.java",
+                "src/prepare/java/com/voyemu/prepare/Json.java",
+                "src/prepare/java/com/voyemu/prepare/Storage.java"
+            ],
+            "notes": "Reproducible development kernel qinggan-11 for the arm64-v8a guest ABI built by src/prepare/kernel/kernel-tool.sh from the pinned upstream source and the patches of profiles/common-qinggan-11/components/kernel with the pinned compiler of the recipe. Image is the kernel, build.json its build record and development-kernel.json the descriptor of its pin."
+        },
+        "kernel-qinggan-11-x86_64": {
+            "pins": [["developmentKernels", "qinggan-11", "x86_64"]],
+            "extra": ["build.json", "development-kernel.json"],
+            "descriptor": "development-kernel.json",
+            "kernel": "qinggan-11",
+            "inputs": [
+                ".github/workflows/kernels.yml",
+                "profiles/common-qinggan-11/components/kernel",
+                "src/prepare/kernel",
+                "src/prepare/java/com/voyemu/prepare/Downloads.java",
+                "src/prepare/java/com/voyemu/prepare/Failure.java",
+                "src/prepare/java/com/voyemu/prepare/FilesSupport.java",
+                "src/prepare/java/com/voyemu/prepare/Json.java",
+                "src/prepare/java/com/voyemu/prepare/Storage.java"
+            ],
+            "notes": "Reproducible development kernel qinggan-11 for the x86_64 guest ABI built by src/prepare/kernel/kernel-tool.sh from the pinned upstream source and the patches of profiles/common-qinggan-11/components/kernel with the pinned compiler of the recipe. Image is the kernel, build.json its build record and development-kernel.json the descriptor of its pin."
+        },
         "qnx-guest": {
             "pins": [["qnxGuestModules"]],
             "inputs": [
@@ -81,6 +168,48 @@
                 "src/guest/qnx"
             ],
             "notes": "QNX guest modules built by build_qnx_guest_recipe from src/guest/qnx and the pinned Khronos headers with the pinned Zig; no OEM input. Assets are <set>-<file>."
+        },
+        "qnx-host-linux-x64": {
+            "pins": [["qnxEngines", "linux_x64"]],
+            "extra": ["build.json", "qnx-host-linux-x64-sources.tar", "qnx-host-linux-x64-sources.tar.sha256"],
+            "inputs": [
+                ".github/workflows/qnx-host.yml",
+                "src/app/qnx-host*.json",
+                "src/app/qnx/qnx_host*",
+                "src/dev/qnx",
+                "src/dev/ci/qnx-host-sources.sh",
+                "src/dev/ci/qnx-host-source-rows.cmake",
+                "src/dev/ci/qnx-host-json.cmake"
+            ],
+            "notes": "QNX engine of linux-x64: QEMU with the patches of the repository built from the recipe in src/app/qnx-host.json and packed by src/dev/package/zip.cmake; licenses and SOURCE-INFO.txt inside the archive. qnx-host-linux-x64-sources.tar is the corresponding source companion with its build instructions and its checksum, and build.json the build record."
+        },
+        "qnx-host-macos-arm64": {
+            "pins": [["qnxEngines", "macos_arm64"]],
+            "extra": ["build.json", "qnx-host-macos-arm64-sources.tar", "qnx-host-macos-arm64-sources.tar.sha256"],
+            "inputs": [
+                ".github/workflows/qnx-host.yml",
+                "src/app/qnx-host*.json",
+                "src/app/qnx/qnx_host*",
+                "src/dev/qnx",
+                "src/dev/ci/qnx-host-sources.sh",
+                "src/dev/ci/qnx-host-source-rows.cmake",
+                "src/dev/ci/qnx-host-json.cmake"
+            ],
+            "notes": "QNX engine of macos-arm64: QEMU with the patches of the repository built from the recipe in src/app/qnx-host.json and packed by src/dev/package/zip.cmake; licenses and SOURCE-INFO.txt inside the archive. qnx-host-macos-arm64-sources.tar is the corresponding source companion with its build instructions and its checksum, and build.json the build record."
+        },
+        "qnx-host-windows-x64": {
+            "pins": [["qnxEngines", "windows_file_backend"]],
+            "extra": ["build.json", "qnx-host-windows-x64-sources.tar", "qnx-host-windows-x64-sources.tar.sha256"],
+            "inputs": [
+                ".github/workflows/qnx-host.yml",
+                "src/app/qnx-host*.json",
+                "src/app/qnx/qnx_host*",
+                "src/dev/qnx",
+                "src/dev/ci/qnx-host-sources.sh",
+                "src/dev/ci/qnx-host-source-rows.cmake",
+                "src/dev/ci/qnx-host-json.cmake"
+            ],
+            "notes": "QNX engine of windows-x64: QEMU with the patches of the repository built from the recipe in src/app/qnx-host.json and packed by src/dev/package/zip.cmake; licenses and SOURCE-INFO.txt inside the archive. qnx-host-windows-x64-sources.tar is the corresponding source companion with its build instructions and its checksum, and build.json the build record."
         },
         "uncrustify": {
             "pins": [["developerTools", "uncrustify", "binaries"]],

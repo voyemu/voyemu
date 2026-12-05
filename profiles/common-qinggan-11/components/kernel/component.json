@@ -3,7 +3,6 @@
   "kind": "development-kernel-source",
   "android_api": 30,
   "abi": "arm64-v8a",
-  "release_name": "qinggan-11",
   "inputs": {
     "url": "https://android.googlesource.com/kernel/common/+archive/ae78026f427c6692765ce1c2996d0a9cb6e486ef.tar.gz",
     "commit": "ae78026f427c6692765ce1c2996d0a9cb6e486ef",

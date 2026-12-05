@@ -26,7 +26,9 @@ public final class AssetPinsTest {
             {"schema": 1, "inputs": ["common"], "outputs": [["built"]], "kinds": {
                 "first": {"pins": [["built", "first"]], "extra": ["NOTICE"],
                     "inputs": ["first", "shared/*.c"]},
-                "second": {"pins": [["built", "second"]], "inputs": ["second"]}
+                "second": {"pins": [["built", "second"]], "inputs": ["second"]},
+                "described": {"pins": [["built", "second"]], "extra": ["pin.json"],
+                    "descriptor": "pin.json", "inputs": ["second"]}
             }}
             """;
     private static Path checker;
@@ -119,7 +121,7 @@ public final class AssetPinsTest {
         git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "x");
         Map<String, String> base = keysOf();
 
-        check("a key per kind", base.size() == 2 && !base.get("first").equals(base.get("second")));
+        check("a key per kind", base.size() == 3 && !base.get("first").equals(base.get("second")));
         check("equal trees give equal keys", keysOf().equals(base));
 
         write("first/a.java", "changed\n");
@@ -228,6 +230,31 @@ public final class AssetPinsTest {
                 "local without a kind removes the list",
                 run("local").code() == 0
                         && !Files.exists(work.resolve(".local/build/assets/SHA256SUMS")));
+
+        write("src/app/toolchain.json", original);
+        write("described/s.zip", "zip");
+        write("described/pin.json", "{\"flag\": true, \"sha256\": \"" + sha("zip") + "\"}");
+        check(
+                "a descriptor that equals its pin matches",
+                run("check", "described", "described").code() == 0);
+        write("described/pin.json", "{\"sha256\": \"" + sha("zip") + "\", \"flag\": false}");
+        Result descriptor = run("check", "described", "described");
+        check(
+                "a descriptor that differs from its pin differs",
+                descriptor.code() == 1 && descriptor.output().contains("pin.json"));
+        check(
+                "write takes the members of the descriptor",
+                run("write", "described", "described", "described-1").code() == 0
+                        && Files.readString(work.resolve("src/app/toolchain.json"))
+                                .contains(
+                                        "\"second\": {\n"
+                                                + "            \"url\": \""
+                                                + RELEASES
+                                                + "described-1/s.zip\",\n"
+                                                + "            \"sha256\": \""
+                                                + sha("zip")
+                                                + "\",\n"
+                                                + "            \"flag\": false\n"));
     }
 
     private record Result(int code, String output) {}

@@ -33,7 +33,9 @@ jobs:
               with:
                   persist-credentials: false
             - name: Check the script fixtures
-              run: bash src/dev/mirror/fetch.test.sh
+              run: |
+                  bash src/dev/mirror/fetch.test.sh
+                  bash src/dev/mirror/publish.test.sh
             - name: List the published files
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -42,15 +44,10 @@ jobs:
               run: |
                   bash src/dev/mirror/fetch.sh src/app/mirror.json .local/build/mirror/asset \
                       .local/build/mirror/published
-            # The GitHub App of the voyemu organization writes the releases of voyemu-deps.
-            - id: token
-              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-              with:
-                  client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
-                  private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
-                  owner: voyemu
-                  repositories: voyemu-deps
+            # The GitHub App of the voyemu organization writes the releases of voyemu-deps; publish.sh mints its
+            # installation token and a new one before the hour of each token ends.
             - name: Publish the missing files
               env:
-                  GH_TOKEN: ${{ steps.token.outputs.token }}
+                  MIRROR_APP_CLIENT_ID: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
+                  MIRROR_APP_PRIVATE_KEY: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
               run: bash src/dev/mirror/publish.sh voyemu/voyemu-deps .local/build/mirror/asset
