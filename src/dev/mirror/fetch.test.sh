@@ -86,3 +86,18 @@ grep -qF "| $(sha "old bytes")-old-0.9.tar.gz | $old | MIT |" "$work/missing/NOT
 grep -qF "| $(sha "tool bytes")-tool-1.0.tar.gz | $tool | MIT |" "$work/missing/NOTICE.md"
 jq -e --arg url "$old" 'any(.files[]; .url == $url)' "$work/missing/mirror.json" > /dev/null
 echo "PASS index and notice keep the files published before"
+# An earlier mirror release holds a file whose upstream host no longer serves it.
+copy=https://example.invalid/voyemu-deps/releases/download/mirror-01234567/$(sha "m4 bytes")-m4
+serve "$copy" "m4 bytes"
+serve "$blob" "gone"
+printf '%s\t%s\n' "$(sha "m4 bytes")-m4" "$copy" > "$work/published/earlier.txt"
+: > "$work/curl.log"
+bash "$script" "$work/mirror.json" "$work/earlier" "$work/published" > /dev/null
+cmp <(printf 'm4 bytes') "$work/earlier/$(sha "m4 bytes")-m4" && ! grep -qF "$blob" "$work/curl.log"
+echo "PASS a file of an earlier mirror release copied from there"
+# A copy that the earlier release no longer serves leaves the upstream URL.
+serve "$blob" "$(printf 'm4 bytes' | base64)"
+rm "$work/served/$(printf %s "$copy" | sha1sum | cut -d' ' -f1)"
+bash "$script" "$work/mirror.json" "$work/upstream" "$work/published" > /dev/null 2>&1
+cmp <(printf 'm4 bytes') "$work/upstream/$(sha "m4 bytes")-m4"
+echo "PASS upstream URL when the earlier copy fails"

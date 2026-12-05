@@ -3,7 +3,9 @@
 # each SHA-256.
 # Usage: fetch.sh MANIFEST OUT [PUBLISHED]
 # PUBLISHED, which published.sh writes, is a directory with assets.txt, the names of the assets of
-# the mirror releases, and optionally mirror.json, the index of the files published before. OUT
+# the mirror releases, and optionally mirror.json, the index of the files published before, and
+# earlier.txt, the name and URL of each asset of the earlier mirror releases: a missing file that an
+# earlier release holds is copied from there, and from its upstream URL only when that copy fails. OUT
 # receives every non-empty file of MANIFEST that assets.txt does not name under its asset name,
 # LICENSE-<id>.txt for each license, mirror.json, the index of the earlier index and MANIFEST
 # together, and NOTICE.md with the upstream URL, license and source of each asset of that index.
@@ -19,11 +21,12 @@ downloader="$(cd "$(dirname "$0")/../toolchains" && pwd -P)/pinned-download.cmak
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-touch "$work/assets.txt"
+touch "$work/assets.txt" "$work/earlier.txt"
 echo '{"schema": 1, "licenses": {}, "files": []}' > "$work/previous.json"
 if [[ -n "$published" ]]; then
     cp "$published/assets.txt" "$work/assets.txt"
     [[ ! -f "$published/mirror.json" ]] || cp "$published/mirror.json" "$work/previous.json"
+    [[ ! -f "$published/earlier.txt" ]] || cp "$published/earlier.txt" "$work/earlier.txt"
 fi
 # The index keeps every file published before, so its notice covers every asset of the releases.
 jq --indent 4 -s '{schema: 1, licenses: (.[0].licenses + .[1].licenses),
@@ -79,7 +82,10 @@ while IFS=$'\t' read -r name url sha license source; do
         # Another upstream URL of the same file: check it, keep one asset.
         fetch "$url" "$sha" "$work/same"
     else
-        fetch "$url" "$sha" "$out/$name"
+        earlier=$(awk -F '\t' -v name="$name" '$1 == name { print $2; exit }' "$work/earlier.txt")
+        if [[ -z "$earlier" ]] || ! fetch "$earlier" "$sha" "$out/$name"; then
+            fetch "$url" "$sha" "$out/$name"
+        fi
         fetched=$((fetched + 1))
     fi
     printf '| %s | %s | %s | %s |\n' "$name" "$url" "$license" "$source" >> "$out/NOTICE.md"
