@@ -2022,7 +2022,7 @@
       "file": "voyemu/profiles/common/files/can-simulator.rc"
     },
     "can-simulator-fixture": {
-      "file": "voyemu-can-model.fixture"
+      "file": "voyemu/profiles/common/files/voyemu-can-model.fixture"
     },
     "system-version": {
       "file": "system_version.xml"
