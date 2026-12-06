@@ -1,7 +1,10 @@
 #include "check.hpp"
+#include "init_service.hpp"
 #include "machine_preparation_internal.hpp"
 #include "ordinary_path.hpp"
+#include "profile_originals.hpp"
 #include "ui_observer_diagnostics.hpp"
+#include "vehicle_services.hpp"
 #include <cstdio>
 
 // Drives a booted Android candidate: installs files and packages, configures and wakes its
@@ -343,9 +346,12 @@ void relative(const std::string &s) {
     }
 }
 
+// /sbin is a directory of the root filesystem, which a system-as-root base holds in its system
+// partition, so it is written like /system.
 void guest_path(const std::string &p) {
-    need(p.starts_with("/system/") || p.starts_with("/vendor/") || p.starts_with("/data/"),
-         "system/vendor/data guest target required");
+    need(p.starts_with("/system/") || p.starts_with("/vendor/") || p.starts_with("/data/") ||
+                 p.starts_with("/sbin/"),
+         "system/vendor/data/sbin guest target required");
     relative(p.substr(1));
     need(p.find_first_of("\r\n\0", 0, 3) == std::string::npos, "guest target control byte");
 }
@@ -1286,6 +1292,21 @@ void configure_boot_properties(Candidate &c, const Json &profile,
         });
         installed.push_back(install_file(c, {{"artifact", "oem-boot-properties"}, {"mode", "0644"}},
                                          target, sha256_file(target), "/system/build.prop"));
+    }
+}
+
+void install_vehicle_services(Candidate &c, std::string_view profile_name, const Json &profile,
+                              std::vector<Installed> &installed) {
+    for (const auto &service : android_vehicle_services(profile)) {
+        const auto &original = profile.at("original").at(service.original);
+        const auto source = profile_originals_directory(c.root, profile_name) /
+                            original.at("file").get<std::string>();
+        check_file(source, original.at("sha256").get<std::string>(), 1 << 20);
+        const auto target = c.stage / ("vehicle-service-" + service.service + ".rc");
+        write(target, carry_init_service(text(source, 1 << 20), service.service));
+        installed.push_back(install_file(
+                c, {{"artifact", "vehicle-service:" + service.service}, {"mode", "0644"}}, target,
+                sha256_file(target), service.target));
     }
 }
 

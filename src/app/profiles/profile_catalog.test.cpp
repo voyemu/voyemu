@@ -1211,6 +1211,30 @@ int main(int argc, char **argv) {
                   "every Free API30 profile installs the car busybox with the car metadata");
         }
 
+        {
+            const auto &install = embedded_profile("free-09-chinese-20260106-6.0.3")
+                                          .at("definition")
+                                          .at("install");
+            check(std::count(install.begin(), install.end(),
+                             Json{{"artifact", "original:Busybox"},
+                                  {"type", "file"},
+                                  {"target", "/sbin/busybox"},
+                                  {"mode", "0750"},
+                                  {"uid", 0},
+                                  {"gid", 2000},
+                                  {"context", "u:object_r:busybox_exec:s0"}}) == 1,
+                  "Free 6.0.3 installs the /sbin copy of the car busybox with its car metadata");
+            // restorecon labels the copy from the file contexts on disk, so the car SELinux tree
+            // that maps /sbin/busybox to busybox_exec is installed before it.
+            const auto at = [&](const char *target) {
+                return std::find_if(install.begin(), install.end(), [&](const Json &entry) {
+                    return entry.value("target", std::string{}) == target;
+                });
+            };
+            check(at("/system/etc/selinux") < at("/sbin/busybox"),
+                  "Free 6.0.3 installs the car file contexts before the /sbin busybox");
+        }
+
         std::ifstream passion_source(std::filesystem::path(argv[1]) / passion_id / "profile.json");
         Json passion;
         passion_source >> passion;
