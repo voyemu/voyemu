@@ -9,7 +9,7 @@ if(NOT JAVA)
 endif()
 set(failed)
 foreach(check IN ITEMS EditorConfigCheck CheckDocs CheckProfileIds CheckProfileDuplicates
-                       CheckFirmwareNames CheckPins CheckPlatformMacros)
+                       CheckFirmwareNames CheckPins CheckPlatformMacros CheckReleaseVersion)
     execute_process(COMMAND "${JAVA}" "src/dev/checks/${check}.java" .
                     WORKING_DIRECTORY "${root}" RESULT_VARIABLE result)
     if(NOT result EQUAL 0)

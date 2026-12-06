@@ -727,6 +727,8 @@ if(BUILD_TESTING)
     voyemu_add_test(change_scope LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/ci/test/ChangeScopeTest.java" "${voyemu_project_root}/src/dev/ci/ChangeScope.java" "${voyemu_project_root}/.local/build/tmp/change-scope")
     # The platform macro checker runs on synthetic trees; lint runs it on src/.
     voyemu_add_test(check_platform_macros LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPlatformMacrosTest.java" "${voyemu_project_root}/src/dev/checks/CheckPlatformMacros.java" "${voyemu_project_root}/.local/build/tmp/check-platform-macros")
+    # The release version checker runs on synthetic trees; lint runs it on the project.
+    voyemu_add_test(check_release_version LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckReleaseVersionTest.java" "${voyemu_project_root}/src/dev/checks/CheckReleaseVersion.java" "${voyemu_project_root}/.local/build/tmp/check-release-version")
     foreach(GROUP qinggan09 qinggan11_611 qinggan11_731 passion launcher_apps)
         voyemu_add_test(prepare_java_oem_${GROUP} LABELS oem deps TIMEOUT 3600 COMMAND ${CMAKE_COMMAND} -DGROUP=${GROUP} "-DEXT4_IMAGE=$<TARGET_FILE:ext4_image_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/java/oem/run.cmake")
     endforeach()

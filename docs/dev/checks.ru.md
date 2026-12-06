@@ -14,6 +14,7 @@
 | Копии в профилях | `java src/dev/checks/CheckProfileDuplicates.java .` | Ни одного файла каталога профиля с байтами файла из другого каталога `profiles/`, оставшиеся пути перечислены в `config/config-profile-duplicates.txt` |
 | Имена прошивок | `java src/dev/checks/CheckFirmwareNames.java .` | Ни одного токена прошивки в коде `src/` и `.github/` и в именах файлов `src/`, `.github/` и `profiles/`, оставшиеся пути перечислены в `config/config-firmware-names.txt` |
 | Пины | `java src/dev/checks/CheckPins.java .` | Каждый внешний пин называет файл своего релиза зеркала с SHA-256 из `src/app/mirror.json` или начинается с префикса из `config/config-upstream-pins.txt` |
+| Версия релиза | `java src/dev/checks/CheckReleaseVersion.java .` | `VOYEMU_VERSION` и `VOYEMU_RELEASE_DATE` из `src/app/CMakeLists.txt` против первого заголовка `CHANGELOG.md` и `CHANGELOG.ru.md` |
 
 ## lint и lint-fix
 
@@ -97,3 +98,11 @@ java src/dev/checks/CheckPlatformMacros.java .
 ## Проверка пинов
 
 `CheckPins` читает каждый объект JSON с `url` в файлах JSON из `src/` и `profiles/` вне тестов. URL репозитория `voyemu/voyemu-deps` проходит; URL релиза зеркала должен называть файл из манифеста в релизе `mirror-<h>` первой цифры `<h>` его SHA-256 и тот SHA-256, который манифест для него записывает, в `sha256` или `archive_sha256`. Любой другой URL должен начинаться с префикса из `config/config-upstream-pins.txt`, где у каждого префикса указана причина. Проверка также требует, чтобы каждая запись манифеста называлась своим SHA-256 и исходным именем файла, имела текст каждой своей лицензии и была закреплена пином, а каждый префикс источника совпадал хотя бы с одним пином; см. [пины](pins.ru.md#зеркало-сторонних-файлов).
+
+## Проверка версии релиза
+
+`CheckReleaseVersion` следит, чтобы версия лаунчера совпадала с версией в истории изменений, см. [релиз](release.ru.md#версия). Первый заголовок `## ` в `CHANGELOG.md` и `CHANGELOG.ru.md` должен иметь вид `## <version>` или `## <version> — <YYYY-MM-DD>` и совпадать в обоих файлах. `<version>` должна совпадать с `VOYEMU_VERSION` из `src/app/CMakeLists.txt`, а дата — с `VOYEMU_RELEASE_DATE`. Заголовок без даты означает релиз в подготовке, поэтому новый раздел истории изменений поднимает `VOYEMU_VERSION` в том же коммите. Собственный тест проверки на синтетических деревьях запускается в CTest.
+
+```sh
+java src/dev/checks/CheckReleaseVersion.java .
+```
