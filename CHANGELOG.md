@@ -6,7 +6,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Fixes
 
-- Windows: `fetch` of a Free profile whose update archive holds zstd patches, such as Free 6.0.3, 6.11.1, 7.3.1 and the Russian RC firmware, no longer stops because no codec library is installed. Voyemu decodes these patches with the zstd decoder compiled into it on every host, so `fetch` no longer loads a library from the Android Emulator on macOS and Linux either.
+- Windows: `fetch` of a Free profile whose update archive holds zstd patches, that is Free 6.0.3, 6.11.1, 7.3.1, RC7.1, RC13.1 or RC1, no longer stops because no codec library is installed. Voyemu decodes these patches with the zstd decoder compiled into it on every host, so `fetch` no longer loads a library from the Android Emulator on macOS and Linux either.
 - Preparing a machine no longer fails the wallpaper step when the Android guest prints its own lines before the step's completion marker, such as the `SELinux: Loaded file_contexts` notice that `restorecon` emits on Free 6.0.3. The step now reads the marker as the last line of the guest output; a guest that does not reach the marker, or reports a failure, still repeats or fails as before.
 
 ### API
