@@ -678,18 +678,6 @@ std::string component_asset(std::string key, const std::string &output) {
     return key + "-" + output;
 }
 
-std::filesystem::path profile_component_source(const std::filesystem::path &directory,
-                                               const Json &relative) {
-    const std::filesystem::path path = relative.get<std::string>();
-
-    if (path.empty() || path.has_root_path() || path.lexically_normal() != path ||
-        *path.begin() == "..") {
-        throw VoyemuError("COMPONENT_PATH", "profile-relative component required");
-    }
-
-    return directory / path;
-}
-
 struct NativeComponentBuild {
     std::filesystem::path source;
     Json definition;
@@ -774,7 +762,8 @@ Json build_native_component_recipe(const std::filesystem::path &root,
             const auto components = resolved.value("components", Json::object());
 
             for (const auto &[id, relative] : components.items()) {
-                const auto source = profile_component_source(directory, relative);
+                const auto source = profile_path(root, profile, ProfileSection::components,
+                                                 relative.get<std::string>());
                 const auto definition_file = source / "component.json";
 
                 if (!std::filesystem::is_regular_file(definition_file)) {
@@ -838,8 +827,8 @@ std::filesystem::path install_native_component(const std::filesystem::path &root
                                                std::string_view guest_abi,
                                                std::string_view target) {
     const auto resolved = authoring_profile(root, profile, target);
-    const auto source = profile_component_source(authoring_directory(root, profile),
-                                                 resolved.at("components").at(component));
+    const auto source = profile_path(root, profile, ProfileSection::components,
+                                     resolved.at("components").at(component).get<std::string>());
     const auto definition = read_private_json(source / "component.json");
 
     if (definition.value("type", std::string{}) != "native") {

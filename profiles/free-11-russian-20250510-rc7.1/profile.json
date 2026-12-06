@@ -973,12 +973,6 @@
       "mode": "0644"
     },
     {
-      "artifact": "files:secondary-display-feature",
-      "type": "file",
-      "target": "/system/etc/permissions/voyemu-secondary-display.xml",
-      "mode": "0644"
-    },
-    {
       "artifact": "component:wheel-platform",
       "type": "file",
       "target": "/system/framework/voyemu-free-wheel.jar",
@@ -1220,29 +1214,26 @@
     "qinggan-framework": {
       "file": "voyemu-qinggan-framework.xml"
     },
-    "secondary-display-feature": {
-      "file": "voyemu-secondary-display.xml"
-    },
     "nvram": {
       "file": "nvram-active.txt"
     },
     "early-inputs-init": {
-      "file": "early-inputs.rc"
+      "file": "voyemu/profiles/common-qinggan-11/files/early-inputs.rc"
     },
     "qg-settings-guest": {
-      "file": "qg-settings-guest.db"
+      "file": "voyemu/profiles/common/files/qg-settings-guest.db"
     },
     "hybrid-nvram": {
       "file": "hybrid-nvram.img"
     },
     "can-simulator-init": {
-      "file": "can-simulator.rc"
+      "file": "voyemu/profiles/common/files/can-simulator.rc"
     },
     "can-simulator-fixture": {
-      "file": "voyemu-can-model.fixture"
+      "file": "voyemu/profiles/common/files/voyemu-can-model.fixture"
     },
     "usb-drive-fstab": {
-      "file": "fstab.ranchu"
+      "file": "voyemu/profiles/common-qinggan-11/files/fstab.ranchu"
     }
   },
   "configure": {

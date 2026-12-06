@@ -3,11 +3,11 @@
   "minSdk": 30,
   "outputType": "executable",
   "output": "voyemu-can-model",
-  "libs": [],
+  "libs": ["log"],
   "sourceFiles": {
     "src/boot_id.c": "voyemu/profiles/common/components/can-simulator/src/boot_id.c",
     "src/mcu_model.c": "voyemu/profiles/common/components/can-simulator/src/mcu_model.c",
-    "src/model_daemon.c": "voyemu/profiles/common-qinggan-11/components/can-simulator/src/model_daemon.c",
+    "src/model_daemon.c": "voyemu/profiles/common/components/can-simulator/src/model_daemon.c",
     "src/model_fixture.c": "voyemu/profiles/common/components/can-simulator/src/model_fixture.c",
     "src/model_oracle.c": "voyemu/profiles/common/components/can-simulator/src/model_oracle.c",
     "src/model_protocol.c": "voyemu/profiles/common/components/can-simulator/src/model_protocol.c",

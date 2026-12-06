@@ -2485,8 +2485,9 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
     const auto components = definition.value("components", Json::object());
 
     for (auto it = components.begin(); it != components.end(); ++it) {
-        const auto relative = relative_path(it.value().get<std::string>());
-        const auto metadata = recipe / relative / "component.json";
+        const auto metadata = profile_path(root, profile, ProfileSection::components,
+                                           it.value().get<std::string>()) /
+                              "component.json";
 
         if (!std::filesystem::exists(metadata)) {
             throw VoyemuError("FETCH_COMPONENT",

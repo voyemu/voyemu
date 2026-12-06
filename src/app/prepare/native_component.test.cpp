@@ -154,9 +154,10 @@ int main(int argc, char **argv) {
             const auto components = authoring_profile(root, profile).at("components");
 
             for (auto it = components.begin(); it != components.end(); ++it) {
-                const auto definition = read_private_json(authoring_directory(root, profile) /
-                                                          it.value().get<std::string>() /
-                                                          "component.json");
+                const auto definition =
+                        read_private_json(profile_path(root, profile, ProfileSection::components,
+                                                       it.value().get<std::string>()) /
+                                          "component.json");
 
                 if (definition.value("type", std::string{}) != "native") {
                     continue;
