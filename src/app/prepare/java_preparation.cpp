@@ -67,6 +67,38 @@ void pinned(const std::filesystem::path &p, const std::string &hash,
     need(sha256_file(p) == hash && cache_file_identity(p) == epoch, "input SHA/epoch mismatch");
 }
 
+// The system base APKs of a build request, bound to the platform certificate the profile declares
+// for its base; null for a profile without one.
+Json system_base_signing(const std::filesystem::path &root, const Json &profile,
+                         const JavaPreparationBuildInputs &b) {
+    const auto &android = profile.at("android");
+    const auto declared =
+            android.contains("system_base")
+                    ? android.at("system_base").value("platform_certificate_sha256", std::string{})
+                    : std::string{};
+
+    need(b.system_base_certificate_sha256 == declared &&
+                 b.system_base_apks.empty() == declared.empty() &&
+                 b.system_base_apks.size() <= 4096,
+         "system base APKs must match the declared platform certificate");
+
+    if (declared.empty()) {
+        return Json();
+    }
+
+    Json files = Json::object();
+
+    for (const auto &[guest, input] : b.system_base_apks) {
+        need(guest.starts_with("/system/") && guest.ends_with(".apk"), "system base APK path");
+        relative(guest.substr(1));
+        need(inside(input.file, root / ".local/build"), "owned system base APK required");
+        pinned(input.file, input.sha256, 512ULL << 20);
+        files[guest] = {{"file", input.file.string()}, {"sha256", input.sha256}};
+    }
+
+    return {{"certificate_sha256", declared}, {"files", std::move(files)}};
+}
+
 // The profile with its selected build target resolved, as the request pins it.
 std::string pinned_profile_bytes(const std::filesystem::path &root,
                                  const JavaPreparationRequest &request) {
@@ -182,6 +214,38 @@ std::string classpath(const std::filesystem::path &root, const JavaPreparationRu
     return result;
 }
 
+// The signed system base APKs come back as one directory artifact by path inside the image,
+// framework-res.apk among them, exactly when the profile declares the platform certificate of its
+// base; a build request also binds them to the APKs it passed.
+void system_base_signing_result(const Json &profile, const JavaPreparationRequest &request,
+                                const Json &artifacts) {
+    const auto android = profile.value("android", Json::object());
+    const bool declared = android.contains("system_base") &&
+                          android.at("system_base").contains("platform_certificate_sha256");
+    const std::string name(java_system_base_signed_artifact);
+
+    if (!declared) {
+        need(!artifacts.contains(name), "unrequested signed system base APKs");
+
+        return;
+    }
+
+    need(artifacts.contains(name) && artifacts.at(name).contains("directory") &&
+                 artifacts.at(name).at("files").contains("system/framework/framework-res.apk"),
+         "signed system base APKs with framework-res.apk required");
+
+    if (!request.build) {
+        return;
+    }
+
+    const auto &files = artifacts.at(name).at("files");
+
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        need(request.build->system_base_apks.contains("/" + it.key()),
+             "signed APK outside the system base request");
+    }
+}
+
 void response(const std::filesystem::path &root, const JavaPreparationRequest &request,
               const Json &result) {
     const auto operation = request.operation == JavaPreparationOperation::plan ? "plan"
@@ -222,6 +286,7 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
                  result.at("artifacts").size() <= 4096,
          "build result artifacts required");
     passion_generated_helper_graph(root, profile, result.at("artifacts"));
+    system_base_signing_result(profile, request, result.at("artifacts"));
 
     if (request.build) {
         for (const auto &[id, item] : request.build->native_components) {
@@ -505,6 +570,10 @@ static Json request_document(const std::filesystem::path &root,
 
     if (auto native = java_preparation_native_files(root, request); !native.is_null()) {
         result["native_files"] = std::move(native);
+    }
+
+    if (auto signing = system_base_signing(root, profile, b); !signing.is_null()) {
+        result["system_base_signing"] = std::move(signing);
     }
 
     Json components = Json::object();

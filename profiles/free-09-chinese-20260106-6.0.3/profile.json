@@ -70,7 +70,8 @@
       "manifest_sha256": "999104915b6e34bcf2b3b8ac2c5587d214695f8baafe17147780db1c5729d0d4",
       "removed_services": [
         "bootwatchd"
-      ]
+      ],
+      "platform_certificate_sha256": "b2e962ed163aed0831d6d08ee41ca9406ae970032aa4df8a4c3b41d222b201d3"
     },
     "vehicle_services": [
       {

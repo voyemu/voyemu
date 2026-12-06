@@ -17,8 +17,11 @@ namespace voyemu {
 // manifest of that partition (path, type, mode, owner, SELinux label, capability, symlink target
 // and file SHA-256), so an image fetched from the vehicle and one fetched from the update archive
 // are the same base although their bytes differ. removed_services names the car-only init services
-// that cannot run on the emulator and are removed from the base copy. Returns the declaration, or
-// null when absent.
+// that cannot run on the emulator and are removed from the base copy. platform_certificate_sha256,
+// when present, is the SHA-256 of the DER certificate that signs the platform APKs of the vehicle,
+// framework-res.apk among them: build signs every APK of the base copy whose only signer it is
+// with the Voyemu platform key, which signs the prepared APKs, and keeps every other byte of the
+// APK. Returns the declaration, or null when absent.
 inline Json android_system_base(const Json &definition) {
     if (!definition.contains("android") || !definition.at("android").contains("system_base")) {
         return Json();
@@ -26,7 +29,13 @@ inline Json android_system_base(const Json &definition) {
 
     const auto &declaration = definition.at("android").at("system_base");
 
-    if (!declaration.is_object() || declaration.size() != 2 ||
+    const bool signer = declaration.is_object() &&
+                        declaration.contains("platform_certificate_sha256");
+
+    if (!declaration.is_object() || declaration.size() != (signer ? 3U : 2U) ||
+        (signer &&
+         (!declaration.at("platform_certificate_sha256").is_string() ||
+          !sha256_text(declaration.at("platform_certificate_sha256").get<std::string>()))) ||
         !declaration.contains("manifest_sha256") ||
         !declaration.at("manifest_sha256").is_string() ||
         !sha256_text(declaration.at("manifest_sha256").get<std::string>()) ||
@@ -58,12 +67,14 @@ inline std::filesystem::path android_system_base_directory(const std::filesystem
     return root / ".local/profiles" / std::string(profile) / "system-base";
 }
 
-// The fetched machine system image, the SHA-256 of its bytes, the manifest pin it carries and the
-// init services to remove from its base copy.
+// The fetched machine system image, the SHA-256 of its bytes, the manifest pin it carries, the
+// init services to remove from its base copy and the platform signer of the vehicle to replace,
+// empty when the base keeps its signatures.
 struct AndroidSystemBase {
     std::filesystem::path image;
     std::string image_sha256, manifest_sha256;
     std::vector<std::string> removed_services;
+    std::string platform_certificate_sha256;
 };
 
 // Resolves the declared system base to the image fetch published for profile. The receipt must
@@ -113,7 +124,8 @@ resolve_android_system_base(const std::filesystem::path &root, std::string_view 
 
     return AndroidSystemBase{image, receipt.at("image_sha256").get<std::string>(),
                              declaration.at("manifest_sha256").get<std::string>(),
-                             declaration.at("removed_services").get<std::vector<std::string>>()};
+                             declaration.at("removed_services").get<std::vector<std::string>>(),
+                             declaration.value("platform_certificate_sha256", std::string{})};
 }
 
 // The regular files of a fetched base by guest path with their SHA-256, read from the manifest
@@ -158,5 +170,20 @@ inline std::map<std::string, std::string> android_system_base_files(const Androi
     }
 
     return files;
+}
+
+// The APKs of a base by guest path with their SHA-256, from android_system_base_files: every
+// regular file under /system/ whose name ends in .apk.
+inline std::map<std::string, std::string>
+android_system_base_apks(const std::map<std::string, std::string> &files) {
+    std::map<std::string, std::string> apks;
+
+    for (const auto &[path, sha256] : files) {
+        if (path.starts_with("/system/") && path.size() > 12 && path.ends_with(".apk")) {
+            apks.emplace(path, sha256);
+        }
+    }
+
+    return apks;
 }
 } // namespace voyemu

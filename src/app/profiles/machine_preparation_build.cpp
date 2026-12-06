@@ -3,6 +3,7 @@
 #include "android_system_disk.hpp"
 #include "ext4_image.hpp"
 #include "init_service.hpp"
+#include "java_preparation.hpp"
 #include "machine_preparation_internal.hpp"
 #include "offline_system.hpp"
 #include "profile_catalog.hpp"
@@ -851,12 +852,14 @@ void validate_android_candidate_artifacts(const std::filesystem::path &root,
     }
 }
 
-// Removes the declared car-only init services from the base copy of the machine system image,
-// the system disk with disk_sha256: each removal rewrites /init.rc in place with its mode, owner
-// and label through the pinned offline-system helper inside the system partition, and the receipt
-// of the candidate records the hashes of the partition and of the disk before and after.
+// Changes the base copy of the machine system image, the system disk with disk_sha256, through the
+// pinned offline-system helper inside the system partition: each declared car-only init service
+// leaves /init.rc, and each APK that the Java helper signed in place of the platform signer of the
+// vehicle replaces its original. Every rewritten file keeps its mode, owner and label, and the
+// receipt of the candidate records the hashes of the partition and of the disk before and after.
 static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase &base,
-                                   const std::string &disk_sha256, std::uint64_t reserve) {
+                                   const Json &artifacts, const std::string &disk_sha256,
+                                   std::uint64_t reserve) {
     const auto image = candidate.machine / "base/system.img";
 
     check_file(image, disk_sha256);
@@ -864,8 +867,9 @@ static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase
                                 {"manifest_sha256", base.manifest_sha256},
                                 {"partition_sha256", base.image_sha256},
                                 {"image_sha256", disk_sha256}});
+    const bool signing = !base.platform_certificate_sha256.empty();
 
-    if (base.removed_services.empty()) {
+    if (base.removed_services.empty() && !signing) {
         return;
     }
 
@@ -873,22 +877,54 @@ static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase
     need(!std::filesystem::exists(scratch) && !std::filesystem::is_symlink(scratch),
          "fresh system base stage required");
     ensure_private_directory(scratch);
-    std::map<std::string, Ext4Inode> inodes;
-    (void)extract_pinned_ext4_files(image, disk_sha256, {"/init.rc"}, scratch / "original", reserve,
-                                    {}, &inodes);
-    auto rc = text(scratch / "original/init.rc", 1 << 20);
+    OfflineSystemManifest manifest;
+    std::string rc;
+    Ext4Inode init;
 
-    for (const auto &service : base.removed_services) {
-        rc = remove_init_service(rc, service);
+    if (!base.removed_services.empty()) {
+        std::map<std::string, Ext4Inode> inodes;
+        (void)extract_pinned_ext4_files(image, disk_sha256, {"/init.rc"}, scratch / "original",
+                                        reserve, {}, &inodes);
+        rc = text(scratch / "original/init.rc", 1 << 20);
+
+        for (const auto &service : base.removed_services) {
+            rc = remove_init_service(rc, service);
+        }
+
+        const auto rewritten = scratch / "init.rc";
+        write(rewritten, rc);
+        init = inodes.at("/init.rc");
+        need(!init.label.empty(), "labelled machine init.rc required");
+        manifest.entries.push_back({OfflineSystemEntry::Kind::file, "/init.rc", init.mode, init.uid,
+                                    init.gid, init.label, sha256_bytes(rc), rewritten});
     }
 
-    const auto rewritten = scratch / "init.rc";
-    write(rewritten, rc);
-    const auto &inode = inodes.at("/init.rc");
-    need(!inode.label.empty(), "labelled machine init.rc required");
-    OfflineSystemManifest manifest;
-    manifest.entries.push_back({OfflineSystemEntry::Kind::file, "/init.rc", inode.mode, inode.uid,
-                                inode.gid, inode.label, sha256_bytes(rc), rewritten});
+    std::vector<std::string> signed_paths;
+    std::map<std::string, Ext4Inode> signed_inodes;
+
+    if (signing) {
+        const auto &output = artifacts.at(std::string(java_system_base_signed_artifact));
+        const std::filesystem::path directory = output.at("directory").get<std::string>();
+
+        for (auto it = output.at("files").begin(); it != output.at("files").end(); ++it) {
+            signed_paths.push_back("/" + it.key());
+        }
+
+        need(!signed_paths.empty(), "signed system base APKs required");
+        signed_inodes = read_pinned_ext4_inodes(image, disk_sha256, signed_paths);
+
+        for (const auto &path : signed_paths) {
+            const auto &item = output.at("files").at(path.substr(1));
+            const auto source = directory / path.substr(1);
+            const auto sha256 = item.at("sha256").get<std::string>();
+            check_file(source, sha256, 512ULL << 20);
+            const auto &inode = signed_inodes.at(path);
+            need(!inode.label.empty(), "labelled system base APK required");
+            manifest.entries.push_back({OfflineSystemEntry::Kind::file, path, inode.mode, inode.uid,
+                                        inode.gid, inode.label, sha256, source});
+        }
+    }
+
     const auto manifest_file = scratch / "manifest.txt";
     write(manifest_file, offline_system_manifest_text(manifest));
     const auto helper = install_e2fs_helper(
@@ -900,19 +936,39 @@ static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase
                     sha256_file(manifest_file)},
                    600000, nullptr, "system-base-init.log");
     const auto neutralized = sha256_file(image);
-    std::map<std::string, Ext4Inode> after;
-    (void)extract_pinned_ext4_files(image, neutralized, {"/init.rc"}, scratch / "neutralized",
-                                    reserve, {}, &after);
-    need(sha256_file(scratch / "neutralized/init.rc") == sha256_bytes(rc) &&
-                 after.at("/init.rc").mode == inode.mode && after.at("/init.rc").uid == inode.uid &&
-                 after.at("/init.rc").gid == inode.gid && after.at("/init.rc").label == inode.label,
-         "neutralized init.rc differs from its plan");
+
+    if (!base.removed_services.empty()) {
+        std::map<std::string, Ext4Inode> after;
+        (void)extract_pinned_ext4_files(image, neutralized, {"/init.rc"}, scratch / "neutralized",
+                                        reserve, {}, &after);
+        need(sha256_file(scratch / "neutralized/init.rc") == sha256_bytes(rc) &&
+                     after.at("/init.rc").mode == init.mode &&
+                     after.at("/init.rc").uid == init.uid && after.at("/init.rc").gid == init.gid &&
+                     after.at("/init.rc").label == init.label,
+             "neutralized init.rc differs from its plan");
+    }
+
+    if (signing) {
+        const auto after = read_pinned_ext4_inodes(image, neutralized, signed_paths);
+        const auto &files = artifacts.at(std::string(java_system_base_signed_artifact)).at("files");
+
+        for (const auto &path : signed_paths) {
+            const auto &before = signed_inodes.at(path), &now = after.at(path);
+            need(now.mode == before.mode && now.uid == before.uid && now.gid == before.gid &&
+                         now.label == before.label &&
+                         now.bytes == files.at(path.substr(1)).at("bytes").get<std::uint64_t>(),
+                 "signed system base APK differs from its plan: " + path);
+        }
+    }
+
     std::filesystem::remove_all(scratch);
     candidate.events.push_back({{"phase", "system-base-neutralization"},
                                 {"manifest_sha256", base.manifest_sha256},
                                 {"source_image_sha256", disk_sha256},
                                 {"image_sha256", neutralized},
-                                {"removed_services", base.removed_services}});
+                                {"removed_services", base.removed_services},
+                                {"signed_apks", signed_paths.size()},
+                                {"platform_certificate_sha256", base.platform_certificate_sha256}});
 }
 
 Json build_android_candidate(const std::filesystem::path &root,
@@ -1110,7 +1166,7 @@ Json build_android_candidate(const std::filesystem::path &root,
             system_base ? system_base->image_sha256 : std::string{});
 
     if (system_base) {
-        neutralize_system_base(candidate, *system_base, system_disk_sha, reserve);
+        neutralize_system_base(candidate, *system_base, artifacts, system_disk_sha, reserve);
     }
 
     // The stock system image and boot parameters must declare the same vbmeta chain.

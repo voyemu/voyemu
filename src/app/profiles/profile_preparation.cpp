@@ -23,6 +23,7 @@
 #include "project_files.hpp"
 #include "qnx_link_interface.hpp"
 #include "quickboot.hpp"
+#include "system_base.hpp"
 #include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <fstream>
@@ -31,6 +32,68 @@
 namespace voyemu {
 namespace {
 constexpr Check need{"PROFILE_PREPARATION"};
+
+// Extracts every APK of a system base that declares the platform signer of the vehicle into
+// directory for the helper, which signs those of that signer with the Voyemu platform key. The
+// sizes from the inodes split the APKs into extractions within the budget of one extraction.
+void extract_system_base_apks(const std::filesystem::path &root, std::string_view name,
+                              const Json &profile, const std::filesystem::path &directory,
+                              JavaPreparationBuildInputs &inputs) {
+    const auto base = resolve_android_system_base(root, name, profile);
+
+    if (!base || base->platform_certificate_sha256.empty()) {
+        return;
+    }
+
+    constexpr std::uint64_t budget = 512ULL << 20;
+    const auto apks = android_system_base_apks(android_system_base_files(*base));
+    std::vector<std::string> paths;
+
+    for (const auto &entry : apks) {
+        paths.push_back(entry.first);
+    }
+
+    need(!paths.empty(), "system base without APKs");
+    const auto inodes = read_pinned_ext4_inodes(base->image, base->image_sha256, paths);
+    std::vector<std::vector<std::string>> batches(1);
+    std::uint64_t total = 0;
+
+    for (const auto &path : paths) {
+        const auto bytes = inodes.at(path).bytes;
+        need(bytes <= budget, "system base APK exceeds the extraction budget");
+
+        if (!batches.back().empty() && (total + bytes > budget || batches.back().size() == 256)) {
+            batches.emplace_back();
+            total = 0;
+        }
+
+        batches.back().push_back(path);
+        total += bytes;
+    }
+
+    ensure_private_directory(directory);
+
+    for (std::size_t i = 0; i < batches.size(); ++i) {
+        std::map<std::string, std::uint64_t> sizes;
+
+        for (const auto &path : batches[i]) {
+            sizes[path] = inodes.at(path).bytes;
+        }
+
+        const auto output = directory / std::to_string(i);
+        const auto receipt = extract_pinned_ext4_files(base->image, base->image_sha256, batches[i],
+                                                       output, 20ULL << 30, {}, nullptr, &sizes);
+
+        for (const auto &path : batches[i]) {
+            const auto relative_path = path.substr(1);
+            const auto sha256 = receipt.at("files").at(relative_path).at("sha256");
+            need(sha256 == apks.at(path), "system base APK differs from its manifest");
+            inputs.system_base_apks[path] = {output / relative_path, sha256.get<std::string>()};
+        }
+    }
+
+    inputs.system_base_certificate_sha256 = base->platform_certificate_sha256;
+}
 
 void ordinary(const std::filesystem::path &p) {
     ordinary_path(p, need, PathForm::Normalized, "normalized absolute path required",
@@ -636,6 +699,17 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     output.work = root / ".local/build" / ("artifacts-" + std::string(name) + "-" + token);
     output.transport = root / ".local/build/tmp" / ("artifact-transport-" + token);
     inputs.work = output.work;
+    const auto system_base_apks = root / ".local/build" /
+                                  ("system-base-apks-" + std::string(name) + "-" + token);
+    struct RemoveApks {
+        std::filesystem::path path;
+
+        ~RemoveApks() {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } remove_apks{system_base_apks};
+    extract_system_base_apks(root, name, profile, system_base_apks, inputs);
     JavaPreparationRequest request;
     request.profile = name;
     request.target = target;

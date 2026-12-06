@@ -795,12 +795,14 @@ int main(int argc, char **argv) {
         ensure_private_directory(overlay_root / "src/app");
         std::filesystem::copy_file(root / "src/app/toolchain.json",
                                    overlay_root / "src/app/toolchain.json");
-        const Json overlay_profile = {
-                {"schema", 1},
-                {"android", read_private_json(root / "profiles" / request.profile / "profile.json")
-                                    .at("android")},
-                {"patches", Json::object()},
-                {"components", Json::object()}};
+        auto overlay_android =
+                read_private_json(root / "profiles" / request.profile / "profile.json")
+                        .at("android");
+        overlay_android.erase("system_base");
+        const Json overlay_profile = {{"schema", 1},
+                                      {"android", overlay_android},
+                                      {"patches", Json::object()},
+                                      {"components", Json::object()}};
         write_private_json(overlay_root / "profiles/platform-overlay-fixture/profile.json",
                            overlay_profile);
         JavaPreparationRequest build = request;
@@ -842,6 +844,51 @@ int main(int argc, char **argv) {
             auto unbound = build;
             unbound.build->base_certificate_sha256 = invalid;
             reject(overlay_root, unbound);
+        }
+
+        // A base that declares the platform certificate of the vehicle passes its extracted APKs
+        // bound to that certificate; a request without them, with another certificate or with an
+        // APK outside /system or outside the build directory is refused.
+        {
+            const std::string vehicle(64, 'c');
+            auto signer_profile = overlay_profile;
+            signer_profile["android"]["system_base"] = {{"manifest_sha256", std::string(64, 'd')},
+                                                        {"removed_services", Json::array()},
+                                                        {"platform_certificate_sha256", vehicle}};
+            write_private_json(overlay_root / "profiles/system-base-signer-fixture/profile.json",
+                               signer_profile);
+            auto signer = build;
+            signer.profile = "system-base-signer-fixture";
+            signer.profile_sha256 =
+                    sha256_bytes(authoring_profile_bytes(overlay_root, signer.profile));
+            reject(overlay_root, signer);
+            const auto apk = overlay_root / ".local/build/apks/system/framework/framework-res.apk";
+            signer.build->system_base_certificate_sha256 = vehicle;
+            signer.build->system_base_apks["/system/framework/framework-res.apk"] = {
+                    apk, file(apk, "framework-res fixture")};
+            const auto signing = java_preparation_request(overlay_root, signer);
+            check(signing.at("system_base_signing") ==
+                  Json{{"certificate_sha256", vehicle},
+                       {"files",
+                        {{"/system/framework/framework-res.apk",
+                          {{"file", apk.string()},
+                           {"sha256", signer.build->system_base_apks.begin()->second.sha256}}}}}});
+            auto other = signer;
+            other.build->system_base_certificate_sha256 = std::string(64, 'e');
+            reject(overlay_root, other);
+            auto outside = signer;
+            outside.build->system_base_apks["/vendor/app/A.apk"] = {
+                    apk, file(apk, "framework-res fixture")};
+            reject(overlay_root, outside);
+            auto foreign = signer;
+            const auto loose = overlay_root / ".local/apks/framework-res.apk";
+            foreign.build->system_base_apks["/system/framework/framework-res.apk"] = {
+                    loose, file(loose, "framework-res fixture")};
+            reject(overlay_root, foreign);
+            auto unsigned_base = build;
+            unsigned_base.build->system_base_certificate_sha256 = vehicle;
+            unsigned_base.build->system_base_apks = signer.build->system_base_apks;
+            reject(overlay_root, unsigned_base);
         }
 
         // The installed android-java asset reaches the helper with its pin; another path does not.

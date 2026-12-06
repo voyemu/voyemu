@@ -494,7 +494,7 @@ public final class PreparationMain {
             return plan;
         }
 
-        registeredApi30Base(Json.obj(profile.data(), "android"));
+        int api = registeredApi30Base(Json.obj(profile.data(), "android")) ? 30 : 28;
         Map<Path, String> tracked = new LinkedHashMap<>();
         PinnedInput pinned =
                 (path, hash) -> {
@@ -555,6 +555,7 @@ public final class PreparationMain {
 
         Toolchains selectedTools = selectedTools(request, storage, tracked, pinned);
         Map<String, Path> android = androidInputs(request, profile, pinned);
+        Map<String, Path> systemBaseApks = systemBaseApks(request, profile, pinned);
         Map<String, Path> nativeOutputs =
                 nativeFileOutputs(request, profile, sourcePins, android, pinned);
         Map<String, Path> nativeComponents = nativeComponentOutputs(request, profile, root, pinned);
@@ -596,7 +597,8 @@ public final class PreparationMain {
 
         boolean powerHelpers =
                 PassionPowerHelperContract.requested(Json.obj(profile.data(), "patches"));
-        Map<String, Path> artifacts = builder.build();
+        Map<String, Path> artifacts =
+                withSystemBase(builder.build(), systemBaseApks, profile, work, selectedTools, api);
         registry.verifySource(profile);
         requireUnchanged(tracked, profile, storage, checked);
         Map<String, Object> outputs =
@@ -783,6 +785,79 @@ public final class PreparationMain {
         }
 
         return android;
+    }
+
+    // The artifacts with the system base APKs signed in place of the platform signer of the
+    // vehicle, when the request passes them.
+    private static Map<String, Path> withSystemBase(
+            Map<String, Path> built,
+            Map<String, Path> systemBaseApks,
+            ProfileRegistry.Profile profile,
+            Path work,
+            Toolchains tools,
+            int api)
+            throws Exception {
+        Map<String, Path> artifacts = new TreeMap<>(built);
+
+        if (!systemBaseApks.isEmpty()) {
+            artifacts.put(
+                    SystemBaseSigning.ARTIFACT,
+                    SystemBaseSigning.sign(
+                            systemBaseApks,
+                            systemBaseCertificate(profile),
+                            work.resolve("system-base-signed"),
+                            Files.readAllBytes(tools.key("key")),
+                            Files.readAllBytes(tools.key("cert")),
+                            api));
+        }
+
+        return artifacts;
+    }
+
+    // The platform certificate of the vehicle that the system base of the profile declares, or
+    // null without one.
+    private static String systemBaseCertificate(ProfileRegistry.Profile profile) {
+        Object base = Json.obj(profile.data(), "android").get("system_base");
+
+        return base instanceof Map<?, ?> map
+                        && map.get("platform_certificate_sha256") instanceof String certificate
+                ? certificate
+                : null;
+    }
+
+    // The system base APKs of the request by guest path, present exactly when the profile
+    // declares the platform certificate of the vehicle and bound to it.
+    private static Map<String, Path> systemBaseApks(
+            Map<String, Object> request, ProfileRegistry.Profile profile, PinnedInput pinned)
+            throws Exception {
+        String declared = systemBaseCertificate(profile);
+        Map<String, Path> apks = new TreeMap<>();
+
+        if (!request.containsKey("system_base_signing")) {
+            Failure.require(
+                    declared == null,
+                    "SYSTEM_BASE_SIGNING",
+                    "System base APKs of the declared platform certificate required",
+                    2);
+
+            return apks;
+        }
+
+        Map<String, Object> signing = Json.obj(request, "system_base_signing");
+        Failure.require(
+                declared != null && declared.equals(Json.str(signing, "certificate_sha256")),
+                "SYSTEM_BASE_SIGNING",
+                "System base APKs bound to another certificate",
+                2);
+
+        for (var entry : Json.obj(signing, "files").entrySet()) {
+            Map<String, Object> input = Json.object(entry.getValue());
+            apks.put(
+                    entry.getKey(),
+                    pinned.verify(absolute(Json.str(input, "file")), Json.str(input, "sha256")));
+        }
+
+        return apks;
     }
 
     private static void pinComponentSources(

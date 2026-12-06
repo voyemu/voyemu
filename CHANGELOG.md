@@ -30,6 +30,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - New Free 6.11.1, 7.3.1 and RC1 machines carry the OEM `busybox` at `/vendor/bin/busybox` with the mode, owner and SELinux label it has in the car.
 - New Free 6.0.3 and NXP RC45 machines carry the OEM `busybox` at `/system/bin/busybox` with the mode, owner and SELinux label it has in the car. The car also has a copy at `/sbin/busybox`, which the machines do not carry yet.
 - New Free 6.0.3 and NXP RC45 machines install the SELinux files of the car system and vendor partitions unchanged; the emulator and Voyemu policy is added in a separate ODM layer. Before, preparation patched the car policy files.
+- New Free 6.0.3 machines sign the platform APKs of the vehicle system base, `framework-res.apk` among them, with the Voyemu platform key that signs the patched OEM applications; the code and resources of these APKs stay unchanged. `android.system_base.platform_certificate_sha256` of `profile.json` names the signer to replace.
 - New Free 6.11.1, 7.3.1 and RC1 machines disable the Launcher3 and Quick Search Box apps of the Android base, as Free 6.0.3 machines already do; the car has neither app.
 
 ### Network

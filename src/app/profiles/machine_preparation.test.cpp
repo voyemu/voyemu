@@ -841,9 +841,13 @@ void verify_system_base_resolution() {
           Json{{"manifest_sha256", "abc"}, {"removed_services", Json::array()}},
           Json{{"manifest_sha256", pin}, {"removed_services", {"watch", "watch"}}},
           Json{{"manifest_sha256", pin}, {"removed_services", {""}}},
+          Json{{"manifest_sha256", pin}, {"removed_services", Json::array()}, {"image", "system"}},
           Json{{"manifest_sha256", pin},
                {"removed_services", Json::array()},
-               {"image", "system"}}}) {
+               {"platform_certificate_sha256", "abc"}},
+          Json{{"manifest_sha256", pin},
+               {"removed_services", Json::array()},
+               {"platform_certificate_sha256", 1}}}) {
         auto declared = definition;
         declared["android"]["system_base"] = bad;
         check(rejected([&] {
@@ -880,7 +884,19 @@ void verify_system_base_resolution() {
     const auto resolved = resolve_android_system_base(root, profile, definition);
     check(resolved && resolved->image == directory / "system.img" &&
           resolved->image_sha256 == image_sha && resolved->manifest_sha256 == pin &&
-          resolved->removed_services == std::vector<std::string>{"watch"});
+          resolved->removed_services == std::vector<std::string>{"watch"} &&
+          resolved->platform_certificate_sha256.empty());
+    // The platform signer of the vehicle, when declared, comes with the resolved base.
+    auto signer = definition;
+    signer["android"]["system_base"]["platform_certificate_sha256"] = other;
+    check(resolve_android_system_base(root, profile, signer)->platform_certificate_sha256 == other);
+    check(android_system_base_apks({{"/system/app/A/A.apk", pin},
+                                    {"/system/framework/framework-res.apk", pin},
+                                    {"/system/framework/framework.jar", pin},
+                                    {"/init.apk", pin},
+                                    {"/system/.apk", pin}}) ==
+          std::map<std::string, std::string>{{"/system/app/A/A.apk", pin},
+                                             {"/system/framework/framework-res.apk", pin}});
     // An image fetched with other content, or of another extent than its receipt, is rejected.
     receipt(other, 4096);
     check(rejected([&] {

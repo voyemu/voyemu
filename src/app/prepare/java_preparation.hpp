@@ -2,6 +2,7 @@
 #include "model.hpp"
 #include <map>
 #include <optional>
+#include <string_view>
 namespace voyemu {
 enum class JavaPreparationOperation {
     plan,
@@ -16,6 +17,11 @@ struct JavaPreparationRuntime {
 struct JavaPreparationAndroidInput {
     std::filesystem::path receipt;
     std::string receipt_sha256;
+};
+// A file extracted for the helper with the SHA-256 it must have.
+struct JavaPreparationFile {
+    std::filesystem::path file;
+    std::string sha256;
 };
 // The handoff of an installed native component: its receipt beside the output.
 struct JavaPreparationNativeComponent {
@@ -39,6 +45,11 @@ struct JavaPreparationBuildInputs {
     std::string base_certificate_sha256;
     std::map<std::string, std::string> tool_files;
     std::map<std::string, JavaPreparationAndroidInput> android_inputs;
+    // The APKs of a system base by guest path and the platform certificate of the vehicle that
+    // the helper replaces with the signing pair in those it is the only signer of; both empty for
+    // a profile whose base keeps its signatures.
+    std::string system_base_certificate_sha256;
+    std::map<std::string, JavaPreparationFile> system_base_apks;
 };
 struct JavaPreparationRequest {
     std::string profile, profile_sha256;
@@ -48,6 +59,9 @@ struct JavaPreparationRequest {
     // In-memory invocation guard; never serialized into a request or result receipt.
     std::string source_snapshot;
 };
+// The directory artifact of the APKs that the helper signed in place of the platform signer of the
+// vehicle, by path inside the system image.
+inline constexpr std::string_view java_system_base_signed_artifact = "system-base:signed";
 // Finite artifact-graph budget, one for every profile; plans retain their independent shorter
 // limit.
 int java_preparation_timeout_ms(const JavaPreparationRequest &);
