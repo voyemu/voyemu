@@ -1854,6 +1854,15 @@
       "artifact": "original:VendorSelinux",
       "type": "tree",
       "target": "/vendor/etc/selinux"
+    },
+    {
+      "artifact": "original:Busybox",
+      "type": "file",
+      "target": "/sbin/busybox",
+      "mode": "0750",
+      "uid": 0,
+      "gid": 2000,
+      "context": "u:object_r:busybox_exec:s0"
     }
   ],
   "configure": {

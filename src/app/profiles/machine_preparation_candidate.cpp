@@ -343,9 +343,12 @@ void relative(const std::string &s) {
     }
 }
 
+// /sbin is a directory of the root filesystem, which a system-as-root base holds in its system
+// partition, so it is written like /system.
 void guest_path(const std::string &p) {
-    need(p.starts_with("/system/") || p.starts_with("/vendor/") || p.starts_with("/data/"),
-         "system/vendor/data guest target required");
+    need(p.starts_with("/system/") || p.starts_with("/vendor/") || p.starts_with("/data/") ||
+                 p.starts_with("/sbin/"),
+         "system/vendor/data/sbin guest target required");
     relative(p.substr(1));
     need(p.find_first_of("\r\n\0", 0, 3) == std::string::npos, "guest target control byte");
 }

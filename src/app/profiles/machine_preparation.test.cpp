@@ -2844,6 +2844,31 @@ static void qinggan09_home_launcher_crash_fixture() {
     }
 
     const auto plan = android_candidate_install_plan(profile, artifacts);
+    // The root filesystem of the system-as-root base takes the /sbin copy of the car busybox.
+    check(std::count_if(plan.at("system").begin(), plan.at("system").end(), [](const Json &entry) {
+              return entry.at("target") == "/sbin/busybox" && entry.at("mode") == "0750";
+          }) == 1);
+
+    for (const auto *outside : {"/etc/busybox", "/sbin/../etc/busybox", "/sbin"}) {
+        auto changed = profile;
+
+        for (auto &entry : changed.at("install")) {
+            if (entry.value("target", std::string{}) == "/sbin/busybox") {
+                entry["target"] = outside;
+            }
+        }
+
+        bool rejected = false;
+
+        try {
+            (void)android_candidate_install_plan(changed, artifacts);
+        } catch (const VoyemuError &) {
+            rejected = true;
+        }
+
+        check(rejected);
+    }
+
     const auto &configure = profile.at("configure");
     const auto launcher = configure.at("home").get<std::string>();
     bool system_launcher = false;
