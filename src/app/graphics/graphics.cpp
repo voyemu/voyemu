@@ -1426,7 +1426,7 @@ struct Backend::Impl {
             return {0, {}, "persistent-full-MCU-input"};
         }
 
-        auto value = read_json(path, 128 * 1024);
+        auto value = read_json(path, vehicle_state_bytes);
         need(value.is_object() && value.size() == 6 && value.at("schema") == 1 &&
                      value.at("origin") == "manual-emulator" &&
                      value.at("sequence").is_number_unsigned() &&
@@ -3692,7 +3692,7 @@ struct Backend::Impl {
                 auto state = read_json((std::filesystem::exists(options.session / "mcu-state.json")
                                                 ? options.session / "mcu-state.json"
                                                 : options.session / "vehicle-state.json"),
-                                       128 * 1024);
+                                       vehicle_state_bytes);
                 const auto &raw = state.at("raw_oem");
                 full.payload.clear();
 

@@ -714,7 +714,7 @@ static void passion_receipt_relay(const std::filesystem::path &parent,
     const auto state =
             apply_patch(initial_state(VehicleCatalog::passion),
                         concept_patch(VehicleCatalog::passion, VehicleConcept::speed, 37));
-    write_private_json(directory / "mcu-state.json", state);
+    write_private_json(directory / "mcu-state.json", state, vehicle_state_bytes);
     Options options{ram, directory, angle, {}, ram_base + 73728, true, false};
     options.mcu_adapter = qnx_adapter("passion-11-russian-20260403-2.1.4.80").name;
     Backend backend(options);
@@ -740,7 +740,7 @@ static void passion_receipt_relay(const std::filesystem::path &parent,
          {std::pair{std::string{}, state},
           std::pair{std::string(options.mcu_adapter),
                     apply_patch(initial_state(VehicleCatalog::qinggan09), {{"speed", 37}})}}) {
-        write_private_json(directory / "mcu-state.json", file);
+        write_private_json(directory / "mcu-state.json", file, vehicle_state_bytes);
         auto foreign_options = options;
         foreign_options.mcu_adapter = adapter;
         bool rejected = false;
