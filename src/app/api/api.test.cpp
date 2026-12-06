@@ -127,7 +127,7 @@ static void phone_api_contract_tests(const std::filesystem::path &base) {
     const auto before = calls.size();
     auto invalid = configure;
     invalid["request_id"] = random_token();
-    invalid["payload"]["contacts"][1]["number"] = "70000000002";
+    invalid["payload"]["contacts"][1]["number"] = "+12";
     assert(instance.call(invalid).at("error").at("code") == "TEST_ARGUMENT" &&
            calls.size() == before);
     auto foreign = request("multimedia.phone.connect");
