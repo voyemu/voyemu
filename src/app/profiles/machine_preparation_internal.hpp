@@ -844,7 +844,17 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
 std::string machine_directory_label(const std::filesystem::path &root, const Json &profile,
                                     const std::string &path);
 void relabel_selinux_layer(Candidate &c, const Json &profile);
-void verify_odm_selinux_layer(Candidate &c, const Json &profile);
+// SELinux files, whose content the cold check reads in read_cold_selinux_files.
+bool cold_selinux_file(const std::string &target);
+// Confirms that the cold guest runs Enforcing, then compares the SHA-256 of each SELinux file with
+// its recorded one in a Permissive window that restores Enforcing on every exit.
+void read_cold_selinux_files(
+        const std::map<std::string, std::string> &files, Json &checks,
+        const std::function<std::string(const std::vector<std::string> &)> &shell);
+// The installed SELinux files and, with an ODM layer, the layer outputs and the machine policy
+// files that its receipt records.
+void verify_cold_selinux_files(Candidate &c, const Json &profile,
+                               const std::vector<Installed> &installed, Json &checks);
 // Runs root steps of preparation that the vehicle policy does not grant su with the guest
 // Permissive, then restores Enforcing on every exit and confirms it with getenforce; a restore it
 // cannot confirm fails, keeping the error of the steps.

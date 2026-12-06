@@ -280,7 +280,8 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
     }
 
     for (const auto &item : installed) {
-        if (item.mutable_seed || item.sha256.empty()) {
+        // verify_cold_selinux_files has read the SELinux files.
+        if (item.mutable_seed || item.sha256.empty() || cold_selinux_file(item.target)) {
             continue;
         }
 

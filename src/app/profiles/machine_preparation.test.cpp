@@ -275,6 +275,85 @@ void verify_candidate_permissive_root_steps() {
     }
 }
 
+// The cold guest must run Enforcing; the machine policy lets no root or stock shell read every
+// policy file, so their SHA-256 are read in a Permissive window that restores Enforcing.
+void verify_cold_selinux_reads() {
+    using machine_preparation_detail::cold_selinux_file;
+    using machine_preparation_detail::read_cold_selinux_files;
+    check(cold_selinux_file("/odm/etc/selinux/odm_sepolicy.cil") &&
+          cold_selinux_file("/vendor/odm/etc/selinux/precompiled_sepolicy") &&
+          cold_selinux_file("/system/etc/selinux/plat_mac_permissions.xml") &&
+          !cold_selinux_file("/system/app/Settings/Settings.apk") &&
+          !cold_selinux_file("/odm/etc/selinux"));
+    struct Guest {
+        std::string mode = "Enforcing";
+        std::vector<std::string> commands;
+
+        std::string shell(const std::vector<std::string> &args) {
+            commands.push_back(args.front());
+
+            if (args.front() == "setenforce") {
+                mode = args.at(1) == "0" ? "Permissive" : "Enforcing";
+            } else if (args.front() == "sha256sum") {
+                if (mode != "Permissive") {
+                    throw VoyemuError("MACHINE_PREPARATION",
+                                      "sha256sum: " + args.at(1) + ": Permission denied");
+                }
+
+                return std::string(64, args.at(1).ends_with(".cil") ? 'a' : 'b') + "  " +
+                       args.at(1);
+            }
+
+            return args.front() == "getenforce" ? mode : std::string{};
+        }
+    };
+    const std::map<std::string, std::string> files = {
+            {"/odm/etc/selinux/odm_sepolicy.cil", std::string(64, 'a')},
+            {"/system/etc/selinux/plat_mac_permissions.xml", std::string(64, 'b')}};
+    const auto run = [&](Guest &guest, const std::map<std::string, std::string> &expected,
+                         Json &checks) {
+        std::string error;
+
+        try {
+            read_cold_selinux_files(expected, checks, [&](const std::vector<std::string> &args) {
+                return guest.shell(args);
+            });
+        } catch (const VoyemuError &failure) {
+            error = failure.what();
+        }
+
+        return error;
+    };
+
+    {
+        Guest guest;
+        Json checks = Json::array();
+        check(run(guest, files, checks).empty() && checks.size() == 2 &&
+              guest.mode == "Enforcing" &&
+              guest.commands == std::vector<std::string>{"getenforce", "setenforce", "getenforce",
+                                                         "sha256sum", "sha256sum", "setenforce",
+                                                         "getenforce"});
+    }
+    {
+        Guest guest;
+        Json checks = Json::array();
+        auto changed = files;
+        changed.begin()->second = std::string(64, 'c');
+        const auto error = run(guest, changed, checks);
+        check(error.find("cold check failed: selinux:/odm/etc/selinux/odm_sepolicy.cil") !=
+                      std::string::npos &&
+              guest.mode == "Enforcing");
+    }
+    {
+        Guest guest;
+        guest.mode = "Permissive";
+        Json checks = Json::array();
+        const auto error = run(guest, files, checks);
+        check(error.find("must remain enforcing") != std::string::npos &&
+              guest.commands == std::vector<std::string>{"getenforce"});
+    }
+}
+
 void verify_candidate_apk_timeout(const std::filesystem::path &self) {
     ProcessSpec probe;
 
@@ -3357,6 +3436,7 @@ int main(int argc, char **argv) {
             verify_candidate_apk_package_probe(std::filesystem::canonical(argv[0]));
             verify_candidate_tree_presence();
             verify_candidate_permissive_root_steps();
+            verify_cold_selinux_reads();
 
             if (argc == 2) {
                 return 0;
