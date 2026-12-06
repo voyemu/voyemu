@@ -22,7 +22,7 @@ struct Recorder {
 
     progress::Meter meter(bool terminal, const std::string &kind = "download") {
         return {kind,
-                {{"name", "Android Emulator 36.3.10"}, {"host", "dl.google.com"}},
+                {{"name", "Android Emulator 37.3.10"}, {"host", "dl.google.com"}},
                 terminal,
                 [this](std::string_view key, const progress::Arguments &arguments, bool live) {
                     lines.emplace_back(std::string(key), arguments, live);
@@ -79,7 +79,7 @@ int main() try {
         const auto &[start, start_arguments, start_live] = recorder.lines.front();
         assert(start == "download_size" && !start_live &&
                start_arguments.at("total") == "100 MiB" &&
-               start_arguments.at("name") == "Android Emulator 36.3.10" &&
+               start_arguments.at("name") == "Android Emulator 37.3.10" &&
                start_arguments.at("host") == "dl.google.com");
 
         for (std::size_t step = 1; step <= 9; ++step) {

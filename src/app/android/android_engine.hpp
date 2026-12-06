@@ -52,12 +52,11 @@ inline void require_android_acceleration(const ProcessSpec &emulator) {
     }
 }
 
-// The renderers that preparation and start pass to the pinned emulator as -gpu: host GPU modes,
-// SwiftShader on the host, and guest, which renders in software inside the guest for a host
-// without a usable GPU.
+// The renderers that preparation and start pass to the pinned emulator as -gpu: the host GPU, the
+// choice of the emulator, and the software renderers on the host for a host without a usable GPU.
 inline bool android_renderer_supported(std::string_view mode) {
-    return mode == "auto" || mode == "auto-no-window" || mode == "host" ||
-           mode == "swiftshader_indirect" || mode == "guest";
+    return mode == "auto" || mode == "host" || mode == "software" || mode == "lavapipe" ||
+           mode == "swiftshader" || mode == "swangle";
 }
 
 inline std::string checked_android_renderer(std::string mode) {

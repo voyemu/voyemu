@@ -24,7 +24,7 @@ struct DownloadPin {
     std::string url, sha256;
     std::uint64_t maximum_bytes = 8ULL << 30;
     DownloadEncoding encoding = DownloadEncoding::raw;
-    // What the console calls the download: a product name such as "Android Emulator 36.3.10", or
+    // What the console calls the download: a product name such as "Android Emulator 37.3.10", or
     // the catalog label of progress.name.<label> such as "qnx_host" with its version; neither means
     // the file name of the URL.
     std::string name, label, version;

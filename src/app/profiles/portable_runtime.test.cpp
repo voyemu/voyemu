@@ -6415,7 +6415,7 @@ int main(int argc, char **argv) {
                       assembled.at("wheel_adapter").at("routes").at("volume-up") == 7,
               "shared launch builder lost production audio/frontend/control policy");
 #ifdef _WIN32
-        check(assembled.at("rendererPolicy") == "windows-angle-36.3.10" &&
+        check(assembled.at("rendererPolicy") == windows_android_renderer_policy_name() &&
                       assembled.at("args").at(0) == "-accel" && assembled.at("args").at(1) == "off",
               "shared launch builder lost Windows timer/renderer policy");
 #endif
@@ -6771,7 +6771,7 @@ int main(int argc, char **argv) {
         write_private_json(seed / "runtime.json", valid);
         Json cached_launch = {{"schema", 1}};
 #ifdef _WIN32
-        cached_launch["rendererPolicy"] = "windows-angle-36.3.10";
+        cached_launch["rendererPolicy"] = windows_android_renderer_policy_name();
 #endif
         const auto cached_bytes = cached_launch.dump();
         const auto scoped = root / ".local/machines" / profile;
@@ -7026,7 +7026,7 @@ int main(int argc, char **argv) {
                             {"pins", Json::array({{{"path", old_dex.string()},
                                                    {"sha256", sha256_file(old_dex)}}})}};
 #ifdef _WIN32
-            missing["rendererPolicy"] = "windows-angle-36.3.10";
+            missing["rendererPolicy"] = windows_android_renderer_policy_name();
 #endif
             write_private_json(free_scoped / "android-launch.json", missing);
             auto free_record = current_record;
@@ -7065,7 +7065,7 @@ int main(int argc, char **argv) {
                 {"pins",
                  Json::array({{{"path", old_dex.string()}, {"sha256", sha256_file(old_dex)}}})}};
 #ifdef _WIN32
-        refresh_launch["rendererPolicy"] = "windows-angle-36.3.10";
+        refresh_launch["rendererPolicy"] = windows_android_renderer_policy_name();
 #endif
         write_private_json(scoped / "android-launch.json", refresh_launch);
         auto refresh_record = current_record;

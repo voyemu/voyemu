@@ -635,9 +635,9 @@ static void verify_profile_target_hosts() {
               "a malformed target recipe fails with the target error");
     }
 
-    // A target emulator takes the renderers that start accepts, guest included, and no other.
+    // A target emulator takes the renderers that start accepts, software included, and no other.
     for (const auto &[mode, accepted] : std::array<std::pair<const char *, bool>, 3>{
-                 {{"guest", true}, {"swiftshader_indirect", true}, {"software", false}}}) {
+                 {{"software", true}, {"swiftshader", true}, {"guest", false}}}) {
         auto variant = definition;
         variant["targets"]["intel-api30"]["emulator"]["gpuMode"] = mode;
         auto changed = files;

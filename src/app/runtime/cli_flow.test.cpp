@@ -212,10 +212,10 @@ int main(int argc, char **argv) try {
 
     const bool unowned = argc == 4 && std::string(argv[3]) == "--quickboot-unowned";
     const std::string gpu_mode = argc == 4 && std::string(argv[3]) == "--gpu-host" ? "host"
-                                 : argc == 4 && std::string(argv[3]) == "--gpu-auto-no-window"
-                                         ? "auto-no-window"
-                                 : argc == 4 && std::string(argv[3]) == "--gpu-guest" ? "guest"
-                                                                                      : "";
+                                 : argc == 4 && std::string(argv[3]) == "--gpu-auto" ? "auto"
+                                 : argc == 4 && std::string(argv[3]) == "--gpu-software"
+                                         ? "software"
+                                         : "";
     const bool clock_flow = argc == 4 && std::string(argv[3]) == "--clock-readback";
     const bool control_latency = argc == 4 && std::string(argv[3]) == "--control-latency";
     const bool state_flow = argc == 4 && std::string(argv[3]) == "--state-latency";

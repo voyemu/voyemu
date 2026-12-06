@@ -385,18 +385,19 @@ int main() {
             throw std::runtime_error("native additional display geometry kept the headless SDK");
         }
 
-        // Preparation and start pass the same renderers; guest renders in software in the guest.
-        static_assert(std::is_same_v<decltype(checked_android_renderer(std::string{"guest"})),
+        // Preparation and start pass the same renderers, the -gpu modes of the pinned emulator.
+        static_assert(std::is_same_v<decltype(checked_android_renderer(std::string{"software"})),
                                      std::string>);
 
         for (const std::string mode :
-             {"auto", "auto-no-window", "host", "swiftshader_indirect", "guest"}) {
+             {"auto", "host", "software", "lavapipe", "swiftshader", "swangle"}) {
             if (checked_android_renderer(mode) != mode) {
                 throw std::runtime_error("supported renderer rejected: " + mode);
             }
         }
 
-        for (const std::string mode : {"", "Guest", "swiftshader", "angle_indirect", "off"}) {
+        for (const std::string mode : {"", "Software", "guest", "auto-no-window",
+                                       "swiftshader_indirect", "angle_indirect", "off"}) {
             bool rejected = false;
             try {
                 (void)checked_android_renderer(mode);

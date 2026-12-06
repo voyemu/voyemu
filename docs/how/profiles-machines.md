@@ -26,7 +26,7 @@ The `android.system_base` field of `profile.json` makes the system partition of 
 
 The `emulator` field of `profile.json` sets the Android emulator of the machine: `port`, `memory`, `gpuMode` and optionally `cores`. `candidatePort` fixes the port of the emulator that preparation boots to build the machine; without it, preparation takes a free port.
 
-`gpuMode` selects the renderer of the emulator: `host` renders on the host GPU, `auto` and `auto-no-window` let the emulator choose, `swiftshader_indirect` renders in software on the host, and `guest` renders in software inside the guest. The machine records the renderer it was prepared with, and `start` runs it with the same one; `build` and `start` reject any other value. `guest` needs no GPU on the host, so a host without one can prepare and start the machine, but the screens draw and animate much slower than with the host GPU.
+`gpuMode` selects the renderer of the emulator: `host` renders on the host GPU, `auto` lets the emulator choose, `software` renders with the default software renderer of the emulator, and `lavapipe`, `swiftshader` and `swangle` render in software on the host with Lavapipe, SwiftShader, or ANGLE on SwiftShader. The machine records the renderer it was prepared with, and `start` runs it with the same one; `build` and `start` reject any other value. A software renderer needs no GPU on the host, so a host without one can prepare and start the machine, but the screens draw and animate much slower than with the host GPU.
 
 ## Build targets
 

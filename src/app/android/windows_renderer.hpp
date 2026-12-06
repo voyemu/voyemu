@@ -1,9 +1,17 @@
 #pragma once
 #include "model.hpp"
+#include "toolchain_manifest.hpp"
 #include <map>
 #include <span>
 #include <stdexcept>
 namespace voyemu {
+// The renderer policy that a prepared Windows machine records: the private ANGLE layout of the
+// pinned Emulator version, so a machine prepared with another Emulator is prepared again.
+inline std::string windows_android_renderer_policy_name() {
+    return "windows-angle-" +
+           embedded_toolchain_manifest().at("sdk").at("emulator").get<std::string>();
+}
+
 inline bool windows_android_renderer_policy(const Json &specification, bool required = false) {
     if (!specification.contains("rendererPolicy")) {
         if (required) {
@@ -16,7 +24,7 @@ inline bool windows_android_renderer_policy(const Json &specification, bool requ
 
     const auto &policy = specification.at("rendererPolicy");
 
-    if (!policy.is_string() || policy != "windows-angle-36.3.10") {
+    if (!policy.is_string() || policy != windows_android_renderer_policy_name()) {
         throw VoyemuError("ANDROID_RENDERER_POLICY", "unknown prepared Windows renderer policy");
     }
 
