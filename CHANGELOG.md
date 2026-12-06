@@ -69,6 +69,7 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 - `session.ui` can be incomplete. It still includes windows that another window fully covers.
 - `passion-11-russian-20260403-2.1.4.80`: the car has no root ADB, but Voyemu uses root ADB to prepare and control the machine.
 - Linux without a graphical session (X11 or Wayland): Android does not start.
+- Linux: the QNX cluster of `free-11-chinese-20250710-6.11.1` does not boot, and `build` waits for it forever at the cold boot check. Prepare the machine with `--cluster=off`. Other profiles with a cluster are not verified on Linux.
 
 ### Known issues
 
