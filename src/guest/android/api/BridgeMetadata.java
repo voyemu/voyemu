@@ -118,9 +118,8 @@ final class BridgeMetadata {
     }
 
     /**
-     * The pressed, activated, hovered and effective shown states, transient state, checkable and
-     * scrollable states, elevation, translation Z and view animation of a bridge node; each is null
-     * when unknown.
+     * The pressed, activated and hovered states, transient state, checkable and scrollable states,
+     * elevation, translation Z and view animation of a bridge node; each is null when unknown.
      */
     static Map<String, Object> states(ViewDump.Node node) {
         Map<String, Object> output = new LinkedHashMap<>();
@@ -128,13 +127,7 @@ final class BridgeMetadata {
 
         for (String name :
                 new String[] {
-                    "pressed",
-                    "activated",
-                    "hovered",
-                    "shown",
-                    "transient_state",
-                    "checkable",
-                    "scrollable"
+                    "pressed", "activated", "hovered", "transient_state", "checkable", "scrollable"
                 }) {
             output.put(name, bridge ? ViewProperties.bool(node, "voyemu:" + name) : null);
         }

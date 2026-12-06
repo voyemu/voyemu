@@ -631,17 +631,6 @@ public final class ObserverMain {
                     + "x"
                     + size.y;
         }
-
-        int[] clip(int[] screen) {
-            return Geometry.clip(
-                    screen[0],
-                    screen[1],
-                    screen[2],
-                    screen[3],
-                    new int[] {0, 0, size.x, size.y},
-                    size.x,
-                    size.y);
-        }
     }
 
     private static JSONObject attachedSurface(
@@ -682,7 +671,8 @@ public final class ObserverMain {
         return surface;
     }
 
-    // Reads the topmost windows of the screen display until the node limit and records the rest.
+    // Reads the topmost visible windows of the screen display until the node limit and records the
+    // rest; a window that the screen does not show is left out.
     private static void readWindows(
             AttachedScope scope,
             SurfaceRead read,
@@ -695,7 +685,13 @@ public final class ObserverMain {
         java.util.List<ViewServer.Window> own = new java.util.ArrayList<>();
 
         for (ViewServer.Window window : scope.windows.values()) {
-            if (window.display != null && window.display == display) {
+            if (window.display == null) {
+                // A window of an unknown display that the WindowManager shows is not read.
+                if (Visibility.window(window, Integer.MAX_VALUE, Integer.MAX_VALUE)) {
+                    unavailable.put(window.hash);
+                }
+            } else if (window.display == display
+                    && Visibility.window(window, read.size.x, read.size.y)) {
                 own.add(window);
             }
         }
@@ -708,12 +704,7 @@ public final class ObserverMain {
             check(true, "deadline");
             int inventoryIndex = inventoryOrdinal++;
 
-            if (window.display == null) {
-                unavailable.put(window.hash);
-                continue;
-            }
-
-            if (window.display != display) {
+            if (!own.contains(window)) {
                 continue;
             }
 
@@ -725,13 +716,13 @@ public final class ObserverMain {
 
             ViewServer.Window cover = WindowStack.cover(window, own, read.size.x, read.size.y);
             JSONObject w = AttachedJson.window(window, layers.get(window.hash), cover);
-            outputWindows.put(w);
-            read.occlusion = nodeOcclusion(window, cover);
+            read.occlusion = cover == null ? null : "covered_by_window";
 
             if (read.elements.length() >= MAX_NODES) {
                 w.put("read_complete", false)
                         .put("node_count", 0)
                         .put("partial_reason", "node_limit");
+                outputWindows.put(w);
                 unavailable.put(window.hash);
                 read.partial("node_limit");
                 continue;
@@ -749,25 +740,19 @@ public final class ObserverMain {
             read.dump = null;
 
             try {
-                readAttachedWindow(scope, read, window, w, ordinal);
+                if (readAttachedWindow(scope, read, window, w, ordinal)) {
+                    outputWindows.put(w);
+                }
             } catch (Exception error) {
                 // checkstyle-allow IllegalCatch: any failed window read becomes a recorded failure
                 // An expired deadline ends the whole read instead of failing each later window.
                 check(true, "deadline");
 
+                outputWindows.put(w);
                 unavailable.put(window.hash);
                 failures.put(windowReadFailure(error, window, windowReadStarted, read.dump));
             }
         }
-    }
-
-    // The occlusion of the nodes of a window, or null when it is unknown.
-    private static String nodeOcclusion(ViewServer.Window window, ViewServer.Window cover) {
-        if (cover != null) {
-            return "covered_by_window";
-        }
-
-        return Boolean.FALSE.equals(window.visible) ? "window_hidden" : null;
     }
 
     private static JSONObject attachedSurfaceResult(
@@ -821,7 +806,8 @@ public final class ObserverMain {
         return failure;
     }
 
-    private static void readAttachedWindow(
+    // Reads the visible nodes of a window; returns false when its root view is not visible.
+    private static boolean readAttachedWindow(
             AttachedScope scope,
             SurfaceRead read,
             ViewServer.Window window,
@@ -832,7 +818,7 @@ public final class ObserverMain {
             // A wallpaper surface has no views, so its empty tree is complete.
             w.put("read_complete", true).put("node_count", 0).put("view_hierarchy", "none");
 
-            return;
+            return true;
         }
 
         GuestPhase.mark(GuestPhase.Phase.DUMP_BEGIN, SystemClock.uptimeMillis(), ordinal);
@@ -844,11 +830,37 @@ public final class ObserverMain {
                 reply.truncated ? ViewDump.prefix(read.dump) : ViewDump.parse(read.dump);
         check(true, "deadline");
         check(!parsed.isEmpty() || !reply.truncated, "dump_limit");
-        int count = addNodes(scope, read, window, parsed);
-        String cut = reply.truncated ? "dump_limit" : count < parsed.size() ? "node_limit" : null;
+        java.util.Map<String, int[]> screenBounds =
+                window.transformed
+                        ? java.util.Collections.emptyMap()
+                        : ViewProperties.bounds(parsed);
+        Visibility.Tree tree =
+                Visibility.nodes(parsed, screenBounds, window.frame, read.size.x, read.size.y);
+
+        if (!parsed.isEmpty() && tree.nodes.isEmpty()) {
+            return false;
+        }
+
+        putWindowRead(scope, read, window, w, parsed, tree, reply.truncated);
+
+        return true;
+    }
+
+    // Adds the visible nodes of a window that its dump lists and puts what the read covered.
+    private static void putWindowRead(
+            AttachedScope scope,
+            SurfaceRead read,
+            ViewServer.Window window,
+            JSONObject w,
+            java.util.List<ViewDump.Node> parsed,
+            Visibility.Tree tree,
+            boolean truncated)
+            throws Exception {
+        int count = addNodes(scope, read, window, tree);
+        String cut = truncated ? "dump_limit" : count < tree.nodes.size() ? "node_limit" : null;
         boolean windowMetadataComplete = !parsed.isEmpty() && cut == null;
 
-        for (ViewDump.Node node : parsed) {
+        for (ViewDump.Node node : tree.nodes) {
             windowMetadataComplete &= BridgeMetadata.privacyKnown(node);
         }
 
@@ -867,21 +879,18 @@ public final class ObserverMain {
                 && windowMetadataComplete
                 && OwnedWindowProof.eligible(window)
                 && OwnedWindowProof.process(window, scope.processesBefore)) {
-            w.put("verified_binding", verifiedBinding(scope, read, window, parsed));
+            w.put("verified_binding", verifiedBinding(scope, read, window, parsed, count));
         }
     }
 
-    // Adds the window nodes up to the node limit of the screen and returns how many it added.
+    // Adds the visible window nodes up to the node limit of the screen and returns how many it
+    // added.
     private static int addNodes(
-            AttachedScope scope,
-            SurfaceRead read,
-            ViewServer.Window window,
-            java.util.List<ViewDump.Node> parsed)
+            AttachedScope scope, SurfaceRead read, ViewServer.Window window, Visibility.Tree tree)
             throws Exception {
-        java.util.Map<String, int[]> screenBounds = ViewProperties.bounds(parsed);
         int count = 0;
 
-        for (ViewDump.Node node : parsed) {
+        for (ViewDump.Node node : tree.nodes) {
             if (read.elements.length() >= MAX_NODES) {
                 break;
             }
@@ -892,8 +901,14 @@ public final class ObserverMain {
                 read.metadataComplete = false;
             }
 
-            int[] screen = window.transformed ? null : screenBounds.get(node.identity);
-            read.elements.put(attachedNode(scope.selector, read, window, node, screen));
+            read.elements.put(
+                    attachedNode(
+                            scope.selector,
+                            read,
+                            window,
+                            node,
+                            tree.screen.get(node.identity),
+                            tree.clips.get(node.identity)));
         }
 
         return count;
@@ -903,7 +918,8 @@ public final class ObserverMain {
             AttachedScope scope,
             SurfaceRead read,
             ViewServer.Window window,
-            java.util.List<ViewDump.Node> parsed)
+            java.util.List<ViewDump.Node> parsed,
+            int count)
             throws Exception {
         return new JSONObject()
                 .put("schema", 1)
@@ -924,7 +940,7 @@ public final class ObserverMain {
                 .put("window_token", window.token)
                 .put("window_client", window.client)
                 .put("root_id", window.hash + ":" + parsed.get(0).identity)
-                .put("node_count", parsed.size())
+                .put("node_count", count)
                 .put("read_complete", true)
                 .put("process_verified", true)
                 .put("current_focus", true)
@@ -942,7 +958,8 @@ public final class ObserverMain {
             SurfaceRead read,
             ViewServer.Window window,
             ViewDump.Node node,
-            int[] screen)
+            int[] screen,
+            int[] clip)
             throws Exception {
         String resourceId = BridgeMetadata.resourceId(node);
         boolean bridge = BridgeMetadata.present(node);
@@ -955,7 +972,7 @@ public final class ObserverMain {
 
         if (screen != null) {
             n.put("bounds", bounds(screen))
-                    .put("clipped_bounds", bounds(read.clip(screen)))
+                    .put("clipped_bounds", bounds(clip))
                     .put("geometry_basis", "exported_screen_origin_rounded_plus_known_axis_scales")
                     .put(
                             "unknown_fields",
@@ -968,7 +985,7 @@ public final class ObserverMain {
         putPrivacy(n, node, bridge, read);
         AttachedJson.putStates(n, node);
         AttachedJson.putEditor(n, node);
-        String visibility = putVisibility(n, node, bridge, screen, read);
+        putVisibility(n, node, clip, read);
         n.put("raw_layout", AttachedJson.rawLayout(node));
 
         if (screen == null) {
@@ -983,10 +1000,6 @@ public final class ObserverMain {
 
         if (resourceId == null) {
             unknown.put("resource_package");
-        }
-
-        if (visibility == null) {
-            unknown.put("visibility");
         }
 
         n.put("unknown_fields", unknown);
@@ -1029,36 +1042,25 @@ public final class ObserverMain {
         }
     }
 
-    private static String putVisibility(
-            JSONObject n, ViewDump.Node node, boolean bridge, int[] screen, SurfaceRead read)
-            throws Exception {
+    // A reported node is drawn (see Visibility.nodes) and visible when a part of it is on screen.
+    private static void putVisibility(
+            JSONObject n, ViewDump.Node node, int[] clip, SurfaceRead read) throws Exception {
         Boolean enabled = ViewProperties.bool(node, "isEnabled()"),
                 clickable = ViewProperties.bool(node, "isClickable()");
 
         n.put("enabled", enabled == null ? JSONObject.NULL : enabled)
-                .put("clickable", clickable == null ? JSONObject.NULL : clickable);
-        String visibility =
-                AttachedJson.visibility(ViewProperties.value(node, "getVisibility()"), bridge);
+                .put("clickable", clickable == null ? JSONObject.NULL : clickable)
+                .put("visible", clip == null || Visibility.onScreen(clip))
+                .put("visible_to_user_basis", "effective_visibility_alpha_size_clip");
 
-        if ("VISIBLE".equals(visibility)
-                || "INVISIBLE".equals(visibility)
-                || "GONE".equals(visibility)) {
-            n.put("view_visibility", visibility)
-                    .put("visible", "VISIBLE".equals(visibility))
-                    .put("visible_to_user_basis", "own_view_visibility_only");
-        }
-
-        // A node under a window that covers the display, or in a hidden window, takes no tap.
+        // A node under a window that covers the display takes no tap.
         n.put(
                 "actionable_candidate",
-                screen != null
+                clip != null
                         && read.occlusion == null
-                        && "VISIBLE".equals(visibility)
                         && Boolean.TRUE.equals(enabled)
                         && Boolean.TRUE.equals(clickable)
-                        && Geometry.actionable(true, true, true, read.clip(screen)));
-
-        return visibility;
+                        && Geometry.actionable(true, true, true, clip));
     }
 
     // Puts the occlusion that the window implies and returns the unknown fields it leaves.
