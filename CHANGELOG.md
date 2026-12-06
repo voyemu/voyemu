@@ -38,6 +38,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - New Free 6.11.1, 7.3.1, RC1, RC7.1, RC13.1, NXP RC45 and Passion machines keep the playback volume of the firmware at a cold boot, at a checkpoint restore and when a checkpoint is saved. Before, preparation and the steering-wheel provider set every stream to zero or to its minimum.
 - New Free 7.3.1, RC1, RC7.1 and RC13.1 machines no longer set the `ignoreActivation` property from their bootstrap service. As in the car and in Free 6.11.1, the OEM UserCenter sets it after it reads the activation state from the NVRAM.
 - The synthetic phone of Free and NXP RC45 machines has no built-in Russian contacts and accepts numbers of 3 to 20 digits with an optional leading `+` instead of only `+7` and ten digits; contacts come from `multimedia.phone.configure`. It dials the number the OEM phone passes instead of matching it to a configured `+7` contact. The README no longer lists the synthetic phone scenario among the features of Free 7.3.1 and Passion.
+- New Free 6.11.1, 7.3.1, RC1, RC7.1 and RC13.1 machines set the product locale of the car build: `zh-CN` for 6.11.1 and 7.3.1, `ru-RU` for RC7.1 and `ar-SA` for RC1 and RC13.1. Before, they kept the `en-US` locale of the Android base.
 
 ### Network
 
