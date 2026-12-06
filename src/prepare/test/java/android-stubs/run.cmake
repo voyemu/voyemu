@@ -146,7 +146,7 @@ if(TEST_OEM)
 if(EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/framework/QGAPI.jar"
         AND EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/Launcher.apk")
     check(com.voyemu.input.FreeWheelAbiTest CLASSPATH ${JAVA_LIBRARIES} "${PLATFORM}"
-        SOURCEPATH "${COMMON11}/components/wheel/src" "${ROOT}/src/prepare/java" ARGS "${ROOT}")
+        SOURCEPATH "${ROOT}/src/prepare/java" ARGS "${ROOT}")
 else()
     message(FATAL_ERROR "FreeWheelAbiTest requires OEM originals")
 endif()

@@ -79,7 +79,9 @@ public final class FreeWheelAbiTest {
         Path api = originals.resolve("framework/QGAPI.jar"),
                 launcher = originals.resolve("Launcher.apk");
 
-        check(sha(api).equals(FreeWheelBroker.OWNER_SHA256), "QGAPI owner pin");
+        check(
+                sha(api).equals("c178682be164be4872697dbb5accdc6ea28446941b6d681ddb736f2fdb627c07"),
+                "QGAPI owner pin");
         check(
                 sha(launcher)
                         .equals("b3287150827e7fa51072bcbcba257539101cda8433c5f9d3a95f4ca905abd567"),
