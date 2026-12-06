@@ -42,4 +42,10 @@ SelinuxLayer odm_contexts_layer(SelinuxContexts kind, std::string_view emulator,
 // through the ODM layer. A key that matches no entry is rejected.
 std::string machine_contexts_without(SelinuxContexts kind, std::string_view machine,
                                      const std::vector<std::string> &excluded_keys);
+
+// Returns the label that file contexts give the directory path, as restorecon would: an entry
+// without regular expression characters that names the path wins, otherwise the last entry whose
+// expression matches the whole path. Entries for other file types do not apply. A path that no
+// entry labels is rejected.
+std::string file_context_directory_label(std::string_view contexts, std::string_view path);
 } // namespace voyemu

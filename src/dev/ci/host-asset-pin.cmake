@@ -6,7 +6,7 @@ elseif(NOT HOST MATCHES "^(darwin-arm64|linux-x64|win32-x64)$" OR NOT FIELD MATC
     message(FATAL_ERROR "Expected a supported host and its sha256 or url field")
 elseif(ASSET STREQUAL "javaRuntime")
     set(pin javaRuntime assets "${HOST}" "${FIELD}")
-elseif(ASSET STREQUAL "e2fsprogs" AND HELPER MATCHES "^(a9-offline-labels|api30-root-layout|offline-system)$")
+elseif(ASSET STREQUAL "e2fsprogs" AND HELPER MATCHES "^(api30-root-layout|offline-system)$")
     set(pin e2fsprogs helpers "${HOST}" "${HELPER}" "${FIELD}")
 elseif(ASSET STREQUAL "uncrustify")
     set(pin developerTools uncrustify binaries "${HOST}" "${FIELD}")

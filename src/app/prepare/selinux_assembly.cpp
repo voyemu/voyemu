@@ -372,4 +372,41 @@ std::string machine_contexts_without(SelinuxContexts kind, std::string_view mach
 
     return result;
 }
+
+std::string file_context_directory_label(std::string_view contexts, std::string_view path) {
+    std::string exact, matched;
+    std::istringstream in{std::string(contexts)};
+
+    for (std::string line; std::getline(in, line);) {
+        std::istringstream words{line};
+        std::vector<std::string> fields;
+
+        for (std::string field; words >> field;) {
+            fields.push_back(field);
+        }
+
+        if (fields.empty() || fields.front().starts_with('#') ||
+            (fields.size() == 3 && fields[1] != "-d") || fields.size() > 3 || fields.size() < 2) {
+            continue;
+        }
+
+        const auto &spec = fields.front();
+
+        if (spec.find_first_of(".^$?*+|[({\\") == std::string::npos) {
+            if (spec == path) {
+                exact = fields.back();
+            }
+        } else if (std::regex_match(std::string(path), std::regex(spec))) {
+            matched = fields.back();
+        }
+    }
+
+    const auto &label = exact.empty() ? matched : exact;
+
+    if (label.empty()) {
+        throw VoyemuError("SELINUX_ASSEMBLY_LABEL", "no file context labels " + std::string(path));
+    }
+
+    return label;
+}
 } // namespace voyemu

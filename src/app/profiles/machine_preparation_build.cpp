@@ -1136,9 +1136,17 @@ Json build_android_candidate(const std::filesystem::path &root,
                 const int timeout = android_guest_abi(profile) == "x86_64"
                                             ? android_candidate_x86_root_layout_timeout_ms
                                             : 300000;
+                // The helper gives the three directories one label, the one the machine file
+                // contexts give each of them.
+                const auto label = machine_directory_label(candidate.root, profile,
+                                                           "/private/configs/token");
+                need(machine_directory_label(candidate.root, profile, "/private") == label &&
+                             machine_directory_label(candidate.root, profile, "/private/configs") ==
+                                     label,
+                     "machine contexts label the /private directories differently");
                 prepare_api30_root_layout(candidate, *system,
-                                          scratch.at("image_sha256").get<std::string>(), reserve,
-                                          timeout);
+                                          scratch.at("image_sha256").get<std::string>(), label,
+                                          reserve, timeout);
             }
 
             scratch["system_install_payload_bytes"] = system_payload;
@@ -1563,9 +1571,6 @@ Json build_android_candidate(const std::filesystem::path &root,
             candidate.phase("cold-verification");
         }
 
-        verify_cold_policy_files(profile, installed, checks, [&](const auto &command) {
-            return candidate.shell(command, android_candidate_cold_command_timeout(command));
-        });
         verify_odm_selinux_layer(candidate, profile);
 
         candidate.root_adbd();

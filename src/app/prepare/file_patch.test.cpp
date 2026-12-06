@@ -3,7 +3,6 @@
 #include "model.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
-#include "selinux_patch.hpp"
 #include <atomic>
 #include <fstream>
 #include <iostream>
@@ -47,7 +46,7 @@ int main(int argc, char **argv) {
                 }
             }
 
-            for (unsigned which = 0; which < 6; ++which) {
+            for (unsigned which = 0; which < 5; ++which) {
                 auto invalid = node;
 
                 if (which == 0) {
@@ -67,10 +66,6 @@ int main(int argc, char **argv) {
                 }
 
                 if (which == 4) {
-                    invalid.donor = PinnedFileDependency{source, before};
-                }
-
-                if (which == 5) {
                     invalid.input_sha256 = after;
                 }
 
@@ -81,7 +76,7 @@ int main(int argc, char **argv) {
                     refused = true;
                 }
 
-                check(refused, "codec profile/API/dependency/pin boundary weakened");
+                check(refused, "codec profile/API/pin boundary weakened");
             }
 
             const auto draft = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
@@ -101,7 +96,7 @@ int main(int argc, char **argv) {
                           sha256_file(source) == before,
                   "codec publication lost source/profile/output provenance");
             std::cout
-                    << "pinned codec native node, publication, guarded extents and six strict negatives passed\n";
+                    << "pinned codec native node, publication, guarded extents and five strict negatives passed\n";
 
             return 0;
         }
@@ -135,7 +130,7 @@ int main(int argc, char **argv) {
                 }
             } cleanup{scratch};
 
-            for (unsigned mode = 0; mode < 12; ++mode) {
+            for (unsigned mode = 0; mode < 9; ++mode) {
                 auto bad = node;
                 std::vector<PinnedFilePatch> nodes;
 
@@ -159,22 +154,10 @@ int main(int argc, char **argv) {
                     bad.output_sha256 = std::string(64, '0');
                 }
 
-                if (mode == 5) {
-                    bad.donor = PinnedFileDependency{source, pin};
-                }
-
-                if (mode == 6) {
-                    bad.patched_dependency = "unexpected";
-                }
-
-                if (mode == 7) {
-                    bad.dependency_sha256 = pin;
-                }
-
-                if (mode >= 8 && mode <= 10) {
+                if (mode >= 5 && mode <= 7) {
                     const std::string bytes =
-                            mode == 8   ? output[0]
-                            : mode == 9 ? baseline + "libunrelated_private.so 64\n"
+                            mode == 5   ? output[0]
+                            : mode == 6 ? baseline + "libunrelated_private.so 64\n"
                                         : baseline + "libqg_runtime.so 64\nlibqg_runtime.so 64\n";
                     bad.input = scratch / ("input-" + std::to_string(mode));
                     std::ofstream file(bad.input, std::ios::binary);
@@ -185,7 +168,7 @@ int main(int argc, char **argv) {
 
                 nodes.push_back(bad);
 
-                if (mode == 11) {
+                if (mode == 8) {
                     nodes.push_back(bad);
                 }
 
@@ -201,98 +184,7 @@ int main(int argc, char **argv) {
 
             check(sha256_file(source) == pin, "platform list input unchanged");
             std::cout
-                    << "actual platform public list bytes/own64 entry and twelve negatives passed\n";
-
-            return 0;
-        }
-
-        if (argc == 6 && std::string_view(argv[1]) == "--api30-policy") {
-            const auto cil = std::filesystem::canonical(argv[2]),
-                       contexts = std::filesystem::canonical(argv[3]),
-                       mapping = std::filesystem::canonical(argv[4]),
-                       hash = std::filesystem::canonical(argv[5]);
-            const std::string
-                    cil_pin = "f6d5316e443b6830d5331e6586cc0fc1df2ea8a59853ae3b0870945990145a17",
-                    patched_pin =
-                            "ff445a22bb8718bed947ca97f05d091d0e62a87bb309165cc2c67945e7bd2d14";
-            std::vector<PinnedFilePatch> nodes{
-                    {"selinux-services-api30", 30, cil, cil_pin, patched_pin},
-                    {"selinux-service-contexts-api30", 30, contexts,
-                     "e4a9f3406dc9c3ff5a03c4b478941e02bede17ee95798bdbce1a31cc33f40959",
-                     "ac366650a5d9e011d299845155d1319a1f35ec92e107cc1cded0973fa945f1b5"},
-                    {"selinux-hash-api30", 30, hash,
-                     "391829e0167f44415e54ba64692ad410b1398b16263869beb22e427130eae766",
-                     "99c1b908750a0a1320e160aa9b20dc0129c332e5667dbdb3c29f33982a55561a",
-                     PinnedFileDependency{
-                             mapping,
-                             "c14ab911584595a94e6783600371fed23cec1d56b8001383584a3192d028eb60"},
-                     "selinux-services-api30", patched_pin}};
-
-            for (int i : {0, 2}) {
-                for (const auto scope : {qinggan11_scope, passion_scope}) {
-                    auto bad = nodes;
-                    bad[i].scope = scope;
-                    bool denied = false;
-                    try {
-                        prepare_file_patches(bad);
-                    } catch (...) {
-                        denied = true;
-                    }
-
-                    check(denied, "generic API30 policy and hash reject a profile scope");
-                }
-            }
-
-            const auto output = prepare_file_patches(nodes);
-            check(output.size() == 3 &&
-                          output[2] ==
-                                  "f1e41e034fbb8e72dbafd180f86188cee6e04facde570982f199160079bfe04f\n",
-                  "actual API30 native graph derives correct combined hash");
-
-            for (unsigned variant = 0; variant < 7; ++variant) {
-                auto bad = nodes;
-
-                switch (variant) {
-                case 0:
-                    bad[2].donor.reset();
-                    break;
-                case 1:
-                    bad[2].donor.value().sha256 = std::string(64, '0');
-                    break;
-                case 2:
-                    bad[2].patched_dependency = "missing";
-                    break;
-                case 3:
-                    bad[2].dependency_sha256 = std::string(64, '0');
-                    break;
-                case 4:
-                    bad[2].api = 28;
-                    break;
-                case 5:
-                    bad[2].input_sha256 = std::string(64, '0');
-                    break;
-                case 6:
-                    bad[2].output_sha256 = std::string(64, '0');
-                    break;
-                default:
-                    break;
-                }
-
-                bool denied = false;
-                try {
-                    prepare_file_patches(bad);
-                } catch (...) {
-                    denied = true;
-                }
-
-                check(denied, "incorrect API30 native graph provenance rejected");
-            }
-
-            check(sha256_file(cil) == cil_pin && sha256_file(contexts) == nodes[1].input_sha256 &&
-                          sha256_file(hash) == nodes[2].input_sha256,
-                  "all exact policy original inputs preserved");
-            std::cout
-                    << "actual API30 native policy dependency/hash graph and seven negatives passed\n";
+                    << "actual platform public list bytes/own64 entry and nine negatives passed\n";
 
             return 0;
         }
@@ -486,38 +378,6 @@ int main(int argc, char **argv) {
         const auto full_receipt = read_private_json(full_draft / "receipt.json");
         check(full_receipt.at("files").size() == all.size(),
               "published receipt lists every file artifact");
-
-        for (unsigned scenario = 0; scenario < 4; ++scenario) {
-            auto invalid_all = all;
-
-            if (scenario == 0) {
-                invalid_all.back().donor = PinnedFileDependency{all.front().input,
-                                                                all.front().input_sha256};
-            }
-
-            if (scenario == 1) {
-                invalid_all.front().dependency_sha256 = all.back().output_sha256;
-            }
-
-            if (scenario == 2) {
-                invalid_all.front().patched_dependency = "missing";
-            }
-
-            if (scenario == 3) {
-                invalid_all.front().patched_dependency = invalid_all.front().id;
-            }
-
-            const auto target = directory / ("rejected-" + std::to_string(scenario));
-            bool rejected = false;
-            try {
-                publish_file_patches(invalid_all, target);
-            } catch (...) {
-                rejected = true;
-            }
-
-            check(rejected && !std::filesystem::exists(target),
-                  "unexpected donor or dependency cannot publish partial batch");
-        }
 
         {
             std::ofstream file(source, std::ios::binary | std::ios::trunc);

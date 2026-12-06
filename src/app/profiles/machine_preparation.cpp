@@ -1,5 +1,4 @@
 #include "machine_preparation_internal.hpp"
-#include "selinux_patch.hpp"
 #include "system_base.hpp"
 #include <charconv>
 

@@ -1,6 +1,7 @@
 #include "profile_catalog.hpp"
 #include "can_model_candidate_binding.hpp"
 #include "cli_messages.hpp"
+#include "file_patch.hpp"
 #include "model.hpp"
 #include "original_navi_candidate.hpp"
 #include "passion_presentation.hpp"
@@ -8,7 +9,6 @@
 #include "process.hpp"
 #include "qinggan11_startup.hpp"
 #include "qnx_interguest_contract.hpp"
-#include "selinux_patch.hpp"
 #include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <array>
@@ -1114,6 +1114,37 @@ int main(int argc, char **argv) {
             const auto platform = profile_platform(definition);
             const auto board = profile_board(definition);
             check(!profile_title(definition).empty(), "bundled profile has a title");
+
+            // Every Free API30 machine installs the car SELinux trees and the ODM layer.
+            if (platform == ProfilePlatform::qinggan11) {
+                const auto &install = definition.at("install");
+
+                for (const auto &[role, target] :
+                     std::array<std::pair<const char *, const char *>, 4>{
+                             {{"PlatSelinux", "/system/etc/selinux"},
+                              {"SystemExtSelinux", "/system/system_ext/etc/selinux"},
+                              {"ProductSelinux", "/system/product/etc/selinux"},
+                              {"VendorSelinux", "/vendor/etc/selinux"}}}) {
+                    check(definition.at("original").at(role).at("type") == "tree" &&
+                                  std::count(install.begin(), install.end(),
+                                             Json{{"artifact", "original:" + std::string(role)},
+                                                  {"type", "tree"},
+                                                  {"target", target}}) == 1,
+                          "every Free API30 profile installs each car SELinux tree unchanged");
+                }
+
+                for (const auto &entry : install) {
+                    check(entry.at("type") != "file" ||
+                                  entry.at("target").get<std::string>().find("/etc/selinux/") ==
+                                          std::string::npos,
+                          "every Free API30 profile installs no patched SELinux file");
+                }
+
+                check(definition.at("android").at("selinux_layer").at("additions").is_array() &&
+                              !definition.at("android").contains("offline_selinux_labels"),
+                      "every Free API30 profile declares the ODM SELinux layer");
+            }
+
             const auto same = embedded_profile_names(platform, board);
             check(std::find(same.begin(), same.end(), id) != same.end() &&
                           embedded_profile_declares(id, platform, board) &&
@@ -1206,6 +1237,28 @@ int main(int argc, char **argv) {
                           definition.at("original").at("Busybox").at("acquisition") ==
                                   Json{{"image", "system"}, {"path", "/system/bin/busybox"}},
                   "API28 Free installs the car busybox with the car metadata");
+        }
+
+        // Every Free API30 machine carries the car busybox at its car path and with its metadata.
+        for (const auto &name : names) {
+            const auto &definition = embedded_profile(name).at("definition");
+
+            if (profile_platform(definition) != ProfilePlatform::qinggan11) {
+                continue;
+            }
+
+            const auto &install = definition.at("install");
+            check(std::count(install.begin(), install.end(),
+                             Json{{"artifact", "original:Busybox"},
+                                  {"type", "file"},
+                                  {"target", "/vendor/bin/busybox"},
+                                  {"mode", "0755"},
+                                  {"uid", 0},
+                                  {"gid", 2000},
+                                  {"context", "u:object_r:vendor_file:s0"}}) == 1 &&
+                          definition.at("original").at("Busybox").at("acquisition") ==
+                                  Json{{"image", "vendor"}, {"path", "/vendor/bin/busybox"}},
+                  "every Free API30 profile installs the car busybox with the car metadata");
         }
 
         std::ifstream passion_source(std::filesystem::path(argv[1]) / passion_id / "profile.json");

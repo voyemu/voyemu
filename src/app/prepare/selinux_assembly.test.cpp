@@ -153,6 +153,25 @@ int main() {
                   (void)machine_contexts_without(SelinuxContexts::file, disks, {"/dev/block/vdz"});
               }),
               "unmatched machine exclusion rejected");
+        // A root directory gets the label restorecon gives it under the vehicle contexts.
+        const std::string roots = "/(.*)? u:object_r:rootfs:s0\n"
+                                  "/private(/.*)? u:object_r:qg_data_file:s0\n"
+                                  "/private/configs -- u:object_r:system_file:s0\n"
+                                  "/logcache u:object_r:qg_data_file:s0\n"
+                                  "/logcache(/.*)? u:object_r:kernel:s0\n";
+        check(file_context_directory_label(roots, "/private/configs/token") ==
+                              "u:object_r:qg_data_file:s0" &&
+                      file_context_directory_label(roots, "/private/configs") ==
+                              "u:object_r:qg_data_file:s0" &&
+                      file_context_directory_label(roots, "/logcache") ==
+                              "u:object_r:qg_data_file:s0" &&
+                      file_context_directory_label(roots, "/privatex") == "u:object_r:rootfs:s0",
+              "directory label of the vehicle contexts");
+        check(rejected([&] {
+                  (void)file_context_directory_label("/data(/.*)? u:object_r:kernel:s0\n",
+                                                     "/private");
+              }),
+              "unlabeled directory rejected");
         std::cout << "selinux_assembly: PASS\n";
 
         return 0;

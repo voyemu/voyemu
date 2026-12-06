@@ -1,6 +1,7 @@
 #include "check.hpp"
 #include "machine_preparation_internal.hpp"
 #include "profile_identity.hpp"
+#include "profile_originals.hpp"
 #include "selinux_assembly.hpp"
 
 #include <algorithm>
@@ -349,6 +350,36 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
     c.events.push_back({{"phase", "selinux-layer"},
                         {"receipt_sha256", sha256_file(folder / "receipt.json")},
                         {"candidate_only", true}});
+}
+
+std::string machine_directory_label(const std::filesystem::path &root, const Json &profile,
+                                    const std::string &path) {
+    const auto originals = profile_originals_directory(root, profile.at("id").get<std::string>());
+    const auto &install = profile.at("install");
+    auto files = layout(profile).file_contexts;
+
+    files.emplace_back(vendor_file_contexts);
+    std::string contexts;
+
+    for (const auto &guest : files) {
+        const std::filesystem::path file(guest);
+        const auto tree = std::find_if(install.begin(), install.end(), [&](const Json &entry) {
+            return entry.value("type", std::string{}) == "tree" &&
+                   entry.value("target", std::string{}) == file.parent_path().generic_string();
+        });
+        need(tree != install.end() &&
+                     tree->at("artifact").get<std::string>().starts_with("original:"),
+             "machine SELinux tree required: " + guest);
+        const auto &original =
+                profile.at("original").at(tree->at("artifact").get<std::string>().substr(9));
+        const auto name = file.filename().string();
+        const auto input = originals / original.at("file").get<std::string>() / name;
+        need(sha256_file(input) == original.at("sha256").at(name).get<std::string>(),
+             "machine file contexts differ: " + guest);
+        contexts += text(input, 16ULL << 20);
+    }
+
+    return file_context_directory_label(contexts, path);
 }
 
 void relabel_selinux_layer(Candidate &c, const Json &profile) {

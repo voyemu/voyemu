@@ -9,7 +9,6 @@
 #include "profile_catalog.hpp"
 #include "profile_file_nodes.hpp"
 #include "profile_preparation.hpp"
-#include "selinux_patch.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
@@ -277,15 +276,10 @@ int main(int argc, char **argv) {
                         512 * 1024);
                 const auto image_pin =
                         base.at("files").at("system.img").at("sha256").get<std::string>();
-                // Preparation extracts the mapping only for a node that rewrites the policy hash.
                 std::vector<std::string> selected;
 
                 for (const auto &recipe : api30_file_recipes_for_profile(definition)) {
                     selected.emplace_back(recipe.target);
-
-                    if (recipe.target == "/system/etc/selinux/plat_sepolicy_and_mapping.sha256") {
-                        selected.emplace_back("/system/etc/selinux/mapping/30.0.cil");
-                    }
                 }
 
                 std::ranges::sort(selected);
@@ -455,11 +449,7 @@ int main(int argc, char **argv) {
                 return altered;
             };
 
-            for (unsigned mode = 0; mode < (receipt.at("files").size() == 6   ? 37u
-                                            : receipt.at("files").size() == 5 ? 27u
-                                            : receipt.at("files").size() == 4 ? 21u
-                                                                              : 13u);
-                 ++mode) {
+            for (unsigned mode = 0; mode < 13; ++mode) {
                 const auto directory = scratch / ("case-" + std::to_string(mode));
                 ensure_private_directory(directory);
                 auto changed = receipt;
@@ -520,118 +510,6 @@ int main(int argc, char **argv) {
                 if (mode == 12) {
                     std::ofstream out(directory / output);
                     out << "corrupt native output";
-                }
-
-                if (mode == 13) {
-                    changed["files"][receipt.at("files").size() - 1].erase("donor");
-                }
-
-                if (mode == 14) {
-                    changed["files"][receipt.at("files").size() - 1]["donor"]["input"] = "/outside";
-                }
-
-                if (mode == 15) {
-                    changed["files"][receipt.at("files").size() - 1]["donor"]["sha256"] =
-                            different_sha(receipt.at("files").back().at("donor").at("sha256"));
-                }
-
-                if (mode == 16) {
-                    changed["files"][receipt.at("files").size() - 1].erase("patched_dependency");
-                }
-
-                if (mode == 17) {
-                    changed["files"][receipt.at("files").size() - 1]["patched_dependency"]
-                           ["sha256"] = different_sha(receipt.at("files")
-                                                              .back()
-                                                              .at("patched_dependency")
-                                                              .at("sha256"));
-                }
-
-                if (mode == 18) {
-                    changed["files"][1] = changed["files"][0];
-                }
-
-                if (mode == 19) {
-                    changed["files"].push_back(changed["files"][0]);
-                }
-
-                if (mode == 20) {
-                    changed["profile_provenance"]["nodes"].erase(
-                            receipt.at("files").back().at("id").get<std::string>());
-                }
-
-                if (mode == 33) {
-                    changed["files"][1].erase("profile");
-                }
-
-                if (mode == 34) {
-                    changed["files"][1]["profile"] =
-                            receipt.at("files").at(1).at("profile").get<std::string>() + "-other";
-                }
-
-                if (mode == 35) {
-                    changed["files"][5].erase("profile");
-                }
-
-                if (mode == 36) {
-                    changed["files"][5]["profile"] =
-                            receipt.at("files").at(5).at("profile").get<std::string>() + "-other";
-                }
-
-                if (mode == 21) {
-                    changed["files"][3].erase("profile");
-                }
-
-                if (mode == 22) {
-                    changed["files"][3]["profile"] =
-                            receipt.at("files").at(3).at("profile").get<std::string>() + "-other";
-                }
-
-                if (mode == 23) {
-                    changed["files"][3]["output_sha256"] =
-                            different_sha(receipt.at("files").at(3).at("output_sha256"));
-                }
-
-                if (mode == 24) {
-                    changed["files"][3]["donor"] = {{"input", "/outside"},
-                                                    {"sha256", std::string(64, '0')}};
-                }
-
-                if (mode == 25) {
-                    changed["files"].erase(3);
-                }
-
-                if (mode == 26) {
-                    changed["profile_provenance"]["nodes"].erase(
-                            receipt.at("files").at(3).at("id").get<std::string>());
-                }
-
-                if (mode == 27) {
-                    changed["files"][4].erase("profile");
-                }
-
-                if (mode == 28) {
-                    changed["files"][4]["profile"] =
-                            receipt.at("files").at(4).at("profile").get<std::string>() + "-other";
-                }
-
-                if (mode == 29) {
-                    changed["files"][4]["output_sha256"] =
-                            different_sha(receipt.at("files").at(4).at("output_sha256"));
-                }
-
-                if (mode == 30) {
-                    changed["files"][4]["donor"] = {{"input", "/outside"},
-                                                    {"sha256", std::string(64, '0')}};
-                }
-
-                if (mode == 31) {
-                    changed["files"].erase(4);
-                }
-
-                if (mode == 32) {
-                    changed["profile_provenance"]["nodes"].erase(
-                            receipt.at("files").at(4).at("id").get<std::string>());
                 }
 
                 b.native_files_receipt = directory / "receipt.json";

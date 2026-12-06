@@ -9,6 +9,9 @@ import java.util.TreeMap;
 
 /** Verifies actual C++ draft handoff; never invokes the artifact builder or a guest. */
 public final class Api30NativeFileReceiptTest {
+    // The last two modes alter the profile that the scoped qinggan11 node records.
+    private static final int MALFORMED_MODES = 14;
+
     private record Handoff(
             ProfileRegistry.Profile profile,
             Map<String, Object> request,
@@ -66,14 +69,18 @@ public final class Api30NativeFileReceiptTest {
         var handoff = new Handoff(profile, request, sourcePins, android, pinned);
 
         try {
-            for (int mode = 0; mode < malformedModes(profile, outputs); mode++) {
+            for (int mode = 0; mode < MALFORMED_MODES; mode++) {
                 checkMalformedDraft(mode, scratch, original, outputs, text, handoff);
                 rejected++;
             }
 
             checkMissingReceipt(handoff);
             rejected++;
-            rejected += checkApi30Graph(handoff);
+
+            for (boolean empty : List.of(false, true)) {
+                checkPublicVisibilityRequired(empty, handoff);
+                rejected++;
+            }
         } finally {
             FilesSupport.removeOwnedTree(scratch);
         }
@@ -93,29 +100,6 @@ public final class Api30NativeFileReceiptTest {
                                 false,
                                 "guest_started",
                                 false)));
-    }
-
-    private static boolean qinggan11Graph(ProfileRegistry.Profile profile) {
-        return "qinggan11".equals(profile.data().get("platform"));
-    }
-
-    private static int malformedModes(ProfileRegistry.Profile profile, Map<String, Path> outputs) {
-        // The single qinggan11 node is scoped, so its profile modes follow the generic ones.
-        return qinggan11Graph(profile) ? 14 : outputs.size() == 4 ? 20 : 12;
-    }
-
-    private static int checkApi30Graph(Handoff handoff) throws Exception {
-        var profile = handoff.profile();
-        int rejected = 0;
-
-        if (qinggan11Graph(profile)) {
-            for (boolean empty : List.of(false, true)) {
-                checkPublicVisibilityRequired(empty, handoff);
-                rejected++;
-            }
-        }
-
-        return rejected;
     }
 
     private static Map<String, Path> androidInputs(Map<String, Object> request) {
@@ -202,10 +186,11 @@ public final class Api30NativeFileReceiptTest {
             case 9 -> output.put("output", "../outside");
             case 10 -> Files.writeString(own, "corrupt context");
             case 11 -> draft.put("files", List.of());
+            case 12 -> output.remove("profile");
+            case 13 -> output.put("profile", "other-profile");
             default -> {}
         }
 
-        alterScopedNodes(mode, profile, files, output, provenance, android);
         draft.put("profile_provenance", provenance);
 
         if (mode != 11) {
@@ -233,77 +218,6 @@ public final class Api30NativeFileReceiptTest {
 
         if (!failed) {
             throw new AssertionError("Malformed native handoff accepted mode" + mode);
-        }
-    }
-
-    private static void alterScopedNodes(
-            int mode,
-            ProfileRegistry.Profile profile,
-            List<Object> files,
-            Map<String, Object> output,
-            Map<String, Object> provenance,
-            Map<String, Path> android) {
-        if (!qinggan11Graph(profile)) {
-            alterHashNode(mode, files, provenance, android);
-        } else if (mode == 12) {
-            output.remove("profile");
-        } else if (mode == 13) {
-            output.put("profile", "other-profile");
-        }
-    }
-
-    private static void alterHashNode(
-            int mode,
-            List<Object> files,
-            Map<String, Object> provenance,
-            Map<String, Path> android) {
-        if (mode >= 12 && mode <= 19) {
-            int hashIndex = files.size() - 1;
-            var hash = Json.object(files.get(hashIndex));
-
-            if (mode == 12) {
-                hash.remove("donor");
-            }
-
-            if (mode == 13) {
-                hash.put(
-                        "donor",
-                        Map.of("input", "/outside", "sha256", Api30NativeFiles.MAPPING_PIN));
-            }
-
-            if (mode == 14) {
-                hash.put(
-                        "donor",
-                        Map.of(
-                                "input",
-                                android.get(Api30NativeFiles.MAPPING).toString(),
-                                "sha256",
-                                "0".repeat(64)));
-            }
-
-            if (mode == 15) {
-                hash.remove("patched_dependency");
-            }
-
-            if (mode == 16) {
-                hash.put(
-                        "patched_dependency",
-                        Map.of("id", "selinux-services-api30", "sha256", "0".repeat(64)));
-            }
-
-            files.set(hashIndex, hash);
-
-            if (mode == 17) {
-                files.set(1, files.get(0));
-            }
-
-            if (mode == 18) {
-                files.add(files.get(0));
-            }
-
-            if (mode == 19) {
-                provenance.put("nodes", Map.of());
-            }
         }
     }
 

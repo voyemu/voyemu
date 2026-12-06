@@ -56,7 +56,7 @@ int main(int argc, char **argv) {
         const auto &helpers = embedded_toolchain_manifest().at("e2fsprogs").at("helpers");
 
         for (const auto *host : {"darwin-arm64", "linux-x64", "win32-x64"}) {
-            for (const auto *name : {"a9-offline-labels", "api30-root-layout", "offline-system"}) {
+            for (const auto *name : {"api30-root-layout", "offline-system"}) {
                 const auto &pin = helpers.at(host).at(name);
                 check(pin.at("url").get<std::string>().ends_with(std::string("/") + name + "-" +
                                                                  host) &&
@@ -71,18 +71,18 @@ int main(int argc, char **argv) {
         write(scratch / "fixture", bytes);
         const auto sha = sha256_file(scratch / "fixture");
         const Json fixture = {{e2fs_helper_host(),
-                               {{"a9-offline-labels",
-                                 {{"url", "https://example.invalid/a9"}, {"sha256", sha}}}}}};
+                               {{"api30-root-layout",
+                                 {{"url", "https://example.invalid/helper"}, {"sha256", sha}}}}}};
         check(failure([&] {
-                  install_e2fs_helper(scratch, fixture, "a9-offline-labels", true, 0);
+                  install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
               }).starts_with("DOWNLOAD_OFFLINE:"),
               "missing download is reported offline");
         const auto cache = pinned_asset_cache(scratch);
         ensure_private_directory(cache);
         write(cache / (sha + ".blob"), bytes);
-        const std::string installed = "a9-offline-labels" +
+        const std::string installed = "api30-root-layout" +
                                       std::string(voyemu::os::executable_suffix);
-        const auto helper = install_e2fs_helper(scratch, fixture, "a9-offline-labels", true, 0);
+        const auto helper = install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
         check(helper == scratch / ".local/toolchains/e2fs-helpers" / sha / installed &&
                       text(helper) == bytes,
               "helper installed from the verified download");
@@ -94,28 +94,28 @@ int main(int argc, char **argv) {
                   "installed helper is executable");
         }
 
-        check(install_e2fs_helper(scratch, fixture, "a9-offline-labels", true, 0) == helper,
+        check(install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0) == helper,
               "installed helper reused");
         write(helper, bytes + "changed");
         check(failure([&] {
-                  install_e2fs_helper(scratch, fixture, "a9-offline-labels", true, 0);
+                  install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
               }).starts_with("E2FS_HELPER:"),
               "changed installed helper rejected");
         std::filesystem::remove(helper);
         write(cache / (sha + ".blob"), bytes + "changed");
         check(failure([&] {
-                  install_e2fs_helper(scratch, fixture, "a9-offline-labels", true, 0);
+                  install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
               }).starts_with("DOWNLOAD_"),
               "changed download rejected");
         check(!std::filesystem::exists(helper), "rejected download installs nothing");
         std::filesystem::remove(cache / (sha + ".blob"));
         check(failure([&] {
-                  install_e2fs_helper(scratch, fixture, "a9-offline-labels", false, 0, missing);
+                  install_e2fs_helper(scratch, fixture, "api30-root-layout", false, 0, missing);
               }).starts_with("ASSET_MISSING:") &&
                       !std::filesystem::exists(helper),
               "an unpublished release asset is missing; nothing is built");
         check(failure([&] {
-                  install_e2fs_helper(scratch, fixture, "a9-offline-labels", false, 0, unreachable);
+                  install_e2fs_helper(scratch, fixture, "api30-root-layout", false, 0, unreachable);
               }).starts_with("DOWNLOAD_HTTP: no connection") &&
                       !std::filesystem::exists(helper),
               "a network failure keeps its error");

@@ -185,20 +185,6 @@
       }
     },
     {
-      "name": "SystemExtSepolicy",
-      "file": "policy/system_ext_sepolicy.cil",
-      "source": {
-        "path": "/system/system_ext/etc/selinux/system_ext_sepolicy.cil"
-      }
-    },
-    {
-      "name": "VendorSepolicy",
-      "file": "policy/vendor_sepolicy.cil",
-      "source": {
-        "path": "/vendor/etc/selinux/vendor_sepolicy.cil"
-      }
-    },
-    {
       "name": "SystemPolicy",
       "file": "SystemPolicy-release.apk",
       "source": {
@@ -224,6 +210,45 @@
       "file": "fonts/Roboto-Bold.ttf",
       "source": {
         "path": "/system/fonts/Roboto-Bold.ttf"
+      }
+    },
+    {
+      "name": "PlatSelinux",
+      "file": "selinux/system",
+      "type": "tree",
+      "source": {
+        "path": "/system/etc/selinux"
+      }
+    },
+    {
+      "name": "SystemExtSelinux",
+      "file": "selinux/system_ext",
+      "type": "tree",
+      "source": {
+        "path": "/system/system_ext/etc/selinux"
+      }
+    },
+    {
+      "name": "ProductSelinux",
+      "file": "selinux/product",
+      "type": "tree",
+      "source": {
+        "path": "/system/product/etc/selinux"
+      }
+    },
+    {
+      "name": "VendorSelinux",
+      "file": "selinux/vendor",
+      "type": "tree",
+      "source": {
+        "path": "/vendor/etc/selinux"
+      }
+    },
+    {
+      "name": "Busybox",
+      "file": "bin/busybox",
+      "source": {
+        "path": "/vendor/bin/busybox"
       }
     }
   ],

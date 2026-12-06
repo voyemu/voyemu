@@ -89,9 +89,11 @@ public final class NativeFilesTest {
             require(denied, "qinggan11 accepted a native graph of size " + count);
         }
 
+        // Other platforms install the car SELinux files unchanged and have no native file node.
         require(
-                !Api30NativeFiles.forPlatform("qinggan09").equals(graph611),
-                "Another platform selected the qinggan11 graph");
+                Api30NativeFiles.forPlatform("qinggan09").isEmpty()
+                        && Api30NativeFiles.forPlatform("passion").isEmpty(),
+                "Another platform selected a native file graph");
         System.out.println("qinggan11 native graph and negative selection checks passed");
     }
 }
