@@ -125,6 +125,19 @@ int main() {
         rejects([&] {
             windows_startup_avd_timeout(false, 0, false);
         });
+        // A public operation whose remaining budget left the fence a sliver ran out of request
+        // time: an observation loop near its deadline ends instead of reporting the SDK identity.
+        need(std::string_view(windows_avd_fence_failure(
+                     false, windows_startup_avd_timeout(false, 1520, true), true, true)) ==
+             "ANDROID_STARTUP_DEADLINE");
+        need(std::string_view(windows_avd_fence_failure(true, 1999, true, true)) ==
+             "ANDROID_STARTUP_DEADLINE");
+        need(std::string_view(windows_avd_fence_failure(false, 1500, true, true)) ==
+             "ANDROID_IDENTITY_NOT_READY");
+        need(std::string_view(windows_avd_fence_failure(false, 19, false, true)) ==
+             "ANDROID_IDENTITY_NOT_READY");
+        need(std::string_view(windows_avd_fence_failure(false, 19, true, false)) ==
+             "ANDROID_IDENTITY_NOT_READY");
         // A bound below both fences is raised to the floor, so no guest operation is refused before
         // dispatch.
         need(windows_guest_operation_timeout(1500, false) == 3002);
