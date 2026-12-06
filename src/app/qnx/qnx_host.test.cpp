@@ -49,7 +49,7 @@ static Json pack_installed(const Json &catalog, const std::string &section,
     check(output.is_absolute() && !std::filesystem::exists(std::filesystem::symlink_status(output)),
           "new absolute engine archive path required");
     const auto &component = catalog.at(section);
-    const auto pin = sha256_bytes(component.dump());
+    const auto pin = sha256_bytes(component.dump()), identity = qnx_host_recipe_identity(component);
     const auto prefix = section == "macos_arm64" ? "qnx-host-macos-11.1.2-"
                         : section == "linux_x64" ? "qnx-host-linux-11.1.2-"
                                                  : "qnx-host-windows-11.1.2-";
@@ -59,7 +59,7 @@ static Json pack_installed(const Json &catalog, const std::string &section,
     const auto receipt = read_private_json(directory / "qnx-host.json", 128 * 1024);
     const auto archive = receipt.value("archive_sha256", std::string{});
     check(windows_source ? archive.empty()
-                         : directory.filename() == prefix + qnx_host_cache_key(pin, archive),
+                         : directory.filename() == prefix + qnx_host_cache_key(identity, archive),
           "installed engine directory does not name its recipe");
     Json identities = Json::object();
 
@@ -359,16 +359,16 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
 
     const auto materialize = [&](const Json &recipe, const std::string &archive) {
         const auto version = recipe.at("version").get<std::string>();
-        const auto component = sha256_bytes(recipe.dump());
         const auto directory = toolchains /
-                               (prefix + version + "-" + qnx_host_cache_key(component, archive));
+                               (prefix + version + "-" +
+                                qnx_host_cache_key(qnx_host_recipe_identity(recipe), archive));
         ensure_private_directory(directory);
         const auto engine = directory / "qemu-system-aarch64";
         write_private_json(engine, {{"engine", version}});
         write_private_json(directory / "qnx-host.json",
                            {{"schema", 1},
                             {"recipe", recipe},
-                            {"component_sha256", component},
+                            {"component_sha256", sha256_bytes(recipe.dump())},
                             {"archive_sha256", archive},
                             {"executable_sha256", sha256_file(engine)}});
 
@@ -392,7 +392,7 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
         auto prior = current_binding;
         prior["qnx_qemu"] = previous.string();
         prior["pins"][0] = {{"path", previous.string()}, {"sha256", engine_sha}};
-        prior["factory"]["component_sha256"] = sha256_bytes(previous_recipe.dump());
+        prior["factory"]["component_sha256"] = qnx_host_recipe_identity(previous_recipe);
         prior["factory"]["engine_receipt_sha256"] = receipt_sha;
         write_private_json(bindings, prior);
         const auto prior_sha = sha256_file(bindings);
@@ -786,7 +786,7 @@ int main(int argc, char **argv) {
                           !std::filesystem::exists(linked_logs / "configure.log") &&
                           read_private_json(external).at("private") == true,
                   "nested symlink cannot copy or remove external diagnostic");
-            const auto component_pin = sha256_bytes(mac.dump());
+            const auto component_pin = qnx_host_recipe_identity(mac);
             const auto legacy = root / ".local/toolchains/qnx-host-macos-11.1.2",
                        current = root / ".local/toolchains" /
                                  ("qnx-host-macos-11.1.2-" +
@@ -828,7 +828,7 @@ int main(int argc, char **argv) {
             check(failed, "matching path prefix cannot bypass full recipe SHA");
             write_private_json(
                     current / "qnx-host.json",
-                    Json{{"component_sha256", component_pin},
+                    Json{{"component_sha256", sha256_bytes(mac.dump())},
                          {"executable_sha256", binary_pin},
                          {"recipe", mac},
                          {"archive_sha256", qnx_host_prebuilt_pin("macos_arm64").at("sha256")}});
@@ -1061,7 +1061,7 @@ int main(int argc, char **argv) {
             const auto needed = qnx_host_elf_needed(std::filesystem::canonical("/proc/self/exe"));
             check(std::find(needed.begin(), needed.end(), "libc.so.6") != needed.end(),
                   "ELF dependencies of a dynamic executable");
-            const auto linux_pin = sha256_bytes(linux_recipe.dump());
+            const auto linux_pin = qnx_host_recipe_identity(linux_recipe);
             const auto engine_directory =
                     root / ".local/toolchains" /
                     ("qnx-host-linux-11.1.2-" +
@@ -1084,7 +1084,7 @@ int main(int argc, char **argv) {
             check(linux_failed, "installed Linux engine of another recipe accepted");
             write_private_json(
                     engine_directory / "qnx-host.json",
-                    Json{{"component_sha256", linux_pin},
+                    Json{{"component_sha256", sha256_bytes(linux_recipe.dump())},
                          {"executable_sha256", engine_pin},
                          {"recipe", linux_recipe},
                          {"archive_sha256", qnx_host_prebuilt_pin("linux_x64").at("sha256")}});

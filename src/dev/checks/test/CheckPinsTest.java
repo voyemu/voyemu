@@ -5,11 +5,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -32,8 +29,7 @@ public final class CheckPinsTest {
     private static int cases;
     private static final List<String> FAILURES = new ArrayList<>();
 
-    public static void main(String[] args)
-            throws IOException, InterruptedException, NoSuchAlgorithmException {
+    public static void main(String[] args) throws IOException, InterruptedException {
         if (args.length < 1 || args.length > 2) {
             System.err.println(
                     "Usage: java src/dev/checks/test/CheckPinsTest.java"
@@ -84,21 +80,12 @@ public final class CheckPinsTest {
         return "{\"tool\": {\"url\": \"" + url + "\", \"sha256\": \"" + sha + "\"}}\n";
     }
 
-    private static String tag(String manifest) throws NoSuchAlgorithmException {
-        return "mirror-"
-                + HexFormat.of()
-                        .formatHex(
-                                MessageDigest.getInstance("SHA-256")
-                                        .digest(manifest.getBytes(StandardCharsets.UTF_8)))
-                        .substring(0, 8);
-    }
-
-    private static Map<String, String> valid(String manifest) throws NoSuchAlgorithmException {
+    private static Map<String, String> valid(String manifest) {
         Map<String, String> files = new LinkedHashMap<>();
 
         files.put("src/app/mirror.json", manifest);
         files.put("config/config-upstream-pins.txt", "# comment\n" + SDK + " license: no copies\n");
-        files.put("src/app/toolchain.json", pin(RELEASES + tag(manifest) + "/" + NAME, SHA));
+        files.put("src/app/toolchain.json", pin(RELEASES + "mirror-2/" + NAME, SHA));
         files.put("profiles/sample/profile.json", pin(SDK + "image.zip", OTHER));
         files.put(
                 "src/app/assets.json", pin(RELEASES + "e2fs-helpers-0123abcd/a9-linux-x64", OTHER));
@@ -106,7 +93,7 @@ public final class CheckPinsTest {
         return files;
     }
 
-    private static void run() throws IOException, InterruptedException, NoSuchAlgorithmException {
+    private static void run() throws IOException, InterruptedException {
         String manifest = manifest(NAME, ORIGIN, SHA, "MIT");
 
         expect("valid tree", valid(manifest), 0, "0 problems");
@@ -122,13 +109,17 @@ public final class CheckPinsTest {
         files = valid(manifest);
         files.put("src/app/toolchain.json", pin(RELEASES + "mirror-00000000/" + NAME, SHA));
         expect(
-                "earlier mirror release",
+                "release of a manifest version",
                 files,
                 1,
-                "mirror pin names mirror-00000000 instead of " + tag(manifest));
+                "mirror pin names mirror-00000000 instead of mirror-2");
 
         files = valid(manifest);
-        files.put("src/app/toolchain.json", pin(RELEASES + tag(manifest) + "/" + NAME, OTHER));
+        files.put("src/app/toolchain.json", pin(RELEASES + "mirror-2/" + OTHER + "-tool", OTHER));
+        expect("asset missing from the manifest", files, 1, "has no file " + OTHER + "-tool");
+
+        files = valid(manifest);
+        files.put("src/app/toolchain.json", pin(RELEASES + "mirror-2/" + NAME, OTHER));
         expect("SHA-256 differs from the manifest", files, 1, "SHA-256 differs from");
 
         files = valid(manifest);
@@ -143,12 +134,12 @@ public final class CheckPinsTest {
         files = valid(renamed);
         files.put(
                 "src/app/toolchain.json",
-                pin(RELEASES + tag(renamed) + "/" + OTHER + "-tool.tar.gz", SHA));
+                pin(RELEASES + "mirror-1/" + OTHER + "-tool.tar.gz", SHA));
         expect("asset name not derived from the pin", files, 1, "name must be " + NAME);
 
         String unlicensed = manifest(NAME, ORIGIN, SHA, "Apache-2.0 WITH LLVM-exception");
         files = valid(unlicensed);
-        files.put("src/app/toolchain.json", pin(RELEASES + tag(unlicensed) + "/" + NAME, SHA));
+        files.put("src/app/toolchain.json", pin(RELEASES + "mirror-2/" + NAME, SHA));
         expect("license without text", files, 1, "license Apache-2.0 has no text in licenses");
 
         files = valid(manifest);

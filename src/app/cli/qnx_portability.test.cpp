@@ -215,6 +215,18 @@ void exercise(const std::filesystem::path &launcher) {
     require(checked.exit_code == 0, checked.output);
     require(snapshot() == pristine, "check changed the destination tree");
 
+    // A machine prepared on locally built assets is not portable.
+    const auto manifest = machine / "runtime.json";
+    const auto published = read_private_json(manifest);
+    auto local = published;
+    local["unpublished_assets"] = {std::string(64, '1')};
+    write_private_json(manifest, local);
+    const auto unpublished = run({"check", machine.string()});
+    require(unpublished.exit_code != 0 &&
+                    unpublished.output.find("ASSET_UNPUBLISHED:") != std::string::npos,
+            unpublished.output);
+    write_private_json(manifest, published);
+
     const auto deps = run({"deps", "--offline"});
     require(deps.exit_code == 0, deps.output);
     require(std::filesystem::is_regular_file(bindings),

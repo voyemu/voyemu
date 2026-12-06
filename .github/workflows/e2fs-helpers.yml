@@ -1,11 +1,17 @@
-# Reproducible e2fsprogs image helpers for preparation. A tag e2fs-helpers-<sha8> builds the linux-x64,
-# darwin-arm64 and win32-x64 helpers twice, checks them against the pins in src/app/toolchain.json and publishes
-# them as the release assets that preparation downloads.
+# Reproducible e2fsprogs image helpers for preparation: builds the linux-x64, darwin-arm64 and win32-x64
+# helpers twice and runs their behavior tests.
+# assets.yml calls this workflow with the input key of the asset, restores the files built from that key from the
+# cache or builds them, requires both builds to be equal byte for byte and hands the files with their SHA256SUMS to
+# assets.yml, which compares them with the pins and publishes changed ones. A manual run builds without the cache.
 name: e2fs-helpers
 
 on:
-    push:
-        tags: ["e2fs-helpers-*"]
+    workflow_call:
+        inputs:
+            key:
+                description: Input key of the asset; empty builds without the cache
+                type: string
+                default: ""
     workflow_dispatch:
 
 permissions:
@@ -13,46 +19,40 @@ permissions:
 
 jobs:
     build:
-        name: Build ${{ github.ref_name }}
+        name: Build e2fs-helpers
         runs-on: ubuntu-24.04
         timeout-minutes: 60
-        outputs:
-            tag: ${{ steps.select.outputs.tag }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Check selection fixtures
-              run: bash src/dev/ci/e2fs-helpers-select.test.sh
-            - name: Select the pinned helpers
-              id: select
-              run: bash src/dev/ci/e2fs-helpers-select.sh .local/build/e2fs-helpers/SHA256SUMS
+            - id: cache
+              if: inputs.key != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/e2fs-helpers/asset
+                  key: asset-e2fs-helpers-${{ inputs.key }}
             # Restores or installs Zig, CMake and the JDK of the linux set; the recipe downloads the pinned e2fsprogs tarball.
             - uses: ./.github/actions/toolchains
+              if: steps.cache.outputs.cache-hit != 'true'
               with:
                   set: linux
             - name: Build every helper twice
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out=.local/build/e2fs-helpers
-                  # Each build runs in its own randomly named directory.
-                  for target in darwin-arm64 linux-x64 win32-x64; do
-                      cmake -DVOYEMU_E2FS_TARGET="$target" -DVOYEMU_E2FS_OUTPUT="$PWD/$out/asset" \
-                          -P src/app/prepare/e2fsprogs_build.cmake
-                      # Invalid ambient flags must not affect the recipe or its output bytes.
-                      env CPPFLAGS='-include /voyemu-ambient-header-must-not-exist.h' \
-                          LDFLAGS='-Wl,--voyemu-ambient-linker-must-not-exist' \
-                          PKG_CONFIG_PATH="$PWD/$out/missing-pkg-config" \
-                          PKG_CONFIG_LIBDIR="$PWD/$out/missing-pkg-config" \
-                          cmake -DVOYEMU_E2FS_TARGET="$target" -DVOYEMU_E2FS_OUTPUT="$PWD/$out/repeat" \
-                              -P src/app/prepare/e2fsprogs_build.cmake
-                  done
+                  # The recipe of src/dev/ci/asset-build.cmake builds each pinned host in its own randomly named
+                  # directory.
+                  cmake -DKIND=e2fs-helpers "-DOUTPUT=$PWD/$out/asset" -P src/dev/ci/asset-build.cmake
+                  # Invalid ambient flags must not affect the recipe or its output bytes.
+                  env CPPFLAGS='-include /voyemu-ambient-header-must-not-exist.h' \
+                      LDFLAGS='-Wl,--voyemu-ambient-linker-must-not-exist' \
+                      PKG_CONFIG_PATH="$PWD/$out/missing-pkg-config" \
+                      PKG_CONFIG_LIBDIR="$PWD/$out/missing-pkg-config" \
+                      cmake -DKIND=e2fs-helpers "-DOUTPUT=$PWD/$out/repeat" -P src/dev/ci/asset-build.cmake
                   diff -r "$out/asset" "$out/repeat"
-            - name: Check the helpers against the pins
-              run: |
-                  cd .local/build/e2fs-helpers
-                  (cd asset && sha256sum -c ../SHA256SUMS)
-                  cp SHA256SUMS asset/
             - name: Run the helper behavior tests with the Linux helpers
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/e2fs-helpers/asset"
                   work="$PWD/.local/build/e2fs-helpers/tests"
@@ -61,41 +61,19 @@ jobs:
                       /sbin/mke2fs /sbin/debugfs "$work/api30"
                   bash src/app/prepare/offline_system_helper.test.sh "$out/offline-system-linux-x64" \
                       /sbin/mke2fs /sbin/debugfs /sbin/e2fsck "$work/offline-system"
+            - name: List the built files
+              if: steps.cache.outputs.cache-hit != 'true'
+              run: |
+                  cd .local/build/e2fs-helpers/asset
+                  rm -f SHA256SUMS
+                  find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+            - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/e2fs-helpers/asset
+                  key: asset-e2fs-helpers-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ steps.select.outputs.tag }}
+                  name: asset-e2fs-helpers
                   path: .local/build/e2fs-helpers/asset/
                   if-no-files-found: error
-
-    release:
-        name: Release ${{ needs.build.outputs.tag }}
-        needs: build
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-        permissions:
-            contents: write
-        steps:
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: ${{ needs.build.outputs.tag }}
-                  path: asset
-            - name: Create the release with the helpers
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAG: ${{ needs.build.outputs.tag }}
-              run: |
-                  gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$TAG" \
-                      --notes "Reproducible e2fsprogs image helpers api30-root-layout and offline-system built at $GITHUB_SHA by src/app/prepare/e2fsprogs_build.cmake from the pinned e2fsprogs release tarball and the helper sources with the pinned Zig. NOTICE is the e2fsprogs license notice." \
-                      asset/*
-
-    pins:
-        name: Pin ${{ needs.build.outputs.tag }}
-        needs: [build, release]
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        uses: ./.github/workflows/pin-pr.yml
-        with:
-            tag: ${{ needs.build.outputs.tag }}
-            pins: .e2fsprogs.helpers
-        secrets:
-            VOYEMU_PIN_PR_TOKEN: ${{ secrets.VOYEMU_PIN_PR_TOKEN }}

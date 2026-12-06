@@ -226,16 +226,6 @@ final class NativeCanKernel {
         return names("driver");
     }
 
-    /**
-     * Release of the image: kernel-NAME for the abi of the base recipe, kernel-NAME-ABI for another
-     * stock ABI of it.
-     */
-    private String releaseName() {
-        String name = Json.str(variant == null ? component : variant, "release_name");
-
-        return abi.equals(Json.str(component, "abi")) ? name : name + "-" + abi;
-    }
-
     private Target target() {
         return TARGETS.get(abi);
     }
@@ -1012,7 +1002,6 @@ final class NativeCanKernel {
 
         String relative = project.relativize(publishedImage).toString();
         var descriptor = new LinkedHashMap<String, Object>();
-        descriptor.put("url", releaseUrl(project, imageSha));
         descriptor.put("sha256", imageSha);
         descriptor.put("abi", abi);
         descriptor.put("provenance", provenance);
@@ -1066,20 +1055,6 @@ final class NativeCanKernel {
     }
 
     /** Profiles download the CI-built release asset; see the kernels workflow. */
-    private String releaseUrl(Path project, String imageSha) throws Exception {
-        var kernelBuild =
-                Json.obj(
-                        Json.obj(KernelHostTools.toolchain(project), "developerTools"),
-                        "kernelBuild");
-
-        return Json.str(kernelBuild, "releaseBase")
-                + "kernel-"
-                + releaseName()
-                + "-"
-                + imageSha.substring(0, 8)
-                + "/Image";
-    }
-
     private static String sha256(String value) throws Exception {
         var digest = MessageDigest.getInstance("SHA-256");
 

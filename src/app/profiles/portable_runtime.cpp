@@ -1874,7 +1874,8 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
 
     need(manifest.size() == (android_only ? 8 : (manifest.contains("qnx") ? 6 : 5)) +
                                     (manifest.contains("ui_observer") ? 1 : 0) +
-                                    (manifest.contains("resources") ? 1 : 0) &&
+                                    (manifest.contains("resources") ? 1 : 0) +
+                                    (manifest.contains("unpublished_assets") ? 1 : 0) &&
                  manifest.at("android").size() ==
                          4 + (manifest.at("android").contains("target") ? 1 : 0) +
                                  (manifest.at("android").contains("display_power") ? 1 : 0) +
@@ -1892,6 +1893,20 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
                                  (manifest.at("android").contains("vbmeta_digest") ? 1 : 0) +
                                  (manifest.at("android").contains("can_model_receipt") ? 1 : 0),
          "unknown portable fields");
+
+    if (manifest.contains("unpublished_assets")) {
+        const auto &unpublished = manifest.at("unpublished_assets");
+        need(unpublished.is_array() && !unpublished.empty() &&
+                     std::ranges::all_of(unpublished,
+                                         [](const Json &pin) {
+                                             return pin.is_string() &&
+                                                    sha256_text(pin.get<std::string>());
+                                         }) &&
+                     std::ranges::is_sorted(unpublished) &&
+                     std::ranges::adjacent_find(unpublished) == unpublished.end(),
+             "invalid unpublished assets");
+    }
+
     (void)checked_development_kernel(seed, definition, manifest);
     (void)checked_can_model_receipt(seed, manifest);
 

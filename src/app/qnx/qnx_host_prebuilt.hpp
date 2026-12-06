@@ -28,6 +28,47 @@ inline Json qnx_host_prebuilt_pin(const Json &engines, const std::string &sectio
     return engines.at(section);
 }
 
+// The identity of an engine recipe: the SHA-256 of its JSON without the "url" members. A pin keeps
+// its SHA-256 when its download location moves, so the engines built from a recipe stay valid.
+inline std::string qnx_host_recipe_identity(const Json &recipe) {
+    const auto without_urls = [](const auto &self, const Json &value) -> Json {
+        if (value.is_object()) {
+            Json result = Json::object();
+
+            for (const auto &[key, member] : value.items()) {
+                if (key != "url") {
+                    result[key] = self(self, member);
+                }
+            }
+
+            return result;
+        }
+
+        if (value.is_array()) {
+            Json result = Json::array();
+
+            for (const auto &member : value) {
+                result.push_back(self(self, member));
+            }
+
+            return result;
+        }
+
+        return value;
+    };
+
+    return sha256_bytes(without_urls(without_urls, recipe).dump());
+}
+
+// Whether an installation record names recipe: its component_sha256 is the digest of the recipe it
+// records, and that recipe has the identity of recipe.
+inline bool qnx_host_receipt_names(const Json &receipt, const Json &recipe) {
+    return receipt.is_object() && receipt.contains("recipe") &&
+           receipt.contains("component_sha256") &&
+           receipt.at("component_sha256") == sha256_bytes(receipt.at("recipe").dump()) &&
+           qnx_host_recipe_identity(receipt.at("recipe")) == qnx_host_recipe_identity(recipe);
+}
+
 // The pin of section in the embedded toolchain.json.
 inline Json qnx_host_prebuilt_pin(const std::string &section) {
     return qnx_host_prebuilt_pin(embedded_toolchain_manifest().value("qnxEngines", Json::object()),
@@ -140,7 +181,7 @@ inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const J
     require(root.is_absolute() && std::filesystem::canonical(root) == root,
             "canonical project root required");
     require(host == "macos" || host == "linux", "published POSIX engine host differs");
-    const auto pin = sha256_bytes(component.dump());
+    const auto pin = qnx_host_recipe_identity(component);
     const auto archive = prebuilt.at("sha256").get<std::string>();
     const auto parent = root / ".local/toolchains";
     const auto target = parent /
@@ -161,7 +202,7 @@ inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const J
                         std::filesystem::hard_link_count(binary) == 1,
                 "ordinary installed engine required");
         const auto receipt = read_private_json(directory / "qnx-host.json");
-        require(receipt.at("component_sha256") == pin && receipt.at("recipe") == component &&
+        require(qnx_host_receipt_names(receipt, component) &&
                         receipt.at("executable_sha256") == sha256_file(binary) &&
                         (!installed || receipt.at("archive_sha256") == archive),
                 "installed engine differs from receipt or selected archive");

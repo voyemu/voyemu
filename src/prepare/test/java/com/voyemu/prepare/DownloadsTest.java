@@ -14,7 +14,7 @@ public final class DownloadsTest {
                                 + "?format=TEXT"));
         StorageJsonTest.check(
                 !Downloads.gitilesText(
-                        "https://github.com/voyemu/voyemu-deps/releases/download/mirror-0123abcd/"
+                        "https://github.com/voyemu/voyemu-deps/releases/download/mirror-6/"
                                 + "60bbcc7a2386-m4"));
         StorageJsonTest.check(!Downloads.gitilesText("https://example.invalid/file?format=TEXT"));
         Path root = Files.createTempDirectory("voyemu-downloads-test-").toRealPath();

@@ -1,0 +1,260 @@
+# Assets that Voyemu builds in CI and publishes in voyemu/voyemu-deps. On every push it computes the input key of
+# each kind of src/dev/ci/assets.json, takes the files built from that key from the cache or builds them twice, and
+# compares them with the pins in src/app/toolchain.json. Files that differ are published as the release
+# <kind>-<key8> on the pushed commit, and the bot of the voyemu organization commits the new pins to the pushed
+# branch. Equal files change nothing. The weekly run on main rebuilds every kind without the cache and fails when
+# a build differs from its pins.
+name: assets
+
+on:
+    push:
+        branches: ["**"]
+    schedule:
+        - cron: "0 4 * * 0"
+    workflow_dispatch:
+        inputs:
+            verify:
+                description: Rebuild every kind without the cache and only compare it with the pins
+                type: boolean
+                default: false
+
+permissions:
+    contents: read
+
+# A newer push of the same branch replaces the run; its pins describe the newer commit.
+concurrency:
+    group: assets-${{ github.ref }}-${{ github.event_name }}
+    cancel-in-progress: true
+
+jobs:
+    plan:
+        name: Input keys
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        outputs:
+            keys: ${{ steps.keys.outputs.keys }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            # Restores or installs the JDK of the linux set.
+            - uses: ./.github/actions/toolchains
+              with:
+                  set: linux
+            # A verifying run passes no key, so every kind builds without the cache.
+            - id: keys
+              env:
+                  VERIFY: ${{ github.event_name == 'schedule' || inputs.verify == true }}
+              run: |
+                  keys=$(java src/dev/ci/AssetPins.java . key | jq -R -n -c --arg verify "$VERIFY" \
+                      '[inputs | split("\t") | {(.[0]): (if $verify == "true" then "" else .[1] end)}] | add')
+                  echo "$keys" | jq .
+                  echo "keys=$keys" >> "$GITHUB_OUTPUT"
+
+    android-native:
+        needs: plan
+        uses: ./.github/workflows/android-native.yml
+        with:
+            key: ${{ fromJSON(needs.plan.outputs.keys)['android-native'] }}
+    e2fs-helpers:
+        needs: plan
+        uses: ./.github/workflows/e2fs-helpers.yml
+        with:
+            key: ${{ fromJSON(needs.plan.outputs.keys)['e2fs-helpers'] }}
+    java:
+        needs: plan
+        uses: ./.github/workflows/java.yml
+        with:
+            android-java: ${{ fromJSON(needs.plan.outputs.keys)['android-java'] }}
+            java-helper: ${{ fromJSON(needs.plan.outputs.keys)['java-helper'] }}
+            java-runtime: ${{ fromJSON(needs.plan.outputs.keys)['java-runtime'] }}
+    kernel-passion:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-passion
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-passion'] }}
+    kernel-passion-x86_64:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-passion-x86_64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-passion-x86_64'] }}
+    kernel-qinggan-09:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-qinggan-09
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-qinggan-09'] }}
+    kernel-qinggan-11:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-qinggan-11
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-qinggan-11'] }}
+    kernel-qinggan-11-x86_64:
+        needs: plan
+        uses: ./.github/workflows/kernels.yml
+        with:
+            kind: kernel-qinggan-11-x86_64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['kernel-qinggan-11-x86_64'] }}
+    qnx-guest:
+        needs: plan
+        uses: ./.github/workflows/qnx-guest.yml
+        with:
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-guest'] }}
+    qnx-host-linux-x64:
+        needs: plan
+        uses: ./.github/workflows/qnx-host.yml
+        with:
+            host: linux-x64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-host-linux-x64'] }}
+    qnx-host-macos-arm64:
+        needs: plan
+        uses: ./.github/workflows/qnx-host.yml
+        with:
+            host: macos-arm64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-host-macos-arm64'] }}
+    qnx-host-windows-x64:
+        needs: plan
+        uses: ./.github/workflows/qnx-host.yml
+        with:
+            host: windows-x64
+            key: ${{ fromJSON(needs.plan.outputs.keys)['qnx-host-windows-x64'] }}
+    uncrustify:
+        needs: plan
+        uses: ./.github/workflows/uncrustify.yml
+        with:
+            key: ${{ fromJSON(needs.plan.outputs.keys)['uncrustify'] }}
+
+    publish:
+        name: Publish and pin
+        needs:
+            - plan
+            - android-native
+            - e2fs-helpers
+            - java
+            - kernel-passion
+            - kernel-passion-x86_64
+            - kernel-qinggan-09
+            - kernel-qinggan-11
+            - kernel-qinggan-11-x86_64
+            - qnx-guest
+            - qnx-host-linux-x64
+            - qnx-host-macos-arm64
+            - qnx-host-windows-x64
+            - uncrustify
+        runs-on: ubuntu-24.04
+        timeout-minutes: 30
+        steps:
+            # The full history lets the tag of a release in voyemu-deps name the pushed commit.
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  pattern: asset-*
+                  path: .local/build/assets
+            # Restores or installs the JDK of the linux set.
+            - uses: ./.github/actions/toolchains
+              with:
+                  set: linux
+            # A kind is changed when its build differs from its pins, and unpublished when its pins equal the
+            # build but name a release that does not exist, as after a commit of locally built pins.
+            - name: Compare the builds with the pins
+              id: compare
+              env:
+                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  KEYS: ${{ needs.plan.outputs.keys }}
+              run: |
+                  changed=
+                  unpublished=
+                  for kind in $(jq -r 'keys[]' <<< "$KEYS"); do
+                      status=0
+                      java src/dev/ci/AssetPins.java . check "$kind" ".local/build/assets/asset-$kind" || status=$?
+                      case "$status" in
+                          0)
+                              tag=$(java src/dev/ci/AssetPins.java . release "$kind")
+                              gh release view "$tag" --repo voyemu/voyemu-deps > /dev/null 2>&1 || unpublished+="$kind "
+                              ;;
+                          1) changed+="$kind " ;;
+                          *) exit "$status" ;;
+                      esac
+                  done
+                  echo "changed=$changed" >> "$GITHUB_OUTPUT"
+                  echo "unpublished=$unpublished" >> "$GITHUB_OUTPUT"
+            - name: Fail a verifying run with changed bytes
+              if: steps.compare.outputs.changed != '' && (github.event_name == 'schedule' || inputs.verify == true)
+              env:
+                  CHANGED: ${{ steps.compare.outputs.changed }}
+              run: |
+                  echo "::error::A build without the cache differs from the pins of $CHANGED; an input of the recipe is missing from src/dev/ci/assets.json or the build is not reproducible"
+                  exit 1
+            # The GitHub App of the voyemu organization may write both repositories and push past the rulesets
+            # of main; its pushes, unlike those of GITHUB_TOKEN, run the workflows of the pin commit.
+            - id: token
+              if: (steps.compare.outputs.changed != '' || steps.compare.outputs.unpublished != '') && github.event_name != 'schedule' && inputs.verify != true
+              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              with:
+                  client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
+                  private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
+                  owner: voyemu
+                  repositories: voyemu,voyemu-deps
+            - name: Publish the files and commit the changed pins
+              if: (steps.compare.outputs.changed != '' || steps.compare.outputs.unpublished != '') && github.event_name != 'schedule' && inputs.verify != true
+              env:
+                  GH_TOKEN: ${{ steps.token.outputs.token }}
+                  BOT: ${{ steps.token.outputs.app-slug }}
+                  CHANGED: ${{ steps.compare.outputs.changed }}
+                  UNPUBLISHED: ${{ steps.compare.outputs.unpublished }}
+                  KEYS: ${{ needs.plan.outputs.keys }}
+              run: |
+                  deps="https://x-access-token:$GH_TOKEN@github.com/voyemu/voyemu-deps.git"
+                  # Publishes the build of the kind $1 as the release $2.
+                  publish() {
+                      local kind=$1 tag=$2 dir=".local/build/assets/asset-$1" key notes
+                      key=$(jq -r --arg kind "$kind" '.[$kind]' <<< "$KEYS")
+                      # A cancelled run may have left the tag or a release without all its files.
+                      if ! gh release view "$tag" --repo voyemu/voyemu-deps > /dev/null 2>&1; then
+                          [[ -n "$(git ls-remote "$deps" "refs/tags/$tag")" ]] || git push "$deps" "$GITHUB_SHA:refs/tags/$tag"
+                          notes=$(jq -r --arg kind "$kind" '.kinds[$kind].notes' src/dev/ci/assets.json)
+                          gh release create "$tag" --repo voyemu/voyemu-deps --verify-tag --latest=false --title "$tag" \
+                              --notes "$notes Built at $GITHUB_SHA of $GITHUB_REPOSITORY with the input key $key."
+                      fi
+                      if gh release view "$tag" --repo voyemu/voyemu-deps --json assets --jq '.assets[].name' | grep -qx SHA256SUMS; then
+                          # A build of the same inputs was published before; reproducible builds give its bytes.
+                          gh release download "$tag" --repo voyemu/voyemu-deps --pattern SHA256SUMS --output - |
+                              cmp - "$dir/SHA256SUMS"
+                      else
+                          # SHA256SUMS goes last and marks a complete release.
+                          find "$dir" -maxdepth 1 -type f ! -name SHA256SUMS -print0 |
+                              xargs -0 gh release upload "$tag" --repo voyemu/voyemu-deps --clobber
+                          gh release upload "$tag" --repo voyemu/voyemu-deps "$dir/SHA256SUMS"
+                      fi
+                  }
+                  for kind in $UNPUBLISHED; do
+                      publish "$kind" "$(java src/dev/ci/AssetPins.java . release "$kind")"
+                  done
+                  [[ -n "$CHANGED" ]] || exit 0
+                  tags=
+                  for kind in $CHANGED; do
+                      key=$(jq -r --arg kind "$kind" '.[$kind]' <<< "$KEYS")
+                      tag="$kind-${key:0:8}"
+                      publish "$kind" "$tag"
+                      java src/dev/ci/AssetPins.java . write "$kind" ".local/build/assets/asset-$kind" "$tag"
+                      tags+="$tag "
+                  done
+                  bot_id=$(gh api "/users/$BOT%5Bbot%5D" --jq .id)
+                  git add src/app/toolchain.json
+                  git -c user.name="$BOT[bot]" -c user.email="$bot_id+$BOT[bot]@users.noreply.github.com" \
+                      commit -q -m "Pin ${tags% }" \
+                      -m "Set the pins of the assets that $GITHUB_SHA builds to the published releases ${tags% }."
+                  # A branch that moved on has a newer run, which finds these releases and pins them itself.
+                  if ! git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" "HEAD:$GITHUB_REF"; then
+                      if [[ "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "$GITHUB_REF" | cut -f1)" != "$GITHUB_SHA" ]]; then
+                          echo "::notice::$GITHUB_REF moved on; its newer run pins ${tags% }"
+                          exit 0
+                      fi
+                      exit 1
+                  fi

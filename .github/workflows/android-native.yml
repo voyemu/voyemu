@@ -1,11 +1,17 @@
-# Native Android components of the profiles for preparation. A tag android-native-<sha8> builds every
-# native component twice with the pinned NDK, checks them against the androidNativeComponents pins in
-# src/app/toolchain.json and publishes them as the release assets that preparation downloads.
+# Native Android components of the profiles for preparation: builds every native component twice with the
+# pinned NDK.
+# assets.yml calls this workflow with the input key of the asset, restores the files built from that key from the
+# cache or builds them, requires both builds to be equal byte for byte and hands the files with their SHA256SUMS to
+# assets.yml, which compares them with the pins and publishes changed ones. A manual run builds without the cache.
 name: android-native
 
 on:
-    push:
-        tags: ["android-native-*"]
+    workflow_call:
+        inputs:
+            key:
+                description: Input key of the asset; empty builds without the cache
+                type: string
+                default: ""
     workflow_dispatch:
 
 permissions:
@@ -13,80 +19,49 @@ permissions:
 
 jobs:
     build:
-        name: Build ${{ github.ref_name }}
+        name: Build android-native
         runs-on: ubuntu-24.04
         timeout-minutes: 90
-        outputs:
-            tag: ${{ steps.select.outputs.tag }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - name: Check selection fixtures
-              run: bash src/dev/ci/android-native-select.test.sh
-            - name: Select the pinned components
-              id: select
-              run: bash src/dev/ci/android-native-select.sh .local/build/android-native/SHA256SUMS
+            - id: cache
+              if: inputs.key != ''
+              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/android-native/asset
+                  key: asset-android-native-${{ inputs.key }}
             # Restores or installs Zig, CMake, Ninja and the JDK of the linux set and, as a source-fixture input,
             # the pinned NDK; the recipe downloads the pinned AOSP sources of the components.
             - uses: ./.github/actions/toolchains
+              if: steps.cache.outputs.cache-hit != 'true'
               with:
                   set: linux
                   fixture-inputs: 'true'
-            # The recipe is build_native_component_recipe of the launcher sources, run by native_component_test.
-            - name: Build the recipe runner
-              run: |
-                  cmake -S src/app -B .local/build/android-native/build -G Ninja \
-                      -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_CLUSTER=OFF
-                  cmake --build .local/build/android-native/build --target native_component_test --parallel 4
+            # src/dev/ci/asset-build.cmake builds native_component_test, which runs build_native_component_recipe of the
+            # launcher sources.
             - name: Build every native component twice
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   out="$PWD/.local/build/android-native"
                   for copy in asset repeat; do
-                      "$out/build/native_component_test" --recipe "$PWD" "$out/$copy" --online
+                      cmake -DKIND=android-native "-DOUTPUT=$out/$copy" -DPARALLEL=4 -P src/dev/ci/asset-build.cmake
                   done
                   diff -r "$out/asset" "$out/repeat"
-            - name: Check the components against the pins
+            - name: List the built files
+              if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  cd .local/build/android-native
-                  (cd asset && sha256sum -c ../SHA256SUMS)
-                  test "$(find asset -type f | wc -l)" -eq "$(wc -l < SHA256SUMS)"
-                  cp SHA256SUMS asset/
+                  cd .local/build/android-native/asset
+                  rm -f SHA256SUMS
+                  find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+            - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+              uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+              with:
+                  path: .local/build/android-native/asset
+                  key: asset-android-native-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
-                  name: ${{ steps.select.outputs.tag }}
+                  name: asset-android-native
                   path: .local/build/android-native/asset/
                   if-no-files-found: error
-
-    release:
-        name: Release ${{ needs.build.outputs.tag }}
-        needs: build
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        runs-on: ubuntu-24.04
-        timeout-minutes: 10
-        permissions:
-            contents: write
-        steps:
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              with:
-                  name: ${{ needs.build.outputs.tag }}
-                  path: asset
-            - name: Create the release with the components
-              env:
-                  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAG: ${{ needs.build.outputs.tag }}
-              run: |
-                  gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest=false --title "$TAG" \
-                      --notes "Native Android components built at $GITHUB_SHA by build_native_component_recipe from the profile components and their pinned AOSP sources with the pinned NDK; no OEM input. Assets are <profile>-<component>-<output>." \
-                      asset/*
-
-    pins:
-        name: Pin ${{ needs.build.outputs.tag }}
-        needs: [build, release]
-        if: github.repository == 'voyemu/voyemu-deps' && github.ref_type == 'tag'
-        uses: ./.github/workflows/pin-pr.yml
-        with:
-            tag: ${{ needs.build.outputs.tag }}
-            pins: .androidNativeComponents
-        secrets:
-            VOYEMU_PIN_PR_TOKEN: ${{ secrets.VOYEMU_PIN_PR_TOKEN }}

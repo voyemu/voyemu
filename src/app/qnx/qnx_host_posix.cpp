@@ -65,11 +65,10 @@ Json macos_factory_bindings(const std::filesystem::path &root, const Json &engin
                angle = root / ".local/toolchains/native-sdk/emulator/lib64/gles_angle",
                receipt = qemu.parent_path() / "qnx-host.json";
     const auto installed = read_private_json(receipt, 128 * 1024);
-    const auto component = sha256_bytes(qnx_host_catalog().at(std::string(factory_recipe)).dump());
+    const auto &recipe = qnx_host_catalog().at(std::string(factory_recipe));
+    const auto component = qnx_host_recipe_identity(recipe);
 
-    need(installed.at("component_sha256") == component &&
-                 sha256_bytes(installed.at("recipe").dump()) == component,
-         "factory current recipe differs");
+    need(qnx_host_receipt_names(installed, recipe), "factory current recipe differs");
     Json pins = Json::array();
 
     for (const auto &tool : {qemu, graphics, angle / ("libEGL" + std::string(angle_suffix)),
@@ -128,8 +127,8 @@ bool managed_macos_bindings(const std::filesystem::path &root, const Json &value
     factory_file(receipt_file);
     const auto receipt = read_private_json(receipt_file, 128 * 1024);
     const auto &recipe = receipt.at("recipe");
-    const auto component = receipt.value("component_sha256", std::string{});
-    need(sha256_bytes(recipe.dump()) == component, "factory installed recipe identity differs");
+    need(qnx_host_receipt_names(receipt, recipe), "factory installed recipe identity differs");
+    const auto component = qnx_host_recipe_identity(recipe);
 
     // The directory belongs to the recorded engine even when the launcher selects another recipe.
     const auto expected_directory =

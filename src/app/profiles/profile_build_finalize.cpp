@@ -1,5 +1,6 @@
 #include "android_boot_pins.hpp"
 #include "android_java.hpp"
+#include "pinned_asset.hpp"
 #include "portable_fonts.hpp"
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
@@ -625,6 +626,11 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
     export_android_machine_parts(root, profile, definition, candidate, android, built, profile_pin,
                                  runtime);
 
+    // A machine prepared on locally built assets names them, and check refuses to call it portable.
+    if (const auto unpublished = unpublished_asset_pins(root); !unpublished.empty()) {
+        runtime["unpublished_assets"] = unpublished;
+    }
+
     if (!reused_qnx.is_null()) {
         write_private_json(stage / "build-provenance.json", {{"schema", 1}, {"qnx", reused_qnx}});
     }
@@ -715,6 +721,12 @@ Json finalize_android_profile_build(const std::filesystem::path &root, std::stri
 
     export_android_machine_parts(root, profile, definition, candidate, android, built, profile_pin,
                                  runtime);
+
+    // A machine prepared on locally built assets names them, and check refuses to call it portable.
+    if (const auto unpublished = unpublished_asset_pins(root); !unpublished.empty()) {
+        runtime["unpublished_assets"] = unpublished;
+    }
+
     write_private_json(stage / "runtime.json", runtime);
     need(sha256_bytes(authoring_profile_bytes(root, profile, selected)) == authoring_pin &&
                  hash(receipt, 1 << 20) == receipt_pin,
@@ -980,7 +992,7 @@ Json prepare_profile_ui_observer(const std::filesystem::path &root) {
     const auto [observer_sources, observer_tests] = observer_inventory(root);
     inputs["sources"] = observer_sources;
     inputs["test_sources"] = observer_tests;
-    // The android-java workflow does not run the host tests; CTest guest_android_api_java does.
+    // The java workflow does not run the host tests; CTest guest_android_api_java does.
     inputs["host_test_policy"] = "android-java-v1";
     const auto fingerprint = sha256_bytes(inputs.dump());
     const auto folder = root / ".local/toolchains/ui-observer" / fingerprint,

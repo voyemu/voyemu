@@ -13,7 +13,7 @@ Static checks run before every commit and in [CI](ci.md). Each uses a pinned too
 | Profile ids | `java src/dev/checks/CheckProfileIds.java .` | No profile directory name in the code of `src/` and the workflows of `.github/` |
 | Profile duplicates | `java src/dev/checks/CheckProfileDuplicates.java .` | No file of a profile directory with the bytes of a file in another directory of `profiles/`, with the remaining paths in `config/config-profile-duplicates.txt` |
 | Firmware names | `java src/dev/checks/CheckFirmwareNames.java .` | No firmware token in the code of `src/` and `.github/` or in the file names of `src/`, `.github/` and `profiles/`, with the remaining paths in `config/config-firmware-names.txt` |
-| Pins | `java src/dev/checks/CheckPins.java .` | Every external pin names an asset of the current mirror release with the SHA-256 of `src/app/mirror.json`, or starts with a prefix of `config/config-upstream-pins.txt` |
+| Pins | `java src/dev/checks/CheckPins.java .` | Every external pin names an asset of its mirror release with the SHA-256 of `src/app/mirror.json`, or starts with a prefix of `config/config-upstream-pins.txt` |
 
 ## lint and lint-fix
 
@@ -96,4 +96,4 @@ Tool paths default to the pins in `src/app/toolchain.json`; `VOYEMU_CLANG_FORMAT
 
 ## Pin check
 
-`CheckPins` reads every JSON object with a `url` in the JSON files of `src/` and `profiles/` outside tests. A URL of `voyemu/voyemu-deps` passes; one of a mirror release must name the release `mirror-<sha8>` of the current `src/app/mirror.json`, an asset that the manifest lists and the SHA-256 that the manifest records for it, in `sha256` or `archive_sha256`. Every other URL must start with a prefix of `config/config-upstream-pins.txt`, where each prefix gives its reason. The check also requires each manifest entry to be named by its SHA-256 and upstream file name, to have the text of each license it uses and to be pinned, and each upstream prefix to match a pin; see [pins](pins.md#mirror-of-third-party-files).
+`CheckPins` reads every JSON object with a `url` in the JSON files of `src/` and `profiles/` outside tests. A URL of `voyemu/voyemu-deps` passes; one of a mirror release must name an asset that the manifest lists in the release `mirror-<h>` of the first digit `<h>` of its SHA-256 and the SHA-256 that the manifest records for it, in `sha256` or `archive_sha256`. Every other URL must start with a prefix of `config/config-upstream-pins.txt`, where each prefix gives its reason. The check also requires each manifest entry to be named by its SHA-256 and upstream file name, to have the text of each license it uses and to be pinned, and each upstream prefix to match a pin; see [pins](pins.md#mirror-of-third-party-files).
