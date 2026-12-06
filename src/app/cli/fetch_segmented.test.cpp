@@ -221,8 +221,9 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
     }
 
     check(named_missing, "a missing archive did not name its path");
-    // The console shows the import, the archive check, each image with its extracted files, the QNX
-    // images and the saved originals; a rerun checks the archive and the retained originals only.
+    // The console shows the import, the archive check, each image with its check and extracted
+    // files, the QNX images and the saved originals; a rerun checks the archive and the retained
+    // originals only.
     std::ostringstream console;
     auto *prior = std::cerr.rdbuf(console.rdbuf());
     progress::console(cli::Language::english, false);
@@ -239,8 +240,9 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
                   {"Importing the " + profile + " update from " + update.string() + " (",
                    "\n\nChecking the archive\n",
                    "The archive matches the pinned " + profile + " update",
-                   "\n\nAndroid system image (", "\n  Files extracted: 3",
-                   "\n\nAndroid resc image (", "\n  Files extracted: 1", "\n\nQNX images (4)",
+                   "\n\nAndroid system image (", "\n\nChecking la_system.img (",
+                   "\n  Files extracted: 3", "\n\nAndroid resc image (",
+                   "\n\nChecking la_resc.img (", "\n  Files extracted: 1", "\n\nQNX images (4)",
                    "\n\nSaving the originals (",
                    "\n\nOriginals saved: 4 Android files and 4 QNX images in "}),
           ("fresh import lines differ: " + console.str()).c_str());

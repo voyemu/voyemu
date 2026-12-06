@@ -98,7 +98,12 @@ std::string sha256_file(const std::filesystem::path &path,
         throw VoyemuError("PIN_PATH", "regular nonsymlink input required");
     }
 
-    std::ifstream file(path, std::ios::binary);
+    // Reads of 1 MiB instead of the 4 KiB default of the stream buffer hash firmware images faster.
+    std::vector<char> stream_buffer(1 << 20);
+    std::ifstream file;
+    file.rdbuf()->pubsetbuf(stream_buffer.data(),
+                            static_cast<std::streamsize>(stream_buffer.size()));
+    file.open(path, std::ios::binary);
 
     if (!file) {
         throw VoyemuError("PIN_READ", "cannot open input");

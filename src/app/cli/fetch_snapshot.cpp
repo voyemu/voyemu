@@ -204,9 +204,8 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
         update.extract_members({{image.at("file"), 0, image.at("bytes").get<std::uint64_t>()}},
                                image_dir / image.at("file"), image.at("bytes").get<std::uint64_t>(),
                                reserve);
-        need(sha256_file(image_dir / image.at("file")) ==
-                     image.at("sha256").get_ref<const std::string &>(),
-             "snapshot image differs");
+        const auto identity = verify_pinned_ext4_image(image_dir / image.at("file"),
+                                                       image.at("sha256").get<std::string>());
         unsigned index = 0;
         std::size_t at = 0;
 
@@ -229,7 +228,7 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
             extract_pinned_ext4_files(image_dir / image.at("file"),
                                       image.at("sha256").get<std::string>(), paths, extracted,
                                       reserve, std::string_view(name) == "vendor" ? "vendor" : "",
-                                      nullptr, &pinned_bytes);
+                                      nullptr, &pinned_bytes, LpDeviceExtent::equal_gpt, &identity);
 
             for (std::size_t i = 0; i < batch.size(); ++i) {
                 const auto &input = batch[i];

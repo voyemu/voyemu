@@ -393,6 +393,9 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
                                     image_dir, reserve, [&unpacking](std::uint64_t block) {
                                         unpacking.advance(block);
                                     });
+        const auto unpacked = image_dir / image.at("file").get<std::string>();
+        const auto identity =
+                missing.empty() ? Json() : verify_pinned_ext4_image(unpacked, image.at("sha256"));
         unsigned index = 0;
         std::size_t at = 0;
 
@@ -412,10 +415,9 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             }
 
             const auto extracted = stage / ("extract-" + std::to_string(index++));
-            extract_pinned_ext4_files(image_dir / image.at("file").get<std::string>(),
-                                      image.at("sha256"), paths, extracted, reserve,
+            extract_pinned_ext4_files(unpacked, image.at("sha256"), paths, extracted, reserve,
                                       std::string_view(name) == "vendor" ? "vendor" : "", nullptr,
-                                      &pinned_bytes);
+                                      &pinned_bytes, LpDeviceExtent::equal_gpt, &identity);
 
             for (std::size_t i = 0; i < batch.size(); ++i) {
                 const auto &input = batch[i];
@@ -433,8 +435,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
                          {{"count", std::to_string(missing.size() + (base ? 1 : 0))}});
 
         if (base) {
-            stage_system_base(definition, profile_name,
-                              image_dir / image.at("file").get<std::string>(),
+            stage_system_base(definition, profile_name, unpacked,
                               image.at("sha256").get<std::string>(), "owner-update",
                               stage / "publish/system-base");
         }

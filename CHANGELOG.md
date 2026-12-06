@@ -77,7 +77,6 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 - On Free 7.3.1, `session.ui` can return `TREE_REJECTED` instead of the current UI tree.
 - Free RC7.1: `fetch` from the firmware update archive stops with `QNX_IMPORT_PINS` because Voyemu has no cluster adapter for the QNX images that the profile pins, and it keeps none of the Android files extracted before.
-- `fetch` of a large firmware archive, such as Free 6.0.3, 6.11.1, 7.3.1 or Passion, reads the Android system image many times while it extracts files and shows no progress in this step, which can take more than an hour.
 - Free 6.0.3: the OEM analytics service `com.qinggan.analytics.service` can stop with `UnsatisfiedLinkError`, and its crash dialog takes the focus of the screen.
 
 ## 1.0.0-beta6

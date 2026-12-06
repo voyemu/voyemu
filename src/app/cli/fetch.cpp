@@ -556,12 +556,14 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
     Json extraction = {
             {"schema", 1}, {"files", Json::object()}, {"bytes", 0ULL}, {"batches", Json::array()}};
     unsigned batch_index = 0;
+    const auto identity = verify_pinned_ext4_image(stage / "image/system.img", image.at("sha256"));
 
     for (const auto &batch : acquisition_plan.at("system_batches")) {
         const auto batch_output = stage / ("system-extracted-" + std::to_string(batch_index++));
         const auto batch_receipt = extract_pinned_ext4_files(
                 stage / "image/system.img", image.at("sha256").get<std::string>(),
-                batch.get<std::vector<std::string>>(), batch_output, reserve);
+                batch.get<std::vector<std::string>>(), batch_output, reserve, {}, nullptr, nullptr,
+                LpDeviceExtent::equal_gpt, &identity);
 
         for (auto file = batch_receipt.at("files").begin(); file != batch_receipt.at("files").end();
              ++file) {
@@ -1133,9 +1135,12 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
                     meter->advance(block);
                 },
                 payload);
+        const auto identity = verify_pinned_ext4_image(imported / "system.img",
+                                                       pinned_sha(image.at("sha256")));
         const auto extra_receipt =
                 extract_pinned_ext4_files(imported / "system.img", pinned_sha(image.at("sha256")),
-                                          extra_paths, extracted, reserve, vendor ? "vendor" : "");
+                                          extra_paths, extracted, reserve, vendor ? "vendor" : "",
+                                          nullptr, nullptr, LpDeviceExtent::equal_gpt, &identity);
         progress::report("fetch_extracted", {{"count", std::to_string(extra_paths.size())}});
 
         for (const auto &name : additions) {
@@ -1484,9 +1489,11 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
     const auto imported_receipt =
             import_owner_update_archive(archive, owner, acquisition.at("system"),
                                         qnx.at("originals"), imported, reserve, advance, payload);
-    extract_pinned_ext4_files(imported / "system.img",
-                              pinned_sha(acquisition.at("system").at("sha256")), paths, extracted,
-                              reserve);
+    const auto system_identity = verify_pinned_ext4_image(
+            imported / "system.img", pinned_sha(acquisition.at("system").at("sha256")));
+    extract_pinned_ext4_files(
+            imported / "system.img", pinned_sha(acquisition.at("system").at("sha256")), paths,
+            extracted, reserve, {}, nullptr, nullptr, LpDeviceExtent::equal_gpt, &system_identity);
     ensure_private_directory(pending / "originals");
     std::filesystem::rename(imported / "qnx", pending / "qnx");
 
@@ -1514,7 +1521,8 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
         const auto media_extracted = stage / "media-extracted";
         const auto media_receipt = extract_pinned_ext4_files(
                 imported / "system.img", pinned_sha(acquisition.at("system").at("sha256")),
-                media_paths, media_extracted, reserve);
+                media_paths, media_extracted, reserve, {}, nullptr, nullptr,
+                LpDeviceExtent::equal_gpt, &system_identity);
         auto combined = read_private_json(extracted / "receipt.json", 256 * 1024);
 
         merge_extraction(combined, extracted, media_receipt, media_extracted);
@@ -1532,15 +1540,18 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
                                    reserve, advance, payload);
         const auto vendor_image = imported_vendor / "system.img";
         const auto vendor_pin = pinned_sha(acquisition.at("vendor").at("sha256"));
+        const auto vendor_identity = verify_pinned_ext4_image(vendor_image, vendor_pin);
         auto vendor_receipt = extract_pinned_ext4_files(
                 vendor_image, vendor_pin, vendor_paths.empty() ? vendor_apps : vendor_paths,
-                vendor_extracted, reserve, "vendor");
+                vendor_extracted, reserve, "vendor", nullptr, nullptr, LpDeviceExtent::equal_gpt,
+                &vendor_identity);
 
         if (!vendor_paths.empty() && !vendor_apps.empty()) {
             // The OEM vendor libraries and launcher APKs have independent 512 MiB batches.
             const auto apps_extracted = stage / "vendor-apps-extracted";
             const auto apps_receipt = extract_pinned_ext4_files(
-                    vendor_image, vendor_pin, vendor_apps, apps_extracted, reserve, "vendor");
+                    vendor_image, vendor_pin, vendor_apps, apps_extracted, reserve, "vendor",
+                    nullptr, nullptr, LpDeviceExtent::equal_gpt, &vendor_identity);
             merge_extraction(vendor_receipt, vendor_extracted, apps_receipt, apps_extracted);
         }
 

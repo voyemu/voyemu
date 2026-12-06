@@ -5,6 +5,7 @@
 #include "lp_image.hpp"
 #include "os/digest.hpp"
 #include "process.hpp"
+#include "progress.hpp"
 #include "quickboot.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -595,13 +596,31 @@ std::string safe_path(const std::string &value) {
 }
 } // namespace
 
+Json verify_pinned_ext4_image(const std::filesystem::path &image, const std::string &pin) {
+    const auto identity = cache_file_identity(image);
+
+    progress::block();
+    progress::Meter meter("verify", {{"name", image.filename().string()}});
+    meter.length(std::filesystem::file_size(image));
+
+    if (sha256_file(image,
+                    [&meter](std::uint64_t block) {
+                        meter.advance(block);
+                    }) != pin ||
+        cache_file_identity(image) != identity) {
+        bad("image differs from SHA pin");
+    }
+
+    return identity;
+}
+
 Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::string &pin,
                                const std::vector<std::string> &paths,
                                const std::filesystem::path &destination, std::uint64_t reserve,
                                std::string_view logical_partition,
                                std::map<std::string, Ext4Inode> *inodes,
                                const std::map<std::string, std::uint64_t> *pinned_bytes,
-                               LpDeviceExtent extent) {
+                               LpDeviceExtent extent, const Json *image_identity) {
     if (!sha256_text(pin) || paths.empty() || paths.size() > 256) {
         bad("bounded pinned extraction required");
     }
@@ -622,9 +641,13 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
         bad("ordinary image and fresh destination required");
     }
 
-    const auto epoch = cache_file_identity(image);
+    const auto epoch = image_identity ? *image_identity : cache_file_identity(image);
 
-    if (sha256_file(image) != pin) {
+    if (image_identity) {
+        if (cache_file_identity(image) != epoch) {
+            bad("source changed during extraction");
+        }
+    } else if (sha256_file(image) != pin) {
         bad("image differs from SHA pin");
     }
 
@@ -750,7 +773,7 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
         files[item.path] = {{"bytes", item.bytes.size()}, {"sha256", hash}};
     }
 
-    if (cache_file_identity(image) != epoch || sha256_file(image) != pin) {
+    if (cache_file_identity(image) != epoch) {
         bad("source changed during extraction");
     }
 

@@ -1,7 +1,9 @@
 #include "ext4_image.hpp"
+#include "error.hpp"
 #include "lp_image_fixture.hpp"
 #include "process.hpp"
 #include <fstream>
+#include <functional>
 #include <iostream>
 using namespace voyemu;
 
@@ -247,6 +249,45 @@ int main(int argc, char **argv) {
         check(result.at("bytes") == 6 && sha256_file(output / "own") == sha256_bytes("native") &&
                       result.at("filesystem_mounted") == false,
               "raw filesystem extent extraction exact without mount");
+        // Batches of one image hash it once; a later batch rejects an image rewritten or replaced
+        // with equal bytes since then before any output.
+        const auto batched = store("batched.img", good);
+        const auto identity = verify_pinned_ext4_image(batched, sha256_bytes(good));
+        check(extract_pinned_ext4_files(batched, sha256_bytes(good), {"/own"}, root / "batch-0", 0,
+                                        {}, nullptr, nullptr, LpDeviceExtent::equal_gpt, &identity)
+                              .at("bytes") == 6,
+              "batch with the verified identity extracts");
+        auto code = [&](const std::function<void()> &work) {
+            try {
+                work();
+            } catch (const VoyemuError &error) {
+                return std::string(error.code());
+            }
+
+            return std::string();
+        };
+        check(code([&] {
+                  (void)verify_pinned_ext4_image(batched, std::string(64, '0'));
+              }) == "EXT4_IMAGE",
+              "image verification accepted a wrong pin");
+
+        for (const bool replaced : {false, true}) {
+            if (replaced) {
+                std::filesystem::rename(store("batched-replacement.img", good), batched);
+            } else {
+                std::ofstream(batched, std::ios::binary | std::ios::app).put('\0');
+            }
+
+            const auto output = root / (replaced ? "batch-replaced" : "batch-rewritten");
+            check(code([&] {
+                      (void)extract_pinned_ext4_files(batched, sha256_bytes(good), {"/own"}, output,
+                                                      0, {}, nullptr, nullptr,
+                                                      LpDeviceExtent::equal_gpt, &identity);
+                  }) == "EXT4_IMAGE" &&
+                          !std::filesystem::exists(output),
+                  "a batch accepted an image changed since its verification");
+        }
+
         // The inode of each requested path carries its permission bits and full owner ids.
         auto owned = good;
         put(owned, 3072 + 2 * 128 + 2, 1000, 2);
