@@ -22,6 +22,18 @@ public final class OemPowerCompileTest {
         }
     }
 
+    // Whether a donor class is a declared class or nested in one.
+    static boolean declaredOrNested(String descriptor, Set<String> declared) {
+        for (String type : declared) {
+            if (descriptor.equals(type)
+                    || descriptor.startsWith(type.substring(0, type.length() - 1) + "$")) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]), work = Path.of(args[1]);
         Path component =
@@ -68,10 +80,14 @@ public final class OemPowerCompileTest {
                         work.resolve("second-donor"),
                         30,
                         "");
-        check(
-                signal.descriptors().size() == 27
-                        && signal.descriptors().stream()
-                                .allMatch(c -> c.startsWith("Lcom/qinggan/carsignal/")));
+        var declared = new TreeSet<String>();
+
+        for (Object name : Json.list(Json.obj(config, "secondDonorDex").get("classes"))) {
+            declared.add("L" + ((String) name).replace('.', '/') + ";");
+        }
+
+        check(signal.descriptors().containsAll(declared));
+        check(signal.descriptors().stream().allMatch(c -> declaredOrNested(c, declared)));
         Path source = work.resolve("source");
         FilesSupport.copyTree(component, source);
         ComponentSources.copy(

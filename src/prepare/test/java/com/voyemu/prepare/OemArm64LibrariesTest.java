@@ -341,6 +341,10 @@ public final class OemArm64LibrariesTest {
                         recipe.getFileName().toString(),
                         "private",
                         Map.of(
+                                "platform",
+                                data.get("platform"),
+                                "board",
+                                data.get("board"),
                                 "android",
                                 data.get("android"),
                                 "features",
