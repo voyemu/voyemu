@@ -5075,6 +5075,13 @@
             "license": "Apache-2.0"
         },
         {
+            "name": "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72-ccache-4.14.4-darwin.tar.gz",
+            "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-darwin.tar.gz",
+            "sha256": "de1429cbcd37d761c5b01153aa99f6f7df7b9a6796d0bd6661bea72782954c72",
+            "license": "GPL-3.0-or-later",
+            "source": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4.tar.xz"
+        },
+        {
             "name": "de2e6637bcb715fab116797fd2f8f800dc3c2d0c71451c3cf95b7ca23af7edfe-Errors.h",
             "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-9.0.0_r1/libutils/include/utils/Errors.h?format=TEXT",
             "sha256": "de2e6637bcb715fab116797fd2f8f800dc3c2d0c71451c3cf95b7ca23af7edfe",
@@ -5224,6 +5231,13 @@
             "url": "https://android.googlesource.com/platform/system/core/+/refs/tags/android-9.0.0_r1/libutils/include/utils/Functor.h?format=TEXT",
             "sha256": "e25634f05c461008b24cc3b7ad316a90f6220392c5e04821bdbb369829313b28",
             "license": "Apache-2.0"
+        },
+        {
+            "name": "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e-ccache-4.14.4-windows-x86_64.zip",
+            "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-windows-x86_64.zip",
+            "sha256": "e3084bd3660319dd27d561edb95e33a926b11ca1617985ea50ed8a2ec24fe80e",
+            "license": "GPL-3.0-or-later",
+            "source": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4.tar.xz"
         },
         {
             "name": "e338a8bbdbc40a9662d76a0a395313cf17a9541a0fadf3cf8bfa6ee6fa3db4ec-vadefs.h",
@@ -5769,6 +5783,13 @@
             "url": "https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+/3f17560d9bd078537f29294c2bcf80b591821a09/clang-r416183b/lib64/libc++abi.so.1?format=TEXT",
             "sha256": "fc988e92016a61e0635d68b88a533a2d47e21b0447fcfac8ed4e860e7044c924",
             "license": "Apache-2.0 WITH LLVM-exception"
+        },
+        {
+            "name": "fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b-ccache-4.14.4-linux-x86_64-musl-static.tar.xz",
+            "url": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4-linux-x86_64-musl-static.tar.xz",
+            "sha256": "fd8e69ccb112308b60e4d2af96dab4f862f92118d115a10510bd6bfd8f52285b",
+            "license": "GPL-3.0-or-later",
+            "source": "https://github.com/ccache/ccache/releases/download/v4.14.4/ccache-4.14.4.tar.xz"
         },
         {
             "name": "fdc879b98ae3936d4b2c848d0d6ae6417d67d7d703f5c78522b126d820be37ea-ia32intrin.h",

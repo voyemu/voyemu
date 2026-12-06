@@ -17,7 +17,7 @@ Static checks run before every commit and in [CI](ci.md). Each uses a pinned too
 
 ## lint and lint-fix
 
-`lint` runs every check of the table without changing files; [CI](ci.md) runs it. `lint-fix` is the local command before a commit: it applies every automatic fix, then runs `lint`, which fails on the findings that remain. Fix those by hand.
+`lint` runs every check of the table without changing files; `src/dev/checks/checks.cmake` runs the Java checks of `src/dev/checks` and reports every check with findings. [CI](ci.md#the-ci-workflow) runs the same checks in its own jobs. `lint-fix` is the local command before a commit: it applies every automatic fix, then runs `lint`, which fails on the findings that remain. Fix those by hand.
 
 ```sh
 cmake --build .local/build/native --target lint-fix

@@ -13,7 +13,7 @@ cp "$project"/src/dev/ci/{toolchains.sh,toolchain-pins.cmake,asset-pin-json.cmak
 printf 'file(APPEND "$ENV{CALLS}" "install ${TOOLS}\\n")\n' > src/dev/toolchains/install.cmake
 printf 'file(APPEND "$ENV{CALLS}" "download ${URL} ${SHA256} ${FILE}\\n")\nfile(WRITE "${FILE}" "synthetic archive bytes\\n")\n' \
     > src/dev/toolchains/pinned-download.cmake
-for tool in cmake dirname mkdir mv rmdir shasum base64; do
+for tool in cmake dirname mkdir mv rm rmdir shasum base64; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 if PATH="$work/bin" command -v jq >/dev/null; then
@@ -32,9 +32,9 @@ host_tool() {
     printf '{"url":"https://fixture.invalid/%s","sha256":"%s","directory":".local/toolchains/%s"}' \
         "$1" "$sha" "$2"
 }
-host=$(printf '{"zig":%s,"cmake":%s,"ninja":%s,"jdk":%s}' \
+host=$(printf '{"zig":%s,"cmake":%s,"ninja":%s,"jdk":%s,"ccache":%s}' \
     "$(host_tool zig.tar.xz zig)" "$(host_tool cmake.tar.gz cmake)" \
-    "$(host_tool ninja.zip ninja)" "$(host_tool jdk.tar.gz jdk)")
+    "$(host_tool ninja.zip ninja)" "$(host_tool jdk.tar.gz jdk)" "$(host_tool ccache.tar.gz ccache)")
 sdk=$(printf '{"buildTools":%s,"platform":%s,"ndk":%s,"cmake":%s}' \
     "$(pin build-tools.zip)" "$(pin platform.zip)" "$(pin ndk.zip)" "$(pin sdk-cmake.zip)")
 printf '{"developerTools":{"linuxBuild":%s,"macosBuild":%s},"sdk":{"buildTools":"36.1.0","compileSdk":34,"archives":{"linux":%s,"darwin":%s}},"native":{"ndk":"29.0","cmake":"3.22.1"},"signing":{"platform":{"key":%s,"cert":%s}}}\n' \
@@ -79,9 +79,18 @@ for set in macos linux; do
     test -f ".local/toolchains/downloads/native/$sha.blob"
     grep -Fxq "download https://fixture.invalid/library.jar $sha .local/toolchains/java/libraries/library.jar" "$CALLS"
     expected=build
-    [[ "$set" == linux ]] && expected=build,test,package
+    [[ "$set" == linux ]] && expected=build,test,package,clangTidy
     test "$(head -n 1 "$CALLS")" == "install $expected"
     test ! -e .local/build/tmp/ci-fixture-ndk
+    # A restored cache with the same pins unpacks nothing again.
+    > "$CALLS"
+    run "$set" true > "$set-again.log"
+    if grep -q '^unzip' "$CALLS"; then
+        echo "Unpacked an installed archive again for $set" >&2
+        exit 1
+    fi
+    test -d .local/toolchains/native-sdk/ndk/29.0/toolchains
+    test ! -e .local/toolchains/downloads/ndk.zip
     rm -rf .local
 done
 
@@ -89,7 +98,8 @@ export GITHUB_PATH="$work/github-path" GITHUB_ENV="$work/github-env"
 > "$CALLS"
 run --env macos
 printf '%s\n' "$PWD/.local/toolchains/cmake/CMake.app/Contents/bin" \
-    "$PWD/.local/toolchains/ninja" "$PWD/.local/toolchains/jdk/Contents/Home/bin" | cmp - "$GITHUB_PATH"
+    "$PWD/.local/toolchains/ninja" "$PWD/.local/toolchains/ccache" \
+    "$PWD/.local/toolchains/jdk/Contents/Home/bin" | cmp - "$GITHUB_PATH"
 printf 'JAVA_HOME=%s\n' "$PWD/.local/toolchains/jdk/Contents/Home" | cmp - "$GITHUB_ENV"
 test ! -s "$CALLS"
 

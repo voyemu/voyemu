@@ -45,7 +45,7 @@ if $cache_key_only; then
     esac
 else
     case "$set_name" in
-        lint | linux | tidy-windows | windows-cross | uncrustify | macos | \
+        lint | linux | windows-cross | uncrustify | macos | \
         kernel-qinggan-09 | kernel-qinggan-11 | kernel-passion | kernel-qinggan-11-x86_64 | kernel-passion-x86_64) ;;
         *) echo "Unknown toolchain set: $set_name" >&2; exit 2 ;;
     esac
@@ -81,6 +81,19 @@ plan=$(read_plan install)
 mkdir -p "$downloads/sources"
 while IFS=$'\t' read -r kind url sha destination binary; do
     archive="$downloads/${url##*/}"
+    # A row that unpacks an archive records its SHA-256 once it is installed and deletes the
+    # archive, so a toolchain cache holds each tool once, and a cache restored from an older key
+    # installs only the rows whose pins changed and replaces their earlier content.
+    marker=
+    case "$kind" in
+        lint-* | fixture-* | kernel-ndk | kernel-base)
+            marker="$downloads/installed/ci-$kind-$sha"
+            if [[ -f "$marker" ]]; then
+                rm -f "$archive"
+                continue
+            fi
+            ;;
+    esac
     case "$kind" in
         dev-tools)
             # The developer tool installer of every checkout; $url holds its tool list.
@@ -98,13 +111,14 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             fetch "$url" "$sha" "$archive"
             mkdir -p "$destination"
             if [[ "$kind" == lint-build-tools ]]; then
-                unzip -j -q "$archive" '*/lib/d8.jar' '*/lib/apksigner.jar' -d "$destination"
+                unzip -j -o -q "$archive" '*/lib/d8.jar' '*/lib/apksigner.jar' -d "$destination"
             else
-                unzip -j -q "$archive" '*/android.jar' -d "$destination"
+                unzip -j -o -q "$archive" '*/android.jar' -d "$destination"
             fi
             ;;
         fixture-build-tools | fixture-ndk)
             fetch "$url" "$sha" "$archive"
+            rm -rf "$destination"
             mkdir -p "$destination"
             if [[ "$kind" == fixture-build-tools ]]; then
                 stage=.local/build/tmp/ci-fixture-build-tools
@@ -127,6 +141,7 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             ;;
         kernel-ndk)
             fetch "$url" "$sha" "$archive"
+            rm -rf "$destination" .local/build/tmp/ndk
             mkdir -p "$(dirname "$destination")" .local/build/tmp/ndk
             unzip -q "$archive" '*/source.properties' '*/toolchains/llvm/prebuilt/linux-x86_64/*' \
                 '*/prebuilt/linux-x86_64/*' -d .local/build/tmp/ndk
@@ -140,9 +155,15 @@ while IFS=$'\t' read -r kind url sha destination binary; do
         kernel-base)
             fetch "$url" "$sha" "$archive"
             mkdir -p .local/build/kernel/base
-            unzip -j -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/build/kernel/base
+            unzip -j -o -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/build/kernel/base
             rm "$archive"
             ;;
         *) echo "Invalid toolchain bootstrap record: $kind" >&2; exit 2 ;;
     esac
+    if [[ -n "$marker" ]]; then
+        # The unpacked content stays; the archive would only double the size of the cache.
+        rm -f "$archive"
+        mkdir -p "$downloads/installed"
+        : > "$marker"
+    fi
 done <<< "$plan"

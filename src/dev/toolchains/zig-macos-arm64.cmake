@@ -33,7 +33,12 @@ set(CMAKE_OBJCXX_COMPILER "${CMAKE_CURRENT_LIST_DIR}/zig-c++")
 foreach(lang C CXX OBJC OBJCXX)
     # The minimum macOS version is Zig's aarch64-macos default, stated explicitly.
     set(CMAKE_${lang}_COMPILER_TARGET aarch64-macos.13.0)
+    # A compiler launcher passed on the command line, such as ccache, runs inside the ZIG_LIBC
+    # environment; the cache entry keeps it stable when CMake reads this file again.
     set(CMAKE_${lang}_COMPILER_LAUNCHER "${voyemu_zig_env}")
+    if(NOT "$CACHE{CMAKE_${lang}_COMPILER_LAUNCHER}" STREQUAL "")
+        list(APPEND CMAKE_${lang}_COMPILER_LAUNCHER "$CACHE{CMAKE_${lang}_COMPILER_LAUNCHER}")
+    endif()
     set(CMAKE_${lang}_LINKER_LAUNCHER "${voyemu_zig_env}")
 endforeach()
 set(CMAKE_AR "${CMAKE_CURRENT_LIST_DIR}/zig-ar")

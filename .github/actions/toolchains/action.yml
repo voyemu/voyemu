@@ -22,7 +22,10 @@ runs:
           run: |
               suffix=$(bash src/dev/ci/toolchains.sh --cache-key-suffix "$TOOLCHAIN_SET")
               printf 'suffix=%s\n' "$suffix" >> "$GITHUB_OUTPUT"
-        - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        # A key that misses restores the latest entry of the set; the installers below check every pin
+        # and install only what changed. Only runs of main and manual runs save, so pull requests and
+        # branch pushes never displace the entries of main.
+        - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           id: toolchains
           with:
               path: |
@@ -31,6 +34,7 @@ runs:
                   !.local/toolchains/kernel-clang
                   .local/build/kernel/base
               key: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-${{ hashFiles('src/app/toolchain.json', 'src/prepare/toolchain.json', 'src/prepare/libraries.json', 'src/app/dependencies.lock.json', 'src/app/platform/component.json', 'src/app/api/component.json', 'src/guest/qnx/component.json', 'profiles/common-*/components/kernel/component.json', 'src/dev/ci/toolchains.sh', 'src/dev/toolchains/install.cmake', 'src/dev/format/uncrustify.cmake', 'src/dev/ci/toolchain-pins.cmake', 'src/dev/ci/asset-pin-json.cmake', 'src/dev/toolchains/download.cmake', 'src/dev/toolchains/pinned-download.cmake', '.github/actions/toolchains/action.yml') }}${{ steps.kernel-base.outputs.suffix }}
+              restore-keys: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-
         - if: startsWith(inputs.set, 'kernel-')
           uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
@@ -93,25 +97,44 @@ runs:
                   $destination = ".local/toolchains/java/libraries/$($pin.filename)"
                   Get-Pinned $pin.url $pin.sha256 $destination
               }
+              # As in toolchains.sh, a marker records each unpacked archive, which is then deleted, so
+              # the cache holds each tool once and an entry restored from an older key installs only
+              # the archives whose pins changed.
+              New-Item -ItemType Directory -Force .local/toolchains/downloads/installed | Out-Null
               foreach ($tool in 'buildTools', 'platform', 'ndk') {
                   $pin = $manifest.sdk.archives.win32.$tool
+                  $marker = ".local/toolchains/downloads/installed/ci-fixture-$tool-$($pin.sha256)"
                   $archive = ".local/toolchains/downloads/$(($pin.url -split '/')[-1])"
+                  if (Test-Path $marker) { Remove-Item -Force -ErrorAction Ignore $archive; continue }
                   Get-Pinned $pin.url $pin.sha256 $archive
                   $destination = switch ($tool) {
                       buildTools { ".local/toolchains/java-sdk/build-tools/$($manifest.sdk.buildTools)" }
                       platform { ".local/toolchains/java-sdk/platforms/android-$($manifest.sdk.compileSdk)" }
                       ndk { ".local/toolchains/native-sdk/ndk/$($manifest.native.ndk)" }
                   }
+                  if ($tool -ne 'platform' -and (Test-Path $destination)) { Remove-Item -Recurse -Force $destination }
                   New-Item -ItemType Directory -Force $destination | Out-Null
                   & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $destination --strip-components=1
                   if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
+                  Remove-Item -Force $archive
+                  New-Item -ItemType File -Force $marker | Out-Null
               }
+        - if: steps.toolchains.outputs.cache-hit != 'true' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch')
+          uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: |
+                  .local/toolchains
+                  !.local/toolchains/kernel-host
+                  !.local/toolchains/kernel-clang
+                  .local/build/kernel/base
+              key: ${{ steps.toolchains.outputs.cache-primary-key }}
         - if: runner.os == 'Windows'
           shell: pwsh
           run: |
               $pins = (Get-Content src/app/toolchain.json -Raw | ConvertFrom-Json).developerTools.windowsBuild
               Add-Content $env:GITHUB_PATH "$PWD\$($pins.cmake.directory)\bin"
               Add-Content $env:GITHUB_PATH "$PWD\$($pins.ninja.directory)"
+              Add-Content $env:GITHUB_PATH "$PWD\$($pins.ccache.directory)"
               # Java preparation tests read JAVA_HOME and PATH.
               Add-Content $env:GITHUB_ENV "JAVA_HOME=$PWD\$($pins.jdk.directory)"
               Add-Content $env:GITHUB_PATH "$PWD\$($pins.jdk.directory)\bin"

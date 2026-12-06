@@ -1,0 +1,46 @@
+# Restores or saves the compiler caches of one build configuration: the ccache directory and the Zig
+# cache of the libc++, libc and compiler-rt builds. Both are content-addressed: ccache hashes the
+# compiler wrapper, its arguments and the preprocessed sources, and Zig hashes its own inputs, so
+# the latest entry of the configuration is safe to restore after any change. Runs of main and
+# manual runs save a new entry after the build; other runs only restore, and GitHub evicts the least
+# recently used entry.
+name: Compiler cache
+description: Restore or save the ccache and Zig caches of one build configuration
+inputs:
+    variant:
+        description: One cache per toolchain file and build options, such as linux or windows-cross
+        required: true
+    save:
+        description: Save the caches instead of restoring them
+        default: 'false'
+runs:
+    using: composite
+    steps:
+        - if: inputs.save != 'true'
+          shell: bash
+          env:
+              WORKSPACE: ${{ github.workspace }}
+          run: |
+              {
+                  echo "CCACHE_CONFIGPATH=$WORKSPACE/config/config-ccache.conf"
+                  echo "CCACHE_DIR=$WORKSPACE/.local/build/ccache"
+                  echo "CCACHE_MAXSIZE=500M"
+              } >> "$GITHUB_ENV"
+        - if: inputs.save != 'true'
+          uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: |
+                  .local/build/ccache
+                  .local/build/zig-cache
+              key: compiler-${{ inputs.variant }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
+              restore-keys: compiler-${{ inputs.variant }}-${{ runner.os }}-
+        - if: inputs.save == 'true'
+          shell: bash
+          run: ccache --show-stats
+        - if: inputs.save == 'true' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch')
+          uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          with:
+              path: |
+                  .local/build/ccache
+                  .local/build/zig-cache
+              key: compiler-${{ inputs.variant }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}

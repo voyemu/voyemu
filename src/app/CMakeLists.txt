@@ -725,6 +725,8 @@ if(BUILD_TESTING)
     voyemu_add_test(check_pins LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPinsTest.java" "${voyemu_project_root}/src/dev/checks/CheckPins.java" "${voyemu_project_root}/.local/build/tmp/check-pins")
     # The input keys and pins of the CI-built assets on synthetic Git trees; the assets workflow runs the tool on the tree.
     voyemu_add_test(asset_pins LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/ci/test/AssetPinsTest.java" "${voyemu_project_root}/src/dev/ci/AssetPins.java" "${voyemu_project_root}/.local/build/tmp/asset-pins")
+    # The change scope of the ci workflow on synthetic changes and a synthetic build tree.
+    voyemu_add_test(change_scope LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/ci/test/ChangeScopeTest.java" "${voyemu_project_root}/src/dev/ci/ChangeScope.java" "${voyemu_project_root}/.local/build/tmp/change-scope")
     # The platform macro checker runs on synthetic trees; lint runs it on src/.
     voyemu_add_test(check_platform_macros LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPlatformMacrosTest.java" "${voyemu_project_root}/src/dev/checks/CheckPlatformMacros.java" "${voyemu_project_root}/.local/build/tmp/check-platform-macros")
     foreach(GROUP qinggan09 qinggan11_611 qinggan11_731 passion launcher_apps)
@@ -1375,13 +1377,7 @@ if(CMAKE_HOST_WIN32)
     string(APPEND voyemu_lint_java ".exe")
 endif()
 add_custom_target(lint
-    COMMAND "${voyemu_lint_java}" src/dev/checks/EditorConfigCheck.java .
-    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckDocs.java .
-    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckProfileIds.java .
-    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckProfileDuplicates.java .
-    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckFirmwareNames.java .
-    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckPins.java .
-    COMMAND "${voyemu_lint_java}" src/dev/checks/CheckPlatformMacros.java .
+    COMMAND "${CMAKE_COMMAND}" "-DJAVA=${voyemu_lint_java}" -P "${voyemu_project_root}/src/dev/checks/checks.cmake"
     WORKING_DIRECTORY "${voyemu_project_root}" USES_TERMINAL VERBATIM)
 add_dependencies(lint format-check errorprone-check tidy-check)
 add_custom_target(lint-fix
