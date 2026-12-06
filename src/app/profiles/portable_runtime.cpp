@@ -1599,11 +1599,7 @@ Json portable_android_launch(const std::filesystem::path &root,
         android.erase("vehicle_adapter");
         android.erase("systemui_adapter");
         android["presentation_adapter"] = passion_presentation_contract(reference);
-        const std::string_view service = passion_prepared_car_service(definition);
-
-        if (service == passion_oem_car_service) {
-            android["passion_car_service"] = service;
-        }
+        android["passion_car_service"] = passion_prepared_car_service(definition);
 
         need(passion_presentation(android), "Passion presentation contract required");
     } else {

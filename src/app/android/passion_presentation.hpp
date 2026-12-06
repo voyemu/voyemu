@@ -12,13 +12,11 @@
 #include <stdexcept>
 
 namespace voyemu {
-inline constexpr auto passion_availability_service =
-        "com.android.car/com.voyemu.oem.car.CarAvailabilityService";
 inline constexpr auto passion_oem_car_service = "com.android.car/.CarService";
 
 inline const char *passion_prepared_car_service(const Json &definition) {
     if (!passion_car_audio_requested(definition)) {
-        return passion_availability_service;
+        throw VoyemuError("PASSION_STARTUP", "automotive audio target required");
     }
 
     const auto &starts = definition.at("configure").at("start");
@@ -32,10 +30,9 @@ inline const char *passion_prepared_car_service(const Json &definition) {
 }
 
 inline std::string passion_startup_car_service(const Json &launch) {
-    const auto service = launch.value("passion_car_service",
-                                      std::string(passion_availability_service));
+    const auto service = launch.value("passion_car_service", std::string{});
 
-    if (service != passion_availability_service && service != passion_oem_car_service) {
+    if (service != passion_oem_car_service) {
         throw VoyemuError("PASSION_STARTUP", "unsupported car service component");
     }
 
