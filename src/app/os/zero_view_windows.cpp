@@ -1,4 +1,5 @@
 #include "core/process.hpp"
+#include "os/fs.hpp"
 #include "os/zero_view.hpp"
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -24,8 +25,8 @@ ZeroView::~ZeroView() {
 ZeroView::Opening ZeroView::open(std::size_t bytes, const std::filesystem::path &directory) {
     bytes_ = bytes;
     const auto name = directory / ("qnx-zero-reference-" + random_token() + ".bin");
-    const HANDLE file = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                    CREATE_NEW,
+    const HANDLE file = CreateFileW(win32_file_path(name).c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                                    nullptr, CREATE_NEW,
                                     FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
     file_ = reinterpret_cast<std::intptr_t>(file);
 

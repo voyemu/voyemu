@@ -200,6 +200,15 @@ int main(int argc, char **argv) {
                                         sha256_bytes(foreign_source), output);
         });
         check(!std::filesystem::exists(output), "nonzero-base patch retained");
+        // The patch and image paths stay under the 260-character Win32 limit, while the zero
+        // reference file that the decoder creates beside the image exceeds it.
+        write(patch, packed);
+        check(directory.native().size() < 200, "short fixture directory");
+        const auto deep = directory / std::string(214 - directory.native().size(), 'd');
+        check(std::filesystem::create_directory(deep), "deep fixture directory");
+        restore_qnx_zero_base_patch(patch, patch_pin, original.size(), image_pin,
+                                    deep / "restored.img");
+        check(sha256_file(deep / "restored.img") == image_pin, "deep directory decode");
         std::cout
                 << "Upstream zstd factory patch sparse roundtrip and corruption/bounds guards passed\n";
 
