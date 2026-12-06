@@ -61,10 +61,24 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - Voyemu does not emulate the cloud of the vehicle maker and provides no account; what the OEM applications show without the cloud is listed in `docs/how/cloud.md`.
 - Free 6.0.3 and Free NXP RC45 have no `x86` build target.
 - Free RC13.1 and Free RC7.1 are added but not yet verified on a running machine.
+- Every Android profile runs the OEM applications of the firmware on the Android system of the Google SDK image, not on the system partition of the car. Free 6.0.3 stays on the SDK system because the media, camera and audio services of the car system are 32-bit ARM code, which Apple Silicon cannot run.
+- Free 6.0.3: the Android system runs no 32-bit ARM code of the firmware. Pinyin and handwriting input of the OEM keyboard and the online sources of the OEM media application do not work, and the OEM media provider, update, tuner, TSP, QingPlay, CarPlay, child space and HiSight applications are not installed.
+- Free 6.0.3 machines set the playback volume to zero on a cold boot and after a checkpoint restore.
+- The phone of the Free and NXP RC45 profiles talks to a synthetic Bluetooth peer through the Bluetooth adapter of Voyemu instead of the OEM adapter of the firmware. Voyemu has no virtual Bluetooth controller, so a real phone cannot connect. The phone book stays empty until `multimedia.phone.configure` sets contacts.
+- Passion: `multimedia.phone` accepts only numbers of `+7` followed by ten digits.
+- The secondary and rear Android screens are virtual displays that an Android application of Voyemu creates, so their display IDs can change between boots, and preparation patches OEM applications to place their windows on these displays.
+- The Free profiles replace OEM vehicle services, such as the CAN bus, vehicle signal, power, key, audio policy and settings services, with Voyemu implementations over its vehicle model.
+- To read the Android UI, Voyemu adds its view bridge to the Android framework of the machine.
+- An Android `session.ui` tree still includes windows that an opaque window above them covers.
+- Passion: the car build has no root ADB, but Voyemu switches ADB of the machine to root to prepare and control it.
+- Linux without an X11 or Wayland display: an Android guest with `gpuMode` `host`, which the published profiles use, does not start; `swangle` renders without a display.
 
 ### Known issues
 
 - On Free 7.3.1, `session.ui` can return `TREE_REJECTED` instead of the current UI tree.
+- Free RC7.1: `fetch` from the firmware update archive stops with `QNX_IMPORT_PINS` because Voyemu has no cluster adapter for the QNX images that the profile pins, and it keeps none of the Android files extracted before.
+- `fetch` of a large firmware archive, such as Free 6.0.3, 6.11.1, 7.3.1 or Passion, reads the Android system image many times while it extracts files and shows no progress in this step, which can take more than an hour.
+- Free 6.0.3: the OEM analytics service `com.qinggan.analytics.service` can stop with `UnsatisfiedLinkError`, and its crash dialog takes the focus of the screen.
 
 ## 1.0.0-beta6
 
