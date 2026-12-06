@@ -21,13 +21,13 @@ Test executables are built in the same Release configuration as the product, but
 Every test is registered with `voyemu_add_test` in `src/app/CMakeLists.txt`; labels and a timeout in seconds are mandatory, and configuration fails for a test registered otherwise.
 
 ```cmake
-voyemu_add_test(update_image LABELS deps TIMEOUT 60 COMMAND update_image_test "${voyemu_project_root}")
+voyemu_add_test(java_helper_installed_asset LABELS deps TIMEOUT 60 COMMAND java_toolchain_test --installed-asset-fixture "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 ```
 
 | Label | The test needs |
 | --- | --- |
 | `host` | Only the build tree and the pinned build tools, including the JDK |
-| `deps` | Toolchains that `deps` installs, such as the Android SDK, Java libraries or the QNX update codec |
+| `deps` | Toolchains that `deps` installs, such as the Android SDK or Java libraries |
 | `oem` | Imported OEM inputs |
 | `source-fixture` | Together with `deps`: only public pinned tools, so the `source-fixtures` job of [CI](ci.md) runs it |
 

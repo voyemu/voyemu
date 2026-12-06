@@ -355,22 +355,6 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
 
     checking.reset();
 
-    const auto host = std::string(os::dependency_system);
-    const auto codec_spec = project_file_json(root, "src/app/toolchain.json", 256 * 1024)
-                                    .at("qnxUpdateCodec")
-                                    .at(host);
-    const auto codec = root / codec_spec.at("file").get<std::string>();
-    ordinary(codec);
-
-    // deps installs the codec with the Android SDK tools.
-    if (!std::filesystem::exists(codec)) {
-        throw cli::LocalizedError("FETCH_UPDATE", "error.deps_missing",
-                                  {{"profile", std::string(profile)}});
-    }
-
-    need(matches(codec, codec_spec.at("sha256").get<std::string>(),
-                 std::filesystem::file_size(codec)),
-         "run voyemu deps for pinned codec");
     ensure_private_directory(root / ".local/build/tmp");
     const auto stage = root / ".local/build/tmp" / ("qinggan11-owner-" + random_token());
     ensure_private_directory(stage);
@@ -406,8 +390,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         progress::Meter unpacking("fetch_image", {{"image", std::string(name)}});
         unpacking.length(image.at("bytes").get<std::uint64_t>());
         import_android_update_image(owner, Json{{image.at("file").get<std::string>(), image}},
-                                    codec, codec_spec.at("sha256").get<std::string>(), image_dir,
-                                    reserve, [&unpacking](std::uint64_t block) {
+                                    image_dir, reserve, [&unpacking](std::uint64_t block) {
                                         unpacking.advance(block);
                                     });
         unsigned index = 0;
@@ -478,8 +461,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         progress::Meter unpacking("fetch_qnx",
                                   {{"count", std::to_string(qnx.at("originals").size())}});
         unpacking.length(images);
-        import_qnx_update(owner, qnx.at("originals"), codec,
-                          codec_spec.at("sha256").get<std::string>(), stage / "qnx", reserve,
+        import_qnx_update(owner, qnx.at("originals"), stage / "qnx", reserve,
                           [&unpacking](std::uint64_t block) {
                               unpacking.advance(block);
                           });

@@ -4,7 +4,7 @@
     "scope": "Static HTTP client of every host: HTTPS downloads and the HTTP/2 loopback transport of the SDK media RPC client",
     "curl": {
       "version": "8.23.0",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5-curl-8.23.0.tar.xz",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-f4e4073f/8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5-curl-8.23.0.tar.xz",
       "sha256": "8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5",
       "checksum_source": "https://api.github.com/repos/curl/curl/releases/tags/curl-8_23_0",
       "license": "curl",
@@ -12,7 +12,7 @@
     },
     "nghttp2": {
       "version": "1.70.0",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/e05cb1388eaca3830aded4ccf20044b6e1ac1a61411dcca11b0437c4285c8bc2-nghttp2-1.70.0.tar.xz",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-f4e4073f/e05cb1388eaca3830aded4ccf20044b6e1ac1a61411dcca11b0437c4285c8bc2-nghttp2-1.70.0.tar.xz",
       "sha256": "e05cb1388eaca3830aded4ccf20044b6e1ac1a61411dcca11b0437c4285c8bc2",
       "checksum_source": "https://github.com/nghttp2/nghttp2/releases/download/v1.70.0/checksums.txt",
       "license": "MIT",
@@ -20,7 +20,7 @@
     },
     "mbedtls": {
       "version": "4.3.0",
-      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-905c64d4/1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18-mbedtls-4.3.0.tar.bz2",
+      "url": "https://github.com/voyemu/voyemu-deps/releases/download/mirror-f4e4073f/1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18-mbedtls-4.3.0.tar.bz2",
       "sha256": "1c87cba094cb40f097ebe0eba440a74939b71dab4e1d0d566bc90749ff381d18",
       "checksum_source": "https://github.com/Mbed-TLS/mbedtls/releases/tag/mbedtls-4.3.0",
       "license": "Apache-2.0, chosen from Apache-2.0 OR GPL-2.0-or-later",

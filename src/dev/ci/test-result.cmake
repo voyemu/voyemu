@@ -7,8 +7,8 @@ if(DEFINED HOST)
         message(FATAL_ERROR "Unknown native test host: ${HOST}")
     endif()
     set(required passion_mcu_java view_observation_java)
-    # These tests probe optional host codecs.
-    list(APPEND allowed_skips fetch_segmented_import startup_video_decode)
+    # This test probes the optional H.264 decoder of the host.
+    list(APPEND allowed_skips startup_video_decode)
     if(HOST STREQUAL "windows-x64")
         # Wine reparse points and the POSIX portability fixture do not apply on native Windows.
         list(APPEND allowed_skips cli_check_portable wine_native_root_guard)

@@ -51,16 +51,14 @@ void append(std::ifstream &source, std::ofstream &output, std::uint64_t bytes,
 } // namespace
 
 Json import_qnx_update(const std::filesystem::path &file, std::string_view archive_sha256,
-                       const Json &originals, const std::filesystem::path &codec,
-                       std::string_view codec_sha256, const std::filesystem::path &output,
+                       const Json &originals, const std::filesystem::path &output,
                        std::uint64_t reserve, const std::function<void(std::uint64_t)> &advance) {
     PinnedUpdateSource source(file, std::string(archive_sha256));
 
-    return import_qnx_update(source, originals, codec, codec_sha256, output, reserve, advance);
+    return import_qnx_update(source, originals, output, reserve, advance);
 }
 
 Json import_qnx_update(PinnedUpdateSource &source, const Json &originals,
-                       const std::filesystem::path &codec, std::string_view codec_sha256,
                        const std::filesystem::path &output, std::uint64_t reserve,
                        const std::function<void(std::uint64_t)> &advance) {
     ordinary(output);
@@ -130,7 +128,7 @@ Json import_qnx_update(PinnedUpdateSource &source, const Json &originals,
 
             const auto bytes = definition.at("bytes").get<std::uint64_t>();
             const auto image_pin = definition.at("sha256").get<std::string>();
-            restore_qnx_zero_base_segments(segments, bytes, image_pin, codec, codec_sha256,
+            restore_qnx_zero_base_segments(segments, bytes, image_pin,
                                            output / item.key(), advance);
 
             for (const auto &segment : segments) {
@@ -178,8 +176,7 @@ Json import_qnx_update(PinnedUpdateSource &source, const Json &originals,
                  "QNX_IMPORT_RAW_SHA");
             std::filesystem::rename(patch, target);
         } else {
-            restore_qnx_zero_base_patch(patch, sha256_file(patch), bytes, image_pin, codec,
-                                        codec_sha256, target);
+            restore_qnx_zero_base_patch(patch, sha256_file(patch), bytes, image_pin, target);
             std::filesystem::remove(patch);
         }
 

@@ -21,13 +21,13 @@ ctest --test-dir .local/build/native --output-on-failure --parallel 1
 Каждый тест регистрируется через `voyemu_add_test` в `src/app/CMakeLists.txt`; метки и тайм-аут в секундах обязательны, а для теста, зарегистрированного иначе, настройка завершается ошибкой.
 
 ```cmake
-voyemu_add_test(update_image LABELS deps TIMEOUT 60 COMMAND update_image_test "${voyemu_project_root}")
+voyemu_add_test(java_helper_installed_asset LABELS deps TIMEOUT 60 COMMAND java_toolchain_test --installed-asset-fixture "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 ```
 
 | Метка | Тесту нужны |
 | --- | --- |
 | `host` | Только дерево сборки и закреплённые инструменты сборки, включая JDK |
-| `deps` | Инструменты, которые устанавливает `deps`, например Android SDK, библиотеки Java или кодек обновлений QNX |
+| `deps` | Инструменты, которые устанавливает `deps`, например Android SDK или библиотеки Java |
 | `oem` | Импортированные оригиналы |
 | `source-fixture` | Вместе с `deps`: только общедоступные закреплённые инструменты, поэтому тест запускает задание `source-fixtures` в [CI](ci.ru.md) |
 

@@ -548,18 +548,6 @@ int main(int argc, char **argv) {
             throw std::runtime_error("native cache guards installed Java/SDK");
         }
 
-        const auto toolchain = root / "src/app";
-        ensure_private_directory(toolchain);
-        const auto fixture_codec = root / "ready-codec.bin";
-        {
-            std::ofstream out(fixture_codec, std::ios::binary);
-            out << "unused codec for raw-only import";
-        }
-        const Json codec = {{"file", "ready-codec.bin"}, {"sha256", sha256_file(fixture_codec)}};
-        write_private_json(
-                toolchain / "toolchain.json",
-                {{"qnxUpdateCodec", {{"darwin", codec}, {"linux", codec}, {"win32", codec}}}});
-
         for (auto it = originals.begin(); it != originals.end(); ++it) {
             it.value()["update"] = {{"kind", "raw"}, {"entries", Json::array({"qnx/" + it.key()})}};
         }

@@ -4,7 +4,6 @@
 src/app/cli/fetch.cpp later: data-out and profile-sweep branches pending
 src/app/cli/fetch.test.cpp later: data-out and profile-sweep branches pending
 src/app/cli/fetch_segmented.cpp later: data-out and profile-sweep branches pending
-src/app/cli/fetch_segmented.test.cpp later: data-out and profile-sweep branches pending
 src/app/core/model.cpp later: CAN branch pending
 src/app/core/model.test.cpp later: CAN branch pending
 src/app/profiles/image_clone.hpp later: macOS clonefile used only by the data-out and profile-sweep files

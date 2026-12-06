@@ -43,40 +43,11 @@ Json native_qnx_originals(const std::filesystem::path &root, std::string_view pr
                           "owner archive differs from explicit profile pin");
     }
 
-    const auto host = std::string(os::dependency_system);
-    const auto manifest_pin = project_file_sha256(root, "src/app/toolchain.json", 256 * 1024);
-    const auto codec_definition = project_file_json(root, "src/app/toolchain.json", 256 * 1024)
-                                          .at("qnxUpdateCodec")
-                                          .at(host);
-    const auto relative = std::filesystem::path(codec_definition.at("file").get<std::string>());
-
-    if (relative.empty() || relative.has_root_name() || relative.has_root_directory() ||
-        relative.lexically_normal() != relative || relative.generic_string().starts_with("../") ||
-        relative == "..") {
-        throw VoyemuError("QNX_ORIGINALS_CODEC_PATH", "project-relative installed codec required");
-    }
-
-    const auto codec = root / relative;
-    ordinary_qnx(codec);
-    const auto codec_pin = codec_definition.at("sha256").get<std::string>();
-
-    // deps installs the codec with the Android SDK tools.
-    if (!std::filesystem::exists(codec) && !std::filesystem::is_symlink(codec)) {
-        throw cli::LocalizedError("QNX_ORIGINALS_CODEC_SHA", "error.deps_missing",
-                                  {{"profile", std::string(profile)}});
-    }
-
-    if (!sha(codec_pin) || !std::filesystem::is_regular_file(codec) ||
-        std::filesystem::hard_link_count(codec) != 1 || sha256_file(codec) != codec_pin) {
-        throw VoyemuError("QNX_ORIGINALS_CODEC_SHA",
-                          "pinned ready codec required; run voyemu deps");
-    }
-
     const auto temporary = root / ".local/build/tmp";
     ensure_private_directory(temporary);
     const auto stage = temporary / ("native-qnx-originals-" + random_token());
-    const auto receipt = import_qnx_update(archive, archive_pin, config.at("originals"), codec,
-                                           codec_pin, stage, reserve_bytes);
+    const auto receipt =
+            import_qnx_update(archive, archive_pin, config.at("originals"), stage, reserve_bytes);
     struct Cleanup {
         std::filesystem::path path;
 
@@ -86,9 +57,8 @@ Json native_qnx_originals(const std::filesystem::path &root, std::string_view pr
         }
     } cleanup{stage};
 
-    if (sha256_file(definition) != definition_pin ||
-        project_file_sha256(root, "src/app/toolchain.json", 256 * 1024) != manifest_pin) {
-        throw VoyemuError("QNX_ORIGINALS_CHANGED", "profile or codec manifest changed");
+    if (sha256_file(definition) != definition_pin) {
+        throw VoyemuError("QNX_ORIGINALS_CHANGED", "profile changed");
     }
 
     const auto directory = root / ".local/profiles" / std::string(profile) / "qnx";

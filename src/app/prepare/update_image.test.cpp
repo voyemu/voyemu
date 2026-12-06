@@ -1,14 +1,12 @@
 #include "update_image.hpp"
 #include "cli_messages.hpp"
 #include "error.hpp"
-#include "os/library.hpp"
-#include "os/platform.hpp"
 #include "process.hpp"
 #include <fstream>
 #include <iostream>
 #include <limits>
-#include <memory>
 #include <vector>
+#include <zstd.h>
 using namespace voyemu;
 namespace {
 void check(bool value, const char *reason) {
@@ -109,7 +107,7 @@ int main(int argc, char **argv) {
     try {
         if (argc != 2) {
             rejects([] {
-                import_android_update_image({}, "", Json::object(), {}, "", {}, 0);
+                import_android_update_image({}, "", Json::object(), {}, 0);
             });
             std::cout << "Android update image argument guards passed\n";
 
@@ -117,20 +115,6 @@ int main(int argc, char **argv) {
         }
 
         const auto project = std::filesystem::canonical(argv[1]);
-        const auto manifest = read_private_json(project / "src/app/toolchain.json", 256 * 1024)
-                                      .at("qnxUpdateCodec")
-                                      .at(std::string(os::dependency_system));
-        const auto installed_library = project / manifest.at("file").get<std::string>();
-
-        if (!std::filesystem::is_regular_file(installed_library)) {
-            std::cout << "Pinned codec is not installed; run voyemu deps\n";
-
-            return 77;
-        }
-
-        const auto library = std::filesystem::canonical(installed_library);
-        const auto codec_pin = manifest.at("sha256").get<std::string>();
-        check(sha256_file(library) == codec_pin, "fixture codec SHA before loading");
         ensure_private_directory(project / ".local/build/tmp");
         const auto root = project / ".local/build/tmp" / ("update-image-fixture-" + random_token());
         check(std::filesystem::create_directory(root), "fresh fixture root");
@@ -142,20 +126,11 @@ int main(int argc, char **argv) {
                 std::filesystem::remove_all(path, error);
             }
         } cleanup{root};
-        auto handle = std::make_unique<voyemu::os::Library>(std::filesystem::path(library));
-        check(handle->loaded(), "fixture codec load");
-        auto symbol = [&](const char *name) {
-            return handle->symbol(name);
-        };
-        const auto compress = reinterpret_cast<std::size_t (*)(
-                void *, std::size_t, const void *, std::size_t, int)>(symbol("ZSTD_compress"));
-        const auto is_error = reinterpret_cast<unsigned (*)(std::size_t)>(symbol("ZSTD_isError"));
-        check(compress && is_error, "fixture codec symbols");
         std::string source(131072, 0);
         source.replace(65534, 5, "value");
         std::string packed(source.size() + 1024, 0);
-        const auto size = compress(packed.data(), packed.size(), source.data(), source.size(), 3);
-        check(!is_error(size) && size > 2, "compressed fixture");
+        const auto size = ZSTD_compress(packed.data(), packed.size(), source.data(), source.size(), 3);
+        check(!ZSTD_isError(size) && size > 2, "compressed fixture");
         packed.resize(size);
         std::vector<std::pair<std::string, std::string>> members;
         const auto archive = root / "update.zip";
@@ -168,15 +143,14 @@ int main(int argc, char **argv) {
                   {"update",
                    {{"kind", "raw"}, {"entries", Json::array({"android/la_system.img"})}}}}}};
         zip(archive, {{"android/la_system.img", source}});
-        import_android_update_image(archive, sha256_file(archive), raw, library, codec_pin,
+        import_android_update_image(archive, sha256_file(archive), raw,
                                     root / "raw-positive", 0);
         check(sha256_file(root / "raw-positive/la_system.img") == sha256_bytes(source),
               "portable raw ZIP import");
         const auto pin_target = root / "raw-incorrect-archive-pin";
         rejects(
                 [&] {
-                    import_android_update_image(archive, std::string(64, '0'), raw, library,
-                                                codec_pin, pin_target, 0);
+                    import_android_update_image(archive, std::string(64, '0'), raw, pin_target, 0);
                 },
                 "ZIP_PIN");
         check(!std::filesystem::exists(pin_target), "incorrect ZIP SHA publishes nothing");
@@ -184,8 +158,7 @@ int main(int argc, char **argv) {
         const auto duplicate_target = root / "raw-duplicate-member";
         rejects(
                 [&] {
-                    import_android_update_image(archive, sha256_file(archive), raw, library,
-                                                codec_pin, duplicate_target, 0);
+                    import_android_update_image(archive, sha256_file(archive), raw, duplicate_target, 0);
                 },
                 "ZIP_LAYOUT");
         check(!std::filesystem::exists(duplicate_target), "duplicate ZIP entry publishes nothing");
@@ -193,7 +166,7 @@ int main(int argc, char **argv) {
         zip(archive, {{"android/la_system.img", source}}, 0U);
         const auto crc_target = root / "raw-corrupt-crc";
         rejects([&] {
-            import_android_update_image(archive, sha256_file(archive), raw, library, codec_pin,
+            import_android_update_image(archive, sha256_file(archive), raw,
                                         crc_target, 0);
         });
         check(!std::filesystem::exists(crc_target), "repinned ZIP CRC failure rolls back");
@@ -205,7 +178,7 @@ int main(int argc, char **argv) {
                 {"kind", "zero-base-zstd"},
                 {"entries", Json::array({"android/la_system/la_system.patch0",
                                          "android/la_system/la_system.patch1"})}};
-        import_android_update_image(archive, sha256_file(archive), fragmented, library, codec_pin,
+        import_android_update_image(archive, sha256_file(archive), fragmented,
                                     root / "fragmented-positive", 0);
         check(sha256_file(root / "fragmented-positive/la_system.img") == sha256_bytes(source),
               "portable ZIP fragments concatenate in declared order");
@@ -224,21 +197,21 @@ int main(int argc, char **argv) {
                                              "android/la_system/la_system.patch1"})},
                     {"segment_bytes", Json::array({std::uint64_t(source.size()),
                                                    std::uint64_t(source.size())})}}}}}};
-        import_android_update_image(archive, android_pin, android, library, codec_pin,
+        import_android_update_image(archive, android_pin, android,
                                     root / "android-positive", 0);
         check(sha256_file(root / "android-positive/la_system.img") == sha256_bytes(source + source),
               "Android shares ordered segmented decoder");
         // The restored bytes reach the progress meter; a volume without the reserve fails with the
         // disk space error before any output.
         std::uint64_t restored = 0;
-        import_android_update_image(archive, android_pin, android, library, codec_pin,
+        import_android_update_image(archive, android_pin, android,
                                     root / "android-progress", 0, [&restored](std::uint64_t bytes) {
                                         restored += bytes;
                                     });
         check(restored == source.size() * 2, "segmented import reports its restored bytes");
         bool short_space = false;
         try {
-            import_android_update_image(archive, android_pin, android, library, codec_pin,
+            import_android_update_image(archive, android_pin, android,
                                         root / "android-space",
                                         std::numeric_limits<std::uint64_t>::max() / 4);
         } catch (const cli::LocalizedError &error) {
@@ -288,7 +261,7 @@ int main(int argc, char **argv) {
             const auto target = root / ("android-negative-" + std::to_string(fault));
             rejects(
                     [&] {
-                        import_android_update_image(archive, android_pin, wrong, library, codec_pin,
+                        import_android_update_image(archive, android_pin, wrong,
                                                     target, 0);
                     },
                     errors[fault]);
@@ -299,13 +272,12 @@ int main(int argc, char **argv) {
         zip(archive, members, 1U);
         const auto segment_crc_target = root / "segment-corrupt-crc";
         rejects([&] {
-            import_android_update_image(archive, sha256_file(archive), android, library, codec_pin,
+            import_android_update_image(archive, sha256_file(archive), android,
                                         segment_crc_target, 0);
         });
         check(!std::filesystem::exists(segment_crc_target),
               "second segment CRC failure removes earlier staged segment");
 
-        handle.reset();
         std::cout
                 << "Native Android raw, fragmented and segmented ZIP import, CRC and rollback negatives passed\n";
 
