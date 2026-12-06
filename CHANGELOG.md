@@ -70,6 +70,7 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 - `passion-11-russian-20260403-2.1.4.80`: the car has no root ADB, but Voyemu uses root ADB to prepare and control the machine.
 - Linux without a graphical session (X11 or Wayland): Android does not start.
 - Linux: the QNX cluster of `free-11-chinese-20250710-6.11.1` and `free-11-chinese-20260731-7.3.1` does not boot, and `build` waits for it forever at the cold boot check. Prepare these machines with `--cluster=off`. The cluster is not verified on Windows x64.
+- `free-11-chinese-20260731-7.3.1` does not build for the `x86` target: preparation stops with `ORIGINAL_NAVI_EGL`. This profile does not work on x64 hosts yet.
 
 ### Known issues
 
