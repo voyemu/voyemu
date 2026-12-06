@@ -1477,7 +1477,7 @@ Json build_android_candidate(const std::filesystem::path &root,
             candidate.phase("cold-verification");
         }
 
-        verify_odm_selinux_layer(candidate, profile);
+        verify_cold_selinux_files(candidate, profile, installed, checks);
 
         candidate.root_adbd();
         verification_boot_id = candidate.shell({"cat", "/proc/sys/kernel/random/boot_id"});

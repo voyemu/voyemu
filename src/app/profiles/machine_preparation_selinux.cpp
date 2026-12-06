@@ -461,27 +461,58 @@ void android_candidate_permissive_root_steps(
     need(state == "Permissive", reason);
 }
 
-void verify_odm_selinux_layer(Candidate &c, const Json &profile) {
-    if (!layer_request(profile)) {
-        return;
+bool cold_selinux_file(const std::string &target) {
+    return target.find("/etc/selinux/") != std::string::npos;
+}
+
+void read_cold_selinux_files(
+        const std::map<std::string, std::string> &files, Json &checks,
+        const std::function<std::string(const std::vector<std::string> &)> &shell) {
+    need(shell({"getenforce"}) == "Enforcing", "machine policy cold boot must remain enforcing");
+    // The machine policy lets neither su nor the stock shell read every policy file, such as the
+    // MAC permissions and the hwservice contexts; only these reads run with the guest Permissive.
+    android_candidate_permissive_root_steps(shell, [&] {
+        for (const auto &[target, hash] : files) {
+            record_cold_check(checks, "selinux:" + target,
+                              shell({"sha256sum", target}).substr(0, 64), hash);
+        }
+    });
+}
+
+void verify_cold_selinux_files(Candidate &c, const Json &profile,
+                               const std::vector<Installed> &installed, Json &checks) {
+    std::map<std::string, std::string> files;
+    const auto add = [&](const std::string &target, const std::string &hash) {
+        need(files.emplace(target, hash).first->second == hash,
+             "SELinux file recorded with two contents: " + target);
+    };
+
+    for (const auto &item : installed) {
+        if (!item.mutable_seed && !item.sha256.empty() && cold_selinux_file(item.target)) {
+            add(item.target, item.sha256);
+        }
     }
 
-    const auto receipt = read_private_json(layer_folder(c) / "receipt.json", 65536);
-    const auto &odm = layout(profile).odm;
+    if (layer_request(profile)) {
+        const auto receipt = read_private_json(layer_folder(c) / "receipt.json", 65536);
+        const auto &odm = layout(profile).odm;
+
+        for (const auto &[name, hash] : receipt.at("outputs").items()) {
+            add(name == "vendor_file_contexts" ? vendor_file_contexts : odm + name,
+                hash.get<std::string>());
+        }
+
+        for (const auto &[path, hash] : receipt.at("machine").items()) {
+            add(path, hash.get<std::string>());
+        }
+    }
+
     c.root_adbd();
-    need(c.shell({"getenforce"}) == "Enforcing", "machine policy cold boot must remain enforcing");
-
-    for (const auto &[name, hash] : receipt.at("outputs").items()) {
-        const auto target = name == "vendor_file_contexts" ? vendor_file_contexts : odm + name;
-        need(c.shell({"sha256sum", target}).substr(0, 64) == hash.get<std::string>(),
-             "cold SELinux layer file differs: " + target);
-    }
-
-    for (const auto &[path, hash] : receipt.at("machine").items()) {
-        need(c.shell({"sha256sum", path}).substr(0, 64) == hash.get<std::string>(),
-             "cold machine SELinux file differs: " + path);
-    }
-
-    c.events.push_back({{"phase", "selinux-layer-cold-verified"}, {"enforcing", true}});
+    read_cold_selinux_files(files, checks, [&](const std::vector<std::string> &command) {
+        return c.shell(command, android_candidate_cold_command_timeout(command));
+    });
+    c.events.push_back({{"phase", "selinux-files-cold-verified"},
+                        {"enforcing", true},
+                        {"files", files.size()}});
 }
 } // namespace voyemu::machine_preparation_detail
