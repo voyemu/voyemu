@@ -2903,8 +2903,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        check(native_recipes == 7,
-              "first vehicle exposes seven native pinned-file recipes including guarded codec allocation");
+        check(native_recipes == 2, "first vehicle exposes its two native pinned-file recipes");
         auto android11 = embedded_profile(qinggan09).at("definition");
         android11["android"]["package"] = "system-images;android-30;default;arm64-v8a";
         const auto android11_plan = declared_patch_plan(android11);
