@@ -309,8 +309,8 @@ int main(int argc, char **argv) {
         check(argc == 2, "project root argument");
         const auto root = std::filesystem::canonical(argv[1]);
 
-        // A published engine is pinned by the release URL of its tag and asset; a pending one is
-        // null.
+        // A published engine is pinned by the release URL of its tag, named by the input key of the
+        // build that published it, and its asset; a pending one is null.
         for (const auto &[section, host] :
              std::map<std::string, std::string>{{"macos_arm64", "macos-arm64"},
                                                 {"linux_x64", "linux-x64"},
@@ -323,10 +323,11 @@ int main(int argc, char **argv) {
 
             const auto sha = pin.at("sha256").get<std::string>();
             check(std::regex_match(sha, std::regex("[0-9a-f]{64}")) &&
-                          pin.at("url") ==
-                                  "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-" +
-                                          host + "-" + sha.substr(0, 8) + "/qnx-host-" + host +
-                                          ".zip",
+                          std::regex_match(
+                                  pin.at("url").get<std::string>(),
+                                  std::regex("https://github\\.com/voyemu/voyemu-deps/releases/"
+                                             "download/qnx-host-" +
+                                             host + "-[0-9a-f]{8}/qnx-host-" + host + "\\.zip")),
                   "release asset pin of " + section);
         }
 
