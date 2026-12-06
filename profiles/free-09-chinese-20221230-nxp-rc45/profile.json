@@ -4125,7 +4125,12 @@
   "Driving": {
    "type": "apk",
    "input": "original:Driving",
-   "steps": [],
+   "uses": [
+    "component:qg-runtime"
+   ],
+   "steps": [
+    "add-qg-runtime.json"
+   ],
    "sign": "platform"
   },
   "BluetoothPhone": {
@@ -4178,19 +4183,34 @@
   "HiCar": {
    "type": "apk",
    "input": "original:HiCar",
-   "steps": [],
+   "uses": [
+    "component:qg-runtime"
+   ],
+   "steps": [
+    "add-qg-runtime.json"
+   ],
    "sign": "platform"
   },
   "Bill": {
    "type": "apk",
    "input": "original:Bill",
-   "steps": [],
+   "uses": [
+    "component:qg-runtime"
+   ],
+   "steps": [
+    "add-qg-runtime.json"
+   ],
    "sign": "platform"
   },
   "FreeBaike": {
    "type": "apk",
    "input": "original:FreeBaike",
-   "steps": [],
+   "uses": [
+    "component:qg-runtime"
+   ],
+   "steps": [
+    "add-qg-runtime.json"
+   ],
    "sign": "platform"
   }
  },
