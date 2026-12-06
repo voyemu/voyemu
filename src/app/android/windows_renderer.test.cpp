@@ -102,8 +102,7 @@ int main(int argc, char **argv) try {
     const auto session = base / "session";
     ensure_private_directory(session);
     const auto result = prepare_windows_android_renderer(sdk, session, "caller-path", recipe);
-    assert(result.gpu_mode == "swiftshader" &&
-           result.features.at("HostComposition") == "on" &&
+    assert(result.gpu_mode == "swiftshader" && result.features.at("HostComposition") == "on" &&
            result.features.at("GLESDynamicVersion") == "on");
     assert(result.receipt.at("copied_sdk_bytes") == 0);
     assert(result.environment.at("ANGLE_DEFAULT_PLATFORM") == "vulkan");
