@@ -325,6 +325,8 @@ public final class AssetPinsTest {
     private static void delete(Path root) throws IOException {
         try (Stream<Path> walk = Files.walk(root)) {
             for (Path path : walk.sorted(Comparator.reverseOrder()).toList()) {
+                // Git writes its objects read-only, which Windows refuses to delete.
+                path.toFile().setWritable(true);
                 Files.delete(path);
             }
         }
