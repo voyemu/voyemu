@@ -48,26 +48,21 @@ public final class CanbusApiParity {
         }
     }
 
-    static Toolchains toolchains(Path root, String id, Storage storage) throws Exception {
-        var signing =
-                Json.obj(
-                        Json.object(
-                                Json.parse(
-                                        Files.readString(
-                                                root.resolve(
-                                                        ".local/profiles/"
-                                                                + id
-                                                                + "/native-inputs.json")))),
-                        "signing");
-        Path key = Path.of(Json.str(Json.obj(signing, "key"), "file")),
-                cert = Path.of(Json.str(Json.obj(signing, "cert"), "file"));
+    static Toolchains toolchains(Path root, Storage storage) throws Exception {
+        var config =
+                Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
+        var signing = Json.obj(Json.obj(config, "signing"), "platform");
+        Path downloads = root.resolve(".local/toolchains/downloads/native");
+        String keySha = Json.str(Json.obj(signing, "key"), "sha256"),
+                certSha = Json.str(Json.obj(signing, "cert"), "sha256");
+        Path key = downloads.resolve(keySha + ".blob"), cert = downloads.resolve(certSha + ".blob");
 
-        NativeCore.pinned(key, Json.str(Json.obj(signing, "key"), "sha256"));
-        NativeCore.pinned(cert, Json.str(Json.obj(signing, "cert"), "sha256"));
+        NativeCore.pinned(key, keySha);
+        NativeCore.pinned(cert, certSha);
 
         return new Toolchains(
                 storage,
-                Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json")))),
+                config,
                 root.resolve(".local/toolchains/native-sdk"),
                 key,
                 cert,
@@ -90,7 +85,7 @@ public final class CanbusApiParity {
                 new Artifacts(
                         new Artifacts.PatchedProfile(profile, Map.of()),
                         storage,
-                        toolchains(root, id, storage),
+                        toolchains(root, storage),
                         canonical,
                         work.resolve("artifacts"),
                         logical -> {

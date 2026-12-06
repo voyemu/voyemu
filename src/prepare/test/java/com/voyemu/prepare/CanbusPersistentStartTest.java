@@ -105,7 +105,7 @@ public final class CanbusPersistentStartTest {
                         work.resolve("logs"));
         String manifest =
                 CanbusComponentRegression.dump(
-                        CanbusApiParity.toolchains(root, id, storage).buildTool("aapt2"), apk);
+                        CanbusApiParity.toolchains(root, storage).buildTool("aapt2"), apk);
         String application = application(manifest);
         need(
                 application.contains("android:name(0x01010003)=\"" + APPLICATION + "\""),
