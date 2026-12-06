@@ -7,7 +7,6 @@
 #include "os/fs.hpp"
 #include "pinned_update_source.hpp"
 #include "process.hpp"
-#include "qnx_qinggan11.hpp"
 #include "qnx_update.hpp"
 #include "update_image_zip_recipe.hpp"
 #include <algorithm>
@@ -62,14 +61,24 @@ Json import_qnx_update(PinnedUpdateSource &source, const Json &originals,
                        const std::filesystem::path &output, std::uint64_t reserve,
                        const std::function<void(std::uint64_t)> &advance) {
     ordinary(output);
-    need(originals.is_object() &&
-                 (originals.size() == 4 || qnx_qinggan11_pinned_originals(originals)),
-         "QNX_IMPORT_PINS");
+    constexpr std::array<std::string_view, 4> roles{"hyp_la.img", "ifs2_la.img", "system_la.img",
+                                                    "ifs2_recovery_la.img"};
+    // The profile pins each image; the set is the three images, optionally with the recovery IFS.
+    const bool known_roles =
+            originals.is_object() && (originals.size() == 3 || originals.size() == 4) &&
+            std::ranges::all_of(std::span{roles}.first(originals.size()), [&](auto role) {
+                return originals.contains(role);
+            });
+
+    if (!known_roles) {
+        throw VoyemuError("QNX_IMPORT_PINS",
+                          "QNX originals must be hyp_la.img, ifs2_la.img and system_la.img, "
+                          "optionally with ifs2_recovery_la.img");
+    }
+
     need(!std::filesystem::exists(output) && std::filesystem::is_directory(output.parent_path()),
          "QNX_IMPORT_FRESH_OUTPUT");
     const auto inventory = source.inventory();
-    constexpr std::array<std::string_view, 4> roles{"hyp_la.img", "ifs2_la.img", "system_la.img",
-                                                    "ifs2_recovery_la.img"};
     const auto recipe = update_image_zip_recipe(originals, std::span{roles}.first(originals.size()),
                                                 inventory, reserve, "QNX_IMPORT_", need.message);
     const auto &entries = recipe.entries;

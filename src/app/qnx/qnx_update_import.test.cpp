@@ -227,6 +227,24 @@ int main(int argc, char **argv) {
         rejects([&] {
             run(definitions, "raw");
         });
+        // Three images without a recovery image import by the pins of the profile alone, whether
+        // or not a hardware adapter declares them; any other image set names the expected roles.
+        auto three = definitions;
+        three.erase("ifs2_recovery_la.img");
+        check(run(three, "three").at("originals").size() == 3, "three pinned QNX images");
+        auto unknown = three;
+        unknown["boot_la.img"] = unknown.at("system_la.img");
+        unknown.erase("system_la.img");
+        bool named = false;
+        try {
+            run(unknown, "unknown-role");
+        } catch (const std::exception &error) {
+            named = message_code(error.what()) == "QNX_IMPORT_PINS" &&
+                    std::string_view(error.what()).find("system_la.img") != std::string_view::npos;
+        }
+
+        check(named && !std::filesystem::exists(root / "unknown-role"),
+              "an unknown QNX image set names the expected images");
         rejects(
                 [&] {
                     run(definitions, "bad-pin", std::string(64, '0'));
