@@ -8,6 +8,7 @@
 #include "fetch_internal.hpp"
 #include "fetch_segmented.hpp"
 #include "fetch_snapshot.hpp"
+#include "fetch_system_base.hpp"
 #include "os/fs.hpp"
 #include "owner_update_archive.hpp"
 #include "pinned_asset.hpp"
@@ -20,6 +21,7 @@
 #include "qnx_originals_directory.hpp"
 #include "quickboot.hpp"
 #include "sdk_companion.hpp"
+#include "system_base.hpp"
 #include "vehicle_capture.hpp"
 #include "zip_archive.hpp"
 #include <algorithm>
@@ -500,7 +502,14 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
         }
     };
 
-    if (missing.empty()) {
+    // A profile on its own system partition keeps the whole system image as its base; a retained
+    // base is hashed against its receipt.
+    const bool has_base = !android_system_base(definition).is_null();
+    const auto profile_name = profile_display_name(root, profile);
+    const bool base_missing = has_base &&
+                              !retained_system_base(root, profile, profile_name, definition);
+
+    if (missing.empty() && !base_missing) {
         stable();
 
         Json receipt = {{"schema", 1},
@@ -567,7 +576,15 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
         extraction["batches"].push_back(batch_receipt);
     }
 
-    progress::report("fetch_extracted", {{"count", std::to_string(extraction.at("files").size())}});
+    progress::report("fetch_extracted", {{"count", std::to_string(extraction.at("files").size() +
+                                                                  (base_missing ? 1 : 0))}});
+    meter.reset();
+
+    if (base_missing) {
+        stage_system_base(definition, profile_name, stage / "image/system.img",
+                          image.at("sha256").get<std::string>(), "owner-update",
+                          stage / "publish/system-base");
+    }
 
     const auto resource_extracted = stage / "resource-extracted";
     Json resource_import = Json::object(), resource_extraction = Json::object();
@@ -653,6 +670,13 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
                    {"vendor_ext4", vendor_extraction}};
         receipt.update(owner.provenance());
         stable();
+
+        // The base is published last, and a retained one moves aside until the new one resolves.
+        if (base_missing) {
+            publish_system_base(root, profile, definition, stage / "publish/system-base",
+                                stage / "retained-system-base");
+        }
+
         write_private_json(destination / "nxp-owner-inputs.json", receipt);
     } catch (...) {
         for (const auto &[file, identity] : published) {
@@ -670,7 +694,7 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
     }
 
     meter.reset();
-    report_saved(inputs.size(), 0, started);
+    report_saved(inputs.size() + (has_base ? 1 : 0), 0, started);
 
     return receipt;
 }
@@ -2193,6 +2217,27 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
     retained_meter.reset();
 
+    // The physical device is read with the adb that deps installed.
+    const auto vehicle_adb = [&] {
+        try {
+            install_native_dependencies(root, true, reserve);
+        } catch (const std::runtime_error &error) {
+            if (message_code(error.what()) != "DOWNLOAD_OFFLINE") {
+                throw;
+            }
+
+            throw cli::LocalizedError("DOWNLOAD_OFFLINE", "error.deps_missing",
+                                      {{"profile", std::string(profile)}});
+        }
+
+        return root / ".local/toolchains/native-sdk/platform-tools" /
+#ifdef _WIN32
+               "adb.exe";
+#else
+               "adb";
+#endif
+    };
+
     if (!missing.empty()) {
         if (originals != own_originals) {
             throw VoyemuError("FETCH_MISSING",
@@ -2206,24 +2251,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                                        {"archive", "update.zip"}});
         }
 
-        // The physical device is read with the adb that deps installed.
-        try {
-            install_native_dependencies(root, true, reserve);
-        } catch (const std::runtime_error &error) {
-            if (message_code(error.what()) != "DOWNLOAD_OFFLINE") {
-                throw;
-            }
-
-            throw cli::LocalizedError("DOWNLOAD_OFFLINE", "error.deps_missing",
-                                      {{"profile", std::string(profile)}});
-        }
-
-        const auto adb = root / ".local/toolchains/native-sdk/platform-tools" /
-#ifdef _WIN32
-                         "adb.exe";
-#else
-                         "adb";
-#endif
+        const auto adb = vehicle_adb();
         const auto stage = root / ".local/build/tmp" / ("native-fetch-" + random_token());
         ensure_private_directory(stage);
         struct Cleanup {
@@ -2313,6 +2341,12 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                             {"vehicle_modified", false},
                             {"files", missing.size()},
                             {"checked_at", utc_now()}});
+    }
+
+    // A profile on the vehicle system base reads it from the vehicle after the originals.
+    if (!serial.empty() && !android_system_base(definition).is_null()) {
+        fetch_vehicle_system_base(root, input_profile, profile_name, definition, vehicle_adb,
+                                  serial, reserve);
     }
 
     const auto original_result = verify_original_inputs(root, profile, inputs);

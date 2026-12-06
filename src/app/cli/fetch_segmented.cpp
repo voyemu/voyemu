@@ -4,6 +4,7 @@
 #include "error.hpp"
 #include "ext4_image.hpp"
 #include "fetch.hpp"
+#include "fetch_system_base.hpp"
 #include "ordinary_path.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
@@ -15,8 +16,10 @@
 #include "qnx_qinggan11.hpp"
 #include "qnx_update_import.hpp"
 #include "quickboot.hpp"
+#include "system_base.hpp"
 #include "update_image.hpp"
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <map>
 #include <memory>
@@ -193,8 +196,21 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
     const auto archive_pin = definition.at("ownerUpdate").at("sha256").get<std::string>();
     const auto destination = root / ".local/profiles" / std::string(profile);
     ordinary(destination);
+    // A profile whose base is its own system partition keeps the whole image with the canonical
+    // manifest of its content; a retained image is hashed against its receipt with the originals.
+    const auto system_base = android_system_base(definition);
+    std::optional<AndroidSystemBase> retained_base;
+
+    if (!system_base.is_null()) {
+        try {
+            retained_base = resolve_android_system_base(root, profile, definition);
+        } catch (const VoyemuError &) { /* Ignored: an invalid retained base is fetched again. */
+        }
+    }
+
+    bool base_missing = !system_base.is_null() && !retained_base;
     // An import that writes announces itself; a rerun checks the archive and the originals.
-    bool present = true;
+    bool present = !base_missing;
 
     for (const auto &record : plan.at("originals")) {
         present = present && std::filesystem::exists(destination / "originals" /
@@ -264,6 +280,10 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         retained += present_bytes(destination / "qnx" / it.key());
     }
 
+    if (retained_base) {
+        retained += present_bytes(retained_base->image);
+    }
+
     std::unique_ptr<progress::Meter> checking;
 
     if (retained) {
@@ -280,7 +300,14 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             checking->advance(block);
         }
     };
-    bool cached = true;
+
+    if (retained_base) {
+        const auto epoch = cache_file_identity(retained_base->image);
+        base_missing = sha256_file(retained_base->image, checked) != retained_base->image_sha256 ||
+                       cache_file_identity(retained_base->image) != epoch;
+    }
+
+    bool cached = !base_missing;
 
     for (const auto &input : inputs) {
         if (!matches(destination / "originals" / input.file, input.pin, input.bytes, checked)) {
@@ -367,7 +394,9 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             }
         }
 
-        if (missing.empty()) {
+        const bool base = std::string_view(name) == "system" && base_missing;
+
+        if (missing.empty() && !base) {
             continue;
         }
 
@@ -417,8 +446,17 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
             std::filesystem::remove_all(extracted);
         }
 
+        progress::report("fetch_extracted",
+                         {{"count", std::to_string(missing.size() + (base ? 1 : 0))}});
+
+        if (base) {
+            stage_system_base(definition, profile_name,
+                              image_dir / image.at("file").get<std::string>(),
+                              image.at("sha256").get<std::string>(), "owner-update",
+                              stage / "publish/system-base");
+        }
+
         std::filesystem::remove_all(image_dir);
-        progress::report("fetch_extracted", {{"count", std::to_string(missing.size())}});
     }
 
     bool missing_qnx = false;
@@ -508,6 +546,12 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
         }
 
         unchanged();
+
+        // The base is published last, and a retained one moves aside until the new one resolves.
+        if (base_missing) {
+            publish_system_base(root, profile, definition, stage / "publish/system-base",
+                                stage / "retained-system-base");
+        }
     } catch (...) {
         for (const auto &[file, identity] : moved) {
             try {
@@ -527,7 +571,7 @@ Json import_segmented_profile_inputs(const std::filesystem::path &root, std::str
                                  .count();
     progress::block();
     progress::report("fetch_saved",
-                     {{"android", std::to_string(inputs.size())},
+                     {{"android", std::to_string(inputs.size() + (base_missing ? 1 : 0))},
                       {"qnx", std::to_string(qnx.at("originals").size())},
                       {"time", progress::duration_text(static_cast<std::uint64_t>(seconds),
                                                        progress::language())}});

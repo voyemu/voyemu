@@ -20,6 +20,8 @@ The `recipe.companion` section of a profile pins an additional Android SDK syste
 
 OEM inputs are pinned by name, size and SHA-256 only; their bytes never enter the repository. Files of the repository itself are never pinned. Code reads every pin from its file and never repeats it. Third-party files come from one source, the [mirror](#mirror-of-third-party-files) in `voyemu-deps`, except the [upstream-only pins](#upstream-only-pins).
 
+The system partition of the vehicle that replaces the base system (`android.system_base`) is pinned by the SHA-256 of its content manifest instead of the image bytes, because the images of one partition from the update archive and from the vehicle differ in bytes; see [profiles and machines](../how/profiles-machines.md#profile).
+
 The Passion field catalog `src/app/core/passion_catalog.inc` is generated from an OEM file: `src/app/core/generator/GeneratePassionCatalog.java` reads the SOME/IP service table `H53_SOMEIP_ServiceTable_V6.0.0_OIB_8155_QNX_20240103-142433.json` extracted from `system_la.img` of the Passion profile, checks its SHA-256, which is also the `map_sha256` of a Passion state, and writes the catalog; its Javadoc gives the commands.
 
 During Passion preparation the SOME/IP gateway takes the service ID and the `instance`, `major` and `minor` values from the ELF service descriptors of the pinned OEM clients. These include `usr/bin/ic_service` from `system_la.img`. A retained gateway configuration without a minor version uses zero.

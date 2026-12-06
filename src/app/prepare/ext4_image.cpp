@@ -3,10 +3,13 @@
 #include "disk_space.hpp"
 #include "error.hpp"
 #include "lp_image.hpp"
+#include "os/digest.hpp"
 #include "process.hpp"
 #include "quickboot.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <map>
 #include <set>
@@ -303,6 +306,214 @@ struct Image {
         return output;
     }
 
+    std::vector<Extent> mapping(const std::string &record) {
+        if ((number(record, 32, 4) & 0x80000) == 0) {
+            bad("non-extent or inline inode unsupported");
+        }
+
+        std::vector<Extent> mapped;
+        std::set<std::uint64_t> visited;
+        extents(std::string_view(record).substr(40, 60),
+                static_cast<unsigned>(number(record, 46, 2)), visited, mapped);
+        std::sort(mapped.begin(), mapped.end(), [](const auto &a, const auto &b) {
+            return a.logical < b.logical;
+        });
+
+        for (std::size_t i = 1; i < mapped.size(); ++i) {
+            if (mapped[i].logical < mapped[i - 1].logical + mapped[i - 1].count) {
+                bad("overlapping logical extents");
+            }
+        }
+
+        return mapped;
+    }
+
+    // The SHA-256 of a regular file of any size, read in bounded chunks; holes and unwritten
+    // extents read as zeros. advance receives the byte count of each hashed chunk.
+    std::string hash(const std::string &record,
+                     const std::function<void(std::uint64_t)> &advance = {}) {
+        const auto size = number(record, 4, 4) | (number(record, 108, 4) << 32);
+        os::Sha256 digest;
+        const std::string zeros(1 << 20, '\0');
+        std::uint64_t done = 0;
+        const auto fill = [&](std::uint64_t until) {
+            while (done < until) {
+                const auto count = std::min<std::uint64_t>(until - done, zeros.size());
+                digest.update(zeros.data(), static_cast<std::size_t>(count));
+                done += count;
+
+                if (advance) {
+                    advance(count);
+                }
+            }
+        };
+
+        for (const auto &item : mapping(record)) {
+            const auto start = item.logical * block_size;
+
+            if (start >= size) {
+                break;
+            }
+
+            fill(start);
+            const auto end = std::min<std::uint64_t>(start + item.count * block_size, size);
+
+            if (item.unwritten) {
+                fill(end);
+                continue;
+            }
+
+            for (std::uint64_t at = start; at < end;) {
+                const auto count = std::min<std::uint64_t>(end - at, 64ULL << 20);
+                const auto payload = read(offset + item.physical * block_size + (at - start),
+                                          count);
+                digest.update(payload.data(), payload.size());
+
+                if (advance) {
+                    advance(payload.size());
+                }
+
+                at += count;
+                done = at;
+            }
+        }
+
+        fill(size);
+
+        return os::hex_digest(digest.finish());
+    }
+
+    // The target of a symlink: inline in the inode below 60 bytes, otherwise in its extents.
+    std::string link_target(const std::string &record) {
+        const auto size = number(record, 4, 4) | (number(record, 108, 4) << 32);
+
+        if (!size || size > 4096) {
+            bad("symlink target extent invalid");
+        }
+
+        if ((number(record, 32, 4) & 0x80000) == 0 && size < 60) {
+            return record.substr(40, static_cast<std::size_t>(size));
+        }
+
+        return content(record, 4096);
+    }
+
+    // The security.selinux and security.capability values of an inode, from the extended
+    // attributes inside the inode and in its attribute block.
+    std::map<std::string, std::string> security(const std::string &record) {
+        std::map<std::string, std::string> result;
+        const auto entries = [&](std::string_view area, std::size_t first) {
+            for (std::size_t at = first; at + 4 <= area.size() && number(area, at, 4) != 0;) {
+                if (area.size() - at < 16) {
+                    bad("extended attribute entry outside area");
+                }
+
+                const auto name_length = number(area, at, 1), index = number(area, at + 1, 1),
+                           value_offset = number(area, at + 2, 2),
+                           value_inode = number(area, at + 4, 4),
+                           value_size = number(area, at + 8, 4);
+                const auto length = (16 + name_length + 3) / 4 * 4;
+
+                if (!name_length || length > area.size() - at) {
+                    bad("extended attribute entry invalid");
+                }
+
+                const auto name = std::string(area.substr(at + 16, name_length));
+
+                // Only a security attribute value is read and checked, so any other attribute,
+                // such as one whose value lives in an inode of its own, is passed over.
+                if (index == 6 && (name == "selinux" || name == "capability")) {
+                    if (value_inode || value_offset > area.size() ||
+                        value_size > area.size() - value_offset) {
+                        bad("extended attribute value invalid");
+                    }
+
+                    if (result.contains(name)) {
+                        bad("duplicate extended attribute");
+                    }
+
+                    result[name] = std::string(area.substr(value_offset, value_size));
+                }
+
+                at += length;
+            }
+        };
+
+        if (inode_size > 128) {
+            const auto extra = number(record, 128, 2);
+
+            if (extra > inode_size - 128 || extra % 4) {
+                bad("inode extra size invalid");
+            }
+
+            const auto header = 128 + extra;
+
+            if (header + 4 <= inode_size && number(record, header, 4) == 0xea020000) {
+                const auto area = std::string_view(record).substr(header + 4);
+                entries(area, 0);
+            }
+        }
+
+        const auto block = number(record, 104, 4) | (number(record, 118, 2) << 32);
+
+        if (block) {
+            if (block >= blocks) {
+                bad("extended attribute block outside filesystem");
+            }
+
+            const auto area = read(offset + block * block_size, block_size);
+
+            if (number(area, 0, 4) != 0xea020000 || number(area, 8, 4) != 1) {
+                bad("extended attribute block invalid");
+            }
+
+            entries(area, 32);
+        }
+
+        return result;
+    }
+
+    // The named entries of a directory other than "." and "..", in on-disk order.
+    std::vector<std::pair<std::string, std::uint32_t>> children(const std::string &record) {
+        const auto entries = content(record, 16ULL << 20);
+        std::vector<std::pair<std::string, std::uint32_t>> result;
+        std::set<std::string> names;
+
+        for (std::size_t at = 0; at < entries.size();) {
+            if (entries.size() - at < 8) {
+                bad("truncated directory entry");
+            }
+
+            const auto id = number(entries, at, 4), length = number(entries, at + 4, 2),
+                       name_length = number(entries, at + 6, 1);
+
+            if (length < 8 || length % 4 || length > entries.size() - at ||
+                length > block_size - at % block_size || name_length > length - 8) {
+                bad("directory entry extent invalid");
+            }
+
+            const auto name = entries.substr(at + 8, name_length);
+
+            if (id && name != "." && name != "..") {
+                // Control characters would break the line of the name in the manifest.
+                const bool control = std::any_of(name.begin(), name.end(), [](char c) {
+                    return static_cast<unsigned char>(c) < 0x20;
+                });
+
+                if (id > inodes || name.empty() || control || name.find('/') != std::string::npos ||
+                    !names.insert(name).second) {
+                    bad("duplicate directory name or invalid inode");
+                }
+
+                result.emplace_back(name, static_cast<std::uint32_t>(id));
+            }
+
+            at += static_cast<std::size_t>(length);
+        }
+
+        return result;
+    }
+
     std::uint32_t lookup(std::string_view path) {
         std::uint32_t current = 2;
         std::size_t start = 1;
@@ -451,10 +662,14 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
         }
 
         if (inodes) {
+            const auto attributes = filesystem.security(record);
+            const auto label = attributes.find("selinux");
             (*inodes)[path] = {
                     static_cast<unsigned>(number(record, 0, 2) & 07777),
                     static_cast<unsigned>(number(record, 2, 2) | number(record, 120, 2) << 16),
-                    static_cast<unsigned>(number(record, 24, 2) | number(record, 122, 2) << 16)};
+                    static_cast<unsigned>(number(record, 24, 2) | number(record, 122, 2) << 16),
+                    label == attributes.end() ? std::string{}
+                                              : label->second.substr(0, label->second.find('\0'))};
         }
 
         const std::uint64_t *pinned = nullptr;
@@ -562,5 +777,160 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
     cleanup.published = true;
 
     return result;
+}
+
+std::string normalized_file_capability(std::string_view value) {
+    if (value.size() != 20 && value.size() != 24) {
+        bad("file capability revision 2 or 3 required");
+    }
+
+    const auto magic = number(value, 0, 4);
+    const auto revision = magic & 0xff000000;
+
+    if ((magic & ~std::uint64_t(0xff000001)) ||
+        (revision == 0x02000000 ? value.size() != 20
+                                : revision != 0x03000000 || number(value, 20, 4) != 0)) {
+        bad("unsupported file capability");
+    }
+
+    const auto permitted = number(value, 4, 4) | (number(value, 12, 4) << 32),
+               inheritable = number(value, 8, 4) | (number(value, 16, 4) << 32);
+    const auto hex = [](std::uint64_t set) {
+        std::string text(16, '0');
+
+        for (int i = 15; i >= 0; --i, set >>= 4) {
+            text[static_cast<std::size_t>(i)] = "0123456789abcdef"[set & 15];
+        }
+
+        return text;
+    };
+
+    return "permitted=" + hex(permitted) + ",inheritable=" + hex(inheritable) +
+           ",effective=" + ((magic & 1) ? "1" : "0");
+}
+
+std::vector<SystemBaseEntry> read_pinned_ext4_tree(const std::filesystem::path &image,
+                                                   const std::string &pin,
+                                                   const Ext4TreeProgress &progress,
+                                                   std::string *computed_sha256) {
+    if (!(sha256_text(pin) || (pin.empty() && computed_sha256)) || !image.is_absolute() ||
+        !std::filesystem::is_regular_file(std::filesystem::symlink_status(image)) ||
+        std::filesystem::hard_link_count(image) != 1) {
+        bad("ordinary pinned image required");
+    }
+
+    // The metadata walk runs first so the meter knows its total; the bounded reader fails closed on
+    // any layout, and nothing is returned unless the image matches its pin before and after.
+    const auto epoch = cache_file_identity(image);
+    const auto image_bytes = std::filesystem::file_size(image);
+    Image filesystem(image);
+    std::vector<SystemBaseEntry> result;
+    std::vector<std::pair<std::size_t, std::uint32_t>> files;
+    std::uint64_t file_bytes = 0;
+    std::set<std::uint32_t> directories;
+    std::vector<std::pair<std::string, std::uint32_t>> pending{{"/", 2}};
+
+    while (!pending.empty()) {
+        const auto [path, id] = pending.back();
+        pending.pop_back();
+
+        if (result.size() >= (1U << 20)) {
+            bad("tree exceeds the entry bound");
+        }
+
+        const auto record = filesystem.inode(id);
+        const auto mode = static_cast<unsigned>(number(record, 0, 2));
+        SystemBaseEntry entry;
+        entry.path = path;
+        entry.perms = mode & 07777;
+        entry.uid = static_cast<unsigned>(number(record, 2, 2) | number(record, 120, 2) << 16);
+        entry.gid = static_cast<unsigned>(number(record, 24, 2) | number(record, 122, 2) << 16);
+        const auto attributes = filesystem.security(record);
+
+        if (const auto label = attributes.find("selinux"); label != attributes.end()) {
+            entry.label = label->second.substr(0, label->second.find('\0'));
+        }
+
+        if (const auto capability = attributes.find("capability"); capability != attributes.end()) {
+            entry.capability = normalized_file_capability(capability->second);
+        }
+
+        switch (mode & 0170000) {
+        case 0040000:
+            entry.kind = SystemBaseEntry::Kind::directory;
+
+            if (!directories.insert(id).second) {
+                bad("directory reached twice");
+            }
+
+            for (const auto &[name, child] : filesystem.children(record)) {
+                pending.emplace_back((path == "/" ? path : path + "/") + name, child);
+            }
+
+            break;
+        case 0100000:
+            entry.kind = SystemBaseEntry::Kind::file;
+            files.emplace_back(result.size(), id);
+            file_bytes += number(record, 4, 4) | (number(record, 108, 4) << 32);
+            break;
+        case 0120000:
+            entry.kind = SystemBaseEntry::Kind::symlink;
+            entry.link = filesystem.link_target(record);
+            break;
+        default:
+            entry.kind = SystemBaseEntry::Kind::other;
+        }
+
+        result.push_back(std::move(entry));
+    }
+
+    const auto advance = progress.advance
+                                 ? progress.advance
+                                 : std::function<void(std::uint64_t)>([](std::uint64_t) {});
+
+    if (progress.length) {
+        progress.length(2 * image_bytes + file_bytes);
+    }
+
+    const auto digest = sha256_file(image, advance);
+
+    if (!pin.empty() && digest != pin) {
+        bad("image differs from SHA pin");
+    }
+
+    for (const auto &[index, id] : files) {
+        result[index].sha256 = filesystem.hash(filesystem.inode(id), advance);
+    }
+
+    if (cache_file_identity(image) != epoch || sha256_file(image, advance) != digest) {
+        bad("source changed during the tree walk");
+    }
+
+    if (computed_sha256) {
+        *computed_sha256 = digest;
+    }
+
+    std::sort(result.begin(), result.end(), [](const auto &a, const auto &b) {
+        return a.path < b.path;
+    });
+
+    return result;
+}
+
+std::string system_base_manifest_text(const std::vector<SystemBaseEntry> &entries) {
+    static constexpr const char *kinds[] = {"DIRECTORY", "FILE", "SYMLINK", "OTHER"};
+    std::string text;
+
+    for (const auto &entry : entries) {
+        char perms[16];
+        std::snprintf(perms, sizeof perms, "%o", entry.perms);
+        // The path comes last, so a path with any character keeps the other fields in place.
+        text += std::string(kinds[static_cast<int>(entry.kind)]) + '\t' + perms + '\t' +
+                std::to_string(entry.uid) + '\t' + std::to_string(entry.gid) + '\t' + entry.label +
+                '\t' + entry.capability + '\t' + entry.link + '\t' + entry.sha256 + '\t' +
+                entry.path + '\n';
+    }
+
+    return text;
 }
 } // namespace voyemu

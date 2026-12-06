@@ -4,6 +4,7 @@
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
 #include "qnx_guest_build.hpp"
+#include "system_base.hpp"
 
 namespace voyemu {
 using namespace profile_build_detail;
@@ -1257,15 +1258,23 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
         const auto clean = read_private_json(request.clean_base / "base.json", 512 * 1024),
                    produced = read_private_json(request.artifact_result, 16 << 20).at("artifacts");
         std::uint64_t base_bytes = 0, payload_bytes = 0;
+        // A machine system base replaces the stock system role and its extent.
+        const auto system_base = resolve_android_system_base(root, profile, definition);
 
-        for (const auto &file : clean.at("files")) {
-            const auto bytes = file.at("bytes").get<std::uint64_t>();
-            need(bytes <= 4ULL << 30 && base_bytes <= (4ULL << 30) - bytes,
+        for (auto file = clean.at("files").begin(); file != clean.at("files").end(); ++file) {
+            const auto bytes = system_base && file.key() == "system.img"
+                                       ? std::filesystem::file_size(system_base->image)
+                                       : file.value().at("bytes").get<std::uint64_t>();
+            const std::uint64_t bound = system_base ? 8ULL << 30 : 4ULL << 30;
+            need(bytes <= bound && base_bytes <= bound - bytes,
                  "bounded measured clean base extent required");
             base_bytes += bytes;
         }
 
-        const auto plan = android_candidate_install_plan(definition, produced);
+        const auto plan =
+                android_candidate_install_plan(definition, produced,
+                                               system_base ? android_system_base_files(*system_base)
+                                                           : std::map<std::string, std::string>{});
         const auto add_payload = [&](const std::filesystem::path &file) {
             const auto bytes = std::filesystem::file_size(file);
             need(bytes <= 2ULL << 30 && payload_bytes <= (2ULL << 30) - bytes,

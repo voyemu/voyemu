@@ -1,11 +1,13 @@
 #pragma once
 #include "lp_image.hpp"
 #include "model.hpp"
+#include <functional>
 #include <map>
 namespace voyemu {
-// The permission bits and owner of an extracted inode.
+// The permission bits, owner and SELinux label (empty when absent) of an extracted inode.
 struct Ext4Inode {
     unsigned mode{}, uid{}, gid{};
+    std::string label;
 };
 // Read-only extraction from a pinned ext4 filesystem, GPT or logical partition.
 // Paths are inside the filesystem, not host paths; aliases and unsupported features fail closed.
@@ -20,4 +22,39 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
                                std::map<std::string, Ext4Inode> *inodes = nullptr,
                                const std::map<std::string, std::uint64_t> *pinned_bytes = nullptr,
                                LpDeviceExtent extent = LpDeviceExtent::equal_gpt);
+// One entry of the canonical content manifest of a system partition: the path inside the
+// filesystem ("/" for its root), the type, permission bits and owner, the symlink target, the file
+// SHA-256, the SELinux label and the normalized file capability, each empty when absent.
+struct SystemBaseEntry {
+    enum class Kind {
+        directory,
+        file,
+        symlink,
+        other
+    };
+    std::string path;
+    Kind kind{};
+    unsigned perms{}, uid{}, gid{};
+    std::string link, sha256, label, capability;
+};
+// The byte progress of a tree walk: length receives the total once before advance receives the
+// byte count of each hashed block.
+struct Ext4TreeProgress {
+    std::function<void(std::uint64_t)> length, advance;
+};
+// Walks the whole tree of a pinned raw ext4 image without mounting it: the metadata of every
+// entry, its security.selinux and security.capability attributes, symlink targets and file
+// hashes, sorted by the bytes of the path. The image is hashed before and after the walk; an empty
+// image_sha256 with computed_sha256 accepts any image and stores its digest there. Fails with
+// EXT4_IMAGE on an unsupported layout.
+std::vector<SystemBaseEntry> read_pinned_ext4_tree(const std::filesystem::path &image,
+                                                   const std::string &image_sha256,
+                                                   const Ext4TreeProgress &progress = {},
+                                                   std::string *computed_sha256 = nullptr);
+// The canonical manifest text, one line per entry with the tab-separated kind, permission bits,
+// uid, gid, label, capability, symlink target, SHA-256 and path; equal texts are the same base.
+std::string system_base_manifest_text(const std::vector<SystemBaseEntry> &entries);
+// A security.capability value of revision 2, or of revision 3 with root id 0, as
+// "permitted=HEX,inheritable=HEX,effective=0|1" with 16 lowercase hex digits per set.
+std::string normalized_file_capability(std::string_view value);
 } // namespace voyemu
