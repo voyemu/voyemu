@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | Русский | [README](README.ru.md)
 
-## 1.0.0-beta7
+## 1.0.0-beta7 — 2026-12-06
 
 ### Переход с beta6
 
