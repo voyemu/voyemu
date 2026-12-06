@@ -69,7 +69,7 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 - `session.ui` can be incomplete. It still includes windows that another window fully covers.
 - `passion-11-russian-20260403-2.1.4.80`: the car has no root ADB, but Voyemu uses root ADB to prepare and control the machine.
 - Linux without a graphical session (X11 or Wayland): Android does not start.
-- Linux: the QNX cluster of `free-11-chinese-20250710-6.11.1` does not boot, and `build` waits for it forever at the cold boot check. Prepare the machine with `--cluster=off`. Other profiles with a cluster are not verified on Linux.
+- Linux: the QNX cluster of `free-11-chinese-20250710-6.11.1` and `free-11-chinese-20260731-7.3.1` does not boot, and `build` waits for it forever at the cold boot check. Prepare these machines with `--cluster=off`. The cluster is not verified on Windows x64.
 
 ### Known issues
 
@@ -97,7 +97,7 @@ Machines now run on a host with an x86_64 processor.
 - On an x86_64 host, `deps` and `build` take `x86`. `--target` selects either target.
 - The pinned Android Emulator boots only an Android guest with the ABI of the host processor. An arm64 multimedia does not run on an x64 host.
 - In an x86 guest, the ARM code of the firmware runs through Android Native Bridge.
-- The QNX guest stays arm64. On an x64 host it runs in software emulation. For this, Voyemu patches the QNX hypervisor image.
+- The QNX guest stays arm64. On an x64 host it runs in software emulation. The cluster of `free-11-chinese-20250710-6.11.1` and `free-11-chinese-20260731-7.3.1` does not fully boot this way.
 - See `docs/how/guests.md` and the build targets in `docs/how/preparation.md`.
 
 ### Host microphone
