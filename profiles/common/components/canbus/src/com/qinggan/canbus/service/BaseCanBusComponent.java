@@ -94,7 +94,7 @@ public class BaseCanBusComponent {
     public void setAccStatus(int value) {}
 
     /** Applies power from a persisted complete host input. */
-    public void setHostAccStatus(int value) {
+    protected void setHostAccStatus(int value) {
         setAccStatus(value);
     }
 

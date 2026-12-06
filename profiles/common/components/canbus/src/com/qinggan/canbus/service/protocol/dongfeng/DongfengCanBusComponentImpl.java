@@ -206,7 +206,7 @@ public class DongfengCanBusComponentImpl extends BaseCanBusComponent {
     }
 
     @Override
-    public void setHostAccStatus(int value) {
+    protected void setHostAccStatus(int value) {
         if (state().requestHostAcc(value)) {
             mModel.setHostAccStatus(value);
         }
