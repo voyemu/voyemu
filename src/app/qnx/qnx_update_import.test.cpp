@@ -212,7 +212,8 @@ int main(int argc, char **argv) {
         const auto archive_pin = sha256_file(archive);
         auto run = [&](const Json &spec, const std::string &name,
                        std::string_view pin = std::string_view{}) {
-            return import_qnx_update(archive, pin.empty() ? archive_pin : pin, spec, root / name, 0);
+            return import_qnx_update(archive, pin.empty() ? archive_pin : pin, spec, root / name,
+                                     0);
         };
         const auto result = run(definitions, "raw");
         check(result.at("native") == true && result.at("originals").size() == 4, "raw receipt");
@@ -266,8 +267,8 @@ int main(int argc, char **argv) {
             declared += definition.at("bytes").get<std::uint64_t>();
         }
 
-        import_qnx_update(archive, archive_pin, definitions, root / "progress",
-                          0, [&imported](std::uint64_t bytes) {
+        import_qnx_update(archive, archive_pin, definitions, root / "progress", 0,
+                          [&imported](std::uint64_t bytes) {
                               imported += bytes;
                           });
         check(imported == declared, "QNX import reports its image bytes");
@@ -286,7 +287,8 @@ int main(int argc, char **argv) {
         std::string source(131072, 0);
         source.replace(65534, 5, "value");
         std::string packed(source.size() + 1024, 0);
-        const auto size = ZSTD_compress(packed.data(), packed.size(), source.data(), source.size(), 3);
+        const auto size = ZSTD_compress(packed.data(), packed.size(), source.data(), source.size(),
+                                        3);
         check(!ZSTD_isError(size) && size > 2, "compressed fixture");
         packed.resize(size);
         members.erase(members.begin());

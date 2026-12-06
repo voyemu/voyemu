@@ -128,8 +128,8 @@ Json import_qnx_update(PinnedUpdateSource &source, const Json &originals,
 
             const auto bytes = definition.at("bytes").get<std::uint64_t>();
             const auto image_pin = definition.at("sha256").get<std::string>();
-            restore_qnx_zero_base_segments(segments, bytes, image_pin,
-                                           output / item.key(), advance);
+            restore_qnx_zero_base_segments(segments, bytes, image_pin, output / item.key(),
+                                           advance);
 
             for (const auto &segment : segments) {
                 std::filesystem::remove(segment.patch);

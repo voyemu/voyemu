@@ -46,8 +46,8 @@ Json native_qnx_originals(const std::filesystem::path &root, std::string_view pr
     const auto temporary = root / ".local/build/tmp";
     ensure_private_directory(temporary);
     const auto stage = temporary / ("native-qnx-originals-" + random_token());
-    const auto receipt =
-            import_qnx_update(archive, archive_pin, config.at("originals"), stage, reserve_bytes);
+    const auto receipt = import_qnx_update(archive, archive_pin, config.at("originals"), stage,
+                                           reserve_bytes);
     struct Cleanup {
         std::filesystem::path path;
 

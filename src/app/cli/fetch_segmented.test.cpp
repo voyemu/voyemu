@@ -47,12 +47,14 @@ namespace {
 int segmented_synthetic_import(const std::filesystem::path &project) {
     auto packed = [&](const std::string &bytes) {
         std::string output(bytes.size() + 1024, '\0');
-        const auto size = ZSTD_compress(output.data(), output.size(), bytes.data(), bytes.size(), 3);
+        const auto size = ZSTD_compress(output.data(), output.size(), bytes.data(), bytes.size(),
+                                        3);
         check(!ZSTD_isError(size), "fixture compression");
         output.resize(size);
 
         return output;
     };
+
     ensure_private_directory(project / ".local/build/tmp");
     const auto root = project / ".local/build/tmp" / ("segmented-update-" + random_token());
     check(std::filesystem::create_directory(root), "fresh fixture root");

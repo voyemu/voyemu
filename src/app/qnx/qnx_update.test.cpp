@@ -46,10 +46,10 @@ int main(int argc, char **argv) {
                                     item.at("index").get<unsigned>()});
             }
 
-            std::cout << acquire_qnx_zero_base_segments(
-                                 segments, request.at("bytes").get<std::uint64_t>(),
-                                 request.at("md5").get<std::string>(),
-                                 std::filesystem::absolute(argv[3]))
+            std::cout << acquire_qnx_zero_base_segments(segments,
+                                                        request.at("bytes").get<std::uint64_t>(),
+                                                        request.at("md5").get<std::string>(),
+                                                        std::filesystem::absolute(argv[3]))
                       << '\n';
 
             return 0;
@@ -84,8 +84,8 @@ int main(int argc, char **argv) {
         original.replace(65535, 5, "value");
         original.replace(131071, 4, "test");
         std::string packed(original.size() + 1024, 0);
-        const auto size = ZSTD_compress(packed.data(), packed.size(), original.data(), original.size(),
-                                   3);
+        const auto size = ZSTD_compress(packed.data(), packed.size(), original.data(),
+                                        original.size(), 3);
         check(!ZSTD_isError(size) && size < packed.size(), "fixture compression");
         packed.resize(size);
         const auto patch = directory / "input.zstd", output = directory / "restored.img";
@@ -93,7 +93,8 @@ int main(int argc, char **argv) {
         const auto patch_pin = sha256_bytes(packed), image_pin = sha256_bytes(original);
         auto run = [&](std::uint64_t bytes, std::string_view image,
                        std::string_view input = std::string_view{}) {
-            restore_qnx_zero_base_patch(patch, input.empty() ? patch_pin : input, bytes, image, output);
+            restore_qnx_zero_base_patch(patch, input.empty() ? patch_pin : input, bytes, image,
+                                        output);
         };
         run(original.size(), image_pin);
         check(std::filesystem::file_size(output) == original.size() &&
@@ -116,31 +117,30 @@ int main(int argc, char **argv) {
         });
         check(!std::filesystem::exists(output), "wrong output hash retained");
         check(acquire_qnx_zero_base_patch(patch, patch_pin, original.size(),
-                                          "af4b0606d5733cdc1218b96c29f3bc6d",
-                                          output) == image_pin,
+                                          "af4b0606d5733cdc1218b96c29f3bc6d", output) == image_pin,
               "OEM MD5 acquisition derives SHA");
         std::filesystem::remove(output);
         rejects([&] {
-            acquire_qnx_zero_base_patch(patch, patch_pin, original.size(), std::string(32, '0'), output);
+            acquire_qnx_zero_base_patch(patch, patch_pin, original.size(), std::string(32, '0'),
+                                        output);
         });
         check(!std::filesystem::exists(output), "wrong MD5 acquisition retained");
         std::vector<QnxUpdateSegment> segments{{patch, patch_pin, original.size(), 0},
                                                {patch, patch_pin, original.size(), 1}};
         restore_qnx_zero_base_segments(segments, original.size() * 2,
-                                       sha256_bytes(original + original),
-                                       output);
+                                       sha256_bytes(original + original), output);
         check(sha256_file(output) == sha256_bytes(original + original),
               "two declared independent frames restored");
         std::filesystem::remove(output);
-        check(acquire_qnx_zero_base_segments(
-                      segments, original.size() * 2, "29d1180dc766a6d3cf93cbed996f10d4", output) == sha256_bytes(original + original),
+        check(acquire_qnx_zero_base_segments(segments, original.size() * 2,
+                                             "29d1180dc766a6d3cf93cbed996f10d4",
+                                             output) == sha256_bytes(original + original),
               "two-frame OEM MD5 acquisition");
         std::filesystem::remove(output);
         segments[0].index = 1;
         rejects([&] {
             restore_qnx_zero_base_segments(segments, original.size() * 2,
-                                           sha256_bytes(original + original),
-                                           output);
+                                           sha256_bytes(original + original), output);
         });
         check(!std::filesystem::exists(output), "wrong segment order before write");
         segments[0].index = 0;
@@ -152,13 +152,15 @@ int main(int argc, char **argv) {
         broken.pop_back();
         write(patch, broken);
         rejects([&] {
-            restore_qnx_zero_base_patch(patch, sha256_bytes(broken), original.size(), image_pin, output);
+            restore_qnx_zero_base_patch(patch, sha256_bytes(broken), original.size(), image_pin,
+                                        output);
         });
         check(!std::filesystem::exists(output), "truncated output retained");
         broken = packed + packed;
         write(patch, broken);
         rejects([&] {
-            restore_qnx_zero_base_patch(patch, sha256_bytes(broken), original.size(), image_pin, output);
+            restore_qnx_zero_base_patch(patch, sha256_bytes(broken), original.size(), image_pin,
+                                        output);
         });
         check(!std::filesystem::exists(output), "extra frame retained");
         std::string dense(196608, 0);
@@ -172,8 +174,8 @@ int main(int argc, char **argv) {
         }
 
         std::string dense_packed(dense.size() + 1024, 0);
-        const auto dense_size = ZSTD_compress(dense_packed.data(), dense_packed.size(), dense.data(),
-                                         dense.size(), 3);
+        const auto dense_size = ZSTD_compress(dense_packed.data(), dense_packed.size(),
+                                              dense.data(), dense.size(), 3);
         check(!ZSTD_isError(dense_size) && dense_size > 65536, "multi-chunk fixture compression");
         dense_packed.resize(dense_size);
         write(patch, dense_packed);
