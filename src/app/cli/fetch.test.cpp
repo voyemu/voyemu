@@ -1222,8 +1222,8 @@ int main(int argc, char **argv) {
                 embedded_profile_names(ProfilePlatform::qinggan09, ProfileBoard::sa8155).at(0);
         const auto qinggan09_inputs =
                 original_input_plan(embedded_profile(qinggan09).at("definition"));
-        check(qinggan09_inputs.size() == 138,
-              "first vehicle declares 138 exact Android inputs with the stock launcher apps and CAN service");
+        check(qinggan09_inputs.size() == 140,
+              "first vehicle declares 140 exact Android inputs with the stock launcher apps and CAN service");
         check(std::count_if(qinggan09_inputs.begin(), qinggan09_inputs.end(),
                             [](const auto &input) {
                                 return input.name == "CanBusService" &&
