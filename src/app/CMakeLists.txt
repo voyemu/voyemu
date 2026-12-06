@@ -5,8 +5,8 @@ endif()
 # Runtime is always optimized; diagnostics are emitted through structured logs.
 set(CMAKE_BUILD_TYPE Release CACHE STRING "Voyemu runtime build type" FORCE)
 project(voyemu_native LANGUAGES C CXX)
-# A release sets its version and release date here, the only place that names them; only core/version.cpp
-# and src/dev/release/archive.sh read them.
+# The release version and date, the only place that names them; src/dev/release/version.sh sets them for a
+# release, core/version.cpp and src/dev/release/archive.sh read them.
 set(VOYEMU_VERSION "1.0.0-beta7")
 set(VOYEMU_RELEASE_DATE "2026-12-06")
 # Release optimizes for size: outside the per-frame window path the launcher waits on I/O, Java and the
@@ -755,6 +755,8 @@ if(BUILD_TESTING)
         voyemu_add_test(zip_packer LABELS host TIMEOUT 60 COMMAND ${CMAKE_COMMAND} "-DWORK=${CMAKE_CURRENT_BINARY_DIR}/zip-packer" -P "${voyemu_project_root}/src/dev/package/zip.test.cmake")
         # The release workflow packs every archive on Linux with git, GNU tar, xz and the ZIP packer.
         voyemu_add_test(release_archive LABELS host TIMEOUT 300 COMMAND bash "${voyemu_project_root}/src/dev/release/archive.test.sh" "${CMAKE_COMMAND}" "${CMAKE_BINARY_DIR}")
+        # The release workflow sets the version on Linux with GNU sed.
+        voyemu_add_test(release_version LABELS host TIMEOUT 120 COMMAND bash "${voyemu_project_root}/src/dev/release/version.test.sh" "${voyemu_jdk}/bin/java")
     endif()
     add_executable(source_edits_test prepare/source_edits.test.cpp)
     target_link_libraries(source_edits_test PRIVATE voyemu_zip)

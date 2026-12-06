@@ -9,15 +9,13 @@ on:
     schedule:
         - cron: "17 1 * * *"
     workflow_dispatch:
-    # The release workflow runs the same checks before it builds the archives.
+    # The release workflow runs the same checks on its release commit before it builds the archives.
     workflow_call:
         inputs:
-            macos_only:
-                type: boolean
-                default: false
-            windows_only:
-                type: boolean
-                default: false
+            ref:
+                description: Commit to check; the commit of the run when empty
+                type: string
+                default: ""
 
 permissions:
     contents: read
@@ -41,6 +39,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ inputs.ref }}
                   persist-credentials: false
                   # The history without file contents finds the base of the change.
                   fetch-depth: 0
@@ -84,6 +83,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ inputs.ref }}
                   persist-credentials: false
             - uses: ./.github/actions/toolchains
               with:
@@ -92,13 +92,13 @@ jobs:
 
     linux:
         needs: lint
-        if: ${{ !inputs.macos_only }}
         name: Build Linux
         runs-on: ubuntu-24.04
         timeout-minutes: 90
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ inputs.ref }}
                   persist-credentials: false
             - uses: ./.github/actions/toolchains
               with:
@@ -157,7 +157,6 @@ jobs:
 
     macos-native:
         needs: lint
-        if: ${{ !inputs.windows_only }}
         name: Build macOS
         runs-on: macos-15
         timeout-minutes: 75
@@ -166,6 +165,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ inputs.ref }}
                   persist-credentials: false
             - run: mkdir -p .local/build/tmp/ci
             - uses: ./.github/actions/toolchains
@@ -203,7 +203,6 @@ jobs:
 
     windows-cross:
         needs: lint
-        if: ${{ !inputs.macos_only }}
         name: Build WINE Linux
         runs-on: ubuntu-24.04
         timeout-minutes: 75
@@ -215,6 +214,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ inputs.ref }}
                   persist-credentials: false
             - uses: ./.github/actions/toolchains
               with:
@@ -261,7 +261,6 @@ jobs:
 
     windows-native:
         needs: lint
-        if: ${{ !inputs.macos_only }}
         name: Build Windows
         runs-on: windows-2022
         timeout-minutes: 90
@@ -274,6 +273,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ inputs.ref }}
                   persist-credentials: false
             - run: New-Item -ItemType Directory -Force .local/build/tmp/ci | Out-Null
             - name: Prepare private fixture location

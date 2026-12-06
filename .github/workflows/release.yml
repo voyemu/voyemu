@@ -1,44 +1,119 @@
-# Voyemu release. A tag v<version> runs the ci checks, builds the launcher of macOS arm64, Linux x64 and,
-# cross-built on Linux, Windows x64 from the pinned toolchains, packs each with the tracked profiles/,
-# the root texts and the notices through src/dev/release/archive.sh, creates the GitHub release with the
-# archives and SHA256SUMS and writes Formula/voyemu.rb of voyemu/homebrew-tap with the
-# HOMEBREW_TAP_TOKEN secret. The tag must name the VOYEMU_VERSION of src/app/CMakeLists.txt. A version
-# with a suffix, such as 1.0.0-beta1, is a prerelease: GitHub marks it so. Every release that publishes all
-# hosts writes the formula, so the tap follows prereleases too.
-# Dispatch on a prerelease tag to publish it; macos_only and windows_only select a single host.
+# Voyemu release, dispatched on main with the version to release. The first sections of CHANGELOG.md and
+# CHANGELOG.ru.md must be "## <version> — YYYY-MM-DD". The workflow sets the version and the date in
+# src/app/CMakeLists.txt and the release link of README.md and README.ru.md with src/dev/release/version.sh,
+# and the bot of the voyemu organization commits them to main as "Release <version>". On that commit it runs
+# the ci checks, builds the launcher of macOS arm64, Linux x64 and, cross-built on Linux, Windows x64 from
+# the pinned toolchains, packs each with the tracked profiles/, the root texts and the notices through
+# src/dev/release/archive.sh, then tags the commit v<version> and creates a draft GitHub release with the
+# archives, SHA256SUMS and the changelog section of the version. A version with a suffix, such as
+# 1.0.0-beta8, is a prerelease. The bot pushes Formula/voyemu.rb of the release to the branch
+# voyemu-<version> of voyemu/homebrew-tap. A maintainer publishes the draft and then merges that branch.
 name: release
 
 on:
-    push:
-        tags: ["v*", "!v*-*"]
     workflow_dispatch:
         inputs:
-            macos_only:
-                description: Publish only the macOS Apple Silicon archive (prerelease tag only)
-                type: boolean
-                default: false
-            windows_only:
-                description: Publish only the Windows x64 archive (prerelease tag only)
-                type: boolean
-                default: false
+            version:
+                description: Version to release, such as 1.0.0-beta8
+                type: string
+                required: true
 
 permissions:
     contents: read
 
+concurrency:
+    group: release
+    cancel-in-progress: false
+
 jobs:
+    prepare:
+        name: Release commit
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        env:
+            VERSION: ${{ inputs.version }}
+        outputs:
+            sha: ${{ steps.commit.outputs.sha }}
+            prerelease: ${{ steps.version.outputs.prerelease }}
+        steps:
+            - name: Check the version
+              id: version
+              run: |
+                  if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+                      echo "::error::Dispatch the release workflow on main, not $GITHUB_REF"
+                      exit 1
+                  fi
+                  if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+                      echo "::error::The version $VERSION is not MAJOR.MINOR.PATCH with an optional -suffix"
+                      exit 1
+                  fi
+                  if [[ -n "$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/v$VERSION")" ]]; then
+                      echo "::error::The tag v$VERSION exists already"
+                      exit 1
+                  fi
+                  prerelease=false
+                  if [[ "$VERSION" == *-* ]]; then
+                      prerelease=true
+                  fi
+                  echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            # The JDK of CheckReleaseVersion.
+            - uses: ./.github/actions/toolchains
+              with:
+                  set: lint
+            - name: Set the version
+              run: |
+                  date=$(bash src/dev/release/version.sh "$VERSION" .)
+                  "$JAVA_HOME/bin/java" src/dev/checks/CheckReleaseVersion.java .
+                  bash src/dev/release/notes.sh "$VERSION" CHANGELOG.md "$RUNNER_TEMP/notes.md"
+                  bash src/dev/release/notes.sh "$VERSION" CHANGELOG.ru.md "$RUNNER_TEMP/notes.ru.md"
+                  if [[ "$date" != "$(date -u +%F)" ]]; then
+                      echo "::warning::The changelogs date $VERSION $date, today is $(date -u +%F)"
+                  fi
+                  git diff
+            # The GitHub App of the voyemu organization may push past the rulesets of main, see assets.yml.
+            - id: token
+              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              with:
+                  client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
+                  private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
+                  owner: voyemu
+                  repositories: voyemu
+            - name: Commit the release
+              id: commit
+              env:
+                  GH_TOKEN: ${{ steps.token.outputs.token }}
+                  BOT: ${{ steps.token.outputs.app-slug }}
+              run: |
+                  git add src/app/CMakeLists.txt README.md README.ru.md
+                  if git diff --cached --quiet; then
+                      echo "::notice::$GITHUB_SHA already sets $VERSION; it is the release commit"
+                  else
+                      bot_id=$(gh api "/users/$BOT%5Bbot%5D" --jq .id)
+                      git -c user.name="$BOT[bot]" -c user.email="$bot_id+$BOT[bot]@users.noreply.github.com" \
+                          commit -q -m "Release $VERSION" \
+                          -m "Set VOYEMU_VERSION, VOYEMU_RELEASE_DATE and the release link of the README files to the first changelog section."
+                      # A main that moved on since the dispatch rejects the push; dispatch again on the new main.
+                      git push "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/main
+                  fi
+                  echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
     checks:
         name: Checks
+        needs: prepare
         uses: ./.github/workflows/ci.yml
         with:
-            macos_only: ${{ inputs.macos_only == true }}
-            windows_only: ${{ inputs.windows_only == true }}
+            ref: ${{ needs.prepare.outputs.sha }}
 
     build:
         name: Build ${{ matrix.host }}
+        needs: prepare
         strategy:
             fail-fast: true
             matrix:
-                host: ${{ fromJSON(inputs.macos_only && '["macos-arm64"]' || inputs.windows_only && '["windows-x64"]' || '["linux-x64","macos-arm64","windows-x64"]') }}
+                host: [linux-x64, macos-arm64, windows-x64]
         runs-on: ${{ matrix.host == 'macos-arm64' && 'macos-15' || 'ubuntu-24.04' }}
         timeout-minutes: 60
         env:
@@ -46,6 +121,7 @@ jobs:
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ needs.prepare.outputs.sha }}
                   persist-credentials: false
             - run: mkdir -p .local/build/tmp/release
             - uses: ./.github/actions/toolchains
@@ -55,11 +131,11 @@ jobs:
               run: sudo xcode-select --switch /Library/Developer/CommandLineTools && xcrun --sdk macosx --show-sdk-path
             - run: cmake -S src/app -B .local/build/release -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-${{ matrix.host }}.cmake" -DBUILD_TESTING=OFF
             - run: cmake --build .local/build/release --target voyemu --parallel 4
-            # The Windows launcher cannot run on the Linux runner; the other two must report the tag version.
+            # The Windows launcher cannot run on the Linux runner; the other two must report the version.
             - if: matrix.host != 'windows-x64'
               env:
-                  TAG: ${{ github.ref_name }}
-              run: test "$(./.local/build/release/voyemu --version)" = "Voyemu ${TAG#v}"
+                  VERSION: ${{ inputs.version }}
+              run: test "$(./.local/build/release/voyemu --version)" = "Voyemu $VERSION"
             - if: runner.os == 'macOS'
               run: codesign --verify --strict ./.local/build/release/voyemu
             - if: matrix.host == 'windows-x64'
@@ -75,104 +151,40 @@ jobs:
 
     package:
         name: Package
-        env:
-            MACOS_ONLY: ${{ inputs.macos_only == true }}
-            WINDOWS_ONLY: ${{ inputs.windows_only == true }}
-        needs: [checks, build]
+        needs: [prepare, checks, build]
         runs-on: ubuntu-24.04
         timeout-minutes: 30
-        outputs:
-            version: ${{ steps.version.outputs.version }}
-            prerelease: ${{ steps.version.outputs.prerelease }}
+        env:
+            VERSION: ${{ inputs.version }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
+                  ref: ${{ needs.prepare.outputs.sha }}
                   persist-credentials: false
             # The linux set provides CMake and the 7-Zip of the ZIP packer for the Windows zip.
             - uses: ./.github/actions/toolchains
               with:
                   set: linux
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              if: inputs.macos_only
-              with:
-                  name: stage-macos-arm64
-                  path: .local/build/stages/stage-macos-arm64
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              if: inputs.windows_only
-              with:
-                  name: stage-windows-x64
-                  path: .local/build/stages/stage-windows-x64
-            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-              if: ${{ !inputs.macos_only && !inputs.windows_only }}
               with:
                   pattern: stage-*
                   path: .local/build/stages
-            - name: Check the version
-              id: version
-              env:
-                  TAG: ${{ github.ref_name }}
-              run: |
-                  test "$GITHUB_REF_TYPE" = tag
-                  [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]
-                  version=${TAG#v}
-                  prerelease=false
-                  if [[ "$version" == *-* ]]; then
-                      prerelease=true
-                  fi
-                  if [[ "$MACOS_ONLY" == true && "$WINDOWS_ONLY" == true ]]; then
-                      echo "Select only one prerelease host" >&2
-                      exit 1
-                  fi
-                  if [[ "$MACOS_ONLY" == true || "$WINDOWS_ONLY" == true ]]; then
-                      test "$prerelease" = true
-                  else
-                      chmod +x .local/build/stages/stage-linux-x64/voyemu
-                      test "$(.local/build/stages/stage-linux-x64/voyemu --version)" = "Voyemu $version"
-                  fi
-                  {
-                      echo "version=$version"
-                      echo "prerelease=$prerelease"
-                  } >> "$GITHUB_OUTPUT"
             - name: Build the archives
-              env:
-                  VERSION: ${{ steps.version.outputs.version }}
               run: |
-                  if [[ "$MACOS_ONLY" == true ]]; then
-                      hosts=(macos-arm64)
-                  elif [[ "$WINDOWS_ONLY" == true ]]; then
-                      hosts=(windows-x64)
-                  else
-                      hosts=(macos-arm64 linux-x64 windows-x64)
-                  fi
-                  for host in "${hosts[@]}"; do
+                  chmod +x .local/build/stages/stage-linux-x64/voyemu
+                  test "$(.local/build/stages/stage-linux-x64/voyemu --version)" = "Voyemu $VERSION"
+                  for host in macos-arm64 linux-x64 windows-x64; do
                       bash src/dev/release/archive.sh "$VERSION" "$host" ".local/build/stages/stage-$host" .local/build/release
                   done
-                  if [[ "$MACOS_ONLY" == true || "$WINDOWS_ONLY" == true ]]; then
-                      host=${hosts[0]}
-                      archive=$(bash src/dev/release/archive.sh "$VERSION" "$host" ".local/build/stages/stage-$host" .local/build/release-repeat)
-                      cmp "$archive" ".local/build/release/${archive##*/}"
-                  fi
                   cd .local/build/release
                   cat ./*.sha256 > SHA256SUMS
                   rm ./*.sha256
                   sha256sum -c SHA256SUMS
                   cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
-            # The formula needs the macOS and Linux archives, so a single-host prerelease leaves it unchanged.
             - name: Write the Homebrew formula
-              if: ${{ !inputs.macos_only && !inputs.windows_only }}
-              env:
-                  VERSION: ${{ steps.version.outputs.version }}
               run: bash src/dev/release/homebrew.sh "$VERSION" "$GITHUB_REPOSITORY" .local/build/release/SHA256SUMS .local/build/voyemu.rb
             - name: Write the release notes
-              env:
-                  VERSION: ${{ steps.version.outputs.version }}
-              run: |
-                  bash src/dev/release/notes.sh "$VERSION" CHANGELOG.md .local/build/notes.md
-                  if [[ "$MACOS_ONLY" == true ]]; then
-                      printf '\nThis prerelease includes the macOS Apple Silicon archive. Windows and Linux archives will follow after validation.\n' >> .local/build/notes.md
-                  elif [[ "$WINDOWS_ONLY" == true ]]; then
-                      printf '\nThis prerelease includes the Windows x64 archive.\n' >> .local/build/notes.md
-                  fi
+              run: bash src/dev/release/notes.sh "$VERSION" CHANGELOG.md .local/build/notes.md
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: release
@@ -184,12 +196,11 @@ jobs:
 
     windows-archive:
         name: Verify the Windows x64 archive on Windows
-        if: ${{ !inputs.macos_only }}
         needs: package
         runs-on: windows-2022
         timeout-minutes: 10
         env:
-            VERSION: ${{ needs.package.outputs.version }}
+            VERSION: ${{ inputs.version }}
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
@@ -215,9 +226,8 @@ jobs:
                   }
 
     release:
-        name: Release ${{ github.ref_name }}
-        needs: [package, windows-archive]
-        if: ${{ !cancelled() && needs.package.result == 'success' && (inputs.macos_only || needs.windows-archive.result == 'success') }}
+        name: Draft release v${{ inputs.version }}
+        needs: [prepare, package, windows-archive]
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         permissions:
@@ -227,49 +237,88 @@ jobs:
               with:
                   name: release
                   path: release
-            - name: Create the release with the archives
+            - name: Tag the release commit and create the draft release
               env:
                   GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-                  TAG: ${{ github.ref_name }}
-                  VERSION: ${{ needs.package.outputs.version }}
-                  PRERELEASE: ${{ needs.package.outputs.prerelease }}
+                  VERSION: ${{ inputs.version }}
+                  SHA: ${{ needs.prepare.outputs.sha }}
+                  PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
               run: |
+                  # Tags created with GITHUB_TOKEN start no workflow.
+                  gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/v$VERSION" -f sha="$SHA" > /dev/null
                   prerelease=()
                   if [[ "$PRERELEASE" == true ]]; then
                       prerelease=(--prerelease)
                   fi
-                  gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Voyemu $VERSION" \
-                      "${prerelease[@]}" --notes-file release/notes.md release/release/*
+                  url=$(gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+                      --title "Voyemu $VERSION" "${prerelease[@]}" --notes-file release/notes.md release/release/*)
+                  {
+                      echo "## Draft release"
+                      echo
+                      echo "[Voyemu $VERSION]($url) on \`$SHA\` waits for publication. Before publishing, check its notes,"
+                      echo "the prerelease mark and that it lists the three archives and SHA256SUMS."
+                  } >> "$GITHUB_STEP_SUMMARY"
 
     homebrew:
         name: Homebrew formula
         needs: [package, release]
-        if: ${{ !inputs.macos_only && !inputs.windows_only }}
         runs-on: ubuntu-24.04
         timeout-minutes: 10
+        env:
+            VERSION: ${{ inputs.version }}
         steps:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: release
                   path: release
-            - name: Commit the formula to voyemu/homebrew-tap
+            # The formula of a draft would point to archives that are not public yet, so it goes to a branch of the
+            # tap that a maintainer merges after publishing the release.
+            - id: token
+              continue-on-error: true
+              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              with:
+                  client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
+                  private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
+                  owner: voyemu
+                  repositories: homebrew-tap
+            - name: Push the formula to a branch of voyemu/homebrew-tap
+              if: steps.token.outcome == 'success'
               env:
-                  TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-                  VERSION: ${{ needs.package.outputs.version }}
+                  GH_TOKEN: ${{ steps.token.outputs.token }}
+                  BOT: ${{ steps.token.outputs.app-slug }}
               run: |
-                  if [[ -z "$TOKEN" ]]; then
-                      echo "::notice::HOMEBREW_TAP_TOKEN is not set; Formula/voyemu.rb of voyemu/homebrew-tap stays unchanged"
-                      exit 0
-                  fi
-                  git clone --depth 1 "https://x-access-token:$TOKEN@github.com/voyemu/homebrew-tap.git" tap
+                  branch="voyemu-$VERSION"
+                  git clone -q --depth 1 "https://x-access-token:$GH_TOKEN@github.com/voyemu/homebrew-tap.git" tap
                   mkdir -p tap/Formula
                   cp release/voyemu.rb tap/Formula/voyemu.rb
                   cd tap
+                  git switch -q -c "$branch"
                   git add Formula/voyemu.rb
-                  if git diff --cached --quiet; then
-                      echo "Formula/voyemu.rb already describes $VERSION"
-                      exit 0
-                  fi
-                  git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-                      commit -m "voyemu $VERSION"
-                  git push origin HEAD
+                  bot_id=$(gh api "/users/$BOT%5Bbot%5D" --jq .id)
+                  git -c user.name="$BOT[bot]" -c user.email="$bot_id+$BOT[bot]@users.noreply.github.com" \
+                      commit -q -m "voyemu $VERSION"
+                  git push -q origin "HEAD:refs/heads/$branch"
+                  {
+                      echo "## Homebrew"
+                      echo
+                      echo "After publishing the release, merge the formula of $VERSION into the tap:"
+                      echo
+                      echo '```sh'
+                      echo "gh pr create --repo voyemu/homebrew-tap --head $branch --title 'voyemu $VERSION' --body 'Formula of Voyemu $VERSION.'"
+                      echo "gh pr merge --repo voyemu/homebrew-tap $branch --merge --delete-branch"
+                      echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"
+            - name: Describe the formula for a manual update
+              if: steps.token.outcome != 'success'
+              run: |
+                  echo "::warning::The bot has no access to voyemu/homebrew-tap; update Formula/voyemu.rb by hand after publishing"
+                  {
+                      echo "## Homebrew"
+                      echo
+                      echo "The bot cannot write voyemu/homebrew-tap. After publishing the release, replace Formula/voyemu.rb of the tap"
+                      echo "with voyemu.rb of the run artifact \`release\`, or set these lines:"
+                      echo
+                      echo '```ruby'
+                      grep -E '^ *(url|sha256) ' release/voyemu.rb
+                      echo '```'
+                  } >> "$GITHUB_STEP_SUMMARY"

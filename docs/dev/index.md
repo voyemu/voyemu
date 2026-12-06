@@ -7,6 +7,6 @@ This section is for building Voyemu from source, running its tests and checks an
 - [Checks](checks.md) — formatting, clang-tidy, Checkstyle, Error Prone and the documentation check.
 - [CI](ci.md) — the GitHub Actions workflows.
 - [Pins](pins.md) — where each external input is pinned and how to update it.
-- [Release](release.md) — the version, the archives, the installation root and Homebrew.
+- [Release](release.md) — the version, releasing it with the `release` workflow, the archives, the installation root and Homebrew.
 
 The [decision records](../why/index.md) explain the build choices.
