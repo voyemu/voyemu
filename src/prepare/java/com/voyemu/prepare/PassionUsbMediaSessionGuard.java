@@ -97,9 +97,7 @@ final class PassionUsbMediaSessionGuard {
 
     static void validateOriginalChain(String profile, int api, Path apk, byte[] raw)
             throws Exception {
-        var foreground = PassionMusicForegroundGuard.apply(profile, api, apk, raw);
-
-        validate(profile, api, apk, PassionMusicInsetsGuard.apply(profile, api, apk, foreground));
+        validate(profile, api, apk, PassionMusicInsetsGuard.apply(profile, api, apk, raw));
     }
 
     static void validateSource(Path source) throws Exception {

@@ -541,84 +541,6 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
-    public void guardNaviEgl(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes.dex",
-                    NaviEglGuard.apply(
-                            profile.referenceProfile(),
-                            api,
-                            abi,
-                            input,
-                            entries.get("classes.dex")));
-        } else {
-            NaviEglGuard.validate(
-                    profile.referenceProfile(), api, abi, input, entries.get("classes.dex"));
-        }
-    }
-
-    @Override
-    public void guardNaviVin(boolean apply) throws Exception {
-        Path source = Storage.confined(stepRoot, NaviVinGuard.HELPER_ROOT);
-        var files = FilesSupport.tree(source);
-
-        Failure.require(
-                files.keySet().equals(Set.of("com/voyemu/navi/GenuineVin.java")),
-                "NAVI_VIN",
-                "Exact genuine VIN helper source required",
-                3);
-
-        if (apply) {
-            entries.put(
-                    "classes3.dex",
-                    NaviVinGuard.apply(
-                            profile.referenceProfile(),
-                            api,
-                            abi,
-                            input,
-                            entries.get("classes3.dex")));
-            addDex(NaviVinGuard.HELPER_ROOT);
-        } else {
-            NaviVinGuard.validate(
-                    profile.referenceProfile(), api, abi, input, entries.get("classes3.dex"));
-        }
-    }
-
-    @Override
-    public void guardNaviVehicle(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes3.dex",
-                    NaviVehicleGuard.apply(
-                            profile.referenceProfile(),
-                            api,
-                            abi,
-                            input,
-                            entries.get("classes3.dex")));
-        } else {
-            NaviVehicleGuard.validate(
-                    profile.referenceProfile(), api, abi, input, entries.get("classes3.dex"));
-        }
-    }
-
-    @Override
-    public void guardNaviVersion(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes3.dex",
-                    NaviVersionGuard.apply(
-                            profile.referenceProfile(),
-                            api,
-                            abi,
-                            input,
-                            entries.get("classes3.dex")));
-        } else {
-            NaviVersionGuard.validate(
-                    profile.referenceProfile(), api, abi, input, entries.get("classes3.dex"));
-        }
-    }
-
-    @Override
     public void guardMediaCloudAvailability(boolean apply) throws Exception {
         if (apply) {
             entries.put(
@@ -836,10 +758,6 @@ final class PatchTarget implements Recipes.Target {
             }
 
             entries.put("classes.dex", SoundBalanceGuard.apply(api, dex));
-            entries.put(
-                    "AndroidManifest.xml",
-                    SettingsManifest.apply(
-                            constants, api, input, entries.get("AndroidManifest.xml")));
         } else {
             SettingsVoiceCloneGuard.validate(constants, api, input, entries.get("classes.dex"));
 
@@ -848,14 +766,6 @@ final class PatchTarget implements Recipes.Target {
             }
 
             SoundBalanceGuard.validate(api, entries.get("classes.dex"));
-
-            if (planValidation) {
-                SettingsManifest.validateOriginal(
-                        constants, api, input, entries.get("AndroidManifest.xml"));
-            } else {
-                SettingsManifest.validate(
-                        constants, api, input, entries.get("AndroidManifest.xml"));
-            }
         }
     }
 
@@ -1230,19 +1140,6 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
-    public void guardPassionMusicForeground(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes2.dex",
-                    PassionMusicForegroundGuard.apply(
-                            profile.referenceProfile(), api, input, entries.get("classes2.dex")));
-        } else {
-            PassionMusicForegroundGuard.validate(
-                    profile.referenceProfile(), api, input, entries.get("classes2.dex"));
-        }
-    }
-
-    @Override
     public void guardPassionAmbientLight(boolean apply) throws Exception {
         for (String dex : List.of("classes2.dex", "classes3.dex")) {
             if (apply) {
@@ -1279,7 +1176,7 @@ final class PatchTarget implements Recipes.Target {
     @Override
     public void guardPassionBluetoothVolume(boolean apply) throws Exception {
         String dex =
-                FilesSupport.hash(input).equals(PassionServiceForegroundGuard.VIDEO)
+                FilesSupport.hash(input).equals(PassionBluetoothVolumeGuard.VIDEO)
                         ? "classes2.dex"
                         : "classes3.dex";
 
@@ -1294,35 +1191,6 @@ final class PatchTarget implements Recipes.Target {
         } else {
             PassionBluetoothVolumeGuard.validate(
                     profile.referenceProfile(), api, input, entries.get(dex));
-        }
-    }
-
-    @Override
-    public void guardPassionStartupVolume(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes.dex",
-                    PassionStartupVolumeGuard.apply(
-                            profile.referenceProfile(), api, input, entries.get("classes.dex")));
-        } else if (planValidation) {
-            PassionStartupVolumeGuard.validateOriginalChain(
-                    profile.referenceProfile(), api, input, entries.get("classes.dex"));
-        } else {
-            PassionStartupVolumeGuard.validate(
-                    profile.referenceProfile(), api, input, entries.get("classes.dex"));
-        }
-    }
-
-    @Override
-    public void guardPassionServiceForeground(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes2.dex",
-                    PassionServiceForegroundGuard.apply(
-                            profile.referenceProfile(), api, input, entries.get("classes2.dex")));
-        } else {
-            PassionServiceForegroundGuard.validate(
-                    profile.referenceProfile(), api, input, entries.get("classes2.dex"));
         }
     }
 
@@ -1583,17 +1451,6 @@ final class PatchTarget implements Recipes.Target {
                             helper));
         } else {
             HiboardTopGestureGuard.validateOriginal(profile.referenceProfile(), api, input, source);
-        }
-    }
-
-    @Override
-    public void guardStartupVolume(boolean apply) throws Exception {
-        if (apply) {
-            entries.put(
-                    "classes.dex",
-                    StartupVolumeGuard.apply(constants, api, input, entries.get("classes.dex")));
-        } else {
-            StartupVolumeGuard.validate(constants, api, input, entries.get("classes.dex"));
         }
     }
 

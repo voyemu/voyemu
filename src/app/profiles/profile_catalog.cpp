@@ -706,13 +706,7 @@ Json declared_patch_plan(const Json &definition) {
                                 {"input", "android:/system/framework/services.jar"},
                                 {"steps", Json::array({"passion-api30-secondary-navigation.json",
                                                        "passion-api30-display-power.json",
-                                                       "passion-api30-startup-volume.json",
                                                        "passion-api30-audio-render-mix.json"})}}));
-        const bool startup_volume_jar =
-                qinggan11 && api30 && id == "api30-startup-volume" &&
-                patch == Json{{"type", "jar"},
-                              {"input", "android:/system/framework/services.jar"},
-                              {"steps", Json::array({id + ".json"})}};
         const bool audio_consumer_jar =
                 qinggan11 && id == "QGAPI" && api30 &&
                 qinggan11_pinned_original(definition.value("original", Json::object())
@@ -738,7 +732,7 @@ Json declared_patch_plan(const Json &definition) {
                                {"steps", Json::array({"original-navi-vehicle.json"})}});
 
         if (type != "apk" && type != "dex" && type != "file" && !secondary_jar &&
-            !startup_volume_jar && !audio_consumer_jar && !original_jar) {
+            !audio_consumer_jar && !original_jar) {
             throw VoyemuError("PREPARATION_SCHEMA", "unsupported patch type");
         }
 

@@ -42,8 +42,6 @@ public class SecondScreenService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private State state = State.WAIT_TARGET_DISPLAY;
     private int tries = 0;
-    private int audioTries;
-    private boolean startupAudioZero;
     private boolean systemUiStarted;
     private int generation = 0; // protects against duplicate/expired callbacks
 
@@ -55,8 +53,6 @@ public class SecondScreenService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         generation++;
-        startupAudioZero = false;
-        audioTries = 0;
         advance(generation);
 
         return START_NOT_STICKY;
@@ -74,24 +70,6 @@ public class SecondScreenService extends Service {
             Log.d(TAG, "stale callback from generation " + gen + " (current " + generation + ")");
 
             return;
-        }
-
-        if (!startupAudioZero) {
-            try {
-                StartupAudioPolicy.zero(this);
-                startupAudioZero = true;
-            } catch (RuntimeException failure) {
-                // checkstyle-allow IllegalCatch: Retry Android audio failure before boot advances.
-                Log.w(TAG, "Startup audio reset failed", failure);
-
-                if (++audioTries < MAX_TRIES) {
-                    handler.postDelayed(() -> advance(gen), RETRY_INTERVAL_MS);
-                } else {
-                    stopSelf();
-                }
-
-                return;
-            }
         }
 
         if (!systemUiStarted) {

@@ -33,7 +33,7 @@ final class PassionVehicleAnimationGuard {
     }
 
     static Map<String, ClassDef> classes(byte[] dex) {
-        return PassionServiceForegroundGuard.classes(dex);
+        return PassionDexClasses.classes(dex);
     }
 
     static Method method(Map<String, ClassDef> classes) {

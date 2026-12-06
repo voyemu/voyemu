@@ -164,7 +164,6 @@ public final class PassionMusicInsetsRecipeTest {
                     steps.equals(
                             List.of(
                                     "passion-api30-bluetooth-role.json",
-                                    "passion-api30-music-foreground.json",
                                     "passion-api30-music-day-drawables.json",
                                     name)));
         }

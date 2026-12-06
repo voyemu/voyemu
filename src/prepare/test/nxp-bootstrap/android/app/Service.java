@@ -3,7 +3,6 @@ package android.app;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.IBinder;
 
@@ -19,10 +18,6 @@ public abstract class Service extends Context {
     public void onDestroy() {}
 
     public Object getSystemService(String name) {
-        return null;
-    }
-
-    public SharedPreferences getSharedPreferences(String name, int mode) {
         return null;
     }
 

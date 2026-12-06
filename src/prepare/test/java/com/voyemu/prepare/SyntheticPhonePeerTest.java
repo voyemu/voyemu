@@ -22,71 +22,61 @@ public final class SyntheticPhonePeerTest {
 
     public static void main(String[] args) {
         SyntheticPhonePeer p = new SyntheticPhonePeer();
+        SyntheticPhonePeer.Contact first = new SyntheticPhonePeer.Contact("Имя Фамилия", "+10003");
+        SyntheticPhonePeer.Contact second = new SyntheticPhonePeer.Contact("Second", "0004");
 
-        check(p.contacts().size() == 2 && p.contacts().get(0).name.equals("Иван Иванов"));
-        rejects(() -> p.dial("+70000000001"));
+        check(p.contacts().isEmpty());
+        rejects(() -> p.dial("+10001"));
         check(p.sequence() == 0 && p.outgoing().isEmpty());
-        rejects(() -> p.configure("Test", Arrays.asList(p.contacts().get(0))));
+        rejects(() -> p.configure("Test", Arrays.asList(first)));
         check(p.sequence() == 0);
-        rejects(() -> new SyntheticPhonePeer.Contact("Иван", "70000000001"));
-        rejects(() -> new SyntheticPhonePeer.Contact("Иван", "+7999"));
-        rejects(() -> p.configure("Test", Arrays.asList(p.contacts().get(0), p.contacts().get(0))));
-        rejects(() -> new SyntheticPhonePeer.Contact("Имя\tФамилия", "+70000000001"));
-        rejects(() -> new SyntheticPhonePeer.Contact("\uD800", "+70000000001"));
+        rejects(() -> new SyntheticPhonePeer.Contact("Имя", "12"));
+        rejects(() -> new SyntheticPhonePeer.Contact("Имя", "+1-000"));
+        rejects(() -> new SyntheticPhonePeer.Contact("Имя", "123456789012345678901"));
+        rejects(() -> p.configure("Test", Arrays.asList(first, first)));
+        rejects(() -> new SyntheticPhonePeer.Contact("Имя\tФамилия", "+10001"));
+        rejects(() -> new SyntheticPhonePeer.Contact("\uD800", "+10001"));
         rejects(() ->
                 new SyntheticPhonePeer.Contact(
-                        new String(new char[65]).replace('\0', 'Ж'), "+70000000001"));
-        check(p.resolveOemDialNumber("70000000001").equals("+70000000001"));
-        check(p.resolveOemDialNumber("+70000000001").equals("+70000000001"));
-        check(p.resolveOemDialNumber("70000000003").equals("70000000003"));
-        check(p.resolveOemDialNumber("+70000000003").equals("+70000000003"));
-        check(p.resolveOemDialNumber(null) == null);
+                        new String(new char[65]).replace('\0', 'Ж'), "+10001"));
         p.connect();
         long sequence = p.sequence();
-        rejects(() -> p.dial("70000000001"));
-        rejects(() -> p.incoming("70000000001"));
+        rejects(() -> p.dial("1-0001"));
+        rejects(() -> p.incoming("+"));
         check(p.sequence() == sequence && p.outgoing().isEmpty());
         rejects(p::connect);
         rejects(p::answer);
         rejects(p::hangup);
-        rejects(() -> p.configure("Test", p.contacts()));
+        rejects(() -> p.configure("Test", Arrays.asList(first, second)));
         check(p.sequence() == sequence);
-        p.incoming("+70000000002");
+        p.incoming("+10002");
         check(p.state() == 130 && !p.outgoingCall());
         sequence = p.sequence();
-        rejects(() -> p.dial("+70000000001"));
+        rejects(() -> p.dial("+10001"));
         check(p.sequence() == sequence && p.outgoing().isEmpty());
         p.answer();
         check(p.state() == 128);
         p.hangup();
         check(p.state() == 131);
-        p.dial("+70000000001");
-        check(p.number().equals("+70000000001") && p.outgoing().get(0).equals("+70000000001"));
+        p.dial("10001");
+        check(p.number().equals("10001") && p.outgoing().get(0).equals("10001"));
         p.answer();
         check(p.state() == 128 && p.outgoingCall());
         p.disconnect();
         check(!p.connected() && p.state() == 131 && p.number().isEmpty());
         p.connect();
-        check(p.contacts().get(0).name.equals("Иван Иванов") && p.outgoing().size() == 1);
+        check(p.contacts().isEmpty() && p.outgoing().size() == 1);
 
         for (int i = 0; i < 100; i++) {
-            p.dial("+70000000001");
+            p.dial("+10001");
             p.hangup();
         }
 
         check(p.outgoing().size() == 32 && p.journal().size() == 64);
         p.disconnect();
-        p.configure(
-                "Телефон",
-                Arrays.asList(
-                        new SyntheticPhonePeer.Contact("Имя Фамилия", "+70000000003"),
-                        new SyntheticPhonePeer.Contact("Анна Петрова", "+70000000004")));
+        p.configure("Телефон", Arrays.asList(first, second));
         check(p.name().equals("Телефон") && p.contacts().get(0).name.equals("Имя Фамилия"));
-        long afterConfigure = p.sequence();
-        check(p.resolveOemDialNumber("70000000003").equals("+70000000003"));
-        check(p.resolveOemDialNumber("70000000004").equals("+70000000004"));
-        check(p.resolveOemDialNumber("70000000001").equals("70000000001"));
-        check(p.sequence() == afterConfigure && p.contacts().get(0).number.equals("+70000000003"));
+        check(p.contacts().get(1).number.equals("0004"));
 
         p.outgoing().clear();
         check(p.outgoing().size() == 32);

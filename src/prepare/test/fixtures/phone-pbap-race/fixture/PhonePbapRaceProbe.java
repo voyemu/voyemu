@@ -37,6 +37,11 @@ public final class PhonePbapRaceProbe {
         }
 
         Ivt8BTAdapter adapter = Ivt8BTAdapter.getInstance(new Context(), null);
+        adapter.control(
+                "configure",
+                "{\"peer_name\":\"Test Phone\",\"contacts\":[{\"name\":\"First"
+                        + " Contact\",\"number\":\"+10001\"},{\"name\":\"Second"
+                        + " Contact\",\"number\":\"10002\"}]}");
         final List<String> fetched = new ArrayList<>();
         final boolean[] history = {true};
         final int[] ack = {0};

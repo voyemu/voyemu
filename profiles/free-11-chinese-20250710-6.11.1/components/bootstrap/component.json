@@ -6,6 +6,7 @@
   "sourceFiles": {
     "AndroidManifest.xml": "voyemu/profiles/common-qinggan-11/components/bootstrap/AndroidManifest.xml",
     "src/com/voyemu/output/BootReceiver.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/BootReceiver.java",
+    "src/com/voyemu/output/SecondScreenService.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/SecondScreenService.java",
     "src/com/voyemu/output/SecondaryDisplayTarget.java": "voyemu/profiles/common-qinggan-11/components/bootstrap/src/com/voyemu/output/SecondaryDisplayTarget.java"
   }
 }

@@ -61,7 +61,7 @@ final class PassionGuestNullGuards {
         if (ECU.equals(t)) {
             if (inverse) {
                 for (int address : new int[] {23, 15}) {
-                    int i = PassionServiceForegroundGuard.index(b, address);
+                    int i = PassionDexClasses.index(b, address);
 
                     for (int n = 0; n < 3; n++) {
                         b.removeInstruction(i);
@@ -69,7 +69,7 @@ final class PassionGuestNullGuards {
                 }
             } else {
                 for (int address : new int[] {19, 15}) {
-                    int i = PassionServiceForegroundGuard.index(b, address);
+                    int i = PassionDexClasses.index(b, address);
                     var next = b.newLabelForAddress(address);
                     b.addInstruction(i, new BuilderInstruction21t(Opcode.IF_NEZ, 0, next));
                     b.addInstruction(i + 1, new BuilderInstruction11n(Opcode.CONST_4, 0, 0));
@@ -77,7 +77,7 @@ final class PassionGuestNullGuards {
                 }
             }
         } else {
-            int i = PassionServiceForegroundGuard.index(b, 4);
+            int i = PassionDexClasses.index(b, 4);
 
             if (inverse) {
                 for (int n = 0; n < 3; n++) {
@@ -91,7 +91,7 @@ final class PassionGuestNullGuards {
             }
         }
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     static Map<String, ClassDef> transform(Map<String, ClassDef> input, Target t, boolean inverse)
@@ -161,7 +161,7 @@ final class PassionGuestNullGuards {
     static void validatePrepared(String profile, int api, Path original, byte[] dex, Target t)
             throws Exception {
         require(api == 30 && FilesSupport.hash(original).equals(t.apk));
-        transform(PassionServiceForegroundGuard.classes(dex), t, false);
+        transform(PassionDexClasses.classes(dex), t, false);
     }
 
     static void validateOriginalChain(String profile, int api, Path original, byte[] raw, Target t)
@@ -180,12 +180,12 @@ final class PassionGuestNullGuards {
     static byte[] applyPrepared(String profile, int api, Path original, byte[] dex, Target t)
             throws Exception {
         require(api == 30 && FilesSupport.hash(original).equals(t.apk));
-        var before = PassionServiceForegroundGuard.classes(dex);
+        var before = PassionDexClasses.classes(dex);
         var expected = transform(before, t, false);
         byte[] result =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(30), expected.values()));
-        var actual = PassionServiceForegroundGuard.classes(result);
+        var actual = PassionDexClasses.classes(result);
         require(actual.keySet().equals(before.keySet()));
 
         for (var name : expected.keySet()) {

@@ -42,7 +42,7 @@ public final class PeerPowerTest {
         PeerPower power = new PeerPower(store, peer);
 
         check(power.enabled());
-        check(peer.contacts().size() == 2);
+        check(peer.contacts().isEmpty());
         check(!power.set(true) && store.writes == 0);
         peer.connect();
         peer.incoming("+70000000001");
@@ -88,9 +88,7 @@ public final class PeerPowerTest {
         store.failWrite = false;
         check(power.set(false));
         check(peer.state() == SyntheticPhonePeer.TERMINATED);
-        check(
-                peer.contacts().get(0).number.equals("+70000000001")
-                        && peer.contacts().get(1).number.equals("+70000000002"));
+        check(peer.contacts().isEmpty());
         store.failRead = true;
 
         try {
@@ -100,8 +98,7 @@ public final class PeerPowerTest {
             check(true);
         }
 
-        for (String invalid :
-                new String[] {"70000000001", "+17000000001", "+7", "+70000000001 ", "+7bad"}) {
+        for (String invalid : new String[] {"12", "+1", "+10001 ", "+1bad", "++10001"}) {
             try {
                 new SyntheticPhonePeer.Contact("Test", invalid);
                 throw new AssertionError("invalid contact accepted");

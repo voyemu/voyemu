@@ -125,6 +125,11 @@ public final class AdapterPowerDeliveryTest {
         Handler.immediate = true;
         Ivt8BTAdapter adapter = Ivt8BTAdapter.getInstance(new android.content.Context(), null);
         PeerTestRuntime.install(adapter);
+        adapter.control(
+                "configure",
+                "{\"peer_name\":\"Test Phone\",\"contacts\":[{\"name\":\"First"
+                        + " Contact\",\"number\":\"+10001\"},{\"name\":\"Second"
+                        + " Contact\",\"number\":\"10002\"}]}");
         adapter.control("connect", "{}");
         AtomicInteger syncEvents = new AtomicInteger(), contacts = new AtomicInteger();
         IPbapCallback pbapCallback = pbapCallback(syncEvents, contacts);

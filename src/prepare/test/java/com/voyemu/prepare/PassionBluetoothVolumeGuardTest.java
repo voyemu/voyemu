@@ -49,8 +49,7 @@ public final class PassionBluetoothVolumeGuardTest {
             Path original =
                     root.resolve(
                             ".local/profiles/"
-                                    + TestProfiles.declaring(
-                                            root, PassionServiceForegroundGuard.NAME)
+                                    + TestProfiles.declaring(root, PassionBluetoothVolumeGuard.NAME)
                                     + "/originals/"
                                     + role
                                     + ".apk");
@@ -61,16 +60,20 @@ public final class PassionBluetoothVolumeGuardTest {
                             : role.equals("LY_Car")
                                     ? PassionVehicleAudioGuard.apply(
                                             TestProfiles.SYNTHETIC, 30, original, raw)
-                                    : PassionServiceForegroundGuard.apply(
-                                            TestProfiles.SYNTHETIC, 30, original, raw);
+                                    : raw;
             // Production global preflight sees RAW entries; actual recipe application sees prior
             // transforms.
             PassionBluetoothVolumeGuard.validateOriginalChain(
                     TestProfiles.SYNTHETIC, 30, original, raw);
-            reject(() ->
-                    PassionBluetoothVolumeGuard.validateOriginalChain(
-                            TestProfiles.SYNTHETIC, 30, original, input));
-            negatives++;
+
+            // LY_Video has no earlier DEX step, so only the other roles see a changed input.
+            if (input != raw) {
+                reject(() ->
+                        PassionBluetoothVolumeGuard.validateOriginalChain(
+                                TestProfiles.SYNTHETIC, 30, original, input));
+                negatives++;
+            }
+
             var before = PassionBluetoothVolumeGuard.classes(input);
             byte[] output =
                     PassionBluetoothVolumeGuard.apply(TestProfiles.SYNTHETIC, 30, original, input);
@@ -126,7 +129,7 @@ public final class PassionBluetoothVolumeGuardTest {
                     }
 
                     check(mutated);
-                    var bad = PassionServiceForegroundGuard.copy(transformed, body);
+                    var bad = PassionDexClasses.copy(transformed, body);
                     reject(() -> PassionBluetoothVolumeGuard.validateAfter(m, bad));
                     negatives++;
                 }

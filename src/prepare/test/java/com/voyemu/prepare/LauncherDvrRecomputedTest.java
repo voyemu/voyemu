@@ -62,7 +62,7 @@ public final class LauncherDvrRecomputedTest {
                 if (m.getName().equals("<init>") && m.getParameterTypes().isEmpty()) {
                     var body = new MutableMethodImplementation(m.getImplementation());
                     body.addInstruction(0, new BuilderInstruction10x(Opcode.NOP));
-                    dest.add(PassionServiceForegroundGuard.copy(m, body));
+                    dest.add(PassionDexClasses.copy(m, body));
                     changed++;
                 } else {
                     dest.add(m);

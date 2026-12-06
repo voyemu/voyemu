@@ -100,14 +100,15 @@ void network_script() {
                  "ifconfig tap0 create up || return 1\nifconfig tap0 172.30.100.1 "
                  "netmask 255.255.255.0 up || return 1\nifconfig vlan4 create || return 1\n") &&
          script.find("ifconfig vlan12 vlan 12 vlanif tap0 || return 1\n") != script.npos &&
-         script.find("arp -s 172.16.112.10 02:DF:53:00:00:00 || echo 'QPC NETWORK arp -s "
+         script.find("arp -s 172.16.112.10 02:DF:53:00:00:00 || echo 'passion-runtime: arp -s "
                      "172.16.112.10 02:DF:53:00:00:00 failed'\n") != script.npos &&
          script.find("emac0") == script.npos && script.find("log_launch") == script.npos &&
          // The Passion boot image carries ls only below /proc/boot/bin; a bare /bin/ls cannot
          // execute, so the relay would never start and the guest never announce QNET READY.
          script.find("VOYEMU_QNET_RELAY=1 LD_PRELOAD=$qm_snap /proc/boot/bin/ls ") != script.npos &&
          script.find(" /bin/ls") == script.npos &&
-         script.ends_with("echo \"QPC QNET relay_pid=$! vlans=6 arp=2\"\n"));
+         script.ends_with(
+                 "VOYEMU_QNET_RELAY=1 LD_PRELOAD=$qm_snap /proc/boot/bin/ls -d / >&2 &\n"));
     auto change = [&](std::string_view before, std::string_view after) {
         auto bad = oem;
         bad.replace(bad.find(before), before.size(), after);

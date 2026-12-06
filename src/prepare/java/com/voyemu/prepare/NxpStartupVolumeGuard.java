@@ -17,6 +17,14 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction31i;
 import org.jf.dexlib2.builder.instruction.BuilderInstruction35c;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.debug.DebugItem;
+import org.jf.dexlib2.iface.debug.EndLocal;
+import org.jf.dexlib2.iface.debug.EpilogueBegin;
+import org.jf.dexlib2.iface.debug.LineNumber;
+import org.jf.dexlib2.iface.debug.PrologueEnd;
+import org.jf.dexlib2.iface.debug.RestartLocal;
+import org.jf.dexlib2.iface.debug.SetSourceFile;
+import org.jf.dexlib2.iface.debug.StartLocal;
 import org.jf.dexlib2.iface.instruction.Instruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
 import org.jf.dexlib2.iface.instruction.formats.ArrayPayload;
@@ -24,6 +32,14 @@ import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.immutable.ImmutableDexFile;
 import org.jf.dexlib2.immutable.ImmutableMethod;
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation;
+import org.jf.dexlib2.immutable.debug.ImmutableDebugItem;
+import org.jf.dexlib2.immutable.debug.ImmutableEndLocal;
+import org.jf.dexlib2.immutable.debug.ImmutableEpilogueBegin;
+import org.jf.dexlib2.immutable.debug.ImmutableLineNumber;
+import org.jf.dexlib2.immutable.debug.ImmutablePrologueEnd;
+import org.jf.dexlib2.immutable.debug.ImmutableRestartLocal;
+import org.jf.dexlib2.immutable.debug.ImmutableSetSourceFile;
+import org.jf.dexlib2.immutable.debug.ImmutableStartLocal;
 import org.jf.dexlib2.immutable.reference.ImmutableFieldReference;
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 
@@ -79,7 +95,71 @@ final class NxpStartupVolumeGuard {
 
         need(found == 1);
 
-        return StartupVolumeGuard.copy(m, b);
+        return copy(m, b);
+    }
+
+    static Method copy(Method m, MutableMethodImplementation body) {
+        // Builder locals omit inferred names and types, so debug items move by position.
+        body.getInstructions();
+        var original = new ArrayList<DebugItem>();
+        m.getImplementation().getDebugItems().forEach(original::add);
+        var moved = new ArrayList<DebugItem>();
+        body.getDebugItems().forEach(moved::add);
+        need(original.size() == moved.size());
+        var debug = new ArrayList<ImmutableDebugItem>();
+
+        for (int i = 0; i < original.size(); i++) {
+            var item = original.get(i);
+            int at = moved.get(i).getCodeAddress();
+            need(item.getDebugItemType() == moved.get(i).getDebugItemType());
+
+            switch (item) {
+                case StartLocal v ->
+                        debug.add(
+                                new ImmutableStartLocal(
+                                        at,
+                                        v.getRegister(),
+                                        v.getName(),
+                                        v.getType(),
+                                        v.getSignature()));
+                case EndLocal v ->
+                        debug.add(
+                                new ImmutableEndLocal(
+                                        at,
+                                        v.getRegister(),
+                                        v.getName(),
+                                        v.getType(),
+                                        v.getSignature()));
+                case RestartLocal v ->
+                        debug.add(
+                                new ImmutableRestartLocal(
+                                        at,
+                                        v.getRegister(),
+                                        v.getName(),
+                                        v.getType(),
+                                        v.getSignature()));
+                case LineNumber v -> debug.add(new ImmutableLineNumber(at, v.getLineNumber()));
+                case PrologueEnd _ -> debug.add(new ImmutablePrologueEnd(at));
+                case EpilogueBegin _ -> debug.add(new ImmutableEpilogueBegin(at));
+                case SetSourceFile v ->
+                        debug.add(new ImmutableSetSourceFile(at, v.getSourceFile()));
+                default -> need(false);
+            }
+        }
+
+        return new ImmutableMethod(
+                m.getDefiningClass(),
+                m.getName(),
+                m.getParameters(),
+                m.getReturnType(),
+                m.getAccessFlags(),
+                m.getAnnotations(),
+                m.getHiddenApiRestrictions(),
+                new ImmutableMethodImplementation(
+                        body.getRegisterCount(),
+                        body.getInstructions(),
+                        body.getTryBlocks(),
+                        debug));
     }
 
     // Swaps the minimum startup volume table with an all-zero table.
@@ -399,12 +479,12 @@ final class NxpStartupVolumeGuard {
 
     static byte[] apply(String profile, int api, byte[] original) throws Exception {
         need(api == 28 && original != null);
-        var before = PassionServiceForegroundGuard.classes(original);
+        var before = PassionDexClasses.classes(original);
         var expected = transform(before, false);
         byte[] bytes =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(28), expected.values()));
-        var actual = PassionServiceForegroundGuard.classes(bytes);
+        var actual = PassionDexClasses.classes(bytes);
         need(actual.keySet().equals(before.keySet()));
 
         for (var key : expected.keySet()) {

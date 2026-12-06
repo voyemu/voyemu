@@ -19,7 +19,6 @@ final class RecipesApi30 {
             guardedDiagnostics,
             guardedSidebars,
             guardedBluetoothRole,
-            guardedMusicForeground,
             guardedMusicDayDrawables,
             guardedAqyProvider,
             routedFreeSystemUi,
@@ -127,7 +126,6 @@ final class RecipesApi30 {
                                             "guardHiboardTopGesture",
                                             "args",
                                             List.of()),
-                                    Map.of("operation", "guardStartupVolume", "args", List.of()),
                                     Map.of(
                                             "operation",
                                             "guardInterguestStartup",
@@ -570,16 +568,6 @@ final class RecipesApi30 {
                         "Exact Passion Settings Sound operation required");
                 target.guardPassionSettingsSound(false);
             }
-            case "guardPassionMusicForeground" -> {
-                require(
-                        name.equals(PassionMusicForegroundGuard.NAME + ".json")
-                                && pins.equals(List.of(PassionMusicForegroundGuard.PIN))
-                                && args.isEmpty()
-                                && !guardedMusicForeground,
-                        "Exact Passion Music foreground operation required");
-                guardedMusicForeground = true;
-                target.guardPassionMusicForeground(false);
-            }
             case "guardPassionAmbientLight" -> {
                 require(
                         name.equals(PassionAmbientLightGuard.NAME + ".json")
@@ -616,26 +604,6 @@ final class RecipesApi30 {
                                 && calls.size() == 1,
                         "Exact Passion hardware group mute operation required");
                 target.guardPassionAudioGroupMute(false);
-            }
-            case "guardPassionStartupVolume" -> {
-                require(
-                        name.equals(PassionStartupVolumeGuard.NAME + ".json")
-                                && pins.size() == 1
-                                && pins.get(0).equals(PassionStartupVolumeGuard.PIN)
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Passion startup volume operation required");
-                target.guardPassionStartupVolume(false);
-            }
-            case "guardPassionServiceForeground" -> {
-                require(
-                        name.equals(PassionServiceForegroundGuard.NAME + ".json")
-                                && pins.size() == 2
-                                && new HashSet<>(pins).equals(PassionServiceForegroundGuard.PINS)
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Passion service foreground operation required");
-                target.guardPassionServiceForeground(false);
             }
             default -> {
                 return false;
@@ -860,34 +828,6 @@ final class RecipesApi30 {
                         "Exact original Navi libraries operation required");
                 target.guardOriginalNaviLibraries(false);
             }
-            case "guardNaviEgl" -> {
-                require(
-                        name.equals(NaviEglGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviEglGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Navi EGL operation required");
-                target.guardNaviEgl(false);
-            }
-            case "guardNaviVin" -> {
-                require(
-                        name.equals(NaviVinGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviVinGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1
-                                && NaviVinGuard.HELPER_PATH.equals(metadata.get("helper")),
-                        "Exact Navi VIN operation and helper required");
-                target.guardNaviVin(false);
-            }
-            case "guardNaviVehicle" -> {
-                require(
-                        name.equals(NaviVehicleGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviVehicleGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact H97C Navi operation required");
-                target.guardNaviVehicle(false);
-            }
             default -> {
                 return false;
             }
@@ -899,15 +839,6 @@ final class RecipesApi30 {
     private boolean validateMediaLauncherOperations(String operation, List<Object> args)
             throws Exception {
         switch (operation) {
-            case "guardNaviVersion" -> {
-                require(
-                        name.equals(NaviVersionGuard.NAME + ".json")
-                                && pins.equals(List.of(NaviVersionGuard.PIN))
-                                && args.isEmpty()
-                                && calls.size() == 1,
-                        "Exact Navi version operation required");
-                target.guardNaviVersion(false);
-            }
             case "guardMediaCloudAvailability" -> {
                 require(
                         name.equals(MediaCloudConfigGuard.NAME + ".json")
@@ -1044,22 +975,6 @@ final class RecipesApi30 {
                         "Exact interguest startup requires the Free A11 7.3.1 platform chain");
                 target.guardInterguestStartup(false);
             }
-            case "guardStartupVolume" -> {
-                if (name.equals(StartupVolumeGuard.NAME + ".json")) {
-                    require(
-                            args.isEmpty() && calls.size() == 1,
-                            "Exact clean startup-volume operation required");
-                } else {
-                    require(
-                            name.equals(SecondaryNavigationGuard.NAME + ".json")
-                                    && args.isEmpty()
-                                    && guardedSecondaryNavigation
-                                    && guardedTopGesture,
-                            "Exact startup volumes require the complete platform chain");
-                }
-
-                target.guardStartupVolume(false);
-            }
             default -> {
                 return false;
             }
@@ -1177,7 +1092,6 @@ final class RecipesApi30 {
                 case "guardSecondaryNavigationSuppressed" ->
                         target.guardSecondaryNavigationSuppressed(true);
                 case "guardHiboardTopGesture" -> target.guardHiboardTopGesture(true);
-                case "guardStartupVolume" -> target.guardStartupVolume(true);
                 case "guardInterguestStartup" -> target.guardInterguestStartup(true);
                 case "guardKeyManager" -> target.guardKeyManager(true);
                 case "guardSystemPolicyHardware" -> target.guardSystemPolicyHardware(true);
@@ -1198,7 +1112,6 @@ final class RecipesApi30 {
                 case "guardStockStatusBar" -> target.guardStockStatusBar(true);
                 case "guardPassionStatusBar" -> target.guardPassionStatusBar(true);
                 case "guardPassionMusicDayDrawables" -> target.guardPassionMusicDayDrawables(true);
-                case "guardPassionMusicForeground" -> target.guardPassionMusicForeground(true);
                 case "guardPassionMusicInsets" -> target.guardPassionMusicInsets(true);
                 case "guardPassionUsbMediaSession" -> target.guardPassionUsbMediaSession(true);
                 case "guardPassionCarSettingsRecycler" ->
@@ -1213,10 +1126,8 @@ final class RecipesApi30 {
                 case "guardPassionAmbientLight" -> target.guardPassionAmbientLight(true);
                 case "guardPassionLauncherAudio" -> target.guardPassionLauncherAudio(true);
                 case "guardPassionBluetoothVolume" -> target.guardPassionBluetoothVolume(true);
-                case "guardPassionStartupVolume" -> target.guardPassionStartupVolume(true);
                 case "guardPassionAudioGroupMute" -> target.guardPassionAudioGroupMute(true);
                 case "guardPassionAudioRenderMix" -> target.guardPassionAudioRenderMix(true);
-                case "guardPassionServiceForeground" -> target.guardPassionServiceForeground(true);
                 case "guardPassionVehicleAnimation" -> target.guardPassionVehicleAnimation(true);
                 case "guardPassionVehicleAudio" -> target.guardPassionVehicleAudio(true);
                 case "guardPassionVehicleBluetooth" -> target.guardPassionVehicleBluetooth(true);
@@ -1234,10 +1145,6 @@ final class RecipesApi30 {
                         "guardFree731UsbGalleryPort" ->
                         target.guardFree731Usb(usbLayout(Json.str(call, "operation")), true);
                 case "guardOriginalNaviLibraries" -> target.guardOriginalNaviLibraries(true);
-                case "guardNaviEgl" -> target.guardNaviEgl(true);
-                case "guardNaviVin" -> target.guardNaviVin(true);
-                case "guardNaviVehicle" -> target.guardNaviVehicle(true);
-                case "guardNaviVersion" -> target.guardNaviVersion(true);
                 case "guardMediaCloudAvailability" -> target.guardMediaCloudAvailability(true);
                 case "guardMusicFullscreen" -> target.guardMusicFullscreen(true);
                 case "guardGalleryArm64" -> target.guardGalleryArm64(true);

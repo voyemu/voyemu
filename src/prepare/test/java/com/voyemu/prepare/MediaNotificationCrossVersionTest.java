@@ -34,7 +34,7 @@ public final class MediaNotificationCrossVersionTest {
     static Method method(byte[] dex) {
         Method found = null;
 
-        for (var c : PassionServiceForegroundGuard.classes(dex).values()) {
+        for (var c : PassionDexClasses.classes(dex).values()) {
             for (var m : c.getMethods()) {
                 if (MediaNotificationGuard.target(m)) {
                     if (found != null) {

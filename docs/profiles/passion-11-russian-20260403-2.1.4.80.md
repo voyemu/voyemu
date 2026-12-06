@@ -21,7 +21,7 @@ The native audio policy keeps one RENDER mix for each device type and address. W
 
 The `x86` target runs the multimedia in an x86_64 guest with hardware acceleration on a host with an x86_64 processor; the pinned Android Emulator boots it on no other host, see [guests](../how/guests.md). It uses the x86_64 image of the `passion` [development kernel](../how/components.md#development-kernels), `kernel-passion-x86_64`. Preparation checks the two OEM home screens and their Android Binder services. This target includes the [Voyemu MCU adapter](../how/vehicle.md#passion-multimedia-vehicle-input) for the battery state of charge and other vehicle inputs, and separate power control for each multimedia display.
 
-Android plays sound through the host audio output, see [audio](../how/launch.md#audio). The firmware sets playback volume to its minimum at cold boot, and the normal volume controls raise it.
+Android plays sound through the host audio output, see [audio](../how/launch.md#audio).
 
 The target uses API 30 `default` x86_64 r11 and prepares it like the `arm` target on its running guest. The first-stage mount of r11 verifies the vbmeta chain, so the machine boots with its own boot parameters, and dm-verity stays off; see [preparation](../how/preparation.md#build). The ARM code of the firmware runs through the pinned Native Bridge from Google APIs r16: `MonzaCarService` needs its ARM64 JNI library to register the service that both OEM home screens use. See [profiles as sources, machines as results](../why/profiles-machines.md).
 

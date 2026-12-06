@@ -40,8 +40,7 @@ final class SettingsVoiceCloneGuard {
 
     /**
      * The step constant settings_voice_clone_boundary selects the instruction-boundary check;
-     * sound_balance adds the sound balance guard and the versionCode manifest step to the same
-     * patch.
+     * sound_balance adds the sound balance guard to the same patch.
      */
     static boolean soundBalance(Map<String, Object> constants) {
         return StepConstants.flag(constants, "sound_balance");

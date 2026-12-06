@@ -103,7 +103,7 @@ final class MediaCloudConfigGuard {
                                 List.of("Ljava/lang/Object;"),
                                 "Z")));
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     static Map<String, ClassDef> transform(Map<String, ClassDef> input, boolean inverse)
@@ -160,7 +160,7 @@ final class MediaCloudConfigGuard {
                         && abi.equals("arm64-v8a")
                         && StepConstants.admits(constants, FilesSupport.hash(original))
                         && dex != null);
-        transform(PassionServiceForegroundGuard.classes(dex), false);
+        transform(PassionDexClasses.classes(dex), false);
     }
 
     static byte[] binary(byte[] source, boolean inverse) throws Exception {
@@ -237,10 +237,10 @@ final class MediaCloudConfigGuard {
             Map<String, Object> constants, int api, String abi, Path original, byte[] dex)
             throws Exception {
         validate(constants, api, abi, original, dex);
-        var before = PassionServiceForegroundGuard.classes(dex);
+        var before = PassionDexClasses.classes(dex);
         var expected = transform(before, false);
         byte[] output = binary(dex, false);
-        var actual = PassionServiceForegroundGuard.classes(output);
+        var actual = PassionDexClasses.classes(output);
         require(actual.keySet().equals(before.keySet()));
 
         for (var n : expected.keySet()) {

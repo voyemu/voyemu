@@ -29,7 +29,7 @@ public class MediaCloudConfigGuardTest {
     static int removals(byte[] bytes) {
         int count = 0;
 
-        for (var c : PassionServiceForegroundGuard.classes(bytes).values()) {
+        for (var c : PassionDexClasses.classes(bytes).values()) {
             for (var m : c.getMethods()) {
                 if (MediaCloudConfigGuard.target(m)) {
                     int address = 0;

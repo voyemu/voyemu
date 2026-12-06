@@ -2811,7 +2811,6 @@
       "type": "apk",
       "steps": [
         "passion-api30-bluetooth-role.json",
-        "passion-api30-music-foreground.json",
         "passion-api30-music-day-drawables.json",
         "passion-api30-music-insets.json",
         "passion-api30-usb-media-session.json"
@@ -2831,7 +2830,6 @@
       "steps": [
         "passion-api30-secondary-navigation.json",
         "passion-api30-display-power.json",
-        "passion-api30-startup-volume.json",
         "passion-api30-audio-render-mix.json"
       ]
     },
@@ -2860,7 +2858,6 @@
       "type": "apk",
       "steps": [
         "passion-api30-media-libraries.json",
-        "passion-api30-service-foreground.json",
         "passion-api30-camera-virtual.json"
       ]
     },
@@ -2869,7 +2866,6 @@
       "type": "apk",
       "steps": [
         "passion-api30-media-libraries.json",
-        "passion-api30-service-foreground.json",
         "passion-api30-bluetooth-volume.json"
       ]
     },
@@ -5082,7 +5078,7 @@
       }
     },
     "carAudio": {
-      "sdkHookDexSha256": "bd53930b4074ba5442a9f1c2d529be5dbdbc824a6e6e95ff2869aed9c449ab67"
+      "sdkHookDexSha256": "a78cba80e3a5bc38643f1633a48ba2fc7dab0aef36e53fec79af29f3c509a4b7"
     }
   }
 }

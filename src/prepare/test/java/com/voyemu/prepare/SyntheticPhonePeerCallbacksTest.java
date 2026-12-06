@@ -38,6 +38,11 @@ public final class SyntheticPhonePeerCallbacksTest {
                         .equals(expected.resolve("tmp")));
         check(Path.of("").toRealPath().equals(expected));
         Ivt8BTAdapter adapter = Ivt8BTAdapter.getInstance(new Context(), null);
+        adapter.control(
+                "configure",
+                "{\"peer_name\":\"Test Phone\",\"contacts\":[{\"name\":\"First"
+                        + " Contact\",\"number\":\"+10001\"},{\"name\":\"Second"
+                        + " Contact\",\"number\":\"10002\"}]}");
         final List<Integer> callStates = new ArrayList<>();
         final List<String> contacts = new ArrayList<>(), numbers = new ArrayList<>();
         final List<Integer> sync = new ArrayList<>();
@@ -155,10 +160,10 @@ public final class SyntheticPhonePeerCallbacksTest {
         Handler.drain();
         check(
                 count[0] == 2
-                        && contacts.get(0).equals("Иван Иванов")
-                        && contacts.get(1).equals("Анна Петрова"));
+                        && contacts.get(0).equals("First Contact")
+                        && contacts.get(1).equals("Second Contact"));
         check(
-                numbers.get(0).equals("+70000000001")
+                numbers.get(0).equals("+10001")
                         && sync.equals(java.util.Arrays.asList(96, 97, 96, 97)));
         checkDialing(hfp, callStates);
         checkReconnect(adapter, hfp, pbap, contacts);
@@ -166,47 +171,30 @@ public final class SyntheticPhonePeerCallbacksTest {
     }
 
     private static void checkDialing(Hfp hfp, List<Integer> callStates) {
-        hfp.dial("70000000001", "02:00:00:00:00:01");
+        hfp.dial("10001", "02:00:00:00:00:01");
         Handler.drain();
         check(callStates.equals(java.util.Arrays.asList(129)));
         hfp.hangup(1);
         Handler.drain();
         check(callStates.equals(java.util.Arrays.asList(129, 131)));
-        hfp.dial("7999");
-        Handler.drain();
-        check(hfp.getCurrentCalls().isEmpty() && callStates.size() == 2);
         check(hfp.getPhoneNumber().isEmpty());
         int beforeDial = callStates.size();
 
         for (String invalid :
-                new String[] {
-                    null,
-                    "",
-                    "7999",
-                    "70000000003",
-                    "17000000001",
-                    "+17000000001",
-                    "87000000001",
-                    "7 0000000001",
-                    "70000000001 ",
-                    "70000000001x",
-                    "++70000000001"
-                }) {
+                new String[] {null, "", "12", "1 0001", "10001 ", "10001x", "++10001", "+1-0001"}) {
             hfp.dial(invalid);
             Handler.drain();
             check(hfp.getCurrentCalls().isEmpty() && callStates.size() == beforeDial);
         }
 
-        hfp.dial("70000000002", "02:00:00:00:00:02");
+        hfp.dial("10002", "02:00:00:00:00:02");
         Handler.drain();
         check(callStates.size() == beforeDial);
-        hfp.dial("70000000002");
+        hfp.dial("10002");
         Handler.drain();
         check(
                 hfp.getPhoneNumber().isEmpty()
-                        && ((Map) hfp.getCurrentCalls().get(0))
-                                .get("call_number")
-                                .equals("+70000000002")
+                        && ((Map) hfp.getCurrentCalls().get(0)).get("call_number").equals("10002")
                         && callStates.size() == beforeDial + 1);
         hfp.hangup(2);
         Handler.drain();
@@ -214,22 +202,13 @@ public final class SyntheticPhonePeerCallbacksTest {
         hfp.hangup(1);
         Handler.drain();
         check(hfp.getCurrentCalls().isEmpty());
-        hfp.dial("+70000000001");
+        hfp.dial("+10003");
         Handler.drain();
         check(
                 hfp.getPhoneNumber().isEmpty()
                         && ((Map) hfp.getCurrentCalls().get(0))
                                 .get("call_number")
-                                .equals("+70000000001"));
-        hfp.hangup();
-        Handler.drain();
-        hfp.dial("+70000000003");
-        Handler.drain();
-        check(
-                hfp.getPhoneNumber().isEmpty()
-                        && ((Map) hfp.getCurrentCalls().get(0))
-                                .get("call_number")
-                                .equals("+70000000003"));
+                                .equals("+10003"));
         hfp.hangup();
         Handler.drain();
     }

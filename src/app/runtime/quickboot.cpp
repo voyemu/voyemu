@@ -66,8 +66,7 @@ bool presave_matches(const Json &receipt, const std::string &session, const std:
                receipt.at("schema").is_number_integer() && receipt.at("schema") == 1 &&
                receipt.at("status") == "presave-ready" && receipt.at("session_id") == session &&
                receipt.at("boot_id") == guest_boot && receipt.at("sequence").is_number_integer() &&
-               receipt.at("sequence") == sequence && receipt.at("save_nonce") == challenge &&
-               receipt.at("acoustic_zero").is_boolean() && receipt.at("acoustic_zero") == true;
+               receipt.at("sequence") == sequence && receipt.at("save_nonce") == challenge;
     } catch (...) {
         return false;
     }

@@ -861,57 +861,6 @@ static void verify_profile_target_hosts() {
           "a target never inherits a named kernel of another ABI");
 }
 
-static void verify_startup_volume_patch_plan() {
-    const auto *patch = "api30-startup-volume";
-    const auto *input = "android:/system/framework/services.jar";
-    const Json expected{{"id", patch}, {"type", "jar"}, {"dependencies", Json::array({input})}};
-
-    for (const auto *profile :
-         {"free-11-chinese-20250710-6.11.1", "free-11-russian-20260318-rc1"}) {
-        const auto plan = declared_patch_plan(embedded_profile(profile).at("definition"));
-        const auto &nodes = plan.at("patches");
-        check(std::count(nodes.begin(), nodes.end(), expected) == 1 && plan.at("schema") == 1 &&
-                      plan.at("scope") == "declared-patch-dependencies" &&
-                      plan.at("executable") == false,
-              "startup volume exposes one non-executable JAR dependency on services.jar");
-    }
-
-    // Isolate the actual declaration so an unrelated JAR cannot justify a negative case.
-    auto definition = embedded_profile("free-11-chinese-20250710-6.11.1").at("definition");
-    const auto declaration = definition.at("patches").at(patch);
-    definition["patches"] = {{patch, declaration}};
-    const auto rejected = [](const Json &candidate) {
-        try {
-            (void)declared_patch_plan(candidate);
-        } catch (const VoyemuError &error) {
-            return error.code() == "PREPARATION_SCHEMA";
-        }
-
-        return false;
-    };
-    auto wrong_input = definition;
-    wrong_input["patches"][patch]["input"] = "android:/system/framework/framework.jar";
-    check(rejected(wrong_input), "startup volume requires its exact services.jar declaration");
-    auto wrong_steps = definition;
-    wrong_steps["patches"][patch]["steps"].push_back("api30-audio-consumer.json");
-    check(rejected(wrong_steps), "startup volume rejects a different recipe sequence");
-    auto wrong_id = definition;
-    wrong_id["patches"] = {{"unregistered-jar", declaration}};
-    check(rejected(wrong_id), "the known recipe does not register arbitrary JAR ids");
-    auto wrong_type = definition;
-    wrong_type["patches"][patch]["type"] = "zip";
-    check(rejected(wrong_type), "unknown patch types still fail");
-    auto wrong_platform = definition;
-    wrong_platform["platform"] = "passion";
-    check(rejected(wrong_platform), "startup volume requires the qinggan11 platform");
-    auto wrong_board = definition;
-    wrong_board["board"] = "nxp";
-    check(rejected(wrong_board), "startup volume requires the SA8155 board");
-    auto wrong_api = definition;
-    wrong_api["android"]["package"] = "system-images;android-28;default;arm64-v8a";
-    check(rejected(wrong_api), "startup volume requires API 30");
-}
-
 static Json read_json(const std::filesystem::path &file) {
     std::ifstream source(file);
     Json value;
@@ -992,7 +941,6 @@ int main(int argc, char **argv) {
         verify_profile_target_hosts();
         verify_can_model_binding();
         verify_profile_paths();
-        verify_startup_volume_patch_plan();
 
         if (argc == 4 && std::string_view(argv[1]) == "--profile-parity") {
             verify_profile_pair(argv[2], argv[3]);
@@ -1569,7 +1517,6 @@ int main(int argc, char **argv) {
         check(passion.at("patches").at("passion-api30-secondary-navigation").at("steps") ==
                               Json::array({"passion-api30-secondary-navigation.json",
                                            "passion-api30-display-power.json",
-                                           "passion-api30-startup-volume.json",
                                            "passion-api30-audio-render-mix.json"}) &&
                       passion.at("patches").at("MegaNexusService").at("steps").back() ==
                               "passion-api30-nexus-power.json",
@@ -1602,27 +1549,10 @@ int main(int argc, char **argv) {
             check(denied, "Power JAR rejects reversed, extra and foreign recipe chains");
         }
 
-        for (unsigned mode = 0; mode < 4; ++mode) {
+        for (const auto *step :
+             {"passion-api30-startup-volume.json", "passion-api30-audio-render-mix.json"}) {
             auto bad = passion;
-            auto &steps = bad["patches"]["passion-api30-secondary-navigation"]["steps"];
-
-            if (mode == 0) {
-                std::swap(steps[1], steps[2]);
-            }
-
-            if (mode == 1) {
-                steps[2] = "foreign-startup-volume.json";
-            }
-
-            if (mode == 2) {
-                steps.push_back("passion-api30-startup-volume.json");
-            }
-
-            if (mode == 3) {
-                steps = Json::array({"passion-api30-secondary-navigation.json",
-                                     "passion-api30-startup-volume.json"});
-            }
-
+            bad["patches"]["passion-api30-secondary-navigation"]["steps"].push_back(step);
             bool denied = false;
             try {
                 (void)declared_patch_plan(bad);
@@ -1630,8 +1560,7 @@ int main(int argc, char **argv) {
                 denied = true;
             }
 
-            check(denied,
-                  "Passion startup-volume JAR rejects reordered, foreign, duplicate and incomplete chains");
+            check(denied, "Passion power JAR without car audio rejects extra SDK hook steps");
         }
 
         // A target prepares only the composed graph with its automotive audio pin.
@@ -1639,12 +1568,13 @@ int main(int argc, char **argv) {
         without_audio["target"].erase("carAudio");
         std::vector<Json> earlier_graphs = {without_audio};
 
-        for (const auto &steps : {Json::array({"passion-api30-secondary-navigation.json",
-                                               "passion-api30-display-power.json",
-                                               "passion-api30-startup-volume.json"}),
-                                  Json::array({"passion-api30-secondary-navigation.json",
-                                               "passion-api30-display-power.json"}),
-                                  Json::array({"passion-api30-secondary-navigation.json"})}) {
+        for (const auto &steps :
+             {Json::array({"passion-api30-secondary-navigation.json",
+                           "passion-api30-display-power.json", "passion-api30-startup-volume.json",
+                           "passion-api30-audio-render-mix.json"}),
+              Json::array({"passion-api30-secondary-navigation.json",
+                           "passion-api30-display-power.json"}),
+              Json::array({"passion-api30-secondary-navigation.json"})}) {
             auto earlier = audio_passion;
             earlier["patches"]["passion-api30-secondary-navigation"]["steps"] = steps;
             earlier_graphs.push_back(earlier);
@@ -1756,26 +1686,12 @@ int main(int argc, char **argv) {
             check(passion.at("patches").at(role).at("steps") ==
                           (std::string(role) == "LY_Video"
                                    ? Json::array({"passion-api30-media-libraries.json",
-                                                  "passion-api30-service-foreground.json",
                                                   "passion-api30-bluetooth-volume.json"})
                                    : Json::array({"passion-api30-media-libraries.json",
-                                                  "passion-api30-service-foreground.json",
                                                   "passion-api30-camera-virtual.json"})),
-                  "Only pinned Video/Camera service foreground channels add the quiet operation");
+                  "Video and Camera keep their OEM service notification channels");
         }
 
-        std::size_t service_quiet_nodes = 0;
-
-        for (const auto &node : passion.at("patches")) {
-            for (const auto &step : node.at("steps")) {
-                if (step == "passion-api30-service-foreground.json") {
-                    ++service_quiet_nodes;
-                }
-            }
-        }
-
-        check(service_quiet_nodes == 2,
-              "Service quiet operation must not spread to other OEM apps");
         std::size_t ear_nodes = 0;
 
         for (auto it = passion.at("patches").begin(); it != passion.at("patches").end(); ++it) {
@@ -2040,7 +1956,6 @@ int main(int argc, char **argv) {
             check(passion.at("patches").at(role[0]).at("steps") ==
                           (role[0] == "LY_Multimedia"
                                    ? Json::array({"passion-api30-bluetooth-role.json",
-                                                  "passion-api30-music-foreground.json",
                                                   "passion-api30-music-day-drawables.json",
                                                   "passion-api30-music-insets.json",
                                                   "passion-api30-usb-media-session.json"})
@@ -2892,10 +2807,8 @@ int main(int argc, char **argv) {
                 bootstrap_manifest_resource.substr(std::string_view("voyemu/profiles/").size()));
         const std::string bootstrap_manifest(
                 (std::istreambuf_iterator<char>(bootstrap_manifest_source)), {});
-        check(bootstrap_manifest.find(
-                      "<uses-library android:name=\"QGAPI\" android:required=\"true\" />") !=
-                      std::string::npos,
-              "activation publisher bootstrap requires the installed original QGAPI library");
+        check(bootstrap_manifest.find("<uses-library") == std::string::npos,
+              "A11 display bootstrap links no OEM library");
         check(a11.at("configure").at("homeActivity") ==
                       "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity",
               "accepted A11 bootstrap must retain exact primary OEM HOME");

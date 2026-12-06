@@ -114,13 +114,8 @@ public final class SettingsVoiceCloneArtifactTest {
         before.keySet().removeIf(DexOperations::signatureEntry);
         before.put(
                 "AndroidManifest.xml",
-                SettingsManifest.apply(
-                        Json.obj(metadata, "constants"),
-                        30,
-                        original,
-                        ManifestLibraries.add(
-                                before.get("AndroidManifest.xml"),
-                                List.of("QGAPI", "QGMOD", "QGVehicle"))));
+                ManifestLibraries.add(
+                        before.get("AndroidManifest.xml"), List.of("QGAPI", "QGMOD", "QGVehicle")));
         before.put(
                 "classes2.dex",
                 StrPowerGuard.apply(

@@ -113,8 +113,7 @@ public class PassionLauncherAudioGuardTest {
                 check(actual != null);
                 PassionLauncherAudioGuard.validateAfter(m, actual);
                 var bad =
-                        PassionServiceForegroundGuard.copy(
-                                actual, shiftHelperRegister(actual, t.registers()));
+                        PassionDexClasses.copy(actual, shiftHelperRegister(actual, t.registers()));
                 reject(() -> PassionLauncherAudioGuard.validateAfter(m, bad));
                 negatives++;
 
@@ -123,7 +122,7 @@ public class PassionLauncherAudioGuardTest {
                             new MutableMethodImplementation(actual.getImplementation())
                                     .getInstructions()
                                     .get(
-                                            PassionServiceForegroundGuard.index(
+                                            PassionDexClasses.index(
                                                     new MutableMethodImplementation(
                                                             actual.getImplementation()),
                                                     32));

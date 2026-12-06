@@ -46,7 +46,6 @@ set(CASES_qinggan11_611
     "CameraVirtualGuardTest ${F611} ORIGINAL:${F611}/Camera.apk ORIGINAL:${F611}/Camera.apk ORIGINAL:${F731}/Camera.apk"
     "LauncherCanbusRecomputedTest ORIGINAL:${F611}/Launcher.apk ORIGINAL:${F731}/Launcher.apk"
     "InterguestStartupGuardTest ANDROID:${F611}/system/system/framework/services.jar"
-    "StartupVolumeGuardTest ${F611} ANDROID:${F611}/system/system/framework/services.jar NEW"
     "Api30SystemPolicyCarLibraryTest ROOT ANDROID:${F611}/system/system/framework/framework.jar ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/framework/QGAPI.jar ORIGINAL:${F611}/framework/QGMOD.jar ORIGINAL:${F611}/framework/android.car.jar ORIGINAL:${F611}/framework/framework.jar ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/framework/QGMOD.jar ORIGINAL:${F731}/framework/android.car.jar ORIGINAL:${F731}/framework/framework.jar")
 set(CASES_qinggan11_731
     "CanbusSeatBeltTest --oem ROOT ORIGINAL:${F731}/CanBusService-release.apk"
@@ -67,9 +66,6 @@ set(CASES_qinggan11_731
     "HiboardStartupGuardTest ORIGINAL:${F731}/Hiboard.apk WORK"
     "KeyManagerGuardTest ORIGINAL:${F731}/KeyManagerService.apk NEW"
     "MediaNotificationGuardTest ORIGINAL:${F731}/QGMedia.apk NEW"
-    "NaviEglGuardTest ORIGINAL:${F731}/Navi.apk"
-    "NaviVehicleGuardTest ORIGINAL:${F731}/Navi.apk"
-    "NaviVersionGuardTest ORIGINAL:${F731}/Navi.apk"
     "SettingsVoiceCloneGuardTest ORIGINAL:${F731}/Setting.apk WORK"
     "StockStatusBarGuardTest ANDROID:${F731}/system_ext/priv-app/SystemUI/SystemUI.apk NEW"
     "UsbPlayerGuardTest ORIGINAL:${F731}/QGMedia.apk ROOT PLATFORM NEW"
@@ -79,11 +75,9 @@ set(CASES_qinggan11_731
     "LauncherCanbusPinnedTest ORIGINAL:${F731}/Launcher.apk"
     "LauncherDvrPinnedTest ORIGINAL:${F731}/Launcher.apk"
     "MediaCloudManifestGuardTest ORIGINAL:${F731}/QGMedia.apk ORIGINAL:${F611}/QGMedia.apk WORK"
-    "NaviVinGuardTest ORIGINAL:${F731}/Navi.apk"
     "OriginalNaviVinChainTest ORIGINAL:${F731}/framework/QGAPI.jar"
     "InterguestStartupGuardTest ANDROID:${F731}/system/system/framework/services.jar"
-    "SecondaryNavigationGuardTest ANDROID:${F731}/system/system/framework/services.jar NEW"
-    "StartupVolumeGuardTest ${F731} ANDROID:${F731}/system/system/framework/services.jar NEW")
+    "SecondaryNavigationGuardTest ANDROID:${F731}/system/system/framework/services.jar NEW")
 set(CASES_launcher_apps
     "OemArm64LibrariesTest ROOT WORK"
     "OemStockApksTest ROOT WORK")
@@ -97,8 +91,6 @@ set(CASES_passion
     "PassionGuestNullGuardsTest ROOT NEW NEEDS:${PASSION}"
     "PassionLauncherAppsRecipeTest ROOT ORIGINAL:${PASSION}/VOYAH_SceneMode.apk ORIGINAL:${PASSION}/MonzaDVR.apk ORIGINAL:${PASSION}/LY_Gallery.apk"
     "PassionLauncherAudioGuardTest ROOT NEW NEEDS:${PASSION}"
-    "PassionMusicForegroundGuardTest ROOT NEW NEEDS:${PASSION}"
-    "PassionServiceForegroundGuardTest ROOT NEW NEEDS:${PASSION}"
     "PassionSidebarGuardTest ROOT NEW NEEDS:${PASSION}"
     "PassionStatusReadyGuardTest ROOT NEW NEEDS:${PASSION}"
     "PassionVehicleAnimationGuardTest ROOT NEW NEEDS:${PASSION}"
@@ -111,5 +103,4 @@ set(CASES_passion
     "PassionDisplayPowerGuardTest ANDROID:${PASSION}/system/system/framework/services.jar NEW"
     "PassionLegacyActivityResumeTest ROOT ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "PassionNavigationReadyGuardTest ROOT WORK NEEDS:${PASSION}"
-    "PassionStartupVolumeGuardTest ANDROID:${PASSION}/system/system/framework/services.jar NEW"
     "PassionStatusBarInsetsPolicyTest ROOT ANDROID:${PASSION}/system/system/framework/services.jar")

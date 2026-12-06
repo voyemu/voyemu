@@ -94,7 +94,7 @@ public final class SettingsVoiceMuteGuardTest {
             if (m.getName().equals("initVoiceClone")) {
                 var body = new MutableMethodImplementation(m.getImplementation());
                 body.addInstruction(0, new BuilderInstruction10x(Opcode.NOP));
-                direct.add(PassionServiceForegroundGuard.copy(m, body));
+                direct.add(PassionDexClasses.copy(m, body));
                 n++;
             } else {
                 direct.add(m);

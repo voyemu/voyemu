@@ -924,13 +924,6 @@
       "steps": [
         "api30-qgbus-libraries.json"
       ]
-    },
-    "api30-startup-volume": {
-      "input": "android:/system/framework/services.jar",
-      "type": "jar",
-      "steps": [
-        "api30-startup-volume.json"
-      ]
     }
   },
   "install": [
@@ -1189,12 +1182,6 @@
       "package": "com.qinggan.systempolicy"
     },
     {
-      "artifact": "patched:api30-startup-volume",
-      "type": "file",
-      "target": "/system/framework/services.jar",
-      "mode": "0644"
-    },
-    {
       "artifact": "files:usb-drive-fstab",
       "type": "file",
       "target": "/vendor/etc/fstab.ranchu",
@@ -1347,7 +1334,7 @@
     ],
     "bootProperties": {
       "ro.build.product": "msmnile_gvmq",
-      "ro.build.product_3rdparty": "f6802h",
+      "ro.build.product_3rdparty": "f6811",
       "ro.qg.presentation": "VirtualDisplay"
     }
   },

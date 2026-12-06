@@ -29,7 +29,7 @@ import java.util.List;
  * Fit the pinned Music activity below the OEM status bar and select its local OEM night palette.
  */
 final class PassionMusicInsetsGuard {
-    static final String NAME = "passion-api30-music-insets", PIN = PassionMusicForegroundGuard.PIN;
+    static final String NAME = "passion-api30-music-insets", PIN = PassionUsbMediaSessionGuard.APK;
     static final String OWNER = "Lcom/voyah/multimedia/ui/MainActivity;";
     static final String IMMERSIVE =
             "Lcom/voyah/baselibrary/utils/WindowScreenUtil;->setTransparentImmersive(Landroid/view/Window;)V";
@@ -91,11 +91,7 @@ final class PassionMusicInsetsGuard {
 
     static void validateOriginalChain(String profile, int api, Path original, byte[] raw)
             throws Exception {
-        validate(
-                profile,
-                api,
-                original,
-                PassionMusicForegroundGuard.apply(profile, api, original, raw));
+        validate(profile, api, original, raw);
     }
 
     private static boolean call(

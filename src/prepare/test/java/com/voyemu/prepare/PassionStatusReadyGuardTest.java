@@ -75,8 +75,8 @@ public class PassionStatusReadyGuardTest {
         check(rawBefore.equals(NativeCore.hash(raw)));
         byte[] changed =
                 PassionStatusReadyGuard.applyPrepared(TestProfiles.SYNTHETIC, 30, original, prior);
-        var before = PassionServiceForegroundGuard.classes(prior);
-        var after = PassionServiceForegroundGuard.classes(changed);
+        var before = PassionDexClasses.classes(prior);
+        var after = PassionDexClasses.classes(changed);
         int negative = 0, sites = 0;
 
         for (var target : PassionStatusReadyGuard.TARGETS) {
@@ -102,7 +102,7 @@ public class PassionStatusReadyGuardTest {
             for (var site : target.sites()) {
                 sites++;
                 var body = new MutableMethodImplementation(m.getImplementation());
-                int at = PassionServiceForegroundGuard.index(body, site.invoke());
+                int at = PassionDexClasses.index(body, site.invoke());
                 var call = body.getInstructions().get(at);
                 check(
                         call.getOpcode() == Opcode.INVOKE_STATIC
@@ -124,7 +124,7 @@ public class PassionStatusReadyGuardTest {
                                 0,
                                 0,
                                 ((ReferenceInstruction) call).getReference()));
-                var bad = PassionServiceForegroundGuard.copy(m, body);
+                var bad = PassionDexClasses.copy(m, body);
                 reject(() -> PassionStatusReadyGuard.validateAfter(old, bad, target));
                 negative++;
             }

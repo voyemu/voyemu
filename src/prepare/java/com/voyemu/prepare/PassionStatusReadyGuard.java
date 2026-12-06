@@ -248,7 +248,7 @@ final class PassionStatusReadyGuard {
     static void validatePrepared(String profile, int api, Path original, byte[] dex)
             throws Exception {
         require(api == 30 && FilesSupport.hash(original).equals(APK));
-        var classes = PassionServiceForegroundGuard.classes(dex);
+        var classes = PassionDexClasses.classes(dex);
         transform(classes, classes, false);
     }
 
@@ -270,12 +270,12 @@ final class PassionStatusReadyGuard {
 
     static byte[] applyPrepared(String profile, int api, Path apk, byte[] dex) throws Exception {
         require(api == 30 && FilesSupport.hash(apk).equals(APK));
-        var before = PassionServiceForegroundGuard.classes(dex);
+        var before = PassionDexClasses.classes(dex);
         var expected = transform(before, before, false);
         byte[] output =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(30), expected.values()));
-        var actual = PassionServiceForegroundGuard.classes(output);
+        var actual = PassionDexClasses.classes(output);
         require(actual.keySet().equals(before.keySet()));
 
         for (var name : before.keySet()) {

@@ -220,13 +220,6 @@ final class Recipes {
                     5);
         }
 
-        default void guardPassionMusicForeground(boolean apply) throws Exception {
-            throw new Failure(
-                    "PATCH_OPERATION_UNSUPPORTED",
-                    "Passion Music foreground channel adapter missing",
-                    5);
-        }
-
         default void guardPassionMusicInsets(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED",
@@ -291,20 +284,6 @@ final class Recipes {
         default void guardPassionBluetoothVolume(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "Passion Bluetooth volume adapter missing", 5);
-        }
-
-        default void guardPassionServiceForeground(boolean apply) throws Exception {
-            throw new Failure(
-                    "PATCH_OPERATION_UNSUPPORTED",
-                    "Passion service foreground channel adapter missing",
-                    5);
-        }
-
-        default void guardPassionStartupVolume(boolean apply) throws Exception {
-            throw new Failure(
-                    "PATCH_OPERATION_UNSUPPORTED",
-                    "Passion startup volume channel adapter missing",
-                    5);
         }
 
         default void guardPassionVehicleAnimation(boolean apply) throws Exception {
@@ -387,10 +366,6 @@ final class Recipes {
                     "PATCH_OPERATION_UNSUPPORTED", "Clean secondary navigation adapter missing", 5);
         }
 
-        default void guardStartupVolume(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Startup volume adapter missing", 5);
-        }
-
         default void guardHiboardTopGesture(boolean apply) throws Exception {
             throw new Failure("PATCH_OPERATION_UNSUPPORTED", "OEM top-gesture adapter missing", 5);
         }
@@ -449,22 +424,6 @@ final class Recipes {
         default void guardOriginalNaviLibraries(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "Original Navi libraries adapter missing", 5);
-        }
-
-        default void guardNaviEgl(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navi EGL adapter missing", 5);
-        }
-
-        default void guardNaviVin(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navi VIN adapter missing", 5);
-        }
-
-        default void guardNaviVehicle(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "H97C Navi adapter missing", 5);
-        }
-
-        default void guardNaviVersion(boolean apply) throws Exception {
-            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navi version adapter missing", 5);
         }
 
         default void guardMediaCloudAvailability(boolean apply) throws Exception {

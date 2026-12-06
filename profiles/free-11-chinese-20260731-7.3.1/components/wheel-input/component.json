@@ -8,7 +8,6 @@
     "src/com/voyemu/input/FreeKeyConnection.java": "voyemu/profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input/FreeKeyConnection.java",
     "src/com/voyemu/input/FreeKeyInputProvider.java": "voyemu/profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input/FreeKeyInputProvider.java",
     "src/com/voyemu/input/FreeKeyInputSession.java": "voyemu/profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input/FreeKeyInputSession.java",
-    "src/com/voyemu/input/FreeKeySubmission.java": "voyemu/profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input/FreeKeySubmission.java",
-    "src/com/voyemu/input/FreeStartupAudioPolicy.java": "voyemu/profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input/FreeStartupAudioPolicy.java"
+    "src/com/voyemu/input/FreeKeySubmission.java": "voyemu/profiles/common-qinggan-11/components/wheel-input/src/com/voyemu/input/FreeKeySubmission.java"
   }
 }

@@ -1140,12 +1140,6 @@
       "context": "u:object_r:vendor_overlay_file:s0"
     },
     {
-      "artifact": "patched:api30-startup-volume",
-      "type": "file",
-      "target": "/system/framework/services.jar",
-      "mode": "0644"
-    },
-    {
       "artifact": "patched:QGBus",
       "type": "apk",
       "target": "/system/priv-app/QGBus-release/QGBus-release.apk",
@@ -1564,13 +1558,6 @@
         "api30-audio-policy.json"
       ]
     },
-    "api30-startup-volume": {
-      "input": "android:/system/framework/services.jar",
-      "type": "jar",
-      "steps": [
-        "api30-startup-volume.json"
-      ]
-    },
     "SystemPolicy": {
       "input": "original:SystemPolicy",
       "type": "apk",
@@ -1689,6 +1676,8 @@
       }
     ],
     "bootProperties": {
+      "ro.build.product": "msmnile_gvmq",
+      "ro.build.product_3rdparty": "f6802h",
       "ro.qg.presentation": "VirtualDisplay"
     }
   },

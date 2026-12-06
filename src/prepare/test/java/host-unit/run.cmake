@@ -12,11 +12,11 @@ set(ROOT_TESTS
     KeyManagerRecipeTest OriginalNaviIdentityRecipesTest SettingsVoiceCloneRecipeTest
     StockStatusBarRecipeTest InputsTest ManifestLibrariesTest NxpMediaLibraryTest
     NxpSettingsLibraryTest PassionBluetoothRoleRecipeTest PassionDiagnosticsRecipeTest
-    PassionLauncherAppsRecipeTest PassionMusicDayDrawableRecipeTest PassionMusicForegroundRecipeTest
+    PassionLauncherAppsRecipeTest PassionMusicDayDrawableRecipeTest
     PassionSidebarRecipeTest PassionStatusBarRecipeTest PassionSystemExtReceiptTest
     PassionVehicleAnimationRecipeTest
     PreparationMainTest QnxFileClientTest QnxOriginalsTest SigningIdentityTest SigningIntermediateTest SourceEditsTest
-    VehicleCaptureTest VehicleSurveyTest Api30BootstrapTest ActivationPublisherTest RecipeCoverageTest SecondDonorApkTest
+    VehicleCaptureTest VehicleSurveyTest Api30BootstrapTest RecipeCoverageTest SecondDonorApkTest
     ComponentInstallTest)
 # Classes that take no arguments and read the repository from the working directory.
 set(PLAIN_TESTS
@@ -44,7 +44,7 @@ set(A9 "${ROOT}/profiles/free-09-chinese-20260106-6.0.3")
 set(QINGGAN11_731 "${ROOT}/profiles/free-11-chinese-20260731-7.3.1")
 set(PASSION "${ROOT}/profiles/passion-11-russian-20260403-2.1.4.80")
 set(ARGS_NetworkSetupReadinessTest --root "${ROOT}")
-set(ARGS_FreeStartupAudioHostTest "${ROOT}" "${WORK}/FreeStartupAudioHostTest" "${JDK}")
+set(ARGS_FreeKeyInputProviderHostTest "${ROOT}" "${WORK}/FreeKeyInputProviderHostTest" "${JDK}")
 set(ARGS_HiboardTopGestureHostTest --root "${ROOT}" --work "${WORK}/HiboardTopGestureHostTest" --jdk "${JDK}")
 set(ARGS_PassionPowerHelperHostTest --root "${ROOT}" --work "${WORK}/PassionPowerHelperHostTest" --jdk "${JDK}" --platform "${PLATFORM}")
 set(ARGS_PassionPowerHelperContractTest "${ROOT}" "${PLATFORM}" "${WORK}/PassionPowerHelperContractTest")
@@ -75,7 +75,7 @@ set(ARGS_PassionStatusBarWindowTest
     "${WORK}/PassionStatusBarWindowTest")
 set(ARGS_ResourceLinkTest "${ROOT}" "${AAPT2}" "${PLATFORM}")
 set(ARGS_SignaturesTest "${PLATFORM}")
-set(ARGUMENT_TESTS Api28ViewObservationTest NxpSettingsRecipeDispatchTest NetworkSetupReadinessTest FreeStartupAudioHostTest
+set(ARGUMENT_TESTS Api28ViewObservationTest NxpSettingsRecipeDispatchTest NetworkSetupReadinessTest FreeKeyInputProviderHostTest
     HiboardTopGestureHostTest PassionPowerHelperHostTest PassionPowerHelperContractTest
     Api30StatusBarAndroidDexTest DonorJarTest DonorJarBranchTest
     PhoneDexTest PhoneRecipeTest OriginalNaviHelperCompileTest

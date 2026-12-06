@@ -21,24 +21,15 @@ public final class SyntheticPhonePeer {
         }
     }
 
-    private volatile List<Contact> contacts = defaults();
+    private volatile List<Contact> contacts = Collections.emptyList();
     private final List<String> outgoing = new ArrayList<>(), journal = new ArrayList<>();
     private volatile boolean connected, outgoingCall;
     private volatile int state = TERMINATED;
     private volatile String number = "", peerName = "Voyemu Phone";
     private final AtomicLong sequence = new AtomicLong();
 
-    private static List<Contact> defaults() {
-        List<Contact> result = new ArrayList<>();
-
-        result.add(new Contact("Иван Иванов", "+70000000001"));
-        result.add(new Contact("Анна Петрова", "+70000000002"));
-
-        return Collections.unmodifiableList(result);
-    }
-
     public static void validateNumber(String value) {
-        if (value == null || !value.matches("\\+7[0-9]{10}")) {
+        if (value == null || !value.matches("\\+?[0-9]{3,20}")) {
             throw new IllegalArgumentException("PHONE_SYNTHETIC_NUMBER");
         }
     }
@@ -108,19 +99,6 @@ public final class SyntheticPhonePeer {
 
     public void incoming(String value) {
         begin(value, INCOMING, false);
-    }
-
-    /**
-     * OEM contact lookup may strip the leading plus; only our exact configured alias is accepted.
-     */
-    public String resolveOemDialNumber(String value) {
-        for (Contact contact : contacts) {
-            if (contact.number.substring(1).equals(value)) {
-                return contact.number;
-            }
-        }
-
-        return value;
     }
 
     public void dial(String value) {
@@ -194,8 +172,8 @@ public final class SyntheticPhonePeer {
         validateLabel(name, 64, 64);
 
         if (values == null
-                || values.size() != 2
-                || values.get(0).number.equals(values.get(1).number)
+                || (!values.isEmpty() && values.size() != 2)
+                || (values.size() == 2 && values.get(0).number.equals(values.get(1).number))
                 || revision < 0
                 || !(state == ACTIVE
                         || state == DIALING

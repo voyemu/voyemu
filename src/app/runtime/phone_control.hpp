@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 
 namespace voyemu {
 // The synthetic phone a machine reaches through the phone patch its profile declares.
@@ -116,9 +117,10 @@ inline bool synthetic_phone_number(const Json &value) {
     }
 
     const auto text = value.get<std::string>();
+    const auto digits = std::string_view(text).substr(text.starts_with('+') ? 1 : 0);
 
-    return text.size() == 12 && text.starts_with("+7") &&
-           std::all_of(text.begin() + 2, text.end(), [](unsigned char c) {
+    return digits.size() >= 3 && digits.size() <= 20 &&
+           std::all_of(digits.begin(), digits.end(), [](unsigned char c) {
                return c >= '0' && c <= '9';
            });
 }

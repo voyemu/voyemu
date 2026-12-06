@@ -183,7 +183,7 @@ final class AudioPolicyGuard {
                                 0,
                                 ref(HELPER, "stop", List.of(BINDER), "V")));
 
-                return PassionServiceForegroundGuard.copy(m, b);
+                return PassionDexClasses.copy(m, b);
             }
 
             return with(

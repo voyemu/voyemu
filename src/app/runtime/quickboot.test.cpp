@@ -22,8 +22,7 @@ int main() try {
 
         return Json{{"schema", 1},           {"status", "presave-ready"},
                     {"session_id", session}, {"boot_id", guest},
-                    {"sequence", 7},         {"save_nonce", nonce},
-                    {"acoustic_zero", true}};
+                    {"sequence", 7},         {"save_nonce", nonce}};
     };
     auto save = [&] {
         ++saves;
@@ -40,7 +39,7 @@ int main() try {
     assert(saved && requests == 1 && saves == 1);
 
     for (const char *field :
-         {"schema", "status", "session_id", "boot_id", "sequence", "save_nonce", "acoustic_zero"}) {
+         {"schema", "status", "session_id", "boot_id", "sequence", "save_nonce"}) {
         auto bad = [&](const std::string &nonce) {
             auto value = reply(nonce);
             value.erase(field);
@@ -56,8 +55,7 @@ int main() try {
                                    {"session_id", std::string(32, 'b')},
                                    {"boot_id", "11111111-1111-1111-1111-111111111111"},
                                    {"sequence", 7.0},
-                                   {"save_nonce", std::string(32, 'c')},
-                                   {"acoustic_zero", false}};
+                                   {"save_nonce", std::string(32, 'c')}};
 
     for (const auto &[field, value] : invalid_receipts.items()) {
         auto bad = [&](const std::string &nonce) {
@@ -727,7 +725,6 @@ int main() try {
                                      {"/presave/input_sequence", 7.5},
                                      {"/presave/receipt/schema", 1.0},
                                      {"/presave/receipt/sequence", 7.0},
-                                     {"/presave/receipt/acoustic_zero", 1},
                                      {"/presave/receipt/save_nonce", nullptr}};
 
     for (const auto &[pointer, value] : malformed_metadata.items()) {
@@ -775,12 +772,12 @@ int main() try {
     assert(passion_missing && !passion_cache.runtime_checkpoint().resume);
     passion_cache.commit(boot, session, *saved, guest, 7);
     assert(passion_cache.inspect().resume);
-    auto not_zero = *saved;
-    not_zero["acoustic_zero"] = false;
+    auto not_ready = *saved;
+    not_ready["status"] = "applied";
     passion_cache.begin();
     bool refused = false;
     try {
-        passion_cache.commit(boot, session, not_zero, guest, 7);
+        passion_cache.commit(boot, session, not_ready, guest, 7);
     } catch (...) {
         refused = true;
     }

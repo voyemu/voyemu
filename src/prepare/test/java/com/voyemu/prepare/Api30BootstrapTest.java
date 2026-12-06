@@ -272,14 +272,6 @@ public final class Api30BootstrapTest {
                         public int getPhysicalHeight() { return 720; }
                     }
                 }
-                """,
-                "com/voyemu/output/ActivationPublisher.java",
-                """
-                package com.voyemu.output;
-
-                final class ActivationPublisher {
-                    static void publish() {}
-                }
                 """);
     }
 

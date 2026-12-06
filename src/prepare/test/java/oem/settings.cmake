@@ -45,15 +45,13 @@ set(WORK "${ROOT}/.local/build/jobs/prepare-java-oem-settings-${token}")
 if(EXISTS "${WORK}" OR IS_SYMLINK "${WORK}")
     message(FATAL_ERROR "Fresh owned WORK required: ${WORK}")
 endif()
-file(MAKE_DIRECTORY "${WORK}/classes" "${WORK}/tmp" "${WORK}/manifest")
+file(MAKE_DIRECTORY "${WORK}/classes" "${WORK}/tmp")
 file(WRITE "${WORK}/input-provenance.txt" "profile=${ID}\noriginal=${ORIGINAL}\noriginal_sha256=${before}\ndex_input=bounded readonly ZIP entry; no filesystem fixture\n")
 set(TESTS "${ROOT}/src/prepare/test/java/com/voyemu/prepare")
 set(SOUND_TEST "${TESTS}/SoundBalanceGuardTest.java")
 set(PROVENANCE_INPUTS "${JAVA}" "${JAVAC}" "${PROFILE}" "${CMAKE_CURRENT_LIST_FILE}"
     "${SOUND_TEST}"
-    "${ROOT}/src/prepare/test/java/com/voyemu/prepare/SettingsManifestTest.java"
     "${ROOT}/src/prepare/java/com/voyemu/prepare/SoundBalanceGuard.java"
-    "${ROOT}/src/prepare/java/com/voyemu/prepare/SettingsManifest.java"
     "${ROOT}/src/prepare/java/com/voyemu/prepare/FrameworkDexMaterializer.java"
     "${ROOT}/src/prepare/java/com/voyemu/prepare/ManifestLibraries.java"
     "${ROOT}/src/prepare/java/com/voyemu/prepare/NativeCore.java" ${JAVA_LIBRARIES})
@@ -66,16 +64,15 @@ endforeach()
 
 execute_process(COMMAND "${JAVAC}" -J-Xmx512m -J-XX:ActiveProcessorCount=1 --release 25 -proc:none -encoding UTF-8
     -cp "${JAVA_SOURCE_CLASSPATH}" -sourcepath "${ROOT}/src/prepare/java${CP_SEPARATOR}${ROOT}/src/prepare/test/java"
-    -d "${WORK}/classes" "${SOUND_TEST}" "${TESTS}/SettingsManifestTest.java"
+    -d "${WORK}/classes" "${SOUND_TEST}"
     WORKING_DIRECTORY "${ROOT}" TIMEOUT 90 RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
 file(WRITE "${WORK}/compile.log" "${out}${err}")
 if(NOT result EQUAL 0)
     message(FATAL_ERROR "OEM Settings compilation failed: ${result}; ${out}${err}")
 endif()
 set(ARGS_SoundBalanceGuardTest --apk "${ORIGINAL}")
-set(ARGS_SettingsManifestTest "${ORIGINAL}" "${WORK}/manifest")
 set(FAILED)
-foreach(test SoundBalanceGuardTest SettingsManifestTest)
+foreach(test SoundBalanceGuardTest)
     execute_process(COMMAND "${JAVA}" -Xmx512m -XX:ActiveProcessorCount=1 -ea "-Djava.io.tmpdir=${WORK}/tmp"
         -cp "${WORK}/classes${CP_SEPARATOR}${JAVA_SOURCE_CLASSPATH}" "com.voyemu.prepare.${test}" ${ARGS_${test}}
         WORKING_DIRECTORY "${ROOT}" TIMEOUT 60 RESULT_VARIABLE result OUTPUT_VARIABLE out ERROR_VARIABLE err)
@@ -107,7 +104,7 @@ endif()
 file(MAKE_DIRECTORY "${SUMMARY}")
 file(GLOB logs "${WORK}/*.log" "${WORK}/*.txt")
 file(COPY ${logs} DESTINATION "${SUMMARY}")
-file(GLOB_RECURSE artifacts "${WORK}/*.class" "${WORK}/manifest/*")
+file(GLOB_RECURSE artifacts "${WORK}/*.class")
 foreach(artifact IN LISTS artifacts)
     file(SHA256 "${artifact}" sha)
     file(RELATIVE_PATH name "${WORK}" "${artifact}")

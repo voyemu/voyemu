@@ -53,7 +53,7 @@ final class MusicPageGuard {
                             b.getInstructions().get(1),
                             b.getInstructions().get(3));
 
-            return PassionServiceForegroundGuard.copy(
+            return PassionDexClasses.copy(
                     m,
                     new MutableMethodImplementation(
                             new ImmutableMethodImplementation(
@@ -120,7 +120,7 @@ final class MusicPageGuard {
         b.addCatch("Ljava/lang/ClassNotFoundException;", start, end, absent);
         b.addInstruction(2, new BuilderInstruction21t(Opcode.IF_NEZ, 0, probe));
 
-        return PassionServiceForegroundGuard.copy(m, b);
+        return PassionDexClasses.copy(m, b);
     }
 
     static Map<String, ClassDef> transform(
@@ -171,7 +171,7 @@ final class MusicPageGuard {
     }
 
     static Map<String, ClassDef> classes(byte[] dex) {
-        return PassionServiceForegroundGuard.classes(dex);
+        return PassionDexClasses.classes(dex);
     }
 
     static void validate(Map<String, Object> constants, int api, Path original, byte[] dex)

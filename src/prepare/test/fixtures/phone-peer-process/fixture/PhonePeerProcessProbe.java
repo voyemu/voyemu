@@ -166,7 +166,7 @@ public final class PhonePeerProcessProbe {
     private void verifyOutgoing(
             Ivt8BTAdapter provider, Hfp registered, Map incoming, Map active, int count)
             throws Exception {
-        registered.dial("70000000002");
+        registered.dial("+70000000002");
         Handler.drain();
         Map outgoing = (Map) registered.getCurrentCalls().get(0);
         com.qinggan.bluetooth.profile.BluetoothCall outgoingModel =
@@ -177,7 +177,7 @@ public final class PhonePeerProcessProbe {
                 || outgoing == active
                 || !Integer.valueOf(128).equals(active.get("call_state"))
                 || !Integer.valueOf(130).equals(incoming.get("call_state"))) {
-            throw new AssertionError("same-process +7 dial or prior snapshot mutation");
+            throw new AssertionError("same-process dial or prior snapshot mutation");
         }
 
         checkModel(outgoingModel, 129, "+70000000002", true);

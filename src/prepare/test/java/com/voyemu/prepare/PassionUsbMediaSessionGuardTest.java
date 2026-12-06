@@ -30,8 +30,7 @@ public final class PassionUsbMediaSessionGuardTest {
 
         String profile = TestProfiles.SYNTHETIC;
         PassionUsbMediaSessionGuard.validateOriginalChain(profile, 30, apk, raw);
-        byte[] foreground = PassionMusicForegroundGuard.apply(profile, 30, apk, raw),
-                prepared = PassionMusicInsetsGuard.apply(profile, 30, apk, foreground);
+        byte[] prepared = PassionMusicInsetsGuard.apply(profile, 30, apk, raw);
         rejects(() -> PassionUsbMediaSessionGuard.validate(profile, 29, apk, prepared));
         byte[] patched = PassionUsbMediaSessionGuard.apply(profile, 30, apk, prepared);
         rejects(() -> PassionUsbMediaSessionGuard.apply(profile, 30, apk, patched));

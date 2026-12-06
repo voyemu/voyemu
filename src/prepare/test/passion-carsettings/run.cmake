@@ -29,15 +29,14 @@ message(STATUS "${OUTPUT}")
 file(GLOB_RECURSE WHEEL_STUBS "${ROOT}/src/prepare/test/passion-wheel/stubs/*.java")
 set(WHEEL_SOURCE "${ROOT}/profiles/passion-11-russian-20260403-2.1.4.80/components/wheel-input/src/com/voyemu/input")
 execute_process(COMMAND "${JAVAC}" --release 25 -d "${WORK}/wheel-test" ${WHEEL_STUBS}
-    "${WHEEL_SOURCE}/PassionWheelSession.java" "${WHEEL_SOURCE}/PassionWheelTerminal.java" "${WHEEL_SOURCE}/PassionStartupAudioPolicy.java"
+    "${WHEEL_SOURCE}/PassionWheelSession.java" "${WHEEL_SOURCE}/PassionWheelTerminal.java"
     "${ROOT}/src/prepare/test/passion-wheel/PassionWheelSessionTest.java"
     "${ROOT}/src/prepare/test/passion-wheel/TerminalTest.java"
-    "${ROOT}/src/prepare/test/passion-wheel/StartupAudioTest.java"
     TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
 if(NOT RESULT EQUAL 0)
     message(FATAL_ERROR "${OUTPUT}${ERROR}")
 endif()
-foreach(TEST com.voyemu.prepare.PassionWheelSessionTest com.voyemu.input.TerminalTest com.voyemu.input.StartupAudioTest)
+foreach(TEST com.voyemu.prepare.PassionWheelSessionTest com.voyemu.input.TerminalTest)
     execute_process(COMMAND "${JAVA}" -cp "${WORK}/wheel-test" "${TEST}"
         TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
     if(NOT RESULT EQUAL 0)
@@ -46,14 +45,14 @@ foreach(TEST com.voyemu.prepare.PassionWheelSessionTest com.voyemu.input.Termina
     message(STATUS "${OUTPUT}")
 endforeach()
 # Reuse provider doubles while retaining the wheel-specific Android audio/key API.
-file(GLOB_RECURSE WHEEL_PROVIDER_STUBS "${ROOT}/src/prepare/test/free-startup-audio/android/*.java"
-    "${ROOT}/src/prepare/test/free-startup-audio/org/*.java")
+file(GLOB_RECURSE WHEEL_PROVIDER_STUBS "${ROOT}/src/prepare/test/free-key-input/android/*.java"
+    "${ROOT}/src/prepare/test/free-key-input/org/*.java")
 list(FILTER WHEEL_PROVIDER_STUBS EXCLUDE REGEX "/android/media/AudioManager.java$")
 execute_process(COMMAND "${JAVAC}" --release 25 -d "${WORK}/wheel-provider-test" ${WHEEL_PROVIDER_STUBS}
     "${ROOT}/src/prepare/test/passion-wheel/stubs/android/media/AudioManager.java"
     "${ROOT}/src/prepare/test/passion-wheel/stubs/android/view/KeyEvent.java"
     "${WHEEL_SOURCE}/PassionWheelProvider.java" "${WHEEL_SOURCE}/PassionWheelSession.java"
-    "${WHEEL_SOURCE}/PassionWheelTerminal.java" "${WHEEL_SOURCE}/PassionStartupAudioPolicy.java"
+    "${WHEEL_SOURCE}/PassionWheelTerminal.java"
     "${ROOT}/src/prepare/test/passion-wheel/PassionWheelProviderTest.java"
     TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
 if(NOT RESULT EQUAL 0)

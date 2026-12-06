@@ -19,7 +19,6 @@ public final class SecondScreenService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = this::attempt;
     private int remaining;
-    private boolean startupAudioZero;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -29,7 +28,6 @@ public final class SecondScreenService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         handler.removeCallbacks(retry);
-        startupAudioZero = false;
         remaining = MAX_ATTEMPTS;
         attempt();
 
@@ -56,20 +54,6 @@ public final class SecondScreenService extends Service {
             handler.postDelayed(retry, 1000);
 
             return;
-        }
-
-        if (!startupAudioZero) {
-            try {
-                StartupAudioPolicy.zero(this);
-                startupAudioZero = true;
-            } catch (RuntimeException failure) {
-                // checkstyle-allow IllegalCatch: Android startup failures retain bounded retry
-                // behavior.
-                Log.w(TAG, "Startup audio reset failed", failure);
-                handler.postDelayed(retry, 1000);
-
-                return;
-            }
         }
 
         DisplayManager manager = (DisplayManager) getSystemService(DISPLAY_SERVICE);

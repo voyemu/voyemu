@@ -183,11 +183,6 @@ public final class Api30PreparedApkTest {
                                         "api30-media-runtime.json",
                                         "api30-media-cloud-availability.json",
                                         "api30-media-notification-actions.json")),
-                        Map.entry(
-                                "Navi",
-                                List.of(
-                                        "api30-navigation-camera-libraries.json",
-                                        "api30-navi-version.json")),
                         Map.entry("Camera", List.of("api30-navigation-camera-libraries.json")));
 
         return expectedSteps;
@@ -350,19 +345,6 @@ public final class Api30PreparedApkTest {
                 expected = before.get(entry);
                 preserved++;
                 bytes += expected.length;
-            }
-
-            if (name.equals("Setting") && entry.equals("AndroidManifest.xml")) {
-                expected =
-                        SettingsManifest.apply(
-                                Json.obj(
-                                        Json.object(
-                                                ProfileRegistry.patchMetadata(profile)
-                                                        .get("api30-settings-voice-clone.json")),
-                                        "constants"),
-                                30,
-                                input,
-                                expected);
             }
 
             if (name.equals("QGMedia") && entry.equals("AndroidManifest.xml")) {
@@ -638,10 +620,6 @@ public final class Api30PreparedApkTest {
                     "arm64-v8a",
                     input,
                     expected);
-        }
-
-        if (name.equals("Navi") && entry.equals("classes3.dex")) {
-            return NaviVersionGuard.apply(TestProfiles.SYNTHETIC, 30, "arm64-v8a", input, expected);
         }
 
         return rewrittenServiceEntry(name, entry, profile, input, expected);

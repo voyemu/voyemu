@@ -126,10 +126,6 @@ public final class FreeKeyInputProvider extends ContentProvider {
         validateRotation(same, id, token);
         connection.ensure();
 
-        if (!same || !boot.equals(storage.getString("boot", null))) {
-            FreeStartupAudioPolicy.zero(getContext());
-        }
-
         long sequence = same ? session.sequence() : 0;
         Map<String, String> holds =
                 same && boot.equals(storage.getString("boot", null))
@@ -179,7 +175,6 @@ public final class FreeKeyInputProvider extends ContentProvider {
         }
 
         connection.ensure();
-        FreeStartupAudioPolicy.zero(getContext());
 
         return new JSONObject()
                 .put("schema", 1)
@@ -187,8 +182,7 @@ public final class FreeKeyInputProvider extends ContentProvider {
                 .put("session_id", session.session)
                 .put("boot_id", boot)
                 .put("sequence", session.sequence())
-                .put("save_nonce", nonce)
-                .put("acoustic_zero", true);
+                .put("save_nonce", nonce);
     }
 
     private JSONObject input(Bundle extras) throws Exception {

@@ -52,8 +52,8 @@ public class PassionNavigationReadyGuardTest {
         byte[] changed =
                 PassionNavigationReadyGuard.applyPrepared(
                         TestProfiles.SYNTHETIC, 30, original, raw);
-        var before = PassionServiceForegroundGuard.classes(raw);
-        var after = PassionServiceForegroundGuard.classes(changed);
+        var before = PassionDexClasses.classes(raw);
+        var after = PassionDexClasses.classes(changed);
         int negative = 0;
 
         for (var t : PassionNavigationReadyGuard.TARGETS) {
@@ -62,7 +62,7 @@ public class PassionNavigationReadyGuardTest {
             PassionNavigationReadyGuard.validateMethod(
                     PassionNavigationReadyGuard.rewrite(m, old, t, true), t);
             var body = new MutableMethodImplementation(m.getImplementation());
-            int index = PassionServiceForegroundGuard.index(body, t.invoke());
+            int index = PassionDexClasses.index(body, t.invoke());
             var call = body.getInstructions().get(index);
             check(
                     call.getOpcode() == Opcode.INVOKE_STATIC
@@ -94,7 +94,7 @@ public class PassionNavigationReadyGuardTest {
                             0,
                             0,
                             ((ReferenceInstruction) call).getReference()));
-            var bad = PassionServiceForegroundGuard.copy(m, body);
+            var bad = PassionDexClasses.copy(m, body);
             reject(() -> PassionNavigationReadyGuard.validateAfter(old, bad, t));
             negative++;
         }

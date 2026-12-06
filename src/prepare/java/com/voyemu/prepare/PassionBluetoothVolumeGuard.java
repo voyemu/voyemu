@@ -269,7 +269,7 @@ final class PassionBluetoothVolumeGuard {
 
         // These locations precede the OEM reuse of p0; only dead v0/v1 are borrowed.
         if (t.method.equals("onEarPhoneConnect")) {
-            int at = PassionServiceForegroundGuard.index(b, 36);
+            int at = PassionDexClasses.index(b, 36);
 
             if (inverse) {
                 for (int i = 0; i < 3; i++) {
@@ -402,14 +402,15 @@ final class PassionBluetoothVolumeGuard {
         }
     }
 
+    static final String VIDEO = "11bd7f83630949a997836753a65e4782f3235cbbe83db037c7b47e25ddd21c5c";
     static final Set<String> PINS =
             Set.of(
                     "4032f14c0fc49fd52514737309d2af67c9d4ff9340dd534874f46cbe2e748c00",
                     "a5fb5daed4a295a568daf0390858a0bd00782b1384e66b13a96f66d43ad43e60",
-                    "11bd7f83630949a997836753a65e4782f3235cbbe83db037c7b47e25ddd21c5c");
+                    VIDEO);
 
     static Map<String, ClassDef> classes(byte[] bytes) {
-        return PassionServiceForegroundGuard.classes(bytes);
+        return PassionDexClasses.classes(bytes);
     }
 
     static Map<String, ClassDef> transform(Map<String, ClassDef> input, boolean inverse)
@@ -479,8 +480,8 @@ final class PassionBluetoothVolumeGuard {
         String apk = FilesSupport.hash(original);
         require(PINS.contains(apk));
         byte[] prepared =
-                apk.equals(PassionServiceForegroundGuard.VIDEO)
-                        ? PassionServiceForegroundGuard.apply(profile, api, original, raw)
+                apk.equals(VIDEO)
+                        ? raw
                         : apk.equals(PassionVehicleAudioGuard.PIN)
                                 ? PassionVehicleAudioGuard.apply(profile, api, original, raw)
                                 : PassionSidebarGuard.apply(profile, api, original, raw);

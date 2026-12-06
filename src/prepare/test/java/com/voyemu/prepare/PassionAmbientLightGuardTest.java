@@ -102,7 +102,7 @@ public class PassionAmbientLightGuardTest {
                     bad.replaceInstruction(0, new BuilderInstruction10x(Opcode.NOP));
                     reject(() ->
                             PassionAmbientLightGuard.validateAfter(
-                                    m, PassionServiceForegroundGuard.copy(actual, bad)));
+                                    m, PassionDexClasses.copy(actual, bad)));
                     count++;
                 }
             }
@@ -136,15 +136,13 @@ public class PassionAmbientLightGuardTest {
             org.jf.dexlib2.iface.Method m, org.jf.dexlib2.iface.Method actual, int kind) {
         var body = new MutableMethodImplementation(actual.getImplementation());
         int at = PassionAmbientLightGuard.managerEnd(actual),
-                ix = PassionServiceForegroundGuard.index(body, at);
+                ix = PassionDexClasses.index(body, at);
         var branch = body.getInstructions().get(ix);
 
         check(branch.getOpcode() == Opcode.IF_NEZ);
         int supported = at + ((OffsetInstruction) branch).getCodeOffset();
         check(
-                body.getInstructions()
-                                .get(PassionServiceForegroundGuard.index(body, supported))
-                                .getOpcode()
+                body.getInstructions().get(PassionDexClasses.index(body, supported)).getOpcode()
                         == Opcode.CHECK_CAST);
 
         if (kind == 0) {
@@ -165,7 +163,7 @@ public class PassionAmbientLightGuardTest {
 
     static void checkOwnerRegisters(org.jf.dexlib2.iface.Method actual, int kind) {
         var body = new MutableMethodImplementation(actual.getImplementation());
-        int at = kind == 3 ? 108 : 0, ix = PassionServiceForegroundGuard.index(body, at);
+        int at = kind == 3 ? 108 : 0, ix = PassionDexClasses.index(body, at);
         int owner = kind == 3 ? 7 : 2;
 
         for (int j = 0; j < 8; j++) {

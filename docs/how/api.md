@@ -197,7 +197,7 @@ Invalid projection fields are omitted. The details contain no arrays or arbitrar
 
 `multimedia.launch` requires session ownership, `package` and the current `boot_id`; `screen` defaults to `primary`. An optional `component` must belong to an installed package. The operation starts the application with a fixed ActivityManager invocation, without arbitrary shell commands or intents. Command acceptance does not prove that the interface is ready.
 
-The `multimedia.phone` actions `configure`, `connect`, `disconnect`, `incoming`, `answer` and `hangup` require session ownership. `configure` takes a `payload` with a `contacts` array of exactly two synthetic `{name, number}` contacts and an optional `peer_name`. `incoming` takes `payload: {number}`. A number is `+7` followed by ten digits. The other actions take an empty or omitted `payload`. `multimedia.phone.state` reads a phone snapshot without session ownership. Availability depends on the adapter installed on the machine.
+The `multimedia.phone` actions `configure`, `connect`, `disconnect`, `incoming`, `answer` and `hangup` require session ownership. `configure` takes a `payload` with a `contacts` array of exactly two synthetic `{name, number}` contacts and an optional `peer_name`. `incoming` takes `payload: {number}`. A number is 3 to 20 digits with an optional leading `+`; the Passion adapter accepts only `+7` followed by ten digits. The other actions take an empty or omitted `payload`. `multimedia.phone.state` reads a phone snapshot without session ownership. Availability depends on the adapter installed on the machine.
 
 ## USB drive
 

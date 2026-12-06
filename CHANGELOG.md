@@ -40,6 +40,13 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - New Free 6.11.1, 7.3.1, RC1, RC7.1 and RC13.1 machines label `/private/configs/token` and its parents with the label of the car file contexts. Before, preparation gave them a type that the car policy does not define.
 - New Free 6.0.3 and NXP RC45 machines install the SELinux files of the car system and vendor partitions unchanged; the emulator and Voyemu policy is added in a separate ODM layer. Before, preparation patched the car policy files.
 - New Free 6.11.1, 7.3.1 and RC1 machines disable the Launcher3 and Quick Search Box apps of the Android base, as Free 6.0.3 machines already do; the car has neither app.
+- New Free 7.3.1, RC1, RC13.1 and RC7.1 machines install the OEM Setting app with its own `versionCode`. Before, preparation raised it from 1 to 2.
+- New Passion machines keep the notification channels of the OEM Music, Video and Camera services, including their sound. Before, preparation moved them to silent channels of its own.
+- New machines report the product identity of the car build: Free NXP RC45 keeps the `en-US` product locale of its system and the OEM device name instead of `Voyemu NXP`; Free 6.11.1 sets `ro.build.product` and `ro.build.product_3rdparty`; Free RC7.1, RC13.1 and RC1 report the `ro.build.product_3rdparty` value of their firmware (`f6805h`, `f6811`, `f6811`) instead of `f6802h`.
+- The Passion cluster no longer runs the debug observation of its bring-up: the `pidin` sampler, the `slog2info -w` log watch and the serial markers with process, display and log dumps. The QNX startup script keeps the display carrier, the compositor restarts and the readiness line the host reads.
+- New Free 6.11.1, 7.3.1, RC1, RC7.1, RC13.1, NXP RC45 and Passion machines keep the playback volume of the firmware at a cold boot, at a checkpoint restore and when a checkpoint is saved. Before, preparation and the steering-wheel provider set every stream to zero or to its minimum.
+- New Free 7.3.1, RC1, RC7.1 and RC13.1 machines no longer set the `ignoreActivation` property from their bootstrap service. As in the car and in Free 6.11.1, the OEM UserCenter sets it after it reads the activation state from the NVRAM.
+- The synthetic phone of Free and NXP RC45 machines has no built-in Russian contacts and accepts numbers of 3 to 20 digits with an optional leading `+` instead of only `+7` and ten digits; contacts come from `multimedia.phone.configure`. It dials the number the OEM phone passes instead of matching it to a configured `+7` contact. The README no longer lists the synthetic phone scenario among the features of Free 7.3.1 and Passion.
 
 ### Network
 
