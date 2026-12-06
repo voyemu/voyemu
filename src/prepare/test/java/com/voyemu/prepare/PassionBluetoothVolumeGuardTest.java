@@ -67,7 +67,7 @@ public final class PassionBluetoothVolumeGuardTest {
                     TestProfiles.SYNTHETIC, 30, original, raw);
 
             // LY_Video has no earlier DEX step, so only the other roles see a changed input.
-            if (input != raw) {
+            if (!role.equals("LY_Video")) {
                 reject(() ->
                         PassionBluetoothVolumeGuard.validateOriginalChain(
                                 TestProfiles.SYNTHETIC, 30, original, input));
