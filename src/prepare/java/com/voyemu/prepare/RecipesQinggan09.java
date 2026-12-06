@@ -21,6 +21,13 @@ final class RecipesQinggan09 {
         Recipes.literalCalls(name, metadata, target);
     }
 
+    static void phoneProvider(Recipes.Target target) throws Exception {
+        require(
+                target.originalSha256().equals(target.originalPin()),
+                "Exact A9 Phone APK required");
+        target.addPhoneProvider();
+    }
+
     static void qgimeNatives(Recipes.Target target) throws Exception {
         target.removeEntry("lib/armeabi-v7a/libjni_qgHandWrite.so");
         target.removeEntry("lib/armeabi-v7a/libjni_qgime.so");

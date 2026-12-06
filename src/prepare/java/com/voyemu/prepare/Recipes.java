@@ -16,6 +16,7 @@ final class Recipes {
                     "nxp-settings-voice-initialization.json",
                     "nxp-phone-connect-anr.json",
                     "nxp-phone-provider.json",
+                    "phone-provider.json",
                     "nxp-systemui-display-routing.json",
                     "nxp-systemui-media-library.json",
                     "nxp-systemui-settings-managers.json",
@@ -48,6 +49,7 @@ final class Recipes {
                     "nxp-phone-provider.json",
                     "nxp-phone-connect-anr.json",
                     "systempolicy-hardware.json",
+                    "phone-provider.json",
                     "add-qg-runtime.json",
                     "qgime-arm64-natives.json",
                     "launcher-display-routing/launcher-display-routing.json",
@@ -121,6 +123,11 @@ final class Recipes {
         default void addNxpPhoneProvider() throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "NXP phone provider adapter missing", 5);
+        }
+
+        default void addPhoneProvider() throws Exception {
+            throw new Failure(
+                    "PATCH_OPERATION_UNSUPPORTED", "A9 phone provider adapter missing", 5);
         }
 
         default void guardPhoneProvider(boolean apply) throws Exception {
@@ -575,6 +582,7 @@ final class Recipes {
             case "nxp-phone-provider.json" -> RecipesNxp.phoneProvider(target);
             case "nxp-phone-connect-anr.json" ->
                     RecipesNxp.phoneConnectAnr(name, metadata, constants, target);
+            case "phone-provider.json" -> RecipesQinggan09.phoneProvider(target);
             case "nxp-voice-arm64-natives.json" -> RecipesNxp.voiceNatives(constants, target);
             case "add-qg-runtime.json" ->
                     target.putEntry(

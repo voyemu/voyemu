@@ -6,8 +6,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/../../java_source_dependencies.cmake")
 # Classes that take the repository root as their only argument.
 set(ROOT_TESTS
     Api30RecipesTest ArchivesTest ArgumentsTest CarAvailabilityTest
-    FontCyrillicFixTest FrameworkBridgeVerifierTest FrameworkDexMaterializerTest
-    OwnAudioComponentsProducerTest HiboardNormalizationTest
+    FontCyrillicFixTest FrameworkBridgeVerifierTest FrameworkDexMaterializerTest BluetoothComponentProducerTest
+    OwnAudioComponentsProducerTest PhonePackageProducerTest HiboardNormalizationTest
     NativeFilesTest SettingsVoiceMuteRecipeTest KeyManagerIngressRecipeTest
     KeyManagerRecipeTest OriginalNaviIdentityRecipesTest SettingsVoiceCloneRecipeTest
     StockStatusBarRecipeTest InputsTest ManifestLibrariesTest NxpMediaLibraryTest
@@ -53,6 +53,7 @@ set(ARGS_Api28ViewObservationTest "${ROOT}" "${PLATFORM}" "${WORK}/Api28ViewObse
 set(ARGS_DonorJarTest "${ROOT}" "${PLATFORM}")
 set(ARGS_DonorJarBranchTest "${ROOT}" "${PLATFORM}")
 set(ARGS_PhoneDexTest "${A9}/patches/phone-provider/src" "${PLATFORM}" "${WORK}/PhoneDexTest")
+set(ARGS_PhoneRecipeTest "${A9}/patches/phone-provider.json")
 set(ARGS_NxpSettingsRecipeDispatchTest "${ROOT}/profiles/free-09-chinese-20221230-nxp-rc45/patches/nxp-systemui-settings-managers.json")
 set(ARGS_OriginalNaviHelperCompileTest "${PLATFORM}" "${WORK}/OriginalNaviHelperCompileTest")
 set(ARGS_StockStatusBarAndroidDexTest "${QINGGAN11_731}/patches/api30-stock-statusbar/src" "${PLATFORM}"
@@ -77,7 +78,7 @@ set(ARGS_SignaturesTest "${PLATFORM}")
 set(ARGUMENT_TESTS Api28ViewObservationTest NxpSettingsRecipeDispatchTest NetworkSetupReadinessTest FreeStartupAudioHostTest
     HiboardTopGestureHostTest PassionPowerHelperHostTest PassionPowerHelperContractTest
     Api30StatusBarAndroidDexTest DonorJarTest DonorJarBranchTest
-    PhoneDexTest OriginalNaviHelperCompileTest
+    PhoneDexTest PhoneRecipeTest OriginalNaviHelperCompileTest
     StockStatusBarAndroidDexTest StockStatusBarWindowTest JavaDexCompileOnlyTest
     JavaSourcesTest GuestJavaTest GuestJavaRecipeTest PassionSidebarWindowTest PassionStatusBarAndroidDexTest PassionStatusBarWindowTest
     ResourceLinkTest SignaturesTest)

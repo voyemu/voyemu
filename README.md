@@ -14,7 +14,7 @@ Voyemu runs on macOS 15+ with Apple Silicon, on Windows x64 and on Linux x64 wit
 
 | Profile | Status and scope |
 | --- | --- |
-| `free-09-chinese-20260106-6.0.3` | Free 6.0.3, supported. Both multimedia screens and the QNX cluster, Android checkpoint restore, USB Music, DVR and the OEM light/dark theme |
+| `free-09-chinese-20260106-6.0.3` | Free 6.0.3, supported. Both multimedia screens and the QNX cluster, Android checkpoint restore, USB Music, DVR, the synthetic phone scenario and the OEM light/dark theme |
 | `free-11-chinese-20260731-7.3.1` | Free 7.3.1, supported. Multimedia and cluster, Classic, Minimalist and Speedy Dash themes, AEB states, USB Music, DVR, Settings and the synthetic phone scenario. OEM navigation requires activation |
 | `free-11-russian-20260318-rc1` | Free Sport+ 2026-03-18 RC1, experimental. Multimedia only from the firmware update archive; the cluster is not prepared yet. No OEM theme or navigation |
 | `free-11-russian-20251113-rc13.1` | Free Sport+ 2025-11-13 RC13.1, experimental. Multimedia only from the firmware update archive; the cluster is not prepared yet. No OEM theme or navigation |
