@@ -460,10 +460,6 @@ int main(int argc, char **argv) try {
                             {"layer", 3},
                             {"wm_order", 0},
                             {"wm_order_verified", true},
-                            {"visible", true},
-                            {"has_surface", true},
-                            {"drawn", true},
-                            {"view_visible", true},
                             {"obscured", false},
                             {"occlusion", "unknown"},
                             {"read_complete", false},
@@ -498,9 +494,8 @@ int main(int argc, char **argv) try {
                slot.at("nodes").size() == 1);
         const auto &top = slot.at("windows")[0];
         assert(top.at("layer") == 3 && top.at("type_name") == "NOTIFICATION_SHADE" &&
-               top.at("visible") == true && top.at("has_surface") == true &&
-               top.at("drawn") == true && top.at("obscured") == false &&
-               top.at("partial_reason") == "dump_limit" && top.at("node_count") == 1 &&
+               top.at("obscured") == false && top.at("partial_reason") == "dump_limit" &&
+               top.at("node_count") == 1 &&
                top.at("bounds") == Json({{"x", 0}, {"y", 0}, {"width", 1920}, {"height", 720}}));
         assert(slot.at("windows")[1].at("occlusion") == "covered_by_window" &&
                slot.at("windows")[1].at("covered_by") == "4ebc658");

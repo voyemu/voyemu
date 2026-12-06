@@ -12,6 +12,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 - In a parallel `session.ui` read, a screen whose tree the Android UI observer rejects names the reason in `error_code`, and with explicitly selected screens also in `error`, as a rejected read of one screen does. The complete tree of the other screen is kept and the result stays `partial`.
 - The Android UI observer no longer rejects a read with `TREE_REJECTED` when a display that the read does not cover changes, such as the rear screen during a read of the primary screen, or when a read display reports a change that keeps its size, rotation, density and name. When the geometry of a read display changes during the read, `session.ui` reads again within its deadline.
+- An Android `session.ui` tree holds only the windows that the screen shows and the views that they draw. The guest observer leaves out windows that the WindowManager does not show, has not drawn or that have no area on the display, such as a status bar of zero height, and views that are not `VISIBLE`, are transparent or have no size, each with its subtree. A node outside the screen, such as a list row scrolled past the display edge, has `visible: false` instead of `true`. Windows no longer carry `visible`, `has_surface`, `drawn` and `view_visible`, nodes no longer carry `view_visibility` and `shown`, and the `window_hidden` occlusion is gone; `clipped_bounds` is the part of a node inside its window, the display and its ancestors. See `docs/how/api.md`.
 
 ### Command line
 

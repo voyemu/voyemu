@@ -46,10 +46,6 @@ final class AttachedJson {
                         .put("wm_order", nullable(window.order))
                         .put("wm_order_verified", window.order != null)
                         .put("touchable", nullable(window.touchable))
-                        .put("visible", nullable(window.visible))
-                        .put("has_surface", nullable(window.hasSurface))
-                        .put("drawn", nullable(window.drawn))
-                        .put("view_visible", nullable(window.viewVisible))
                         .put("obscured", nullable(window.obscured))
                         .put("current_focus", nullable(window.currentFocus))
                         .put("read_complete", false)
@@ -134,7 +130,7 @@ final class AttachedJson {
                 .put("bounds", JSONObject.NULL)
                 .put("clipped_bounds", JSONObject.NULL)
                 .put("present", true)
-                .put("visible", JSONObject.NULL)
+                .put("visible", true)
                 .put("enabled", JSONObject.NULL)
                 .put("clickable", JSONObject.NULL)
                 .put("actionable", false)
@@ -145,7 +141,6 @@ final class AttachedJson {
                         "unknown_fields",
                         new JSONArray()
                                 .put("screen_bounds")
-                                .put("visibility")
                                 .put("resource_package")
                                 .put("touchability"));
     }

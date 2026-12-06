@@ -58,7 +58,7 @@ public final class BridgeStatesTest {
 
         require(Boolean.TRUE.equals(states.get("pressed")));
         require(Boolean.FALSE.equals(states.get("activated")));
-        require(Boolean.FALSE.equals(states.get("shown")));
+        require(!states.containsKey("shown"));
         require(Boolean.TRUE.equals(states.get("transient_state")));
         require(Boolean.TRUE.equals(states.get("checkable")));
         require(Boolean.FALSE.equals(states.get("scrollable")));
