@@ -255,6 +255,38 @@ int main(int argc, char **argv) {
         check(inodes.size() == 1 && inodes.at("/own").mode == 0644 &&
                       inodes.at("/own").uid == 65536 + 1000 && inodes.at("/own").gid == 2000,
               "extracted inode mode and owner differ");
+        // The inode read gives the same metadata and the size without extracting any content.
+        const auto read = read_pinned_ext4_inodes(owned_file, sha256_bytes(owned), {"/own"});
+        check(read.size() == 1 && read.at("/own").mode == 0644 &&
+                      read.at("/own").uid == 65536 + 1000 && read.at("/own").gid == 2000 &&
+                      read.at("/own").bytes == 6 && inodes.at("/own").bytes == 6,
+              "read inode metadata or size differs");
+
+        for (const std::vector<std::string> &bad_paths :
+             {std::vector<std::string>{"/missing"}, std::vector<std::string>{"/"},
+              std::vector<std::string>{"/own", "/own"}}) {
+            bool refused = false;
+
+            try {
+                (void)read_pinned_ext4_inodes(owned_file, sha256_bytes(owned), bad_paths);
+            } catch (const VoyemuError &) {
+                refused = true;
+            }
+
+            check(refused, "inode read accepted an unknown, non-regular or duplicate path");
+        }
+
+        {
+            bool refused = false;
+
+            try {
+                (void)read_pinned_ext4_inodes(owned_file, sha256_bytes(good), {"/own"});
+            } catch (const VoyemuError &) {
+                refused = true;
+            }
+
+            check(refused, "inode read accepted an image that differs from its pin");
+        }
         const auto dynamic = lp_fixture::fixture(good);
         const auto dynamic_file = store("dynamic.img", dynamic);
         const auto dynamic_output = root / "dynamic";

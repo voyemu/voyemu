@@ -593,6 +593,18 @@ std::string safe_path(const std::string &value) {
 
     return value.substr(1);
 }
+
+Ext4Inode inode_metadata(const std::string &record,
+                         const std::map<std::string, std::string> &attributes) {
+    const auto label = attributes.find("selinux");
+
+    return {static_cast<unsigned>(number(record, 0, 2) & 07777),
+            static_cast<unsigned>(number(record, 2, 2) | number(record, 120, 2) << 16),
+            static_cast<unsigned>(number(record, 24, 2) | number(record, 122, 2) << 16),
+            label == attributes.end() ? std::string{}
+                                      : label->second.substr(0, label->second.find('\0')),
+            number(record, 4, 4) | (number(record, 108, 4) << 32)};
+}
 } // namespace
 
 Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::string &pin,
@@ -657,14 +669,7 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
         }
 
         if (inodes) {
-            const auto attributes = filesystem.security(record);
-            const auto label = attributes.find("selinux");
-            (*inodes)[path] = {
-                    static_cast<unsigned>(number(record, 0, 2) & 07777),
-                    static_cast<unsigned>(number(record, 2, 2) | number(record, 120, 2) << 16),
-                    static_cast<unsigned>(number(record, 24, 2) | number(record, 122, 2) << 16),
-                    label == attributes.end() ? std::string{}
-                                              : label->second.substr(0, label->second.find('\0'))};
+            (*inodes)[path] = inode_metadata(record, filesystem.security(record));
         }
 
         const std::uint64_t *pinned = nullptr;
@@ -770,6 +775,47 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
     write_private_json(destination / "receipt.json", result);
     std::filesystem::remove(destination / ".owner.json");
     cleanup.published = true;
+
+    return result;
+}
+
+std::map<std::string, Ext4Inode> read_pinned_ext4_inodes(const std::filesystem::path &image,
+                                                         const std::string &pin,
+                                                         const std::vector<std::string> &paths) {
+    if (!sha256_text(pin) || paths.empty() || paths.size() > 65536) {
+        bad("bounded pinned inode read required");
+    }
+
+    if (!image.is_absolute() ||
+        !std::filesystem::is_regular_file(std::filesystem::symlink_status(image))) {
+        bad("ordinary image required");
+    }
+
+    const auto epoch = cache_file_identity(image);
+
+    if (sha256_file(image) != pin) {
+        bad("image differs from SHA pin");
+    }
+
+    Image filesystem(image, nullptr);
+    std::map<std::string, Ext4Inode> result;
+
+    for (const auto &path : paths) {
+        (void)safe_path(path);
+        const auto record = filesystem.inode(filesystem.lookup(path));
+
+        if ((number(record, 0, 2) & 0170000) != 0100000) {
+            bad("requested inode is not a regular file; aliases unsupported");
+        }
+
+        if (!result.emplace(path, inode_metadata(record, filesystem.security(record))).second) {
+            bad("duplicate inode path");
+        }
+    }
+
+    if (cache_file_identity(image) != epoch) {
+        bad("source changed during inode read");
+    }
 
     return result;
 }

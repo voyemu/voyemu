@@ -3,10 +3,12 @@
 #include <functional>
 #include <map>
 namespace voyemu {
-// The permission bits, owner and SELinux label (empty when absent) of an extracted inode.
+// The permission bits, owner and SELinux label (empty when absent) of an extracted inode, and its
+// size in bytes.
 struct Ext4Inode {
     unsigned mode{}, uid{}, gid{};
     std::string label;
+    std::uint64_t bytes{};
 };
 // Read-only extraction from a pinned raw ext4 filesystem or its single GPT partition.
 // Paths are inside the filesystem, not host paths; aliases and unsupported features fail closed.
@@ -20,6 +22,12 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
                                std::string_view logical_partition = {},
                                std::map<std::string, Ext4Inode> *inodes = nullptr,
                                const std::map<std::string, std::uint64_t> *pinned_bytes = nullptr);
+// The inodes of regular files of a pinned raw ext4 filesystem by path, read without their content,
+// so a caller can plan extractions within their budget. Fails like extract_pinned_ext4_files on an
+// unknown path, an alias or an image that differs from image_sha256.
+std::map<std::string, Ext4Inode> read_pinned_ext4_inodes(const std::filesystem::path &image,
+                                                         const std::string &image_sha256,
+                                                         const std::vector<std::string> &paths);
 // One entry of the canonical content manifest of a system partition: the path inside the
 // filesystem ("/" for its root), the type, permission bits and owner, the symlink target, the file
 // SHA-256, the SELinux label and the normalized file capability, each empty when absent.
