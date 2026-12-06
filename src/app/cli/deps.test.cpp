@@ -227,19 +227,24 @@ static void retired_component_checks(const std::filesystem::path &root) {
               "SDK of an earlier launcher with retired components rejected");
     }
 
+    // An SDK whose receipt names another pin, as after a pin update of the launcher, is installed
+    // again from the current pins; offline without their archives it stays as it was.
     auto changed = with({"cmake/"});
     changed.back().pin.sha256 = std::string(64, '0');
     const auto project = root / "retired-changed";
     ensure_private_directory(project);
     installed_sdk_fixture(project, changed);
-    bool rejected = false;
+    const auto receipt = sha256_file(project / ".local/toolchains/native-sdk/native-deps.json");
+    bool reinstalled = false;
     try {
         install_native_dependencies(project, true, 0);
     } catch (const std::exception &error) {
-        rejected = std::string_view(error.what()).starts_with("DEPS_INSTALL:");
+        reinstalled = std::string_view(error.what()).starts_with("DOWNLOAD_OFFLINE:");
     }
 
-    check(rejected, "retired component of another pin accepted");
+    check(reinstalled, "SDK of another pin not installed again");
+    check(sha256_file(project / ".local/toolchains/native-sdk/native-deps.json") == receipt,
+          "failed reinstall changed the installed SDK");
 }
 
 static void installed_metadata_checks(const std::filesystem::path &root) {

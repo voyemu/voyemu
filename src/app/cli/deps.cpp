@@ -495,6 +495,9 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                     {"scope", "native SDK dependencies"}};
     };
 
+    // An SDK whose receipt names other pins is reinstalled from the current pins and replaces it.
+    bool replace = false;
+
     if (std::filesystem::exists(sdk) || std::filesystem::is_symlink(sdk)) {
         const auto receipt = read_private_json(sdk / "native-deps.json", 8 * 1024 * 1024);
         auto installed_components = components;
@@ -514,22 +517,23 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
             }
         }
 
-        if (!native_dependency_receipt_matches(receipt, host, installed_components)) {
-            throw VoyemuError("DEPS_INSTALL", "installed SDK component identity differs");
+        replace = !std::filesystem::is_symlink(sdk) &&
+                  !native_dependency_receipt_matches(receipt, host, installed_components);
+
+        if (!replace) {
+            for (const auto &component : installed_components) {
+                verify_component(sdk / component.target, component, false);
+            }
+
+            const auto files = tree_manifest(sdk);
+
+            if (files.size() != receipt.at("files").get<std::size_t>() ||
+                sha256_bytes(files.dump()) != receipt.at("tree_sha256").get<std::string>()) {
+                throw VoyemuError("DEPS_INSTALL", "installed payload differs from receipt");
+            }
+
+            return result(true, files);
         }
-
-        for (const auto &component : installed_components) {
-            verify_component(sdk / component.target, component, false);
-        }
-
-        const auto files = tree_manifest(sdk);
-
-        if (files.size() != receipt.at("files").get<std::size_t>() ||
-            sha256_bytes(files.dump()) != receipt.at("tree_sha256").get<std::string>()) {
-            throw VoyemuError("DEPS_INSTALL", "installed payload differs from receipt");
-        }
-
-        return result(true, files);
     }
 
     const auto parent = root / ".local/toolchains";
@@ -597,11 +601,20 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                                                       {"files", files.size()},
                                                       {"tree_sha256", sha256_bytes(files.dump())}});
 
-    if (std::filesystem::exists(sdk) || std::filesystem::is_symlink(sdk)) {
-        throw VoyemuError("DEPS_OUTPUT", "destination appeared during install");
+    if (replace) {
+        // The earlier SDK leaves only after the new one is complete.
+        const auto previous = parent / ("native-sdk.replaced-" + token);
+        std::filesystem::rename(sdk, previous);
+        std::filesystem::rename(staging, sdk);
+        std::filesystem::remove_all(previous);
+    } else {
+        if (std::filesystem::exists(sdk) || std::filesystem::is_symlink(sdk)) {
+            throw VoyemuError("DEPS_OUTPUT", "destination appeared during install");
+        }
+
+        std::filesystem::rename(staging, sdk);
     }
 
-    std::filesystem::rename(staging, sdk);
     std::filesystem::remove(sdk / ".owner.json");
 
     return result(false, files);
