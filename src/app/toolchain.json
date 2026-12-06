@@ -40,7 +40,7 @@
     "developmentKernels": {
         "qinggan-09": {
             "arm64-v8a": {
-                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-09-97375faf/Image",
+                "url": "https://github.com/voyemu/voyemu-deps/releases/download/kernel-qinggan-09-59174009/Image",
                 "sha256": "97375faf94054d929b2e0da1d08e05e3816891ce3788e037b6b64c8e7501b3d2",
                 "abi": "arm64-v8a",
                 "provenance": {
@@ -52,7 +52,7 @@
                     "kernel_release": "4.4.302",
                     "toolchain": "NDK29.0.14206865 Android clang21.0.0 r563880c; not stock compiler",
                     "configuration_deviations": [
-                        "CONFIG_CRYPTO_USER=n for development CAN netlink protocol21; unchanged from previously accepted custom A9 kernel",
+                        "CONFIG_CRYPTO_USER=n for development CAN netlink protocol21; unchanged from previously accepted custom qinggan09 kernel",
                         "CONFIG_SCSI=y, CONFIG_BLK_DEV_SD=y and CONFIG_USB_STORAGE=y for the USB drive on the PCI EHCI controller; olddefconfig adds CONFIG_SCSI_DMA, CONFIG_SCSI_LOWLEVEL and CONFIG_SCSI_PROC_FS"
                     ]
                 }
@@ -149,16 +149,16 @@
     },
     "qnxEngines": {
         "macos_arm64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-macos-arm64-2dddab62/qnx-host-macos-arm64.zip",
-            "sha256": "2dddab622e3a0de084434b23bf8216e7f79d354b7a6f168cbf934bb4ad26084c"
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-macos-arm64-d455bafc/qnx-host-macos-arm64.zip",
+            "sha256": "bc8bb9ad78198bcba26682809a3565b3eadb12309741af27cca128a0c0f1b613"
         },
         "linux_x64": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-linux-x64-0737c82f/qnx-host-linux-x64.zip",
-            "sha256": "0737c82f7f5d35588abd6b7e4e4edf9f5ff2e876935642fd8ebd34bcf52d2f19"
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-linux-x64-8279a5d9/qnx-host-linux-x64.zip",
+            "sha256": "e83dc3b830b83b90fd6cf00a227740739b740bf851d941b6412c86be60a21839"
         },
         "windows_file_backend": {
-            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-windows-x64-797c40a1/qnx-host-windows-x64.zip",
-            "sha256": "797c40a10311d060d733d2eb58e404d3fbdfb5df0f35ed0efd57316158d10347"
+            "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-host-windows-x64-c29da8ca/qnx-host-windows-x64.zip",
+            "sha256": "f3ac2a29844638b1c3d402de473c929ffb56f4238c8a79707ae73dfa35551628"
         }
     },
     "qnxGuestModules": {
