@@ -3,6 +3,7 @@
 #include "machine_preparation_internal.hpp"
 #include "profile_catalog.hpp"
 #include "qinggan11_startup.hpp"
+#include "vehicle_services.hpp"
 
 // Builds an Android candidate machine from its base image, packages and install plan.
 namespace voyemu {
@@ -858,6 +859,7 @@ Json build_android_candidate(const std::filesystem::path &root,
 
     android_candidate_boot_cache_paths(profile);
     android_candidate_system_server_commands(profile);
+    const auto vehicle_services = android_vehicle_services(profile);
     check_file(request.artifact_result, request.artifact_result_sha256, 16 << 20);
     const auto result = read_private_json(request.artifact_result, 16 << 20);
     need(result.at("schema") == 1 && result.at("profile") == request.profile &&
@@ -1068,7 +1070,8 @@ Json build_android_candidate(const std::filesystem::path &root,
         std::vector<Installed> installed;
 
         if (!plan.at("system").empty() || !request.native_bridge.empty() ||
-            profile.value("target", Json::object()).contains("sdkElfPatch")) {
+            profile.value("target", Json::object()).contains("sdkElfPatch") ||
+            !vehicle_services.empty()) {
             candidate.writable();
             capture_emulator_selinux(candidate, profile);
 
@@ -1091,6 +1094,7 @@ Json build_android_candidate(const std::filesystem::path &root,
             install_entries(candidate, plan.at("system"), artifacts, aapt2, installed,
                             building ? &*building : nullptr);
             install_sdk_elf_patch(candidate, profile, installed);
+            install_vehicle_services(candidate, request.profile, profile, installed);
 
             if (building) {
                 building->finish("");

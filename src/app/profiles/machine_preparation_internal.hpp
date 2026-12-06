@@ -850,6 +850,10 @@ void android_candidate_permissive_root_steps(
 void configure_settings(Candidate &c, const Json &settings, bool late);
 void configure_boot_properties(Candidate &c, const Json &profile,
                                std::vector<Installed> &installed);
+// Installs each declared vehicle service from its pinned original into its vendor init file of
+// the writable candidate, labelled by the file contexts of the machine.
+void install_vehicle_services(Candidate &c, std::string_view profile_name, const Json &profile,
+                              std::vector<Installed> &installed);
 void configure(Candidate &c, const Json &profile, std::vector<Installed> &installed);
 void start_qinggan11_secondary_service(
         const std::function<std::string(const std::vector<std::string> &, int)> &shell,
