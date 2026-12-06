@@ -398,7 +398,7 @@
           "bytes": 706022
         },
         "qemu-system-aarch64.exe": {
-          "sha256": "3572a09f342168211116b2e6e40b503939f5d46c95a224c1e5246a4a86ed5ff7",
+          "sha256": "afd1d0e6b837f9ca5194ed8d656f208ae2a3e3acaa49fb6f14674359fd2ea21a",
           "bytes": 29988352
         },
         "zlib1.dll": {
@@ -445,7 +445,7 @@
       "qnx_file_backend": {
         "schema": 1,
         "version": "11.1.2",
-        "engine_sha256": "3572a09f342168211116b2e6e40b503939f5d46c95a224c1e5246a4a86ed5ff7"
+        "engine_sha256": "afd1d0e6b837f9ca5194ed8d656f208ae2a3e3acaa49fb6f14674359fd2ea21a"
       }
     },
     "build_shell": {
