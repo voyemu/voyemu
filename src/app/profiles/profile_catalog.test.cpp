@@ -2359,6 +2359,7 @@ int main(int argc, char **argv) {
         check(a11.at("configure").at("bootProperties") ==
                       Json({{"ro.build.product", "msmnile_gvmq"},
                             {"ro.build.product_3rdparty", "f6802h"},
+                            {"ro.product.locale", "zh-CN"},
                             {"ro.qg.presentation", "VirtualDisplay"}}),
               "A11 boot identity uses only its exact owner-system build properties");
         check(a11.at("configure").at("start") ==

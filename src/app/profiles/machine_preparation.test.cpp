@@ -5530,6 +5530,7 @@ int main(int argc, char **argv) {
         // The OEM build.prop of Free A11 selects the cluster presentation over qg.cluster.service.
         check(acquired_identity == Json({{"ro.build.product", "msmnile_gvmq"},
                                          {"ro.build.product_3rdparty", "f6802h"},
+                                         {"ro.product.locale", "zh-CN"},
                                          {"ro.qg.presentation", "VirtualDisplay"}}));
         check(read_private_json(root / "profiles/free-11-chinese-20250710-6.11.1/profile.json",
                                 4 << 20)
@@ -5540,7 +5541,7 @@ int main(int argc, char **argv) {
         const auto identity_output = android_candidate_boot_properties(identity_source,
                                                                        acquired_identity);
         check(identity_output ==
-              "ro.build.product=msmnile_gvmq\nuntouched.key=preserve\nro.build.product_3rdparty=f6802h\nro.qg.presentation=VirtualDisplay\n");
+              "ro.build.product=msmnile_gvmq\nuntouched.key=preserve\nro.build.product_3rdparty=f6802h\nro.product.locale=zh-CN\nro.qg.presentation=VirtualDisplay\n");
 
         for (const Json bad_identity :
              {Json({{"ro.build.product_3rdparty", "f6802h\nunsafe=1"}}),

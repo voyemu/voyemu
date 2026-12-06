@@ -5713,6 +5713,12 @@ int main(int argc, char **argv) {
                       {"density", 160}},
                      {{"role", "hud"}, {"guest", "qnx"}, {"width", 1280}, {"height", 720}}});
             passion_definition["emulator"]["cores"] = 4;
+            passion_definition["target"] = {{"name", "arm"},
+                                            {"guestAbi", "arm64-v8a"},
+                                            {"preparation", "sdk"},
+                                            {"carAudio", Json::object()}};
+            passion_definition["configure"]["start"] = Json::array(
+                    {{{"component", "com.android.car/.CarService"}, {"mode", "service"}}});
 #ifndef _WIN32
             {
                 auto arm = passion_definition;
@@ -5727,6 +5733,7 @@ int main(int argc, char **argv) {
 #endif
             {
                 auto x86 = passion_definition;
+                x86.erase("target");
                 x86["emulator"]["acceleration"] = "required";
                 x86["emulator"]["gpuMode"] = "host";
                 x86["emulator"]["audioOutput"] = false;
@@ -5737,10 +5744,21 @@ int main(int argc, char **argv) {
                          "https://dl.google.com/android/repository/sys-img/android/x86_64-30_r11.zip"},
                         {"sha256", std::string(64, 'a')},
                         {"features", {{"MultiDisplay", "on"}}}};
-                auto launch = [&]() {
+                auto launch_definition = [&](const Json &definition) {
                     return portable_android_launch(
                             app, PortableRuntimeHostBindings{}, seed30 / "android", clean30,
-                            bound30 / "config-template.ini", "passion", Json::array(), x86);
+                            bound30 / "config-template.ini", "passion", Json::array(), definition);
+                };
+                auto launch = [&]() {
+                    auto audio = x86;
+                    audio["target"] = {{"name", "x86"},
+                                       {"guestAbi", "x86_64"},
+                                       {"preparation", "sdk"},
+                                       {"carAudio", Json::object()}};
+                    audio["configure"]["start"] = Json::array(
+                            {{{"component", "com.android.car/.CarService"}, {"mode", "service"}}});
+
+                    return launch_definition(audio);
                 };
 
                 auto selected = x86;

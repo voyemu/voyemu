@@ -1358,6 +1358,7 @@
     "bootProperties": {
       "ro.build.product": "msmnile_gvmq",
       "ro.build.product_3rdparty": "f6805h",
+      "ro.product.locale": "ru-RU",
       "ro.qg.presentation": "VirtualDisplay"
     }
   },
