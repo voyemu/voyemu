@@ -1,5 +1,4 @@
 <resources>
-    <bool name="audioUseVendorInteractionMatrix">false</bool>
     <!-- The standard AudioControl HAL has no hardware mute groups. -->
     <integer-array name="config_support_mute_groupid" />
 </resources>

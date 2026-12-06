@@ -5667,18 +5667,13 @@ int main(int argc, char **argv) {
 #ifndef _WIN32
             {
                 auto arm = passion_definition;
-                arm["target"] = {{"name", "arm"},
-                                 {"guestAbi", "arm64-v8a"},
-                                 {"preparation", "sdk"},
-                                 {"carAudio", Json::object()}};
-                arm["configure"]["start"] = Json::array(
-                        {{{"component", "com.android.car/.CarService"}, {"mode", "service"}}});
+                arm["target"] = {
+                        {"name", "arm"}, {"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}};
                 const auto launch = portable_android_launch(
                         app, PortableRuntimeHostBindings{}, seed30 / "android", clean30,
                         bound30 / "config-template.ini", "passion-arm", Json::array(), arm);
-                check(!launch.contains("guest_arch") &&
-                              passion_startup_car_service(launch) == "com.android.car/.CarService",
-                      "prepared ARM machine starts its OEM service without an architecture field");
+                check(!launch.contains("guest_arch"),
+                      "prepared ARM machine has no architecture field");
             }
 #endif
             {
@@ -5761,18 +5756,6 @@ int main(int argc, char **argv) {
                     x86["emulator"].erase("audioOutput");
                     check(launch().at("audioOutput") == false,
                           "an accelerated guest with unspecified audio starts silently");
-                    check(!launch().contains("passion_car_service"),
-                          "older x86 machine keeps the availability service");
-                    x86["patches"]["AudioCarService"] = Json::object();
-                    check(!launch().contains("passion_car_service"),
-                          "a patch name alone cannot select the OEM service");
-                    x86["target"] = {
-                            {"name", "x86"}, {"guestAbi", "x86_64"}, {"preparation", "sdk"}};
-                    x86["target"]["carAudio"] = Json::object();
-                    x86["configure"]["start"] = Json::array(
-                            {{{"component", "com.android.car/.CarService"}, {"mode", "service"}}});
-                    check(launch().at("passion_car_service") == "com.android.car/.CarService",
-                          "portable audio machine starts the prepared OEM service");
                 }
 #endif
             }

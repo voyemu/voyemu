@@ -99,19 +99,33 @@ Json merge_target_recipe(Json recipe, const Json &variant) {
     need(only_fields(variant, {"original", "components", "install", "removeInstall",
                                "companionFiles", "companionImages"}),
          "invalid target recipe overrides");
+    need(recipe.is_object(), "shared profile recipe must be an object");
 
+    // A target may extend a section that the shared recipe leaves empty.
     for (const auto *section : {"original", "components"}) {
         if (variant.contains(section)) {
             const auto &entries = variant.at(section);
-            need(entries.is_object(), "target artifact declarations must be objects");
-            recipe.at(section).update(entries);
+            auto &shared = recipe[section];
+
+            if (shared.is_null()) {
+                shared = Json::object();
+            }
+
+            need(entries.is_object() && shared.is_object(),
+                 "target artifact declarations must be objects");
+            shared.update(entries);
         }
     }
 
     for (const auto *section : {"install", "removeInstall"}) {
         if (variant.contains(section)) {
             const auto &entries = variant.at(section);
-            auto &install = recipe.at(section);
+            auto &install = recipe[section];
+
+            if (install.is_null()) {
+                install = Json::array();
+            }
+
             need(entries.is_array() && install.is_array(), "target installations must be arrays");
 
             for (const auto &entry : entries) {
@@ -124,8 +138,11 @@ Json merge_target_recipe(Json recipe, const Json &variant) {
          {std::pair{"companionFiles", "files"}, std::pair{"companionImages", "images"}}) {
         if (variant.contains(field)) {
             const auto &entries = variant.at(field);
-            need(entries.is_object(), "target companion declarations must be objects");
-            recipe.at("companion").at(section).update(entries);
+            const auto companion = recipe.find("companion");
+            need(entries.is_object() && companion != recipe.end() && companion->is_object() &&
+                         companion->value(section, Json{}).is_object(),
+                 "target companion declarations require a shared companion");
+            (*companion)[section].update(entries);
         }
     }
 
@@ -136,8 +153,22 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
     const Check need{"PROFILE_TARGET"};
 
     need(only_fields(recipe, {"original", "components", "patches", "files", "removeInstall",
-                              "install", "start", "companion", "carAudio"}),
+                              "install", "companion", "carAudio"}),
          "invalid shared target recipe");
+    // Fetch imports the owner inputs of the profile for every target, so a target adds only the
+    // companion outputs that build derives.
+    const auto declared_companion = recipe.value("companion", Json::object());
+    const auto companion_files = declared_companion.is_object()
+                                         ? declared_companion.value("files", Json::object())
+                                         : Json{};
+    const auto shared_originals = definition.value("original", Json::object());
+
+    for (const auto &[id, entry] : recipe.value("original", Json::object()).items()) {
+        (void)entry;
+        need(companion_files.is_object() && companion_files.contains(id) &&
+                     !shared_originals.contains(id),
+             "a target original must be a new companion output: " + id);
+    }
 
     for (const auto *section : {"original", "components", "patches", "files"}) {
         if (!recipe.contains(section)) {
@@ -163,6 +194,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
         }
     }
 
+    need(definition.contains("install"), "shared installation list required");
     auto &install = definition.at("install");
     const auto removed = recipe.value("removeInstall", Json::array());
     const auto added = recipe.value("install", Json::array());
@@ -171,7 +203,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
 
     for (const auto &artifact : removed) {
         const auto matches = [&](const Json &entry) {
-            return entry.at("artifact") == artifact;
+            return entry.is_object() && entry.value("artifact", Json{}) == artifact;
         };
         need(artifact.is_string() && std::ranges::count_if(install, matches) == 1,
              "target must remove exactly one shared installation");
@@ -182,16 +214,11 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
         install.push_back(entry);
     }
 
-    if (recipe.contains("start")) {
-        need(recipe.at("start").is_array(), "target service starts must be an array");
-        definition["configure"]["start"] = recipe.at("start");
-    }
-
     if (recipe.contains("companion")) {
         const auto &companion = recipe.at("companion");
         need(companion.is_object() && companion.value("files", Json{}).is_object(),
              "target companion must declare its files");
-        const auto &originals = recipe.at("original");
+        const auto originals = recipe.value("original", Json::object());
         Json pins = Json::object();
 
         for (const auto &[id, file] : companion.at("files").items()) {
@@ -208,6 +235,7 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
     if (recipe.contains("carAudio")) {
         const auto &audio = recipe.at("carAudio");
         need(only_fields(audio, {"sdkHookDexSha256"}) && audio.size() == 1 &&
+                     audio.at("sdkHookDexSha256").is_string() &&
                      sha256_text(audio.at("sdkHookDexSha256").get<std::string>()),
              "target car audio must pin the SDK hook digest");
         target["carAudio"] = audio;
@@ -224,7 +252,7 @@ Json resolve_target(Json definition, std::string_view name,
          "invalid build target catalogue");
     const auto entry = targets.at(std::string(name));
     need(only_fields(entry, {"guestAbi", "preparation", "androidBase", "developmentKernel",
-                             "emulator", "bootProperties", "sdkElfPatch", "recipe"}),
+                             "emulator", "sdkElfPatch", "recipe"}),
          "unknown build target field");
     const auto abi = entry.value("guestAbi", std::string{}),
                preparation = entry.value("preparation", std::string{});
@@ -293,15 +321,6 @@ Json resolve_target(Json definition, std::string_view name,
                      memory.is_number_integer() && memory >= 512 && memory <= 16384,
              "invalid build target emulator settings");
         definition["emulator"].update(emulator);
-    }
-
-    if (entry.contains("bootProperties")) {
-        const auto &properties = entry.at("bootProperties");
-        need(abi == "x86_64" &&
-                     only_fields(properties, {"ro.product.model", "ro.build.display.id",
-                                              "persist.bluetooth.bluetooth_audio_hal.disabled"}),
-             "invalid x86 target boot properties");
-        definition["configure"]["bootProperties"].update(properties);
     }
 
     if (entry.contains("sdkElfPatch")) {
@@ -587,23 +606,15 @@ Json declared_patch_plan(const Json &definition) {
                                              ProfileBoard::sa8155);
         const bool secondary_binding = (qinggan11 && id == "api30-secondary-navigation") ||
                                        (passion && id == "passion-api30-secondary-navigation");
+        // Every Passion target composes one SDK services graph and pins its result through the
+        // automotive audio declaration; the profile without a target shows the same graph.
         const bool secondary_jar =
                 secondary_binding && api30 &&
-                (patch == Json{{"type", "jar"},
-                               {"input", "android:/system/framework/services.jar"},
-                               {"steps", Json::array({id + ".json"})}} ||
+                ((qinggan11 && patch == Json{{"type", "jar"},
+                                             {"input", "android:/system/framework/services.jar"},
+                                             {"steps", Json::array({id + ".json"})}}) ||
                  (passion &&
-                  patch == Json{{"type", "jar"},
-                                {"input", "android:/system/framework/services.jar"},
-                                {"steps", Json::array({"passion-api30-secondary-navigation.json",
-                                                       "passion-api30-display-power.json"})}}) ||
-                 (passion &&
-                  patch == Json{{"type", "jar"},
-                                {"input", "android:/system/framework/services.jar"},
-                                {"steps", Json::array({"passion-api30-secondary-navigation.json",
-                                                       "passion-api30-display-power.json",
-                                                       "passion-api30-startup-volume.json"})}}) ||
-                 (passion && passion_car_audio_requested(definition) &&
+                  (!definition.contains("target") || passion_car_audio_requested(definition)) &&
                   patch == Json{{"type", "jar"},
                                 {"input", "android:/system/framework/services.jar"},
                                 {"steps", Json::array({"passion-api30-secondary-navigation.json",

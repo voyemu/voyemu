@@ -9,7 +9,23 @@
       "guestAbi": "arm64-v8a",
       "preparation": "sdk",
       "recipe": {
+        "components": {
+          "caremu-audio": "components/caremu-audio",
+          "caremu-audio-service": "components/caremu-audio-service"
+        },
         "install": [
+          {
+            "artifact": "component:caremu-audio",
+            "type": "file",
+            "target": "/vendor/lib64/hw/audio.primary.goldfish.so",
+            "mode": "0644"
+          },
+          {
+            "artifact": "component:caremu-audio-service",
+            "type": "file",
+            "target": "/vendor/bin/hw/android.hardware.audio.service.ranchu",
+            "mode": "0755"
+          },
           {
             "artifact": "original:audio-arm-audiocontrol",
             "type": "file",
@@ -78,10 +94,6 @@
       "androidBase": "android-30-x86_64",
       "developmentKernel": "passion",
       "preparation": "sdk",
-      "bootProperties": {
-        "ro.product.model": "VOYAH H53",
-        "ro.build.display.id": "V2.1.4.80-20260403174306"
-      },
       "sdkElfPatch": {
         "target": "/system/lib64/libaudiopolicymanagerdefault.so",
         "bytes": 615080,
@@ -192,10 +204,6 @@
             "bytes": 74840,
             "sha256": "6377b42be3f6b45a9540bbec41055c634e8e85f885b9d66d11d79bdc1caead75"
           }
-        },
-        "components": {
-          "caremu-audio": null,
-          "caremu-audio-service": null
         },
         "install": [
           {
@@ -410,11 +418,7 @@
             "bytes": 2553282560,
             "partition": "system"
           }
-        },
-        "removeInstall": [
-          "component:caremu-audio",
-          "component:caremu-audio-service"
-        ]
+        }
       },
       "emulator": {
         "acceleration": "required",
@@ -494,8 +498,7 @@
       "additions": [
         "adb-root",
         "hab-socket",
-        "interguest-eth0",
-        "passion-car-audio"
+        "interguest-eth0"
       ],
       "exclude_file_contexts": [
         "/dev/block/vdb",
@@ -2610,6 +2613,18 @@
         "path": "/vendor/etc/car_audio_duck_config.xml"
       }
     },
+    "audio-arbitration": {
+      "file": "car-audio/audio_arbitration.csv",
+      "bytes": 2355,
+      "sha256": "317496685c9106a7fc2c31e96ef550be60ea894d24169fc5a496f4da85f4b54a",
+      "source": {
+        "path": "/vendor/etc/audio_arbitration.csv"
+      },
+      "acquisition": {
+        "image": "vendor",
+        "path": "/vendor/etc/audio_arbitration.csv"
+      }
+    },
     "audio-watchdog-manifest": {
       "file": "car-audio/carwatchdogd.xml",
       "bytes": 890,
@@ -2744,7 +2759,6 @@
     }
   },
   "components": {
-    "car-availability": "components/car-availability",
     "platform-callbacks": "components/platform-callbacks",
     "window-compat": "components/window-compat",
     "mega-compat": "components/mega-compat",
@@ -2753,9 +2767,7 @@
     "phone": "components/phone",
     "view-observation": "components/view-observation",
     "statusbar-overlay": "components/statusbar-overlay",
-    "hab-socket": "components/hab-socket",
-    "caremu-audio": "components/caremu-audio",
-    "caremu-audio-service": "components/caremu-audio-service"
+    "hab-socket": "components/hab-socket"
   },
   "patches": {
     "LY_CoreService": {
@@ -2819,7 +2831,8 @@
       "steps": [
         "passion-api30-secondary-navigation.json",
         "passion-api30-display-power.json",
-        "passion-api30-startup-volume.json"
+        "passion-api30-startup-volume.json",
+        "passion-api30-audio-render-mix.json"
       ]
     },
     "passion-api30-statusbar": {
@@ -2949,12 +2962,6 @@
       "artifact": "files:message-center-vintf",
       "type": "file",
       "target": "/vendor/etc/vintf/manifest/vendor.mega.message_center.xml",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:car-availability",
-      "type": "file",
-      "target": "/system/priv-app/VoyemuCarAvailability/VoyemuCarAvailability.apk",
       "mode": "0644"
     },
     {
@@ -3937,18 +3944,6 @@
       "artifact": "original:VendorSelinux",
       "type": "tree",
       "target": "/vendor/etc/selinux"
-    },
-    {
-      "artifact": "component:caremu-audio",
-      "type": "file",
-      "target": "/vendor/lib64/hw/audio.primary.default.so",
-      "mode": "0644"
-    },
-    {
-      "artifact": "component:caremu-audio-service",
-      "type": "file",
-      "target": "/vendor/bin/hw/android.hardware.audio.service.ranchu",
-      "mode": "0755"
     }
   ],
   "configure": {
@@ -3959,7 +3954,7 @@
     "homeActivity": "com.voyah.os.carlauncher/com.voyah.os.carlauncher.LauncherActivityMain",
     "start": [
       {
-        "component": "com.android.car/com.voyemu.oem.car.CarAvailabilityService",
+        "component": "com.android.car/.CarService",
         "mode": "service"
       },
       {
@@ -3989,6 +3984,9 @@
       "com.android.provision"
     ],
     "bootProperties": {
+      "ro.product.model": "VOYAH H53",
+      "ro.build.display.id": "V2.1.4.80-20260403174306",
+      "persist.audio.matrix.parse": "csv",
       "persist.bluetooth.bluetooth_audio_hal.disabled": "true"
     }
   },
@@ -4639,8 +4637,7 @@
       }
     },
     "components": {
-      "audio-focus-overlay": "components/audio-focus-overlay",
-      "car-availability": null
+      "audio-focus-overlay": "components/audio-focus-overlay"
     },
     "patches": {
       "AudioCarService": {
@@ -4655,16 +4652,6 @@
         "type": "apk",
         "input": "original:AudioMegaConfig",
         "steps": []
-      },
-      "passion-api30-secondary-navigation": {
-        "type": "jar",
-        "input": "android:/system/framework/services.jar",
-        "steps": [
-          "passion-api30-secondary-navigation.json",
-          "passion-api30-display-power.json",
-          "passion-api30-startup-volume.json",
-          "passion-api30-audio-render-mix.json"
-        ]
       }
     },
     "files": {
@@ -4678,9 +4665,6 @@
         "file": "car-audio-library.xml"
       }
     },
-    "removeInstall": [
-      "component:car-availability"
-    ],
     "install": [
       {
         "artifact": "component:audio-focus-overlay",
@@ -4749,6 +4733,12 @@
         "mode": "0644"
       },
       {
+        "artifact": "original:audio-arbitration",
+        "type": "file",
+        "target": "/vendor/etc/audio_arbitration.csv",
+        "mode": "0644"
+      },
+      {
         "artifact": "original:audio-hal-audiocontrol-init",
         "type": "file",
         "target": "/vendor/etc/init/android.hardware.automotive.audiocontrol@2.0-service.rc",
@@ -4789,24 +4779,6 @@
         "type": "file",
         "target": "/system/etc/vintf/manifest/carwatchdogd.xml",
         "mode": "0644"
-      }
-    ],
-    "start": [
-      {
-        "component": "com.android.car/.CarService",
-        "mode": "service"
-      },
-      {
-        "component": "com.mega.nexus.server/.BootService",
-        "mode": "service"
-      },
-      {
-        "component": "com.mega.car/.MegaCarService",
-        "mode": "service"
-      },
-      {
-        "component": "com.voyah.coreservice/.CoreService",
-        "mode": "service"
       }
     ],
     "companion": {

@@ -6557,9 +6557,11 @@ int main(int argc, char **argv) {
                 "ro.product.model=SDK\nro.build.display.id=SDK\n",
                 {{"ro.product.model", "Fixture Model"},
                  {"ro.build.display.id", "Fixture.1"},
+                 {"persist.audio.matrix.parse", "csv"},
                  {"persist.bluetooth.bluetooth_audio_hal.disabled", "true"}});
         check(x86_properties == "ro.product.model=Fixture Model\n"
                                 "ro.build.display.id=Fixture.1\n"
+                                "persist.audio.matrix.parse=csv\n"
                                 "persist.bluetooth.bluetooth_audio_hal.disabled=true\n");
 
         std::string sdk_header(64, '\0');
@@ -6605,6 +6607,7 @@ int main(int argc, char **argv) {
 
         for (const auto &bad : std::vector<Json>{{{"ro.hardware", "unsafe"}},
                                                  {{"ro.product.board", "has spaces"}},
+                                                 {{"persist.audio.matrix.parse", "xml"}},
                                                  {{"ro.product.board", 1}}}) {
             bool failed = false;
             try {

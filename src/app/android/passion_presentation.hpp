@@ -4,7 +4,6 @@
 #include "passion_mcu_property.hpp"
 #include "passion_wheel.hpp"
 #include "profile_catalog.hpp"
-#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -12,36 +11,6 @@
 #include <stdexcept>
 
 namespace voyemu {
-inline constexpr auto passion_availability_service =
-        "com.android.car/com.voyemu.oem.car.CarAvailabilityService";
-inline constexpr auto passion_oem_car_service = "com.android.car/.CarService";
-
-inline const char *passion_prepared_car_service(const Json &definition) {
-    if (!passion_car_audio_requested(definition)) {
-        return passion_availability_service;
-    }
-
-    const auto &starts = definition.at("configure").at("start");
-    const Json expected = {{"component", passion_oem_car_service}, {"mode", "service"}};
-
-    if (!starts.is_array() || std::count(starts.begin(), starts.end(), expected) != 1) {
-        throw VoyemuError("PASSION_STARTUP", "prepared OEM car service start required");
-    }
-
-    return passion_oem_car_service;
-}
-
-inline std::string passion_startup_car_service(const Json &launch) {
-    const auto service = launch.value("passion_car_service",
-                                      std::string(passion_availability_service));
-
-    if (service != passion_availability_service && service != passion_oem_car_service) {
-        throw VoyemuError("PASSION_STARTUP", "unsupported car service component");
-    }
-
-    return service;
-}
-
 // Whether a machine launch record belongs to a profile of the Passion platform.
 inline bool passion_launch(const Json &android) {
     return record_declares(android, ProfilePlatform::passion, ProfileBoard::sa8155);

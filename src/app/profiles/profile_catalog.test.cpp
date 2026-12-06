@@ -525,7 +525,6 @@ static void verify_profile_target_hosts() {
                {{"guestAbi", "x86_64"},
                 {"preparation", "sdk"},
                 {"androidBase", "synthetic-x86-30"},
-                {"bootProperties", {{"ro.product.model", "Fixture Model"}}},
                 {"emulator", {{"acceleration", "required"}, {"gpuMode", "host"}}}}},
               {"intel-api28",
                {{"guestAbi", "x86_64"},
@@ -574,14 +573,67 @@ static void verify_profile_target_hosts() {
                   resolved("intel-api28").at("android").value("selinux_layer", Json{}) ==
                           definition.at("android").at("selinux_layer"),
           "a target on another Android base keeps the SELinux layer of the profile");
-    const auto boot = [](const Json &profile) {
-        return profile.at("configure").at("bootProperties");
+
+    for (const auto *name : {"native", "intel-api30", "intel-api28"}) {
+        check(resolved(name).at("configure").at("bootProperties") ==
+                      definition.at("configure").at("bootProperties"),
+              "every target keeps the firmware boot properties of the profile");
+    }
+
+    auto target_boot = definition;
+    target_boot["targets"]["intel-api30"]["bootProperties"] = {
+            {"ro.product.model", "Fixture Model"}};
+    auto with_target_boot = files;
+    with_target_boot[root / "profiles/synthetic-targets/profile.json"] = target_boot;
+    check(target_rejected(
+                  [&] {
+                      (void)authoring_profile_bytes(
+                              root, "synthetic-targets",
+                              [&](const std::filesystem::path &file) {
+                                  return with_target_boot.at(file).dump();
+                              },
+                              "intel-api30");
+                  },
+                  "unknown build target field"),
+          "a target cannot change the firmware identity of the profile");
+
+    // A target recipe extends sections that the shared recipe leaves out and rejects malformed
+    // ones with the target error instead of a JSON access failure.
+    const auto from_recipe = [&](const Json &shared, const Json &variant) {
+        auto changed = files;
+        auto &profile = changed[root / "profiles/synthetic-targets/profile.json"];
+        profile["install"] = Json::array();
+        profile["recipe"] = shared;
+        profile["targets"]["native"]["recipe"] = variant;
+
+        return Json::parse(authoring_profile_bytes(
+                root, "synthetic-targets",
+                [&](const std::filesystem::path &file) {
+                    return changed.at(file).dump();
+                },
+                "native"));
     };
-    check(boot(resolved("intel-api30")) == Json{{"ro.product.board", "synthetic"},
-                                                {"ro.product.model", "Fixture Model"}} &&
-                  boot(resolved("native")) == boot(definition) &&
-                  boot(resolved("intel-api28")) == boot(definition),
-          "target boot properties extend the common properties only for the selected target");
+    const Json native_input = {{"file", "native.bin"}, {"sha256", std::string(64, 'a')}};
+    const Json native_install = {{"artifact", "original:native-input"}, {"type", "file"}};
+    const auto extended = from_recipe(Json::object(),
+                                      {{"original", {{"native-input", native_input}}},
+                                       {"install", Json::array({native_install})}});
+    check(extended.at("original").at("native-input") == native_input &&
+                  extended.at("install") == Json::array({native_install}),
+          "a target recipe adds sections that the shared recipe does not declare");
+
+    for (const auto &[shared, variant] : std::array<std::pair<Json, Json>, 4>{
+                 {{Json::array(), Json::object()},
+                  {{{"original", Json::array()}}, {{"original", {{"native-input", native_input}}}}},
+                  {Json::object(), {{"companionFiles", {{"native-input", Json::object()}}}}},
+                  {{{"carAudio", {{"sdkHookDexSha256", 7}}}}, Json::object()}}}) {
+        check(target_rejected(
+                      [&] {
+                          (void)from_recipe(shared, variant);
+                      },
+                      ""),
+              "a malformed target recipe fails with the target error");
+    }
 
     // A target emulator takes the renderers that start accepts, guest included, and no other.
     for (const auto &[mode, accepted] : std::array<std::pair<const char *, bool>, 3>{
@@ -1082,13 +1134,16 @@ int main(int argc, char **argv) {
         };
 
         for (const auto *resolved : {&arm_passion, &audio_passion}) {
-            check(installed(*resolved, "component:car-availability") == 0 &&
-                          !resolved->at("components").contains("car-availability") &&
-                          installed(*resolved, "patched:AudioCarService") == 1 &&
+            check(installed(*resolved, "patched:AudioCarService") == 1 &&
                           installed(*resolved, "component:audio-focus-overlay") == 1 &&
                           resolved->at("configure").at("start").at(0).at("component") ==
                                   "com.android.car/.CarService",
                   "both targets select the OEM automotive service");
+            check(installed(*resolved, "original:audio-arbitration") == 1 &&
+                          resolved->at("configure")
+                                          .at("bootProperties")
+                                          .at("persist.audio.matrix.parse") == "csv",
+                  "both targets arbitrate audio focus with the car's matrix");
             check(resolved->at("emulator").at("audioOutput") == true &&
                           sha256_text(resolved->at("target").at("companionKey").get<std::string>()),
                   "both targets request host output and pinned companion inputs");
@@ -1104,9 +1159,6 @@ int main(int argc, char **argv) {
                                             return entry.at("id") == "AudioCarService";
                                         }) == 1,
                   "the patch planner prepares exactly one OEM automotive service");
-            const auto &additions = resolved->at("android").at("selinux_layer").at("additions");
-            check(std::ranges::count(additions, Json("passion-car-audio")) == 1,
-                  "both targets select the same ODM audio policy");
             auto undeclared = *resolved;
             undeclared["target"].erase("carAudio");
             bool rejected_mix = false;
@@ -1145,11 +1197,8 @@ int main(int argc, char **argv) {
                                    {"phone", "components/phone"},
                                    {"view-observation", "components/view-observation"},
                                    {"statusbar-overlay", "components/statusbar-overlay"},
-                                   {"car-availability", "components/car-availability"},
-                                   {"hab-socket", "components/hab-socket"},
-                                   {"caremu-audio", "components/caremu-audio"},
-                                   {"caremu-audio-service", "components/caremu-audio-service"}} &&
-                      passion.at("patches").size() == 16 && passion.at("install").size() == 175,
+                                   {"hab-socket", "components/hab-socket"}} &&
+                      passion.at("patches").size() == 16 && passion.at("install").size() == 172,
               "H53 shared graph requires its named compatibility and display "
               "adapters");
         const auto &passion_install = passion.at("install");
@@ -1183,8 +1232,7 @@ int main(int argc, char **argv) {
         }
 
         check(passion.at("android").at("selinux_layer").at("additions") ==
-                              Json::array({"adb-root", "hab-socket", "interguest-eth0",
-                                           "passion-car-audio"}) &&
+                              Json::array({"adb-root", "hab-socket", "interguest-eth0"}) &&
                       !passion.at("android")
                                .at("selinux_layer")
                                .at("exclude_file_contexts")
@@ -1381,7 +1429,8 @@ int main(int argc, char **argv) {
         check(passion.at("patches").at("passion-api30-secondary-navigation").at("steps") ==
                               Json::array({"passion-api30-secondary-navigation.json",
                                            "passion-api30-display-power.json",
-                                           "passion-api30-startup-volume.json"}) &&
+                                           "passion-api30-startup-volume.json",
+                                           "passion-api30-audio-render-mix.json"}) &&
                       passion.at("patches").at("MegaNexusService").at("steps").back() ==
                               "passion-api30-nexus-power.json",
               "Power hooks bind exactly the SDK JAR and genuine Nexus package");
@@ -1445,23 +1494,33 @@ int main(int argc, char **argv) {
                   "Passion startup-volume JAR rejects reordered, foreign, duplicate and incomplete chains");
         }
 
-        auto legacy_volume_passion = passion;
-        legacy_volume_passion["android"] = audio_passion.at("android");
-        legacy_volume_passion["target"] = {
-                {"name", "x86"}, {"guestAbi", "x86_64"}, {"preparation", "sdk"}};
-        check(!declared_patch_plan(legacy_volume_passion).empty(),
-              "Legacy x86 exact three-step Passion power graph remains supported");
-        auto legacy_power_passion = passion;
-        legacy_power_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
-                Json::array({"passion-api30-secondary-navigation.json",
-                             "passion-api30-display-power.json"});
-        check(!declared_patch_plan(legacy_power_passion).empty(),
-              "Legacy exact two-step Passion power graph remains supported");
-        auto legacy_passion = passion;
-        legacy_passion["patches"]["passion-api30-secondary-navigation"]["steps"] =
-                Json::array({"passion-api30-secondary-navigation.json"});
-        check(!declared_patch_plan(legacy_passion).empty(),
-              "Legacy exact single-step Passion graph remains supported");
+        // A target prepares only the composed graph with its automotive audio pin.
+        auto without_audio = audio_passion;
+        without_audio["target"].erase("carAudio");
+        std::vector<Json> earlier_graphs = {without_audio};
+
+        for (const auto &steps : {Json::array({"passion-api30-secondary-navigation.json",
+                                               "passion-api30-display-power.json",
+                                               "passion-api30-startup-volume.json"}),
+                                  Json::array({"passion-api30-secondary-navigation.json",
+                                               "passion-api30-display-power.json"}),
+                                  Json::array({"passion-api30-secondary-navigation.json"})}) {
+            auto earlier = audio_passion;
+            earlier["patches"]["passion-api30-secondary-navigation"]["steps"] = steps;
+            earlier_graphs.push_back(earlier);
+        }
+
+        for (const auto &earlier : earlier_graphs) {
+            bool denied = false;
+            try {
+                (void)declared_patch_plan(earlier);
+            } catch (const VoyemuError &) {
+                denied = true;
+            }
+
+            check(denied, "a Passion target prepares no earlier or undeclared SDK hook graph");
+        }
+
         unsigned screen_files = 0;
 
         for (auto it = passion.at("original").begin(); it != passion.at("original").end(); ++it) {

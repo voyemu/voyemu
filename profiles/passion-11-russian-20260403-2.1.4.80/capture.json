@@ -1167,6 +1167,13 @@
       "source": {
         "path": "/system/lib64/libwatchdog_process_service.so"
       }
+    },
+    {
+      "name": "audio-arbitration",
+      "file": "car-audio/audio_arbitration.csv",
+      "source": {
+        "path": "/vendor/etc/audio_arbitration.csv"
+      }
     }
   ]
 }

@@ -198,7 +198,12 @@ static void companion_inputs(const std::filesystem::path &root) {
     shared_recipe["companion"]["files"]["edit"]["transform"] = {{"operation", "editXmlText"}};
     write_private_json(profile_path, shared_source);
     rejected_prepare("SDK_COMPANION:", "separate image inputs");
+    // Two unchanged outputs of one image entry would share the staged file.
+    shared_recipe["companion"]["files"]["edit"].erase("transform");
+    write_private_json(profile_path, shared_source);
+    rejected_prepare("SDK_COMPANION:", "separate image inputs");
 
+    // Fetch imports the same owner inputs for every target; a target adds only companion outputs.
     auto &variant = definition["targets"]["sdk"]["recipe"];
     variant["original"] = {
             {"target", {{"file", "target.bin"}, {"sha256", sha256_bytes("target")}}}};
@@ -213,10 +218,14 @@ static void companion_inputs(const std::filesystem::path &root) {
 
         check(error.starts_with(code), error.c_str());
     };
+    rejected_fetch("PROFILE_TARGET:");
+    definition["targets"]["sdk"].erase("recipe");
+    write_private_json(profile_path, definition);
+    std::filesystem::remove(originals / "owner.bin");
     rejected_fetch("FETCH_MISSING:");
-    std::ofstream(originals / "target.bin") << "wrong!";
+    std::ofstream(originals / "owner.bin") << "wrong";
     rejected_fetch("FETCH_SHA:");
-    std::ofstream(originals / "target.bin") << "target";
+    std::ofstream(originals / "owner.bin") << "owner";
     rejected_fetch("DOWNLOAD_OFFLINE:");
 
     const auto resolved = authoring_profile(root, "companion", "sdk");
@@ -229,6 +238,9 @@ static void companion_inputs(const std::filesystem::path &root) {
     ensure_private_directory(cache);
     std::ofstream(cache / "asset.bin") << "native";
     prepare_sdk_companion(root, resolved, {}, true, 0);
+    std::ofstream(cache / "asset.bin") << "stale!";
+    rejected_prepare("DOWNLOAD_OFFLINE:", "Android SDK companion");
+    check(!std::filesystem::exists(cache), "a cache file that fails its pin is rebuilt");
 }
 
 static void flat_owner_payload(const std::filesystem::path &project) {
@@ -356,21 +368,6 @@ static void flat_owner_payload(const std::filesystem::path &project) {
     fetch_detail::bind_owner_inputs(root, "flat-owner", definition, flat_result, ordinary);
     check(ordinary.at("owner_inputs_sha256") == owner_pin,
           "ordinary fetch binds the flat owner receipt to the shared originals");
-    auto targeted = ordinary;
-    targeted.erase("owner_inputs_sha256");
-    auto target_inputs = original_input_plan(definition);
-    const auto extra_original = flat_destination / "originals/target.bin";
-    std::ofstream(extra_original) << "extra";
-    target_inputs.push_back({"target", "target.bin", sha256_bytes("extra"), "", ""});
-    const auto target_proof = verify_original_inputs(root, "flat-owner", target_inputs);
-    targeted["originals"] = target_proof;
-    fetch_detail::bind_owner_inputs(root, "flat-owner", definition, flat_result, targeted, true);
-    check(targeted.at("owner_inputs_sha256") == owner_pin &&
-                  targeted.at("originals") == target_proof &&
-                  targeted.at("originals") != ordinary.at("originals"),
-          "target-specific originals keep their own verified digest alongside "
-          "the shared receipt");
-    std::filesystem::remove(extra_original);
     const auto reject = [&](const char *id, std::string_view expected_code) {
         bool denied = false;
         try {
