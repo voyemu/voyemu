@@ -266,7 +266,10 @@ public final class AssetPinsTest {
 
         command.addAll(List.of(args));
         Process process = new ProcessBuilder(command).redirectErrorStream(true).start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        // The tool ends its lines with the line separator of the host, CRLF on Windows.
+        String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8)
+                        .replace(System.lineSeparator(), "\n");
 
         return new Result(process.waitFor(), output);
     }
