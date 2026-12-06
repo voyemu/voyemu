@@ -129,7 +129,8 @@ int main(int argc, char **argv) {
         std::string source(131072, 0);
         source.replace(65534, 5, "value");
         std::string packed(source.size() + 1024, 0);
-        const auto size = ZSTD_compress(packed.data(), packed.size(), source.data(), source.size(), 3);
+        const auto size = ZSTD_compress(packed.data(), packed.size(), source.data(), source.size(),
+                                        3);
         check(!ZSTD_isError(size) && size > 2, "compressed fixture");
         packed.resize(size);
         std::vector<std::pair<std::string, std::string>> members;
@@ -143,8 +144,7 @@ int main(int argc, char **argv) {
                   {"update",
                    {{"kind", "raw"}, {"entries", Json::array({"android/la_system.img"})}}}}}};
         zip(archive, {{"android/la_system.img", source}});
-        import_android_update_image(archive, sha256_file(archive), raw,
-                                    root / "raw-positive", 0);
+        import_android_update_image(archive, sha256_file(archive), raw, root / "raw-positive", 0);
         check(sha256_file(root / "raw-positive/la_system.img") == sha256_bytes(source),
               "portable raw ZIP import");
         const auto pin_target = root / "raw-incorrect-archive-pin";
@@ -158,7 +158,8 @@ int main(int argc, char **argv) {
         const auto duplicate_target = root / "raw-duplicate-member";
         rejects(
                 [&] {
-                    import_android_update_image(archive, sha256_file(archive), raw, duplicate_target, 0);
+                    import_android_update_image(archive, sha256_file(archive), raw,
+                                                duplicate_target, 0);
                 },
                 "ZIP_LAYOUT");
         check(!std::filesystem::exists(duplicate_target), "duplicate ZIP entry publishes nothing");
@@ -166,8 +167,7 @@ int main(int argc, char **argv) {
         zip(archive, {{"android/la_system.img", source}}, 0U);
         const auto crc_target = root / "raw-corrupt-crc";
         rejects([&] {
-            import_android_update_image(archive, sha256_file(archive), raw,
-                                        crc_target, 0);
+            import_android_update_image(archive, sha256_file(archive), raw, crc_target, 0);
         });
         check(!std::filesystem::exists(crc_target), "repinned ZIP CRC failure rolls back");
         const auto split = packed.size() / 2;
@@ -197,22 +197,20 @@ int main(int argc, char **argv) {
                                              "android/la_system/la_system.patch1"})},
                     {"segment_bytes", Json::array({std::uint64_t(source.size()),
                                                    std::uint64_t(source.size())})}}}}}};
-        import_android_update_image(archive, android_pin, android,
-                                    root / "android-positive", 0);
+        import_android_update_image(archive, android_pin, android, root / "android-positive", 0);
         check(sha256_file(root / "android-positive/la_system.img") == sha256_bytes(source + source),
               "Android shares ordered segmented decoder");
         // The restored bytes reach the progress meter; a volume without the reserve fails with the
         // disk space error before any output.
         std::uint64_t restored = 0;
-        import_android_update_image(archive, android_pin, android,
-                                    root / "android-progress", 0, [&restored](std::uint64_t bytes) {
+        import_android_update_image(archive, android_pin, android, root / "android-progress", 0,
+                                    [&restored](std::uint64_t bytes) {
                                         restored += bytes;
                                     });
         check(restored == source.size() * 2, "segmented import reports its restored bytes");
         bool short_space = false;
         try {
-            import_android_update_image(archive, android_pin, android,
-                                        root / "android-space",
+            import_android_update_image(archive, android_pin, android, root / "android-space",
                                         std::numeric_limits<std::uint64_t>::max() / 4);
         } catch (const cli::LocalizedError &error) {
             short_space =
@@ -261,8 +259,7 @@ int main(int argc, char **argv) {
             const auto target = root / ("android-negative-" + std::to_string(fault));
             rejects(
                     [&] {
-                        import_android_update_image(archive, android_pin, wrong,
-                                                    target, 0);
+                        import_android_update_image(archive, android_pin, wrong, target, 0);
                     },
                     errors[fault]);
             check(!std::filesystem::exists(target),
@@ -272,8 +269,8 @@ int main(int argc, char **argv) {
         zip(archive, members, 1U);
         const auto segment_crc_target = root / "segment-corrupt-crc";
         rejects([&] {
-            import_android_update_image(archive, sha256_file(archive), android,
-                                        segment_crc_target, 0);
+            import_android_update_image(archive, sha256_file(archive), android, segment_crc_target,
+                                        0);
         });
         check(!std::filesystem::exists(segment_crc_target),
               "second segment CRC failure removes earlier staged segment");
