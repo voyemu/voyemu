@@ -1,8 +1,9 @@
 # Restores or saves the compiler caches of one build configuration: the ccache directory and the Zig
 # cache of the libc++, libc and compiler-rt builds. Both are content-addressed: ccache hashes the
 # compiler wrapper, its arguments and the preprocessed sources, and Zig hashes its own inputs, so
-# the latest entry of the configuration is safe to restore after any change. Pull requests only
-# restore; other runs save a new entry after the build, and GitHub evicts the least recently used.
+# the latest entry of the configuration is safe to restore after any change. Runs of main and
+# manual runs save a new entry after the build; other runs only restore, and GitHub evicts the least
+# recently used entry.
 name: Compiler cache
 description: Restore or save the ccache and Zig caches of one build configuration
 inputs:
@@ -36,7 +37,7 @@ runs:
         - if: inputs.save == 'true'
           shell: bash
           run: ccache --show-stats
-        - if: inputs.save == 'true' && github.event_name != 'pull_request'
+        - if: inputs.save == 'true' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch')
           uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: |
