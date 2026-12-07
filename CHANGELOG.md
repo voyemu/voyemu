@@ -59,6 +59,7 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 - Android profiles run the OEM apps on the Android system of the Google SDK image, not on the system of the car.
 - `free-09-chinese-20260106-6.0.3`: what is written in 32-bit ARM code does not work: pinyin and handwriting input, online media sources, CarPlay, the tuner, child space, HiSight, QingPlay, TSP, updates and the media provider.
 - `free-09-chinese-20260106-6.0.3` sets the volume to zero after a cold boot and after a checkpoint restore.
+- `free-09-chinese-20260106-6.0.3`: the navigation map cannot be moved to the cluster. The cluster shows the turn-by-turn guidance and lanes, but the map goes to a separate Android display that the machine does not have yet.
 - `free-09-chinese-20260106-6.0.3` and `free-09-chinese-20221230-nxp-rc45` have no `x86` build target.
 - `free-11-russian-20251113-rc13.1` and `free-11-russian-20250510-rc7.1` are not yet verified on a running machine.
 - Phone in all profiles except `passion-11-russian-20260403-2.1.4.80`: a real phone cannot connect, because Voyemu has no virtual Bluetooth controller yet. The phone talks to a synthetic peer. The phone book is empty until `multimedia.phone.configure` sets contacts.
@@ -76,6 +77,7 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 
 - `free-11-chinese-20260731-7.3.1`: `session.ui` can return `TREE_REJECTED` instead of the UI tree.
 - `free-09-chinese-20260106-6.0.3`: the OEM analytics service can crash and show a dialog over the screen.
+- `deps` and `build` can stop with `DEPS_METADATA` when a tool other than Voyemu has written `.local/toolchains/native-sdk/platform-tools/package.xml`. Delete this file and run the command again.
 
 ## 1.0.0-beta6
 
