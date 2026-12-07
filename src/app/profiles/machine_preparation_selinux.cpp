@@ -21,6 +21,7 @@ constexpr std::array<std::pair<const char *, const char *>, 5> emulator_inputs{
          {"property_contexts", "/vendor/etc/selinux/vendor_property_contexts"},
          {"signers", "/system/etc/selinux/plat_mac_permissions.xml"}}};
 constexpr const char *vendor_file_contexts = "/vendor/etc/selinux/vendor_file_contexts";
+constexpr const char *vendor_property_contexts = "/vendor/etc/selinux/vendor_property_contexts";
 
 // The SELinux files of one Android API as its init and libselinux read them.
 struct Layout {
@@ -37,6 +38,9 @@ struct Layout {
     std::vector<std::string> relabel;
     // Whether the system partitions mount read-only on each boot until adb remount.
     bool remount;
+    // Whether init reads odm_property_contexts; the API 28 init reads only the platform and
+    // vendor property contexts, so the layer appends its properties to the vendor file.
+    bool odm_properties;
     // Base files that must keep their pinned bytes, since init compiles with this compiler.
     std::vector<std::string> pinned;
 };
@@ -69,6 +73,7 @@ const Layout &layout(const Json &profile) {
             "/vendor/odm/etc/selinux/",
             {"/system", "/vendor"},
             true,
+            false,
             {"/system/bin/secilc", "/init"}};
     static const Layout api30{
             "30.0",
@@ -95,6 +100,7 @@ const Layout &layout(const Json &profile) {
             "/odm/etc/selinux/",
             {"/system", "/system_ext", "/product", "/vendor", "/odm"},
             false,
+            true,
             {}};
 
     return android_candidate_api(profile) == 28 ? api28 : api30;
@@ -260,6 +266,10 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
         property_texts.push_back(read_machine(path));
     }
 
+    if (!api_files.odm_properties) {
+        pins.erase(vendor_property_contexts);
+    }
+
     const std::vector<std::string_view> policies(policy_texts.begin(), policy_texts.end());
     const auto voyemu = voyemu_parts(c, profile, *request);
     const auto additions = text(emulator / "policy", 16ULL << 20) + "\n" + voyemu.policy;
@@ -285,15 +295,24 @@ void prepare_odm_selinux_layer(Candidate &c, const Json &profile,
                                                 properties, with_layer);
     write(output / "odm_sepolicy.cil", layer.text);
     write(output / "odm_file_contexts", odm_files);
-    write(output / "odm_property_contexts", odm_properties);
     write(output / "vendor_file_contexts", vendor);
     publish(c, output / "vendor_file_contexts", vendor_file_contexts, "selinux-layer-vendor-files",
             installed);
     publish(c, emulator / "signers", odm + "odm_mac_permissions.xml", "selinux-layer-signers",
             installed);
 
-    for (const auto *name : {"odm_sepolicy.cil", "odm_file_contexts", "odm_property_contexts"}) {
+    for (const auto *name : {"odm_sepolicy.cil", "odm_file_contexts"}) {
         publish(c, output / name, odm + name, std::string("selinux-layer-") + name, installed);
+    }
+
+    if (api_files.odm_properties) {
+        write(output / "odm_property_contexts", odm_properties);
+        publish(c, output / "odm_property_contexts", odm + "odm_property_contexts",
+                "selinux-layer-odm_property_contexts", installed);
+    } else {
+        write(output / "vendor_property_contexts", property_texts.back() + "\n" + odm_properties);
+        publish(c, output / "vendor_property_contexts", vendor_property_contexts,
+                "selinux-layer-vendor-properties", installed);
     }
 
     // The compiler of the pinned base system image, as init runs it.
@@ -498,7 +517,9 @@ void verify_cold_selinux_files(Candidate &c, const Json &profile,
         const auto &odm = layout(profile).odm;
 
         for (const auto &[name, hash] : receipt.at("outputs").items()) {
-            add(name == "vendor_file_contexts" ? vendor_file_contexts : odm + name,
+            add(name == "vendor_file_contexts"       ? vendor_file_contexts
+                : name == "vendor_property_contexts" ? vendor_property_contexts
+                                                     : odm + name,
                 hash.get<std::string>());
         }
 
