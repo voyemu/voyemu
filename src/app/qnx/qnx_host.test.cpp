@@ -1153,18 +1153,16 @@ int main(int argc, char **argv) {
             check(refreshed.at("pins").at(1).at("sha256") == sha256_file(program) &&
                           refreshed.at("pins").at(0) == factory.at("pins").at(0),
                   "Linux factory self refresh");
-            auto tampered = refreshed;
-            tampered["pins"][2]["sha256"] = std::string(64, '0');
-            write_private_json(binding, tampered);
-            linux_failed = false;
-            try {
-                ensure_qnx_host_bindings(root, true);
-            } catch (const std::exception &) {
-                linux_failed = true;
-            }
-
-            check(linux_failed && read_private_json(binding) == tampered,
-                  "changed Linux ANGLE pin accepted");
+            // An ANGLE digest of an earlier emulator is replaced from the installed libraries.
+            auto stale = refreshed;
+            stale["pins"][2]["sha256"] = std::string(64, '0');
+            write_private_json(binding, stale);
+            const auto stale_pin = sha256_file(binding);
+            check(ensure_qnx_host_bindings(root, true) == refreshed &&
+                          read_private_json(binding) == refreshed &&
+                          sha256_file(binding.parent_path() / ("portable-host-" + stale_pin +
+                                                               ".previous.json")) == stale_pin,
+                  "stale Linux ANGLE pin not refreshed");
 
             // The installed engine boots an AArch64 guest with the machine, translation, clock and
             // shared RAM file of the QNX launch: the guest writes a line to the PL011 UART and
