@@ -22,7 +22,6 @@ constexpr Check need{"QNX_HOST"};
 constexpr bool macos = os::platform_name == "macOS";
 constexpr std::string_view factory_kind = macos ? "voyemu-macos-qnx-host" : "voyemu-linux-qnx-host",
                            factory_recipe = macos ? "macos_arm64" : "linux_x64",
-                           factory_engine = macos ? "qnx-host-macos-" : "qnx-host-linux-",
                            angle_suffix = os::shared_library_suffix;
 
 class FactoryBindingLock {
@@ -98,6 +97,8 @@ Json macos_factory_bindings(const std::filesystem::path &root, const Json &engin
     return binding;
 }
 
+// Whether the launcher issued the binding. Its markers and digests may name an engine, a recipe
+// identity or tools of an earlier version; the refresh replaces them from the installed engine.
 bool managed_macos_bindings(const std::filesystem::path &root, const Json &value) {
     if (!value.is_object() || !value.contains("factory")) {
         return false;
@@ -114,7 +115,12 @@ bool managed_macos_bindings(const std::filesystem::path &root, const Json &value
                  qemu.parent_path().parent_path() == root / ".local/toolchains" &&
                  qemu.filename() == "qemu-system-aarch64",
          "factory paths differ");
+    const auto &factory = value.at("factory");
     need(value.size() == 6U + (value.contains("windows") ? 1U : 0U) && value.at("schema") == 1 &&
+                 factory.is_object() && factory.size() == 3 &&
+                 factory.value("kind", std::string()) == factory_kind &&
+                 sha256_text(factory.value("component_sha256", std::string())) &&
+                 sha256_text(factory.value("engine_receipt_sha256", std::string())) &&
                  value.at("pins").is_array() && value.at("pins").size() == 4,
          "factory metadata differs");
 
@@ -123,26 +129,6 @@ bool managed_macos_bindings(const std::filesystem::path &root, const Json &value
              "Windows host binding section differs");
     }
 
-    const auto receipt_file = qemu.parent_path() / "qnx-host.json";
-    factory_file(receipt_file);
-    const auto receipt = read_private_json(receipt_file, 128 * 1024);
-    const auto &recipe = receipt.at("recipe");
-    need(qnx_host_receipt_names(receipt, recipe), "factory installed recipe identity differs");
-    const auto component = qnx_host_recipe_identity(recipe);
-
-    // The directory belongs to the recorded engine even when the launcher selects another recipe.
-    const auto expected_directory =
-            std::string(factory_engine) + recipe.at("version").get<std::string>() + "-" +
-            qnx_host_cache_key(component, receipt.value("archive_sha256", std::string{}));
-    need(value.at("factory") == Json{{"kind", factory_kind},
-                                     {"component_sha256", component},
-                                     {"engine_receipt_sha256", sha256_file(receipt_file)}} &&
-                 qemu.parent_path().filename() == expected_directory,
-         "factory marker differs");
-
-    factory_file(qemu);
-    need(sha256_file(qemu) == receipt.at("executable_sha256").get<std::string>(),
-         "factory installed executable differs");
     const std::set<std::string> expected{
             qemu.string(), graphics.string(),
             (angle / ("libEGL" + std::string(angle_suffix))).string(),
@@ -150,16 +136,11 @@ bool managed_macos_bindings(const std::filesystem::path &root, const Json &value
     std::set<std::string> seen;
 
     for (const auto &pin : value.at("pins")) {
-        const auto path = pin.at("path").get<std::string>(),
-                   digest = pin.at("sha256").get<std::string>();
-        need(pin.size() == 2 && expected.contains(path) && seen.insert(path).second &&
-                     sha256_text(digest),
+        need(pin.is_object() && pin.size() == 2 &&
+                     expected.contains(pin.value("path", std::string())) &&
+                     seen.insert(pin.value("path", std::string())).second &&
+                     sha256_text(pin.value("sha256", std::string())),
              "factory pin roles differ");
-
-        if (path != graphics.string()) {
-            factory_file(path);
-            need(sha256_file(path) == digest, "factory nonself pin differs");
-        }
     }
 
     need(seen == expected, "factory pin roles missing");

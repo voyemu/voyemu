@@ -357,11 +357,11 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
                            {{"angle", name}});
     }
 
-    const auto materialize = [&](const Json &recipe, const std::string &archive) {
+    const auto materialize = [&](const Json &recipe, const std::string &archive,
+                                 const std::string &identity) {
         const auto version = recipe.at("version").get<std::string>();
         const auto directory = toolchains /
-                               (prefix + version + "-" +
-                                qnx_host_cache_key(qnx_host_recipe_identity(recipe), archive));
+                               (prefix + version + "-" + qnx_host_cache_key(identity, archive));
         ensure_private_directory(directory);
         const auto engine = directory / "qemu-system-aarch64";
         write_private_json(engine, {{"engine", version}});
@@ -375,8 +375,8 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
         return engine;
     };
     const auto &current = catalog.at(section);
-    const auto selected =
-            materialize(current, qnx_host_prebuilt_pin(section).at("sha256").get<std::string>());
+    const auto archive = qnx_host_prebuilt_pin(section).at("sha256").get<std::string>();
+    const auto selected = materialize(current, archive, qnx_host_recipe_identity(current));
     const auto bindings = qnx_host_bindings_path(root);
     const auto current_binding = ensure_qnx_host_bindings(root, true);
     check(current_binding.at("qnx_qemu") == selected.string(), "fixture engine selection differs");
@@ -385,7 +385,8 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
     for (const auto *version : {"10.0.0", "99.0.0"}) {
         auto previous_recipe = current;
         previous_recipe["version"] = version;
-        const auto previous = materialize(previous_recipe, std::string(64, 'a'));
+        const auto previous = materialize(previous_recipe, std::string(64, 'a'),
+                                          qnx_host_recipe_identity(previous_recipe));
         const auto receipt = previous.parent_path() / "qnx-host.json";
         const auto receipt_sha = sha256_file(receipt);
         const auto engine_sha = sha256_file(previous);
@@ -409,6 +410,24 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
                       cache_file_identity(bindings) == current_identity,
               "repeated recipe selection rewrote the factory binding");
     }
+
+    // An earlier launcher identified the same recipe by the digest of all its members and named
+    // the engine directory and the marker after that digest.
+    const auto earlier_identity = sha256_bytes(current.dump());
+    const auto earlier = materialize(current, archive, earlier_identity);
+    auto earlier_binding = current_binding;
+    earlier_binding["qnx_qemu"] = earlier.string();
+    earlier_binding["pins"][0] = {{"path", earlier.string()}, {"sha256", sha256_file(earlier)}};
+    earlier_binding["factory"]["component_sha256"] = earlier_identity;
+    earlier_binding["factory"]["engine_receipt_sha256"] =
+            sha256_file(earlier.parent_path() / "qnx-host.json");
+    write_private_json(bindings, earlier_binding);
+    const auto earlier_sha = sha256_file(bindings);
+    check(ensure_qnx_host_bindings(root, true) == current_binding &&
+                  read_private_json(bindings) == current_binding &&
+                  sha256_file(toolchains / ("portable-host-" + earlier_sha + ".previous.json")) ==
+                          earlier_sha,
+          "factory binding of an earlier recipe identity was not refreshed");
 }
 
 int main(int argc, char **argv) {
@@ -882,14 +901,30 @@ int main(int argc, char **argv) {
                 check(rejected && sha256_file(binding) == before,
                       "invalid managed binding was installed");
             };
+
+            // Stale markers and digests are refreshed; a binding of another shape is rejected.
+            for (const auto &[field, index] :
+                 {std::pair{"component_sha256", -1}, std::pair{"engine_receipt_sha256", -1},
+                  std::pair{"sha256", 0}, std::pair{"sha256", 3}}) {
+                auto stale = self_refreshed;
+                (index < 0 ? stale["factory"] : stale["pins"][index])[field] = std::string(64, '0');
+                write_private_json(binding, stale);
+                const auto stale_pin = sha256_file(binding);
+                check(ensure_qnx_host_bindings(root, true) == self_refreshed &&
+                              read_private_json(binding) == self_refreshed &&
+                              sha256_file(binding.parent_path() / ("portable-host-" + stale_pin +
+                                                                   ".previous.json")) == stale_pin,
+                      "stale managed binding was not refreshed");
+            }
+
             auto malformed = self_refreshed;
-            malformed["factory"]["component_sha256"] = std::string(64, '0');
-            rejects_managed(malformed);
-            malformed = self_refreshed;
-            malformed["pins"][0]["sha256"] = std::string(64, '0');
-            rejects_managed(malformed);
-            malformed = self_refreshed;
             malformed["pins"][3] = malformed["pins"][2];
+            rejects_managed(malformed);
+            malformed = self_refreshed;
+            malformed["factory"]["kind"] = "voyemu-other-qnx-host";
+            rejects_managed(malformed);
+            malformed = self_refreshed;
+            malformed["pins"][1]["sha256"] = "not-a-digest";
             rejects_managed(malformed);
             const auto lockfile = binding.string() + ".factory.lock";
             auto held = std::make_unique<os::FileLock>(lockfile, true);
