@@ -69,7 +69,7 @@
 +    }
 +
 +    if (s->share) {
-+        if (!memory_region_init_ram_from_file(&s->ram, OBJECT(s), TYPE_VOYEMU_RAM_WINDOW,
++        if (!memory_region_init_ram_from_file(&s->ram, OBJECT(s), NULL,
 +                                              s->size, 0, RAM_SHARED, s->file, 0, errp)) {
 +            return;
 +        }
@@ -92,7 +92,7 @@
 +            return;
 +        }
 +
-+        memory_region_init_ram(&s->ram, OBJECT(s), TYPE_VOYEMU_RAM_WINDOW, s->size, &local_err);
++        memory_region_init_ram(&s->ram, OBJECT(s), NULL, s->size, &local_err);
 +        if (local_err) {
 +            error_propagate(errp, local_err);
 +            g_free(contents);

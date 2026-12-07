@@ -22,7 +22,7 @@
     "patches": ["src/app/qnx-host-ram-window.patch", "src/app/qnx-host.patch"],
     "patched_sources": {
       "hw/misc/meson.build": "81bc4f9aba2b06c301ccc9fbfb54e5b820d4cd896c79b8cde715cb01038d045d",
-      "hw/misc/voyemu_ram_window.c": "9c9e62ff822335287cc718b90deaced6ee0f011e2ecff894e13e2fc540383112",
+      "hw/misc/voyemu_ram_window.c": "bfae6031c220de6ce5c18dc8f7787b82b26e8bca82aacfc88dd4f63b6bad363a",
       "target/arm/hvf/hvf.c": "e476cb237d5f31d60abf9ec6a722da15dc61a624747770f3c28f3226b0f82749",
       "hw/intc/arm_gicv3_hvf.c": "a5c977b22bbcd030513c37c55e99c0fd27aafb891366214ffc828be82b402752",
       "hw/intc/arm_gicv3_hvf_mmio.h": "062b0ad49a4a296678fa55056fc69ed5600e8a0c4a161776edbb0e5b234270e2",
@@ -153,7 +153,7 @@
     "patches": ["src/app/qnx-host-ram-window.patch"],
     "patched_sources": {
       "hw/misc/meson.build": "81bc4f9aba2b06c301ccc9fbfb54e5b820d4cd896c79b8cde715cb01038d045d",
-      "hw/misc/voyemu_ram_window.c": "9c9e62ff822335287cc718b90deaced6ee0f011e2ecff894e13e2fc540383112"
+      "hw/misc/voyemu_ram_window.c": "bfae6031c220de6ce5c18dc8f7787b82b26e8bca82aacfc88dd4f63b6bad363a"
     },
     "dependencies": {
       "zlib": {
@@ -266,7 +266,7 @@
       },
       "hw/misc/voyemu_ram_window.c": {
         "before": null,
-        "after": "9c9e62ff822335287cc718b90deaced6ee0f011e2ecff894e13e2fc540383112"
+        "after": "bfae6031c220de6ce5c18dc8f7787b82b26e8bca82aacfc88dd4f63b6bad363a"
       },
       "backends/hostmem-file.c": {
         "before": "c774e5c4f351f9e3c3d66bee287cfed8471f661d199c0a4221fe125501e7712a",
