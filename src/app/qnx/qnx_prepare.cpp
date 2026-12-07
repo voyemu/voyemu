@@ -624,6 +624,7 @@ Json prepare_qnx_images(const std::filesystem::path &root, std::string_view prof
 
     const Json receipt = {{"schema", 1},
                           {"kind", "raw-qnx-source-build"},
+                          {"hardware_adapter", adapter},
                           {"interguest_network", qnx_interguest_contract()},
                           {"persistence", persistence},
                           {"profile", profile},

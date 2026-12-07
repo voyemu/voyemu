@@ -479,6 +479,13 @@ if(BUILD_TESTING)
     list(GET voyemu_profiles_passion_8155 0 voyemu_passion_profile)
     voyemu_add_test(qnx_passion_platform_oem LABELS oem TIMEOUT 60 COMMAND qnx_passion_platform_test
         "${voyemu_project_root}/.local/profiles/${voyemu_passion_profile}/qnx/mifs_hyp_la.img")
+    # Builds the QNX images of the first 8155 profile of each platform from its imported
+    # originals and reads the receipt as the acceptance does.
+    foreach(platform IN ITEMS qinggan09 qinggan11 passion)
+        list(GET voyemu_profiles_${platform}_8155 0 profile)
+        voyemu_add_test(qnx_source_layout_${platform}_oem LABELS oem deps TIMEOUT 1800 RUN_SERIAL
+            COMMAND qnx_prepare_test --source-layout "${voyemu_project_root}" ${profile})
+    endforeach()
     voyemu_add_test(qnx_sa8155_osm_oem LABELS oem TIMEOUT 60 COMMAND qnx_sa8155_osm_test
         "${voyemu_project_root}/profiles/${voyemu_passion_profile}/profile-qnx.json"
         "${voyemu_project_root}/.local/profiles/${voyemu_passion_profile}/qnx/tz.mbn")

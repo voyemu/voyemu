@@ -319,6 +319,44 @@ int main(int argc, char **argv) {
             }
         }
 
+        // The receipt of an OEM source build names the adapter that the acceptance reader
+        // selects the layout by. Pinned guest modules are installed as build does; skipped
+        // without the imported originals of the profile.
+        if (argc == 4 && std::string_view(argv[1]) == "--source-layout") {
+            const auto root = std::filesystem::canonical(argv[2]);
+            const std::string profile = argv[3];
+
+            if (!std::filesystem::exists(root / ".local/profiles" / profile / "qnx")) {
+                std::cout << "imported QNX originals absent; skipped\n";
+
+                return 77;
+            }
+
+            const auto output = root / ".local/build" / ("qnx-source-layout-" + random_token());
+            Json receipt;
+
+            try {
+                receipt = prepare_qnx_images(root, profile, output, false);
+            } catch (...) {
+                std::filesystem::remove_all(output);
+                throw;
+            }
+
+            std::filesystem::remove_all(output);
+            const auto declared =
+                    read_private_json(root / "profiles" / profile / "profile-qnx.json", 128 * 1024)
+                            .at("hardware_adapter")
+                            .get<std::string>();
+
+            if (qnx_runtime_layout(profile, receipt).adapter != declared) {
+                throw std::runtime_error("source receipt adapter differs");
+            }
+
+            std::cout << "QNX source receipt layout PASS\n";
+
+            return 0;
+        }
+
         const auto qinggan09_required = qnx_qinggan09_disk_floor + qnx_qinggan09_guest_workspace +
                                         qnx_qinggan09_image_budget;
 
