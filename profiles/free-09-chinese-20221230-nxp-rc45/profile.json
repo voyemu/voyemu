@@ -6744,6 +6744,7 @@
  ],
  "configure": {
   "bootProperties": {
+   "ro.build.type": "user",
    "ro.product.board": "f0501h",
    "ro.build.product_3rdparty": "f0501h",
    "ro.build.product": "f0501h",

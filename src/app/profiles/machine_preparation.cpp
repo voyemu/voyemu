@@ -1520,13 +1520,19 @@ std::string android_candidate_boot_properties(std::string_view source, const Jso
     need(source.size() <= 1ULL << 20 && source.find('\0') == std::string_view::npos &&
                  values.is_object() && values.size() <= 7,
          "bounded boot property input required");
-    const std::set<std::string> allowed = {
-            "ro.product.board",           "ro.build.product_3rdparty",
-            "ro.build.product",           "ro.product.device",
-            "ro.product.locale",          "ro.qg.voice_vendor",
-            "SpeechResc_init_state",      "ro.qg.presentation",
-            "ro.product.model",           "ro.build.display.id",
-            "persist.audio.matrix.parse", "persist.bluetooth.bluetooth_audio_hal.disabled"};
+    const std::set<std::string> allowed = {"ro.product.board",
+                                           "ro.build.product_3rdparty",
+                                           "ro.build.product",
+                                           "ro.product.device",
+                                           "ro.product.locale",
+                                           "ro.qg.voice_vendor",
+                                           "SpeechResc_init_state",
+                                           "ro.qg.presentation",
+                                           "ro.product.model",
+                                           "ro.build.display.id",
+                                           "persist.audio.matrix.parse",
+                                           "persist.bluetooth.bluetooth_audio_hal.disabled",
+                                           "ro.build.type"};
 
     for (auto it = values.begin(); it != values.end(); ++it) {
         const bool display_identity = it.key() == "ro.product.model" ||
@@ -1536,6 +1542,7 @@ std::string android_candidate_boot_properties(std::string_view source, const Jso
                      (it.key() != "SpeechResc_init_state" || it.value() == "1") &&
                      (it.key() != "ro.qg.presentation" || it.value() == "VirtualDisplay") &&
                      (it.key() != "persist.audio.matrix.parse" || it.value() == "csv") &&
+                     (it.key() != "ro.build.type" || it.value() == "user") &&
                      (it.key() != "persist.bluetooth.bluetooth_audio_hal.disabled" ||
                       it.value() == "true") &&
                      std::regex_match(it.value().get<std::string>(),

@@ -6891,7 +6891,8 @@ int main(int argc, char **argv) {
                                           "profiles/free-09-chinese-20221230-nxp-rc45/profile.json",
                                   1 << 20);
         const auto nxp_voice_properties = nxp_voice_profile.at("configure").at("bootProperties");
-        check(nxp_voice_properties.size() == 6 &&
+        check(nxp_voice_properties.size() == 7 &&
+              nxp_voice_properties.at("ro.build.type") == "user" &&
               !nxp_voice_properties.contains("ro.product.locale") &&
               nxp_voice_properties.at("ro.qg.voice_vendor") == "speech_voicecloud" &&
               nxp_voice_properties.at("SpeechResc_init_state") == "1");
@@ -6899,9 +6900,11 @@ int main(int argc, char **argv) {
         check(!nxp_volatile_properties.contains("SpeechResc_init_state") &&
               nxp_volatile_properties.size() == 2);
         const auto nxp_voice_output = android_candidate_boot_properties(
-                "# preserve\nro.hardware=ranchu\nro.qg.voice_vendor=old\n", nxp_voice_properties);
+                "# preserve\nro.hardware=ranchu\nro.qg.voice_vendor=old\nro.build.type=userdebug\n",
+                nxp_voice_properties);
         check(nxp_voice_output.starts_with("# preserve\nro.hardware=ranchu\n") &&
               nxp_voice_output.find("ro.qg.voice_vendor=old") == std::string::npos &&
+              nxp_voice_output.find("userdebug") == std::string::npos &&
               nxp_voice_output.find("SpeechResc_init_state=1\n") != std::string::npos);
 
         for (auto property = nxp_voice_properties.begin(); property != nxp_voice_properties.end();
@@ -6928,13 +6931,19 @@ int main(int argc, char **argv) {
         invalid_voice_boot = nxp_voice_properties;
         invalid_voice_boot.erase("ro.product.board");
         invalid_voice_boot["ro.product.extra"] = "unknown";
-        check(invalid_voice_boot.size() == 6);
+        check(invalid_voice_boot.size() == 7);
         reject_voice_boot(invalid_voice_boot);
 
         for (const Json bad_rescue :
              {Json("0"), Json("2"), Json("1\nunsafe=1"), Json(42), Json("")}) {
             invalid_voice_boot = nxp_voice_properties;
             invalid_voice_boot["SpeechResc_init_state"] = bad_rescue;
+            reject_voice_boot(invalid_voice_boot);
+        }
+
+        for (const Json bad_type : {Json("userdebug"), Json("eng"), Json("user\nunsafe=1")}) {
+            invalid_voice_boot = nxp_voice_properties;
+            invalid_voice_boot["ro.build.type"] = bad_type;
             reject_voice_boot(invalid_voice_boot);
         }
 

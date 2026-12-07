@@ -1907,6 +1907,7 @@
   ],
   "configure": {
     "bootProperties": {
+      "ro.build.type": "user",
       "ro.product.board": "sa8155",
       "ro.build.product_3rdparty": "f0506h",
       "ro.build.product": "f0506h",
