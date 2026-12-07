@@ -191,7 +191,8 @@ public final class SigningIntermediateTest {
         String executable = System.getProperty("os.name").startsWith("Windows") ? ".exe" : "";
 
         return Artifacts.linkComponentResources(
-                project.resolve(".local/toolchains/java-sdk/build-tools/36.1.0/aapt2" + executable),
+                project.resolve(
+                        ".local/toolchains/native-sdk/build-tools/36.1.0/aapt2" + executable),
                 project.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar"),
                 source,
                 work,
