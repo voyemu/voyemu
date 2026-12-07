@@ -704,15 +704,19 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                                              .parent_path()
                                              .parent_path()
                                              .parent_path();
+            // The scripts start and stop fixture processes; parallel tests slow them down.
+            constexpr int shell_timeout_ms = 30000;
             ProcessSpec preload_test;
             preload_test.executable = "/bin/bash";
             preload_test.arguments = {
                     (source_root / "src/guest/qnx/persistent-runtime.test.sh").string()};
-            const auto preload_result = execute(preload_test, 5000, 8192);
+            const auto preload_result = execute(preload_test, shell_timeout_ms, 8192);
 
             if (preload_result.timed_out || preload_result.exit_code != 0) {
-                throw std::runtime_error("persistent preload shell regression: " +
-                                         preload_result.output);
+                throw std::runtime_error(
+                        "persistent preload shell regression: " +
+                        std::string(preload_result.timed_out ? "timed out: " : "") +
+                        preload_result.output);
             }
 
             auto source_text = [](const std::filesystem::path &file) {
@@ -802,11 +806,13 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
 
             preload_test.arguments = {
                     (source_root / "src/guest/qnx/persistent-supervisor.test.sh").string()};
-            const auto supervisor_result = execute(preload_test, 5000, 8192);
+            const auto supervisor_result = execute(preload_test, shell_timeout_ms, 8192);
 
             if (supervisor_result.timed_out || supervisor_result.exit_code != 0) {
-                throw std::runtime_error("persistent supervisor lifecycle regression: " +
-                                         supervisor_result.output);
+                throw std::runtime_error(
+                        "persistent supervisor lifecycle regression: " +
+                        std::string(supervisor_result.timed_out ? "timed out: " : "") +
+                        supervisor_result.output);
             }
 
             std::cout << "A9 persistent=" << owner_stage.size() << " assembled=" << assembled.size()
@@ -815,10 +821,11 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                     (source_root / "src/guest/qnx/persistent-owner-restart.test.sh").string(),
                     (source_root / "src/guest/qnx/persistent-runtime.sh").string(),
                     (source_root / "src/guest/qnx/qnx-runtime.sh").string(), observed};
-            const auto owner_result = execute(preload_test, 5000, 8192);
+            const auto owner_result = execute(preload_test, shell_timeout_ms, 8192);
 
             if (owner_result.timed_out || owner_result.exit_code != 0) {
                 throw std::runtime_error("persistent supervised owner regression: " +
+                                         std::string(owner_result.timed_out ? "timed out: " : "") +
                                          owner_result.output);
             }
         }

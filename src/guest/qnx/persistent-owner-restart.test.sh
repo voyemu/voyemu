@@ -120,7 +120,10 @@ for mode in delayed missing malformed dead; do
   dead) printf '%s\n' "$pid" > "$tmp/$owner.pid";;
  esac
  case "$mode" in
-  delayed) [ "$(qm_owner_pid "$owner")" = "$pid" ];;
+  delayed)
+   admitted=$(qm_owner_pid "$owner") || :
+   if [ "$admitted" != "$pid" ]; then echo "delayed owner admitted '$admitted', expected $pid"; exit 1; fi
+   ;;
   *) if qm_owner_pid "$owner" > /dev/null 2>&1; then echo "admitted $mode owner"; exit 1; fi;;
  esac
 done
