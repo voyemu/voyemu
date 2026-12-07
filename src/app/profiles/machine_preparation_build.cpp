@@ -1405,6 +1405,12 @@ Json build_android_candidate(const std::filesystem::path &root,
 
         candidate.phase("data-apk-install");
 
+        // Every domain is denied writing the root filesystem, and only the machine policy labels
+        // its files, so root files are written with the guest Permissive after the relabel boot.
+        if (!plan.at("root").empty()) {
+            candidate.writable();
+        }
+
         candidate.root_adbd();
         const auto root_shell = [&](const std::vector<std::string> &args) {
             return candidate.shell(args);
@@ -1412,6 +1418,7 @@ Json build_android_candidate(const std::filesystem::path &root,
         // The root shell installs data and packages, the wallpaper and the settings beyond the
         // su rules of the vehicle policy, so these steps run with the guest Permissive.
         android_candidate_permissive_root_steps(root_shell, [&] {
+            install_entries(candidate, plan.at("root"), artifacts, aapt2, installed);
             install_entries(candidate, late_data, artifacts, aapt2, installed);
             install_entries(candidate, plan.at("apks"), artifacts, aapt2, installed);
             candidate.events.push_back(

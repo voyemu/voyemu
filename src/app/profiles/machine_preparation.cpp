@@ -1153,7 +1153,7 @@ Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
     need(profile.at("install").is_array() && profile.at("install").size() <= 4096 &&
                  artifacts.is_object(),
          "bounded install graph required");
-    Json system = Json::array(), data = Json::array(), apks = Json::array();
+    Json system = Json::array(), data = Json::array(), apks = Json::array(), root = Json::array();
     std::set<std::string> targets;
 
     for (const auto &entry : profile.at("install")) {
@@ -1186,7 +1186,10 @@ Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
                             : type == "directory" ||
                                       artifact.contains("directory") && artifact.contains("files"),
              "artifact file/tree shape differs");
-        (target.starts_with("/data/") ? data : system).push_back(entry);
+        (target.starts_with("/data/")   ? data
+         : target.starts_with("/sbin/") ? root
+                                        : system)
+                .push_back(entry);
     }
 
     for (const auto &apk : system) {
@@ -1203,7 +1206,7 @@ Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
     }
 
     if (base_files.empty()) {
-        return {{"system", system}, {"data", data}, {"apks", apks}};
+        return {{"system", system}, {"data", data}, {"apks", apks}, {"root", root}};
     }
 
     // The base is the system partition of the vehicle: what it holds stays as the vehicle has it.
@@ -1245,7 +1248,11 @@ Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
         (held ? contained : installed).push_back(entry);
     }
 
-    return {{"system", installed}, {"data", data}, {"apks", apks}, {"contained", contained}};
+    return {{"system", installed},
+            {"data", data},
+            {"apks", apks},
+            {"root", root},
+            {"contained", contained}};
 }
 
 std::vector<std::string> android_candidate_boot_cache_paths(const Json &profile) {

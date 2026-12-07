@@ -32,6 +32,12 @@ Installed install_file(Candidate &c, const Json &entry, const std::filesystem::p
     try {
         c.adbd({"push", source.string(), target}, 180000);
     } catch (const VoyemuError &e) {
+        try {
+            write(c.stage / "failure-avc.txt",
+                  c.shell({"sh", "-c", "dmesg | grep 'avc:' | tail -n 50"}));
+        } catch (...) { /* Ignored: the failure report records only available evidence. */
+        }
+
         throw VoyemuError("MACHINE_PREPARATION",
                           android_candidate_write_failure(target, e.what(), c.shell({"id"}),
                                                           c.shell({"ls", "-Zd", parent})));
@@ -347,7 +353,7 @@ void relative(const std::string &s) {
 }
 
 // /sbin is a directory of the root filesystem, which a system-as-root base holds in its system
-// partition, so it is written like /system.
+// partition.
 void guest_path(const std::string &p) {
     need(p.starts_with("/system/") || p.starts_with("/vendor/") || p.starts_with("/data/") ||
                  p.starts_with("/sbin/"),

@@ -3211,10 +3211,13 @@ static void qinggan09_home_launcher_crash_fixture() {
     }
 
     const auto plan = android_candidate_install_plan(profile, artifacts);
-    // The root filesystem of the system-as-root base takes the /sbin copy of the car busybox.
-    check(std::count_if(plan.at("system").begin(), plan.at("system").end(), [](const Json &entry) {
-              return entry.at("target") == "/sbin/busybox" && entry.at("mode") == "0750";
-          }) == 1);
+    // The root filesystem of the system-as-root base takes the /sbin copy of the car busybox; it
+    // is written apart from the system entries, once the machine policy labels it.
+    check(plan.at("root").size() == 1 && plan.at("root").at(0).at("target") == "/sbin/busybox" &&
+          plan.at("root").at(0).at("mode") == "0750");
+    check(std::none_of(plan.at("system").begin(), plan.at("system").end(), [](const Json &entry) {
+        return entry.at("target").get<std::string>().starts_with("/sbin/");
+    }));
 
     for (const auto *outside : {"/etc/busybox", "/sbin/../etc/busybox", "/sbin"}) {
         auto changed = profile;
@@ -4939,7 +4942,8 @@ int main(int argc, char **argv) {
         const auto plan = android_candidate_install_plan(profile, artifacts);
         check(plan.at("system").at(0).at("artifact") == "files:early-inputs-init" &&
               plan.at("data").empty() && plan.at("apks").at(0).at("artifact") == "patched:QGIME");
-        check(plan.at("system").size() + plan.at("data").size() + plan.at("apks").size() ==
+        check(plan.at("system").size() + plan.at("data").size() + plan.at("apks").size() +
+                      plan.at("root").size() ==
               profile.at("install").size());
 
         {

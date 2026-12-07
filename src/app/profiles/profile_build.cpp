@@ -1282,20 +1282,24 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
             payload_bytes += bytes;
         };
 
-        for (const auto &item : plan.at("system")) {
-            if (item.at("type") == "directory") {
-                continue;
-            }
+        // The system partition also holds the root filesystem of a system-as-root base.
+        for (const auto *list : {"system", "root"}) {
+            for (const auto &item : plan.at(list)) {
+                if (item.at("type") == "directory") {
+                    continue;
+                }
 
-            const auto &artifact = produced.at(item.at("artifact").get<std::string>());
+                const auto &artifact = produced.at(item.at("artifact").get<std::string>());
 
-            if (artifact.contains("file")) {
-                add_payload(artifact.at("file").get<std::string>());
-            } else {
-                for (auto file = artifact.at("files").begin(); file != artifact.at("files").end();
-                     ++file) {
-                    add_payload(std::filesystem::path(artifact.at("directory").get<std::string>()) /
+                if (artifact.contains("file")) {
+                    add_payload(artifact.at("file").get<std::string>());
+                } else {
+                    for (auto file = artifact.at("files").begin();
+                         file != artifact.at("files").end(); ++file) {
+                        add_payload(
+                                std::filesystem::path(artifact.at("directory").get<std::string>()) /
                                 file.key());
+                    }
                 }
             }
         }
