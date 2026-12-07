@@ -77,7 +77,6 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 ### Known issues
 
 - `free-11-chinese-20260731-7.3.1`: `session.ui` can return `TREE_REJECTED` instead of the UI tree.
-- `free-09-chinese-20260106-6.0.3`: the OEM analytics service can crash and show a dialog over the screen.
 
 ## 1.0.0-beta6
 
