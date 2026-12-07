@@ -26,7 +26,7 @@ With the same adapters the cluster graphics processes receive the OEM initial ar
 
 In the vehicle the multimedia and the cluster share a network and talk over QNET. The interguest link recreates it: the supervisor relays Ethernet frames between the Android Emulator and QEMU over loopback sockets that only the session owns. The link has no host networking, NAT or forwarding to other hosts.
 
-The link also has a mailbox in the QNX RAM. Through it the host carries the host UTC time to QNX and sends the `flush` request: before the host pauses or stops QNX, the guest syncs and remounts its storage and answers with an ACK and a status. A `flush` that was sent but not answered has an unknown outcome, and the host does not repeat it automatically, see [errors](errors.md).
+The link also has a mailbox in the QNX RAM. Through it the host carries the host UTC time to QNX and sends the `flush` request: before the host pauses or stops QNX, the guest syncs, remounts `/var` and the root read-only with the `mount` utility of the image that the startup script names and answers with an ACK and a status. A `flush` that was sent but not answered has an unknown outcome, and the host does not repeat it automatically, see [errors](errors.md).
 
 The Passion supervisor's SOME/IP gateway offers the vehicle services and passes vehicle signals to QNX. The cold verification boot and the launch of a prepared machine both load the retained gateway configuration after checking its SHA-256.
 

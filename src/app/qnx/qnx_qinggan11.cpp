@@ -296,7 +296,7 @@ kill -0 "$qm_random" && [ -c /dev/random ] && [ -c /dev/urandom ] || exit 1
 qm_bounded random-ready /proc/boot/bin/openssl rand -out /dev/null 32 || exit 1
 qm_bounded net-create /bin/ifconfig tap0 create || exit 1
 qm_bounded net-up /bin/ifconfig tap0 172.16.100.22 netmask 255.255.255.0 up || exit 1
-VOYEMU_QNET_DIAGNOSTICS=1 VOYEMU_QNET_RELAY=1 LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb /proc/boot/bin/ls >&2 &
+VOYEMU_QNET_DIAGNOSTICS=1 VOYEMU_QNET_MOUNT=/proc/boot/bin/mount VOYEMU_QNET_RELAY=1 LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb /proc/boot/bin/ls >&2 &
 qm_qnet=$!
 /usr/sbin/qconn >&2 &
 qm_qconn=$!

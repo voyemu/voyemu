@@ -690,8 +690,9 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                     "persistent root options, stage order, and preload composition");
         }
 
-        if (persistent.find("VOYEMU_QNET_RELAY=1 LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb") ==
-                    persistent.npos ||
+        // The qinggan09 root carries the mount utility that the relay remounts /var with.
+        if (persistent.find("VOYEMU_QNET_MOUNT=/bin/mount VOYEMU_QNET_RELAY=1 "
+                            "LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb") == persistent.npos ||
             persistent.find("${LD_PRELOAD:+") != persistent.npos) {
             throw std::runtime_error(
                     "infrastructure preload changed or observer reads ambient preload");

@@ -313,9 +313,14 @@ int main(int argc, char **argv) try {
         __atomic_store_n(&w[785], 4, __ATOMIC_RELEASE);
     });
     // A failed quiesce ACK may follow a partial remount in the same generation.
-    assert(code([&] {
-               link.flush(1000);
-           }) == "INTERGUEST_FLUSH_UNKNOWN");
+    try {
+        link.flush(1000);
+        assert(false);
+    } catch (const std::exception &error) {
+        assert(std::string(error.what()) ==
+               "INTERGUEST_FLUSH_UNKNOWN: guest could not remount /var read-only");
+    }
+
     failed_guest.join();
     assert(w[6] == 0);
     w[785] = 6;

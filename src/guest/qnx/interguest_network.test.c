@@ -67,8 +67,8 @@ void qnet_sync(void) {
 
 int qnet_spawn(int *pid, const char *path, const void *a, const void *b, char *const *argv,
                char *const *env) {
-    assert(!a && !b && !strcmp(path, "/bin/mount") && !strcmp(argv[1], "-u") &&
-           !strcmp(argv[2], "-r") && !argv[4]);
+    assert(!a && !b && !strcmp(path, "/proc/boot/bin/mount") && path == argv[0] &&
+           !strcmp(argv[1], "-u") && !strcmp(argv[2], "-r") && !argv[4]);
     assert(!strcmp(env[0], "PATH=/bin:/usr/bin") && !env[1]);
     assert(!strcmp(argv[3], mounts % 2 ? "/" : "/var"));
     assert(syncs);
@@ -264,6 +264,12 @@ int main(void) {
     page.utc_request = 1;
     readback_ns = -1;
     assert(qnet_step(&page, 7, &last) == 1 && page.utc_status == -4);
+    // Without the mount utility of the startup no remount runs and the flush fails.
+    reset();
+    page.flush_request = 1;
+    assert(qnet_step(&page, 7, &last) == 1 && syncs == 1 && !mounts && page.flush_ack == 1 &&
+           page.flush_status == -2);
+    qnet_mount = "/proc/boot/bin/mount";
     reset();
     page.flush_request = 1;
     assert(qnet_step(&page, 7, &last) == 1 && syncs == 2 && mounts == 2 && page.flush_ack == 1 &&

@@ -714,8 +714,11 @@ void InterguestLink::flush(int timeout_ms) {
             }
 
             if (ack == sequence) {
-                if (page->flush_status) {
-                    fail("guest quiesce failed");
+                // The guest names the storage that it could not remount read-only.
+                if (const auto status = page->flush_status; status) {
+                    fail(status == -2   ? "guest could not remount /var read-only"
+                         : status == -3 ? "guest could not remount / read-only"
+                                        : "guest quiesce failed");
                 }
 
                 return;

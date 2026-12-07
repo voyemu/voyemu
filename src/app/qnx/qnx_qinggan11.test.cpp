@@ -560,6 +560,17 @@ esac
                 throw std::runtime_error("actual Free namespace and network runtime snapshot");
             }
 
+            // The relay remounts /var read-only with the mount utility that mounted it.
+            const auto relay_mount = started.find("VOYEMU_QNET_MOUNT=") + 18;
+
+            if (relay_mount < 18 ||
+                started.find(
+                        "qm_bounded userdata-mount " +
+                        started.substr(relay_mount, started.find(' ', relay_mount) - relay_mount) +
+                        " -t qnx6 ") == std::string::npos) {
+                throw std::runtime_error("relay mount utility differs from the userdata mount");
+            }
+
             for (const auto &[path, count] : utilities) {
                 const auto full = path == "/bin/sleep" ? std::string(path)
                                                        : "/proc/boot" + std::string(path);

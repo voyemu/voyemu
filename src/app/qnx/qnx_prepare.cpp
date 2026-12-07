@@ -120,7 +120,7 @@ std::string qnx_qinggan09_runtime(std::string_view source, std::string_view pers
          "QNX_QINGGAN09_NETWORK_MOUNT");
     const std::string launch =
             "/usr/sbin/random -t >&2 &\nqm_random=$!\nqm_random_attempt=0\nwhile { [ ! -c /dev/random ] || [ ! -c /dev/urandom ]; } && [ \"$qm_random_attempt\" -lt 160 ]; do\n    if ! kill -0 \"$qm_random\" 2>/dev/null; then echo 'QNET FAIL entropy-parent-exited'; exit 1; fi\n    /bin/sleep 0.1 || exit 1\n    qm_random_attempt=$((qm_random_attempt+1))\ndone\nif ! kill -0 \"$qm_random\" 2>/dev/null || [ ! -c /dev/random ] || [ ! -c /dev/urandom ]; then echo 'QNET FAIL entropy-devices'; exit 1; fi\nqm_bounded random-ready /bin/openssl rand -out /dev/null 32 || exit 1\necho 'QNET entropy-ready=1'\n"
-            "[ -e /dev/socket ] || { echo 'QNET FAIL socket'; exit 1; }\nqm_bounded net-create /bin/ifconfig tap0 create || exit 1\nqm_bounded net-up /bin/ifconfig tap0 172.16.100.22 netmask 255.255.255.0 up || exit 1\nVOYEMU_QNET_RELAY=1 LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb /bin/ls >&2 &\nqm_qnet=$!\n/usr/sbin/qconn >&2 &\nqm_qconn=$!\n";
+            "[ -e /dev/socket ] || { echo 'QNET FAIL socket'; exit 1; }\nqm_bounded net-create /bin/ifconfig tap0 create || exit 1\nqm_bounded net-up /bin/ifconfig tap0 172.16.100.22 netmask 255.255.255.0 up || exit 1\nVOYEMU_QNET_MOUNT=/bin/mount VOYEMU_QNET_RELAY=1 LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb /bin/ls >&2 &\nqm_qnet=$!\n/usr/sbin/qconn >&2 &\nqm_qconn=$!\n";
     runtime.insert(network + mount.size(), launch);
 
     if (!persistent_runtime.empty()) {

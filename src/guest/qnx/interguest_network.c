@@ -77,10 +77,17 @@ static int qnet_utc(QnetPage *p) {
     return 1;
 }
 
-/* Fixed OEM utility, clean environment: never inherit this preload constructor.
+/* The OEM mount utility that the startup names in VOYEMU_QNET_MOUNT, clean environment: never
+ * inherit this preload constructor. Without it no remount runs and the flush fails.
  * QNX waitpid WNOHANG is 0x0040. Host also enforces the overall flush deadline. */
+static const char *qnet_mount;
+
 static int qnet_readonly(const char *path) {
-    char *argv[] = {(char *)"/bin/mount", (char *)"-u", (char *)"-r", (char *)path, 0};
+    if (!qnet_mount) {
+        return -1;
+    }
+
+    char *argv[] = {(char *)qnet_mount, (char *)"-u", (char *)"-r", (char *)path, 0};
     char *env[] = {(char *)"PATH=/bin:/usr/bin", 0};
     int child = 0, status = 0;
 
@@ -343,6 +350,13 @@ static void qnet_start(void) {
         qnet_exit(125);
     }
 
+    const char *mount = qnet_env("VOYEMU_QNET_MOUNT");
+
+    if (mount && mount[0] != '/') {
+        qnet_exit(125);
+    }
+
+    qnet_mount = mount;
     const char *diagnostic = qnet_env("VOYEMU_QNET_DIAGNOSTICS");
 #ifdef QGFX_QINGGAN11_MCU
     qnet_diagnostics = diagnostic && diagnostic[0] == '1' && !diagnostic[1];
