@@ -32,7 +32,9 @@ endif()
 execute_process(COMMAND "${JAVAC}" -J-Xmx128m --release 25 -d "${WORK}/classes"
     "${CMAKE_CURRENT_LIST_DIR}/src/compile-only/com/qinggan/os/BackLightNative.java"
     "${CMAKE_CURRENT_LIST_DIR}/src/compile-only/com/qinggan/os/NvramNative.java"
+    "${CMAKE_CURRENT_LIST_DIR}/src/compile-only/com/qinggan/os/MiniRecoveryNative.java"
     "${CMAKE_CURRENT_LIST_DIR}/com/qinggan/os/BackLightNativeTest.java"
+    "${CMAKE_CURRENT_LIST_DIR}/com/qinggan/os/MiniRecoveryNativeTest.java"
     TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
 if(NOT RESULT EQUAL 0)
     message(FATAL_ERROR "Backlight JNI test compile: ${RESULT}\n${OUTPUT}\n${ERROR}")
@@ -47,5 +49,14 @@ execute_process(COMMAND "${CMAKE_COMMAND}" -E env "VOYEMU_TEST_NVRAM=${WORK}/dat
 if(NOT RESULT EQUAL 0)
     message(FATAL_ERROR "Backlight JNI regression: ${RESULT}\n${OUTPUT}\n${ERROR}")
 endif()
+set(BACKLIGHT_OUTPUT "${OUTPUT}")
+# The version file ends with a line break, as the profile installs it.
+file(WRITE "${WORK}/system_version.xml" "CS.01.20260106000000.rc1.user\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E env "VOYEMU_TEST_SYSTEM_VERSION=${WORK}/system_version.xml"
+    "${JAVA}" -Xmx128m -cp "${WORK}/classes" com.qinggan.os.MiniRecoveryNativeTest "${WORK}/libqg-runtime-test.so"
+    TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
+if(NOT RESULT EQUAL 0)
+    message(FATAL_ERROR "MiniRecovery JNI regression: ${RESULT}\n${OUTPUT}\n${ERROR}")
+endif()
 file(REMOVE_RECURSE "${WORK}")
-message(STATUS "${OUTPUT}")
+message(STATUS "${BACKLIGHT_OUTPUT}${OUTPUT}")

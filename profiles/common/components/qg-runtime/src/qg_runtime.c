@@ -27,6 +27,9 @@
 #ifndef NVRAM_SEED
 #define NVRAM_SEED "/system/etc/nvram"
 #endif
+#ifndef SYSTEM_VERSION_FILE
+#define SYSTEM_VERSION_FILE "/system/etc/system_version.xml"
+#endif
 #define MAX_VALUE 512
 /* Signed 32-bit key, equals, 511 value bytes, LF and NUL. */
 #define MAX_LINE (MAX_VALUE + 32)
@@ -635,3 +638,81 @@ Java_com_qinggan_os_BackLightNative_native_1get_1backlight_1ver(JNIEnv *env, jcl
 }
 
 #undef BACKLIGHT_JNI
+
+/* MiniRecovery of the OEM SDK. The car keeps a system in each of the slots A and B and switches
+ * them through its recovery partition; the machine has one system, so both slots report the
+ * installed firmware version, slot A boots, and every slot, OTA or recovery request fails. */
+
+#define MINIRECOVERY_JNI(name) JNIEXPORT jint JNICALL Java_com_qinggan_os_MiniRecoveryNative_##name
+
+JNIEXPORT jstring JNICALL Java_com_qinggan_os_MiniRecoveryNative_getSystemVersion(JNIEnv *env,
+                                                                                  jclass cls,
+                                                                                  jint slot) {
+    char version[MAX_VALUE] = "";
+    (void)cls;
+
+    if (slot != 0 && slot != 1) {
+        LOGE("getSystemVersion: no system slot %d", slot);
+        return (*env)->NewStringUTF(env, "");
+    }
+    int file = open(SYSTEM_VERSION_FILE, O_RDONLY | O_CLOEXEC);
+
+    if (file < 0) {
+        LOGE("getSystemVersion: %s unavailable: %s", SYSTEM_VERSION_FILE, strerror(errno));
+        return (*env)->NewStringUTF(env, "");
+    }
+    ssize_t got = read(file, version, sizeof(version) - 1);
+    int error = errno;
+
+    close(file);
+    if (got < 0) {
+        LOGE("getSystemVersion: cannot read %s: %s", SYSTEM_VERSION_FILE, strerror(error));
+        return (*env)->NewStringUTF(env, "");
+    }
+    size_t length = (size_t)got;
+
+    version[length] = '\0';
+    while (length > 0 && (version[length - 1] == '\n' || version[length - 1] == '\r' ||
+                          version[length - 1] == ' ')) {
+        version[--length] = '\0';
+    }
+    return (*env)->NewStringUTF(env, version);
+}
+
+MINIRECOVERY_JNI(getBootSystem)(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    return 0;
+}
+
+MINIRECOVERY_JNI(setBootSystem)(JNIEnv *env, jclass cls, jint slot) {
+    (void)env;
+    (void)cls;
+    LOGE("setBootSystem(%d): the machine has one system slot", slot);
+    return -1;
+}
+
+MINIRECOVERY_JNI(minirecoverysync)(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    LOGE("minirecoverysync: the machine has no recovery partition");
+    return -1;
+}
+
+MINIRECOVERY_JNI(installOtaPackage)(JNIEnv *env, jclass cls, jstring path) {
+    (void)env;
+    (void)cls;
+    (void)path;
+    LOGE("installOtaPackage: the machine installs no OTA package");
+    return -1;
+}
+
+MINIRECOVERY_JNI(setRecoveryCmd)(JNIEnv *env, jclass cls, jstring command, jint length) {
+    (void)env;
+    (void)cls;
+    (void)command;
+    LOGE("setRecoveryCmd(%d): the machine has no recovery partition", length);
+    return -1;
+}
+
+#undef MINIRECOVERY_JNI
