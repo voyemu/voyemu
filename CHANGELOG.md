@@ -48,6 +48,7 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 - `fetch` no longer needs the zstd library. Before, it stopped on Windows for all profiles except `free-09-chinese-20221230-nxp-rc45` and `passion-11-russian-20260403-2.1.4.80`. The zstd decompressor is now built into Voyemu.
 - Preparing `free-09-chinese-20260106-6.0.3` no longer fails at the wallpaper step.
 - Network between the guests works after `setenforce 0` in the multimedia, as in the car.
+- `deps` and `build` no longer stop with `DEPS_METADATA` when another program that uses the Android SDK has written its `platform-tools/package.xml`. Voyemu now accepts such a file of any SDK tool version if it describes the installed `platform-tools`.
 
 ### For developers
 
@@ -77,7 +78,6 @@ A snapshot returns a machine to a saved state: its apps, settings and data. Use 
 
 - `free-11-chinese-20260731-7.3.1`: `session.ui` can return `TREE_REJECTED` instead of the UI tree.
 - `free-09-chinese-20260106-6.0.3`: the OEM analytics service can crash and show a dialog over the screen.
-- `deps` and `build` can stop with `DEPS_METADATA` when a tool other than Voyemu has written `.local/toolchains/native-sdk/platform-tools/package.xml`. Delete this file and run the command again.
 
 ## 1.0.0-beta6
 

@@ -265,6 +265,18 @@ static void installed_metadata_checks(const std::filesystem::path &root) {
     put(file, metadata);
     check(install_native_dependencies(project, true, 0).at("files") == files.size(),
           "standard SDK-manager metadata changed pinned payload identity");
+    // Another SDK-manager generation names fewer system image schemas.
+    auto generation = metadata;
+
+    for (const auto *schema :
+         {R"( xmlns:ns12="http://schemas.android.com/sdk/android/repo/sys-img2/04")",
+          R"( xmlns:ns15="http://schemas.android.com/sdk/android/repo/sys-img2/01")"}) {
+        generation.erase(generation.find(schema), std::string_view(schema).size());
+    }
+
+    put(file, generation);
+    check(install_native_dependencies(project, true, 0).at("files") == files.size(),
+          "another SDK-manager generation rejected");
     auto rejects = [&]() {
         bool failed = false;
         try {
@@ -275,6 +287,13 @@ static void installed_metadata_checks(const std::filesystem::path &root) {
 
         check(failed, "untrusted installed SDK data accepted");
     };
+
+    // A descriptor of another revision than the installed one.
+    auto other_revision = metadata;
+    other_revision.replace(other_revision.find("<major>36</major>"), 17, "<major>35</major>");
+    other_revision.replace(other_revision.find("Platform-Tools 36"), 17, "Platform-Tools 35");
+    put(file, other_revision);
+    rejects();
 
     for (const auto *needle : {"platform-tools", "<major>36</major>", "repository"}) {
         auto changed = metadata;

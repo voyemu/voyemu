@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <regex>
 #include <set>
 #include <sstream>
 namespace voyemu {
@@ -117,20 +118,32 @@ void verify_component(const std::filesystem::path &root, const NativeDependency 
     }
 }
 
-// Android SDK Manager may materialize this metadata while discovering shared tools.
-// Accept only the independently observed platform-tools 36.0.0 descriptor; payload pins stay exact.
-
+// SDK tools of other programs that find the shared SDK write this descriptor of the installed
+// platform-tools; each version of them names a different set of schemas. Only a descriptor of
+// exactly the installed revision is accepted; the payload pins stay exact.
 void verify_generated_platform_tools_metadata(const std::filesystem::path &root,
                                               const std::filesystem::path &file) {
     const auto epoch = cache_file_identity(file);
-    const auto text = text_file(file, 1432);
+    const auto text = text_file(file, 4096);
 
     verify_owner_controlled_metadata(file);
     const auto values = properties(text_file(root / "platform-tools/source.properties", 65536));
+    static const std::regex descriptor(
+            R"re(<\?xml version="1\.0" encoding="UTF-8" standalone="yes"\?>)re"
+            R"re(<ns2:repository( xmlns:ns[0-9]{1,2}="http://schemas\.android\.com/[a-z0-9/-]{1,64}"){1,32}>)re"
+            R"re(<license id="(license-[0-9A-F]{8})" type="text"/>)re"
+            R"re(<localPackage path="platform-tools" obsolete="false">)re"
+            R"re(<type-details xmlns:xsi="http://www\.w3\.org/2001/XMLSchema-instance" )re"
+            R"re(xsi:type="ns[0-9]{1,2}:genericDetailsType"/>)re"
+            R"re(<revision><major>([0-9]{1,4})</major><minor>([0-9]{1,4})</minor>)re"
+            R"re(<micro>([0-9]{1,4})</micro></revision>)re"
+            R"re(<display-name>Android SDK Platform-Tools ([0-9]{1,4})</display-name>)re"
+            R"re(<uses-license ref="(license-[0-9A-F]{8})"/></localPackage></ns2:repository>)re");
+    std::smatch match;
 
-    if (!values.contains("Pkg.Revision") || values.at("Pkg.Revision") != "36.0.0" ||
-        text.size() != 1432 ||
-        sha256_bytes(text) != "4d622f5247b6f9c2f9fb3e75e8d5e15c0fd876b2c312ebab03303eea4b417333") {
+    if (!values.contains("Pkg.Revision") || !std::regex_match(text, match, descriptor) ||
+        match[2] != match[7] || match[3] != match[6] ||
+        match[3].str() + "." + match[4].str() + "." + match[5].str() != values.at("Pkg.Revision")) {
         throw VoyemuError("DEPS_METADATA", "unrecognized generated platform-tools metadata");
     }
 
