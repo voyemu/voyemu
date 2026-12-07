@@ -235,18 +235,20 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
                                    .value("selinux_layer", Json::object())
                                    .value("additions", Json::array());
 
-    // The early inputs on the loop-backed vdh seed the guest settings and start the CAN model at
-    // boot, so their labels, readiness and CAN feedback hold after the cold boot.
-    if (std::find(additions.begin(), additions.end(), "can-early-loop") != additions.end()) {
+    // The early inputs seed the guest settings and start the CAN model at boot, so their labels,
+    // readiness and CAN feedback hold after the cold boot; on the loop-backed vdh the devices
+    // and the CAN feedback are checked as well.
+    const auto has_addition = [&](const char *name) {
+        return std::find(additions.begin(), additions.end(), name) != additions.end();
+    };
+
+    if (has_addition("can-early-loop") || has_addition("can-early-inputs")) {
         const std::vector<std::pair<std::string, std::string>> cold_files = {
                 {"/system/bin/voyemu-early-inputs", "u:object_r:can_early_inputs_exec:s0"},
                 {"/system/bin/voyemu-can-model", "u:object_r:can_simulator_exec:s0"},
                 {"/system/etc/voyemu/can-model.fixture", "u:object_r:can_simulator_fixture:s0"},
                 {"/system/etc/voyemu/qg-settings-guest.db", "u:object_r:can_early_input_file:s0"},
                 {"/system/etc/voyemu/hybrid-nvram.img", "u:object_r:can_early_input_file:s0"}};
-        const std::vector<std::pair<std::string, std::string>> cold_devices = {
-                {"/dev/cis_can", "u:object_r:can_device:s0"},
-                {"/dev/block/vdh", "u:object_r:vdh_device:s0"}};
 
         for (const auto &[path, context] : cold_files) {
             const auto label = c.shell({"ls", "-Zd", path});
@@ -256,17 +258,28 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
             equal("label:" + path, context, context);
         }
 
-        equal("early-ready", c.shell({"getprop", "sys.voyemu.early.ready"}), "1");
-        equal("can-simulator", c.shell({"getprop", "init.svc.can-simulator"}), "running");
+        // Without the loop-backed vdh the activation that completes the fixture comes from the
+        // OEM UserCenter at run time, so the cold boot ends at the prepared database and the CAN
+        // model, which waits for the completed fixture, is not running yet.
+        equal("early-ready", c.shell({"getprop", "sys.voyemu.early.ready"}),
+              has_addition("can-early-loop") ? "1" : "db");
 
-        verify_qinggan09_can_feedback(c, checks);
+        if (has_addition("can-early-loop")) {
+            equal("can-simulator", c.shell({"getprop", "init.svc.can-simulator"}), "running");
 
-        for (const auto &[path, context] : cold_devices) {
-            const auto label = c.shell({"ls", "-Zd", path});
-            need(std::regex_search(
-                         label, std::regex(R"((?:^|\s))" + regex_escape(context) + R"((?:\s|$))")),
-                 "cold device label differs: " + path);
-            equal("label:" + path, context, context);
+            const std::vector<std::pair<std::string, std::string>> cold_devices = {
+                    {"/dev/cis_can", "u:object_r:can_device:s0"},
+                    {"/dev/block/vdh", "u:object_r:vdh_device:s0"}};
+
+            verify_qinggan09_can_feedback(c, checks);
+
+            for (const auto &[path, context] : cold_devices) {
+                const auto label = c.shell({"ls", "-Zd", path});
+                need(std::regex_search(label, std::regex(R"((?:^|\s))" + regex_escape(context) +
+                                                         R"((?:\s|$))")),
+                     "cold device label differs: " + path);
+                equal("label:" + path, context, context);
+            }
         }
     }
 

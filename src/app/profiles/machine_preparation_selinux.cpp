@@ -99,7 +99,9 @@ const Layout &layout(const Json &profile) {
               "precompiled_sepolicy.product_sepolicy_and_mapping.sha256"}},
             "/odm/etc/selinux/",
             {"/system", "/system_ext", "/product", "/vendor", "/odm"},
-            false,
+            // Android 11 mounts the remount overlay of the system partitions read-only on every
+            // boot until adb remount; the relabel of the layer needs it writable as on API 28.
+            true,
             true,
             {}};
 
