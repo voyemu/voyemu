@@ -1,8 +1,10 @@
 // Checks that a profile keeps no copy of a file that another profile directory holds: shared files
 // live once in a profiles/common* directory and profiles reference them. A tracked non-empty file
 // in profiles/<profile>/ fails when a tracked file with the same bytes exists in another directory
-// of profiles/, common or not. config/config-profile-duplicates.txt lists the files and
-// directories that still hold copies, one "path reason" line each; a directory path ends with /.
+// of profiles/, common or not; a platform common layer profiles/common-<platform> compares only
+// with profiles of that platform, while profiles/common compares with every profile.
+// config/config-profile-duplicates.txt lists the files and directories that still hold copies, one
+// "path reason" line each; a directory path ends with /.
 // Usage: java src/dev/checks/CheckProfileDuplicates.java [project-root]
 // Prints every copy outside the list and every listed path without a copy; exits non-zero on any.
 
@@ -20,6 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 // A single-file program started as java <file>.java; the launcher needs no package.
 @SuppressWarnings("DefaultPackage")
@@ -29,6 +33,7 @@ public final class CheckProfileDuplicates {
     private final Path root;
     private final Map<String, String> allowed = new LinkedHashMap<>();
     private final Map<String, Integer> allowedHits = new LinkedHashMap<>();
+    private final Map<String, String> platforms = new LinkedHashMap<>();
     private final List<String> findings = new ArrayList<>();
     private int copies;
     private int outside;
@@ -131,10 +136,12 @@ public final class CheckProfileDuplicates {
                 String other = null;
 
                 for (String candidate : group) {
-                    if (!directory(candidate).equals(directory)) {
-                        other = candidate;
-                        break;
+                    if (directory(candidate).equals(directory) || !comparable(file, candidate)) {
+                        continue;
                     }
+
+                    other = candidate;
+                    break;
                 }
 
                 if (other == null) {
@@ -156,6 +163,55 @@ public final class CheckProfileDuplicates {
 
     private static String directory(String file) {
         return file.split("/", 3)[1];
+    }
+
+    /**
+     * Whether a file of one directory may hold the same bytes as a file of another: a platform
+     * common layer profiles/common-&lt;platform&gt; serves only the profiles of that platform,
+     * while profiles/common and every profile pair stay comparable.
+     */
+    private boolean comparable(String first, String second) throws IOException {
+        String other = directory(second);
+
+        if (!other.startsWith("common-")) {
+            return true;
+        }
+
+        return platformOf(other).equals(platformOf(directory(first)));
+    }
+
+    /**
+     * The platform a directory serves: profiles/common every one, profiles/common-&lt;x&gt; one.
+     */
+    private String platformOf(String directory) throws IOException {
+        if (directory.equals("common")) {
+            return "";
+        }
+
+        if (directory.startsWith("common-")) {
+            return directory.substring("common-".length()).replace("-", "");
+        }
+
+        if (platforms.containsKey(directory)) {
+            return platforms.get(directory);
+        }
+
+        Path definition = root.resolve("profiles").resolve(directory).resolve("profile.json");
+        String platform = "";
+
+        if (Files.isRegularFile(definition)) {
+            Matcher match =
+                    Pattern.compile("\"platform\"\\s*:\\s*\"([a-z0-9]+)\"")
+                            .matcher(Files.readString(definition, StandardCharsets.UTF_8));
+
+            if (match.find()) {
+                platform = match.group(1);
+            }
+        }
+
+        platforms.put(directory, platform);
+
+        return platform;
     }
 
     private String entry(String file) {

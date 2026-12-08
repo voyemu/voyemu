@@ -107,6 +107,32 @@ public final class CheckProfileDuplicatesTest {
         expect("copies among common directories", files, List.of(), 0, "0 copies");
 
         files = valid();
+        files.put(
+                "profiles/common-qinggan-11/components/canbus/src/Platform.java",
+                "class Platform {}\n");
+        files.put(FIRST + "/components/canbus/src/Platform.java", "class Platform {}\n");
+        expect(
+                "copy of a platform common file in a profile of its platform",
+                files,
+                List.of(),
+                1,
+                FIRST
+                        + "/components/canbus/src/Platform.java: same bytes as"
+                        + " profiles/common-qinggan-11/components/canbus/src/Platform.java");
+
+        files = valid();
+        files.put(
+                "profiles/common-qinggan-11/components/canbus/src/Platform.java",
+                "class Platform {}\n");
+        files.put(SECOND + "/components/canbus/src/Platform.java", "class Platform {}\n");
+        expect(
+                "platform common file stays out of another platform",
+                files,
+                List.of(),
+                0,
+                "0 copies");
+
+        files = valid();
         files.put(FIRST + "/files/a.xml", "<same/>\n");
         files.put(FIRST + "/files/b.xml", "<same/>\n");
         files.put(FIRST + "/files/empty.txt", "");
