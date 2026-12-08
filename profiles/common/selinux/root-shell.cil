@@ -7,3 +7,12 @@
 (allow su system_server (binder (call)))
 ; The session reads the startup receipts of the content providers of com.voyemu, a platform app.
 (allow su platform_app (binder (call)))
+; The session configures the interguest Ethernet link through the network management service as root.
+(allow su network_management_service (service_manager (find)))
+(allow su network_management_service (binder (call)))
+; Android 11 creates the physical network of that link through the netd AIDL as root.
+(allow su netd_service (service_manager (find)))
+(allow su netd_service (binder (call)))
+; The session reads the configured address back with ip, which opens the route tables of netd.
+(allow su net_data_file (dir (search open)))
+(allow su net_data_file (file (open read getattr)))
