@@ -103,14 +103,10 @@ profiles/free-11-chinese-20250710-6.11.1/components/canbus/ profile-relative: pr
 profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/dvr-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20250710-6.11.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20250710-6.11.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-chinese-20250710-6.11.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20250710-6.11.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
@@ -127,14 +123,10 @@ profiles/free-11-chinese-20260731-7.3.1/components/canbus/ profile-relative: pro
 profiles/free-11-chinese-20260731-7.3.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/dvr-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-chinese-20260731-7.3.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
@@ -154,14 +146,10 @@ profiles/free-11-russian-20250510-rc7.1/components/bootstrap/ profile-relative: 
 profiles/free-11-russian-20250510-rc7.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20250510-rc7.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20250510-rc7.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-russian-20250510-rc7.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20250510-rc7.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
@@ -179,14 +167,10 @@ profiles/free-11-russian-20251113-rc13.1/components/bootstrap/ profile-relative:
 profiles/free-11-russian-20251113-rc13.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20251113-rc13.1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20251113-rc13.1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-russian-20251113-rc13.1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20251113-rc13.1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20251113-rc13.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
@@ -205,14 +189,10 @@ profiles/free-11-russian-20260318-rc1/components/bootstrap/ profile-relative: pr
 profiles/free-11-russian-20260318-rc1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20260318-rc1/components/early-inputs/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/gallery-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20260318-rc1/components/oem-power/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/qg-runtime-arm64/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/components/view-observation/ after task/beta7-car-framework: view-observation component
-profiles/free-11-russian-20260318-rc1/components/wheel-input/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-russian-20260318-rc1/components/wheel-platform/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
