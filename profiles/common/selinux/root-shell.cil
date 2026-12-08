@@ -13,6 +13,8 @@
 ; Android 11 creates the physical network of that link through the netd AIDL as root.
 (allow su netd_service (service_manager (find)))
 (allow su netd_service (binder (call)))
+; The netd daemon answers those AIDL calls in its own domain.
+(allow su netd (binder (call)))
 ; The session reads the configured address back with ip, which opens the route tables of netd.
 (allow su net_data_file (dir (search open)))
 (allow su net_data_file (file (open read getattr)))
