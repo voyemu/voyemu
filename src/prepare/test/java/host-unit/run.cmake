@@ -25,7 +25,7 @@ set(PLAIN_TESTS
     PassionMusicInsetsRecipeTest ProfilePropertiesTest RecipesTest StorageJsonTest VdexQuickeningTest
     ViewDumpPatchTest DownloadsTest)
 # Classes that take a fresh writable directory as their only argument.
-set(WORK_TESTS ComponentSourcesTest DerivedInputsTest KernelSourceTest OemRecipeAbiTest ProfilePathTest ProfileRegistryIsolationTest RecipeCompletenessTest)
+set(WORK_TESTS ComponentSourcesTest DerivedInputsTest KernelSourceTest OemRecipeAbiTest ProfilePathTest ProfileRegistryIsolationTest RecipeCompletenessTest SharedComponentPathTest)
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef TOKEN)
 set(WORK "${ROOT}/.local/build/jobs/prepare-java-host-unit-${TOKEN}")
 # Classes with their own arguments; JDK is the home that contains the javac used here.

@@ -285,8 +285,9 @@ public final class PreparationMain {
         for (var entry : declared.entrySet()) {
             String id = entry.getKey();
             Path source =
-                    Storage.confined(
+                    ProfileRegistry.path(
                             root.resolve("profiles").resolve(profile.id()),
+                            "components",
                             (String) entry.getValue());
             Map<String, Object> definition =
                     Json.object(Json.parse(Files.readString(source.resolve("component.json"))));
@@ -736,13 +737,11 @@ public final class PreparationMain {
             Path root, ProfileRegistry.Profile profile, Storage storage, PinnedInput pinned)
             throws Exception {
         for (Object value : Json.obj(profile.data(), "components").values()) {
+            Path source =
+                    ProfileRegistry.path(
+                            root.resolve("profiles/" + profile.id()), "components", (String) value);
             Map<String, Object> component =
-                    Json.object(
-                            Json.parse(
-                                    Files.readString(
-                                            Storage.confined(
-                                                    root.resolve("profiles/" + profile.id()),
-                                                    value + "/component.json"))));
+                    Json.object(Json.parse(Files.readString(source.resolve("component.json"))));
 
             if (component.containsKey("externalSources")) {
                 for (Object external : Json.obj(component, "externalSources").values()) {
