@@ -3,8 +3,5 @@
   "minSdk": 30,
   "outputType": "executable",
   "output": "voyemu-early-inputs",
-  "libs": [],
-  "sourceFiles": {
-    "src/early-inputs.cpp": "voyemu/profiles/common-qinggan-11/components/early-inputs/src/early-inputs.cpp"
-  }
+  "libs": []
 }
