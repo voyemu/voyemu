@@ -30,6 +30,18 @@ inline bool qinggan11_wheel_provider_profile(std::string_view profile) {
            qinggan11_wheel_provider(embedded_profile(profile).at("definition"));
 }
 
+// The path a qinggan11 profile declares for one reviewed component: a component that several
+// qinggan11 firmwares share lives once in the profile common layer, the rest stay in the profile.
+inline std::string qinggan11_component_path(std::string_view name) {
+    for (const auto *shared : {"wheel-input", "wheel-platform", "early-inputs", "oem-power"}) {
+        if (name == shared) {
+            return "voyemu/profiles/common-qinggan-11/components/" + std::string(name);
+        }
+    }
+
+    return "components/" + std::string(name);
+}
+
 // A pinned OEM original of a profile: its file, size, SHA-256 and system image path are the
 // profile's own data.
 inline bool qinggan11_pinned_original(const Json &original, const std::string &image = "system") {
@@ -129,8 +141,8 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
                              {"qg-runtime", "components/qg-runtime"},
                              {"bootstrap", "components/bootstrap"}};
     auto reviewed = components;
-    reviewed["wheel-input"] = "components/wheel-input";
-    reviewed["wheel-platform"] = "components/wheel-platform";
+    reviewed["wheel-input"] = qinggan11_component_path("wheel-input");
+    reviewed["wheel-platform"] = qinggan11_component_path("wheel-platform");
     auto declared = definition.value("components", Json{});
     const bool observation = declared.is_object() && declared.contains("view-observation");
 
@@ -182,7 +194,7 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
         const auto nodes = definition.value("install", Json{}),
                    start = definition.value("configure", Json::object()).value("start", Json{});
 
-        if (declared.at("oem-power") != "components/oem-power" ||
+        if (declared.at("oem-power") != qinggan11_component_path("oem-power") ||
             !qinggan11_pinned_original(
                     definition.value("original", Json::object()).value("QGAPI", Json{})) ||
             !nodes.is_array() || std::count(nodes.begin(), nodes.end(), install) != 1 ||
@@ -357,7 +369,7 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
         if (declared != (can_early_gallery ? [&] {
                 auto widened = reviewed;
                 widened["can-simulator"] = "components/can-simulator";
-                widened["early-inputs"] = "components/early-inputs";
+                widened["early-inputs"] = qinggan11_component_path("early-inputs");
                 widened["can-model-observer"] = "components/can-model-observer";
 
                 return widened;
@@ -372,7 +384,7 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
 
     if (can_early) {
         for (const auto *item : {"can-simulator", "early-inputs", "can-model-observer"}) {
-            if (declared.value(item, Json{}) != Json(std::string("components/") + item)) {
+            if (declared.value(item, Json{}) != Json(qinggan11_component_path(item))) {
                 throw VoyemuError("QINGGAN11_WHEEL", "exact can-early native component required");
             }
 
@@ -389,7 +401,7 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
     auto selected_components = installed ? reviewed : components;
 
     if (power) {
-        selected_components["oem-power"] = "components/oem-power";
+        selected_components["oem-power"] = qinggan11_component_path("oem-power");
     }
 
     if (observation) {
@@ -402,7 +414,7 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
 
     if (can_early) {
         selected_components["can-simulator"] = "components/can-simulator";
-        selected_components["early-inputs"] = "components/early-inputs";
+        selected_components["early-inputs"] = qinggan11_component_path("early-inputs");
         selected_components["can-model-observer"] = "components/can-model-observer";
     }
 

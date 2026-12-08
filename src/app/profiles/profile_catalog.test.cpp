@@ -2403,7 +2403,8 @@ int main(int argc, char **argv) {
                               "components/qg-runtime-arm64" &&
                       a11.at("components").at("view-observation") ==
                               "components/view-observation" &&
-                      a11.at("components").at("oem-power") == "components/oem-power" &&
+                      a11.at("components").at("oem-power") ==
+                              "voyemu/profiles/common-qinggan-11/components/oem-power" &&
                       a11.at("components").at("canbus") == "components/canbus" &&
                       a11.at("components").at("qg-runtime") == "components/qg-runtime",
               "A11 must contain acquired APK adapters and exact native policy graph");
@@ -2421,8 +2422,10 @@ int main(int argc, char **argv) {
                                       "/system/priv-app/KeyManagerService-release/KeyManagerService-release.apk"}}}} &&
                       a11.at("original").size() == 47,
               "Free wheel must bind actual acquired OEM KeyManager");
-        check(a11.at("components").at("wheel-input") == "components/wheel-input" &&
-                      a11.at("components").at("wheel-platform") == "components/wheel-platform" &&
+        check(a11.at("components").at("wheel-input") ==
+                              "voyemu/profiles/common-qinggan-11/components/wheel-input" &&
+                      a11.at("components").at("wheel-platform") ==
+                              "voyemu/profiles/common-qinggan-11/components/wheel-platform" &&
                       a11.at("install").size() == 61 &&
                       std::count(a11.at("install").begin(), a11.at("install").end(),
                                  Json{{"artifact", "patched:original-navi-framework"},

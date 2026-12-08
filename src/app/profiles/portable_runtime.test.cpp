@@ -5237,8 +5237,9 @@ int main(int argc, char **argv) {
 
             {
                 auto installed = definition30;
-                installed["components"]["wheel-input"] = "components/wheel-input";
-                installed["components"]["wheel-platform"] = "components/wheel-platform";
+                installed["components"]["wheel-input"] = qinggan11_component_path("wheel-input");
+                installed["components"]["wheel-platform"] =
+                        qinggan11_component_path("wheel-platform");
                 installed["original"]["KeyManagerService"] = {
                         {"file", "KeyManagerService.apk"},
                         {"sha256",

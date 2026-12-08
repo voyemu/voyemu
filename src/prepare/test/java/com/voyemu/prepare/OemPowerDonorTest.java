@@ -88,9 +88,7 @@ public final class OemPowerDonorTest {
                         Json.parse(
                                 Files.readString(
                                         root.resolve(
-                                                "profiles/"
-                                                        + p611
-                                                        + "/components/oem-power/component.json"))));
+                                                "profiles/common-qinggan-11/components/oem-power/component.json"))));
         var recipe = Json.obj(config, "donorDex");
         var donor = DexOperations.donor(q611, recipe, work.resolve("positive611"), 30, "");
         check(donor.descriptors().size() == 8, "eight OEM power classes required");

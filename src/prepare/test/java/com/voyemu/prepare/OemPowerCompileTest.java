@@ -36,8 +36,7 @@ public final class OemPowerCompileTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]), work = Path.of(args[1]);
-        Path component =
-                root.resolve("profiles/free-11-chinese-20260731-7.3.1/components/oem-power");
+        Path component = root.resolve("profiles/common-qinggan-11/components/oem-power");
 
         check(curtainPowerCalls(root) == 6);
         var config = Json.object(Json.parse(Files.readString(component.resolve("component.json"))));
