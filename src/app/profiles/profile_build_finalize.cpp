@@ -44,6 +44,23 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
     auto camera = candidate.value("camera_package", Json());
     auto prepared = candidate.value("prepared_packages", Json());
     auto system_directory = android;
+    // The installed can-model helper lives in the system image, so the upgrade republishes its
+    // receipt from the candidate that carries the new system; without it the machine names no
+    // helper and the session loses the whole CAN state channel.
+    Json can_model = Json();
+    std::filesystem::path can_model_source;
+
+    if (definition.value("components", Json::object()).contains("can-model-observer")) {
+        const auto receipt = android / "receipt.json";
+        const auto pin = hash(receipt, 1 << 20);
+        (void)can_model_candidate_hash(candidate, std::string(profile),
+                                       candidate.at("profile_sha256").get<std::string>(),
+                                       image.at("sha256").get<std::string>());
+        can_model = {{"file", "can-model/candidate.json"},
+                     {"sha256", pin},
+                     {"bytes", std::filesystem::file_size(receipt)}};
+        can_model_source = receipt;
+    }
 
     if (!prepared.is_null()) {
         need(qinggan11_package_delivery(definition) && candidate.at("kind") == "android-candidate",
@@ -100,7 +117,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
                            {"candidate_bytes",
                             read_private_json_bytes(android / "receipt.json", 1 << 20)}}
                     : Json(),
-            camera, prepared);
+            camera, prepared, can_model, can_model_source);
     // A source rebuild publishes its observer even when only the Android system changed.
     // Private launch configuration is regenerated from this portable snapshot at start.
     result["ui_observer"] = refresh_machine_ui_observer(

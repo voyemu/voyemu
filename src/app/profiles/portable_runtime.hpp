@@ -276,7 +276,8 @@ Json publish_machine_android_system(
         const std::function<void()> &verify_source, const Json &disk_tool,
         const Json &owned_package = Json(), std::uint64_t reserve_bytes = 20ULL << 30,
         const Json &source_evidence = Json(), const Json &camera_package = Json(),
-        const Json &prepared_packages = Json());
+        const Json &prepared_packages = Json(), const Json &can_model = Json(),
+        const std::filesystem::path &can_model_source = {});
 // Stopped nonpersistent qinggan11 QNX replacement; reject changed/unknown old guest files.
 Json publish_machine_qnx(const std::filesystem::path &root, std::string_view profile,
                          const MachineIdentity &machine, const std::string &expected_manifest_sha,
