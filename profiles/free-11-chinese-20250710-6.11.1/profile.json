@@ -23,6 +23,7 @@
   },
   "features": {
     "measured_disk_reserve": true,
+    "system_upgrade": true,
     "ui_observer_required": true,
     "ui_observer_root_accessibility": true
   },

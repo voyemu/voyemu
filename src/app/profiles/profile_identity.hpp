@@ -84,7 +84,8 @@ inline bool passion_car_audio_requested(const Json &definition) {
 }
 
 // Whether profile.json sets the named boolean of its features object: system_upgrade, an existing
-// machine takes a rebuilt Android system in place with its delivered packages;
+// machine takes a rebuilt Android system in place;
+// package_delivery, a qinggan11 profile delivers its Camera and Navi as packages of the machine;
 // ui_observer_required, a multimedia machine always carries the UI observer;
 // measured_disk_reserve, preparation and the candidate reserve the disk budget measured on the
 // pinned system image.

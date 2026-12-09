@@ -1251,7 +1251,7 @@ static void media_origin_checks(const std::filesystem::path &root) {
                        {{"schema", 1},
                         {"platform", "qinggan11"},
                         {"board", "8155"},
-                        {"features", {{"system_upgrade", true}}},
+                        {"features", {{"system_upgrade", true}, {"package_delivery", true}}},
                         {"patches",
                          {{"QGMedia", {{"steps", Json::array({"api30-usb-player.json"})}}},
                           {"Navi", {{"steps", Json::array({"api30-navi-vin.json"})}}}}}});
@@ -3002,6 +3002,7 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     definition["platform"] = "qinggan11";
     definition["board"] = "8155";
     definition["features"]["system_upgrade"] = true;
+    definition["features"]["package_delivery"] = true;
     definition["wheel"] = {{"provider", "com.voyemu.input.wheel"}};
     definition["components"] = {{"view-observation", "components/view-observation"}};
     definition["install"] = Json::array({{{"artifact", "component:view-observation"},
@@ -3120,7 +3121,7 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
             {"id", profile},
             {"platform", "qinggan11"},
             {"board", "8155"},
-            {"features", {{"system_upgrade", true}}},
+            {"features", {{"system_upgrade", true}, {"package_delivery", true}}},
             {"wheel", {{"provider", "com.voyemu.input.wheel"}}},
             {"android",
              {{"package", "system-images;android-30;default;arm64-v8a"},

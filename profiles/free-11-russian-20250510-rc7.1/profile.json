@@ -42,6 +42,7 @@
   },
   "features": {
     "system_upgrade": true,
+    "package_delivery": true,
     "ui_observer_required": true
   },
   "status": "ready",

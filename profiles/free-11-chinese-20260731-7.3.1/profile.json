@@ -25,6 +25,7 @@
     "original_navi": true,
     "usb_test_volume_visibility": true,
     "system_upgrade": true,
+    "package_delivery": true,
     "ui_observer_required": true,
     "ui_observer_root_accessibility": true
   },

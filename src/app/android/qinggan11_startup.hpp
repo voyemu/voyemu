@@ -17,11 +17,11 @@ inline bool qinggan11_wheel_provider(const Json &definition) {
            wheel.value("provider", Json()) == "com.voyemu.input.wheel";
 }
 
-// A qinggan11 profile with the system_upgrade feature delivers its Camera and Navi as packages of
+// A qinggan11 profile with the package_delivery feature delivers its Camera and Navi as packages of
 // the machine and rebuilds them with its Android system.
 inline bool qinggan11_package_delivery(const Json &definition) {
     return definition.value("platform", Json()) == "qinggan11" &&
-           profile_feature(definition, "system_upgrade");
+           profile_feature(definition, "package_delivery");
 }
 
 // The same for a bundled profile; false for a profile that is not bundled.
