@@ -871,10 +871,11 @@ Json validate_profile_android_system_candidate(const std::filesystem::path &root
         return validate_android_package_upgrade(root, profile, android, receipt_pin);
     }
 
+    // An owned provider package exists only where the profile delivers packages; a profile whose
+    // provider lives in the immutable system image carries none across the upgrade.
     return validate_plain_android_system_candidate(
             root, profile, android, receipt_pin,
-            !record_declares(authoring_profile(root, profile), ProfilePlatform::passion,
-                             ProfileBoard::sa8155));
+            qinggan11_package_delivery(authoring_profile(root, profile)));
 }
 
 namespace profile_build_detail {
