@@ -35,6 +35,26 @@ public final class StockStatusBarWindowTest {
                         "android/view/ViewGroup.java",
                         "package android.view; public class ViewGroup { public static class"
                                 + " LayoutParams {public int width=1920,height=24;} }",
+                        "android/view/Display.java",
+                        "package android.view; public class Display { public static final int"
+                                + " DEFAULT_DISPLAY=0; }",
+                        "android/view/IWindowManager.java",
+                        "package android.view; public interface IWindowManager { boolean"
+                                + " hasNavigationBar(int displayId); }",
+                        "com/voyemu/output/NavigationProbe.java",
+                        "package com.voyemu.output; import android.view.*; public class"
+                            + " NavigationProbe { public static class Service implements"
+                            + " IWindowManager { public int calls; public boolean answer=true;"
+                            + " public boolean hasNavigationBar(int id){calls++;return answer;} }"
+                            + " static void check(boolean b){if(!b)throw new AssertionError(b);}"
+                            + " public static void run(){ Service service=new Service();"
+                            + " check(StockNavigationBarWindow.hasNavigationBar(service,Display.DEFAULT_DISPLAY)&&service.calls==1);"
+                            + " service.answer=false;"
+                            + " check(!StockNavigationBarWindow.hasNavigationBar(service,Display.DEFAULT_DISPLAY));"
+                            + " int before=service.calls;"
+                            + " check(!StockNavigationBarWindow.hasNavigationBar(service,1)&&service.calls==before);"
+                            + " check(!StockNavigationBarWindow.hasNavigationBar(null,Display.DEFAULT_DISPLAY));"
+                            + " } }",
                         "android/view/WindowManager.java",
                         "package android.view; public interface WindowManager {void addView(View"
                                 + " v,ViewGroup.LayoutParams p);void updateViewLayout(View"
@@ -97,6 +117,7 @@ public class RecordingWindowManager implements WindowManager {
         }
 
         command.add(source.toString());
+        command.add(source.getParent().resolve("StockNavigationBarWindow.java").toString());
         check(
                 ToolProvider.getSystemJavaCompiler()
                                 .run(null, null, null, command.toArray(String[]::new))
@@ -109,10 +130,12 @@ public class RecordingWindowManager implements WindowManager {
             loader.loadClass("com.voyemu.output.RecordingWindowManager")
                     .getMethod("run")
                     .invoke(null);
+            loader.loadClass("com.voyemu.output.NavigationProbe").getMethod("run").invoke(null);
         }
 
         System.out.println(
                 "Actual helper: stock additional window keeps lifecycle; genuine OEM owns exclusive"
-                        + " status-bar slot; 8 negative guards unchanged");
+                    + " status-bar slot; 8 negative guards unchanged; stock navigation bar stays on"
+                    + " the default display only");
     }
 }

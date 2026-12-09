@@ -40,10 +40,15 @@ public final class StockStatusBarGuardTest {
         var after = classes(output);
 
         check(before.keySet().equals(after.keySet()), "Same class inventory");
-        int replacements = 0;
+        int replacements = 0, navigationReplacements = 0;
 
         for (var entry : before.entrySet()) {
             var current = after.get(entry.getKey());
+
+            if (entry.getKey().equals(StockStatusBarGuard.NAVIGATION_OWNER)) {
+                navigationReplacements += navigation(entry.getValue(), current);
+                continue;
+            }
 
             if (!entry.getKey().equals(StockStatusBarGuard.OWNER)) {
                 check(
@@ -124,6 +129,78 @@ public final class StockStatusBarGuardTest {
         }
 
         check(replacements == 2, "Two guarded lifecycle calls");
+        check(navigationReplacements == 1, "One guarded navigation query");
+    }
+
+    /** Counts the single redirected navigation-bar query of the controller and retains the rest. */
+    static int navigation(ClassDef source, ClassDef output) throws Exception {
+        var methods = new HashMap<String, Method>();
+
+        for (var m : output.getMethods()) {
+            methods.put(m.toString(), m);
+        }
+
+        int replaced = 0;
+
+        for (var m : source.getMethods()) {
+            var n = methods.remove(m.toString());
+            check(n != null, "Same methods");
+
+            if (!m.getName().equals(StockStatusBarGuard.NAVIGATION_METHOD)) {
+                check(
+                        FrameworkDexMaterializer.semantic(m)
+                                .equals(FrameworkDexMaterializer.semantic(n)),
+                        "Other navigation controller methods retained");
+                continue;
+            }
+
+            var a = new ArrayList<Instruction>();
+            var b = new ArrayList<Instruction>();
+            m.getImplementation().getInstructions().forEach(a::add);
+            n.getImplementation().getInstructions().forEach(b::add);
+            check(a.size() == b.size(), "No added instructions");
+            int address = 0;
+
+            for (int i = 0; i < a.size(); i++) {
+                var x = a.get(i);
+                var y = b.get(i);
+                check(x.getCodeUnits() == y.getCodeUnits(), "Stable branch offsets");
+
+                if (address == 0x11) {
+                    check(
+                            x.getOpcode() == Opcode.INVOKE_INTERFACE
+                                    && y.getOpcode() == Opcode.INVOKE_STATIC,
+                            "Only the navigation query redirected");
+                    var xr = (FiveRegisterInstruction) x;
+                    var yr = (FiveRegisterInstruction) y;
+                    check(
+                            xr.getRegisterCount() == yr.getRegisterCount()
+                                    && xr.getRegisterC() == yr.getRegisterC()
+                                    && xr.getRegisterD() == yr.getRegisterD(),
+                            "Preserved service and display");
+                    check(
+                            ((ReferenceInstruction) y)
+                                    .getReference()
+                                    .toString()
+                                    .equals(
+                                            StockStatusBarGuard.NAVIGATION_ROUTER
+                                                    + "->hasNavigationBar(Landroid/view/IWindowManager;I)Z"),
+                            "Exact own helper");
+                    replaced++;
+                } else {
+                    check(
+                            FrameworkDexMaterializer.semantic(x)
+                                    .equals(FrameworkDexMaterializer.semantic(y)),
+                            "Every other instruction retained");
+                }
+
+                address += x.getCodeUnits();
+            }
+        }
+
+        check(methods.isEmpty(), "No extra methods");
+
+        return replaced;
     }
 
     interface Checked {

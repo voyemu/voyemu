@@ -104,5 +104,22 @@ public class StockStatusBarRouteTest {
                             == 0,
                     "stock original invocation " + name);
         }
+
+        var navigation =
+                instructions(
+                        method(
+                                out,
+                                StockStatusBarGuard.NAVIGATION_OWNER,
+                                StockStatusBarGuard.NAVIGATION_METHOD));
+        check(
+                refs(
+                                navigation,
+                                StockStatusBarGuard.NAVIGATION_ROUTER
+                                        + "->hasNavigationBar(Landroid/view/IWindowManager;I)Z")
+                        == 1,
+                "stock navigation query routed");
+        check(
+                refs(navigation, StockStatusBarGuard.NAVIGATION_QUERY) == 0,
+                "stock navigation original invocation");
     }
 }

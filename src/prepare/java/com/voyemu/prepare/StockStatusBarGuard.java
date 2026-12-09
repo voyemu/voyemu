@@ -28,6 +28,13 @@ final class StockStatusBarGuard {
     static final String OWNER = "Lcom/android/systemui/statusbar/phone/StatusBarWindowController;",
             ROUTER = "Lcom/voyemu/output/StockStatusBarWindow;";
     static final Set<String> METHODS = Set.of("attach", "apply");
+    // The stock navigation bar asks the window manager whether its display has one; only the
+    // default display keeps the AOSP bar.
+    static final String
+            NAVIGATION_OWNER = "Lcom/android/systemui/statusbar/NavigationBarController;",
+            NAVIGATION_ROUTER = "Lcom/voyemu/output/StockNavigationBarWindow;",
+            NAVIGATION_METHOD = "createNavigationBar",
+            NAVIGATION_QUERY = "Landroid/view/IWindowManager;->hasNavigationBar(I)Z";
 
     private static void require(boolean b) {
         Failure.require(
@@ -66,6 +73,178 @@ final class StockStatusBarGuard {
         return out;
     }
 
+    /** The one stock navigation-bar method that creates a bar for a display. */
+    static Method navigationMethod(byte[] dex) {
+        for (var c : new DexBackedDexFile(Opcodes.forApi(30), dex).getClasses()) {
+            if (!c.getType().equals(NAVIGATION_OWNER)) {
+                continue;
+            }
+
+            Method found = null;
+
+            for (var m : c.getMethods()) {
+                if (!m.getName().equals(NAVIGATION_METHOD)
+                        || !m.getParameterTypes()
+                                .equals(
+                                        List.of(
+                                                "Landroid/view/Display;",
+                                                "Lcom/android/internal/statusbar/RegisterStatusBarResult;"))
+                        || !m.getReturnType().equals("V")
+                        || m.getAccessFlags() != 0
+                        || m.getImplementation() == null
+                        || m.getImplementation().getRegisterCount() != 12
+                        || m.getImplementation().getTryBlocks().size() != 1) {
+                    continue;
+                }
+
+                require(found == null);
+                found = m;
+            }
+
+            require(found != null);
+
+            return found;
+        }
+
+        require(false);
+
+        return null;
+    }
+
+    /** The address of the single navigation-bar query of that method. */
+    static int navigationQuery(Method m, boolean inverse) {
+        require(m.getImplementation() != null);
+        int address = 0, found = -1, count = 0;
+
+        for (var instruction : m.getImplementation().getInstructions()) {
+            if (instruction instanceof ReferenceInstruction reference
+                    && reference
+                            .getReference()
+                            .toString()
+                            .equals(inverse ? navigationReference(true) : NAVIGATION_QUERY)) {
+                found = address;
+                count++;
+            }
+
+            address += instruction.getCodeUnits();
+        }
+
+        require(count == 1);
+
+        return found;
+    }
+
+    static String navigationReference(boolean inverse) {
+        return (inverse ? NAVIGATION_ROUTER : "Landroid/view/IWindowManager;")
+                + "->hasNavigationBar("
+                + (inverse ? "Landroid/view/IWindowManager;" : "")
+                + "I)Z";
+    }
+
+    static Method routedNavigation(Method m, boolean inverse) {
+        require(
+                m.getImplementation() != null
+                        && m.getImplementation().getRegisterCount() == 12
+                        && m.getImplementation().getTryBlocks().size() == 1);
+        var body = new MutableMethodImplementation(m.getImplementation());
+        var selected = navigationQuery(m, inverse);
+        require(selected == 0x11);
+        int address = 0, replaced = 0;
+
+        for (int i = 0; i < body.getInstructions().size(); i++) {
+            var instruction = body.getInstructions().get(i);
+
+            if (address == selected) {
+                body.replaceInstruction(i, routedNavigationCall(instruction, inverse));
+                replaced++;
+            }
+
+            address += instruction.getCodeUnits();
+        }
+
+        require(replaced == 1);
+
+        return new ImmutableMethod(
+                m.getDefiningClass(),
+                m.getName(),
+                m.getParameters(),
+                m.getReturnType(),
+                m.getAccessFlags(),
+                m.getAnnotations(),
+                m.getHiddenApiRestrictions(),
+                body);
+    }
+
+    static BuilderInstruction35c routedNavigationCall(Instruction instruction, boolean inverse) {
+        require(
+                instruction.getOpcode()
+                                == (inverse ? Opcode.INVOKE_STATIC : Opcode.INVOKE_INTERFACE)
+                        && instruction instanceof FiveRegisterInstruction
+                        && instruction instanceof ReferenceInstruction);
+        var old = (FiveRegisterInstruction) instruction;
+        require(
+                ((ReferenceInstruction) instruction)
+                                .getReference()
+                                .toString()
+                                .equals(inverse ? navigationReference(true) : NAVIGATION_QUERY)
+                        && old.getRegisterCount() == 2
+                        && old.getRegisterC() == 0
+                        && old.getRegisterD() == 4);
+
+        return new BuilderInstruction35c(
+                inverse ? Opcode.INVOKE_INTERFACE : Opcode.INVOKE_STATIC,
+                2,
+                old.getRegisterC(),
+                old.getRegisterD(),
+                0,
+                0,
+                0,
+                new ImmutableMethodReference(
+                        inverse ? "Landroid/view/IWindowManager;" : NAVIGATION_ROUTER,
+                        "hasNavigationBar",
+                        inverse ? List.of("I") : List.of("Landroid/view/IWindowManager;", "I"),
+                        "Z"));
+    }
+
+    /** The navigation controller with its one query routed to the helper, or restored. */
+    static ClassDef routedNavigationClass(ClassDef navigation, boolean inverse) {
+        var direct = new ArrayList<Method>();
+        var virtual = new ArrayList<Method>();
+        int replaced = 0;
+
+        for (var m : navigation.getDirectMethods()) {
+            if (m.getName().equals(NAVIGATION_METHOD)) {
+                direct.add(routedNavigation(m, inverse));
+                replaced++;
+            } else {
+                direct.add(m);
+            }
+        }
+
+        for (var m : navigation.getVirtualMethods()) {
+            if (m.getName().equals(NAVIGATION_METHOD)) {
+                virtual.add(routedNavigation(m, inverse));
+                replaced++;
+            } else {
+                virtual.add(m);
+            }
+        }
+
+        require(replaced == 1);
+
+        return new ImmutableClassDef(
+                navigation.getType(),
+                navigation.getAccessFlags(),
+                navigation.getSuperclass(),
+                navigation.getInterfaces(),
+                navigation.getSourceFile(),
+                navigation.getAnnotations(),
+                navigation.getStaticFields(),
+                navigation.getInstanceFields(),
+                direct,
+                virtual);
+    }
+
     static void validate(Map<String, Object> constants, int api, Path original, byte[] dex)
             throws Exception {
         require(
@@ -82,6 +261,8 @@ final class StockStatusBarGuard {
                                     == (m.getName().equals("attach") ? 8 : 3)
                             && m.getImplementation().getTryBlocks().isEmpty());
         }
+
+        routedNavigation(navigationMethod(dex), false);
     }
 
     static Method routed(Method m, boolean inverse) {
@@ -190,6 +371,7 @@ final class StockStatusBarGuard {
         }
 
         require(replaced == 2);
+        classes.put(NAVIGATION_OWNER, routedNavigationClass(classes.get(NAVIGATION_OWNER), false));
         classes.put(
                 OWNER,
                 new ImmutableClassDef(
@@ -259,6 +441,7 @@ final class StockStatusBarGuard {
                         changed.getInstanceFields(),
                         restoredDirect,
                         restoredVirtual));
+        read.put(NAVIGATION_OWNER, routedNavigationClass(read.get(NAVIGATION_OWNER), true));
 
         for (var e : originalClasses.entrySet()) {
             require(

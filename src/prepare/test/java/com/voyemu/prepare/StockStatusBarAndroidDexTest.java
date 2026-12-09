@@ -9,18 +9,27 @@ import java.util.Set;
 
 public class StockStatusBarAndroidDexTest {
     public static void main(String[] a) throws Exception {
+        Path source = Path.of(a[0]);
         Path output =
                 DexOperations.javaDex(
-                        Path.of(a[0]), null, List.of(), Path.of(a[1]), Path.of(a[2]), 30);
+                        source,
+                        null,
+                        List.of(),
+                        Path.of(a[1]),
+                        Path.of(a[2]),
+                        30,
+                        source.resolve("compile-only"));
         var names =
                 NativeCore.classes(
                         DexFileFactory.loadDexFile(
                                 output.resolve("classes.dex").toFile(), Opcodes.forApi(30)));
 
-        if (!names.equals(Set.of(StockStatusBarGuard.ROUTER))) {
-            throw new AssertionError("Only own singleton helper class allowed");
+        if (!names.equals(
+                Set.of(StockStatusBarGuard.ROUTER, StockStatusBarGuard.NAVIGATION_ROUTER))) {
+            throw new AssertionError("Only own helper classes allowed");
         }
 
-        System.out.println("Actual Android classpath + D8: singleton own helper DEX PASS");
+        System.out.println(
+                "Actual Android classpath + D8: own helper DEX without declarations PASS");
     }
 }
