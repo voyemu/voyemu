@@ -4,6 +4,9 @@
  "title": "Free NXP RC45",
  "platform": "qinggan09",
  "board": "nxp",
+ "features": {
+  "system_upgrade": true
+ },
  "status": "ready",
  "referenceProfile": "free-09-chinese-20260106-6.0.3",
  "acquisition": {

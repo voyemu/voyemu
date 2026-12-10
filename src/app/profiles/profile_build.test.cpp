@@ -3103,7 +3103,9 @@ static void api28_system_upgrade_preflight_check(const std::filesystem::path &st
     try {
         (void)build_profile(root, profile, machine_identity(profile, {}), true, {}, false);
     } catch (const std::exception &error) {
-        refused = std::string_view(error.what()) == "PROFILE_BUILD: API30 system recipe required";
+        // An earlier base is eligible for a system upgrade, so the refusal now names the machine
+        // that is not a prepared portable runtime instead of the base API.
+        refused = std::string_view(error.what()) == "PORTABLE_RUNTIME: portable seed missing";
     }
 
     if (!refused || std::filesystem::exists(root / ".local") || sha256_file(marker) != digest) {
@@ -3578,6 +3580,173 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
     }
 }
 
+// A system-only candidate of an earlier base replaces the whole bootclasspath instead of the API30
+// boot extension, so its accepted installed set and build events name its own compilation.
+static void qinggan09_system_upgrade_candidate_checks(const std::filesystem::path &stage) {
+    const std::string profile = qinggan09_profile();
+    const auto root = stage / "qinggan09-system-upgrade", candidate = root / ".local/candidate",
+               definition_file = root / "profiles" / profile / "profile.json";
+    const auto source = embedded_profile(profile).at("definition");
+    Json install = Json::array();
+
+    for (const auto &entry : source.at("install")) {
+        const auto target = entry.value("target", std::string{});
+
+        if (entry.value("type", std::string{}) == "file" &&
+            target.starts_with("/system/framework/") && target.ends_with(".jar")) {
+            install.push_back(entry);
+        }
+    }
+
+    Json definition = {{"id", profile},
+                       {"platform", "qinggan09"},
+                       {"board", "8155"},
+                       {"features", {{"system_upgrade", true}}},
+                       {"android",
+                        {{"package", "system-images;android-28;default;arm64-v8a"},
+                         {"revision", "1"},
+                         {"url", "https://dl.google.com/android/repository/sys-img/android/"
+                                 "arm64-v8a-28_r02.zip"},
+                         {"sha256", source.at("android").at("sha256")},
+                         {"clean_base", clean_base(28)}}},
+                       {"install", install}};
+    const auto development = portable_development_kernel(source);
+
+    if (!development.is_null()) {
+        definition["android"]["development_kernel"] = development;
+    }
+
+    write_private_json(definition_file, definition);
+    ensure_private_directory(candidate / "android");
+    std::ofstream(candidate / "android/system.img") << "new synthetic immutable system";
+    const Json image = {{"file", "android/system.img"},
+                        {"bytes", std::filesystem::file_size(candidate / "android/system.img")},
+                        {"sha256", sha256_file(candidate / "android/system.img")}};
+    Json installed = Json::array();
+
+    for (const auto &entry : install) {
+        installed.push_back({{"artifact", entry.at("artifact")},
+                             {"target", entry.at("target")},
+                             {"sha256", std::string(64, 'a')},
+                             {"mode", "0644"},
+                             {"mutable", false}});
+    }
+
+    const auto boot = android_candidate_compiled_boot_paths(definition);
+
+    if (boot.empty() || boot.size() != 45) {
+        throw std::runtime_error("earlier base compiled boot inventory differs");
+    }
+
+    for (const auto &path : boot) {
+        installed.push_back({{"artifact", "compiled-boot-image"}, {"target", path}});
+    }
+
+    Json receipt = {
+            {"schema", 1},
+            {"kind", "android-candidate"},
+            {"profile", profile},
+            {"profile_file", "profile.json"},
+            {"profile_sha256", sha256_file(definition_file)},
+            {"stopped", true},
+            {"cold_boot_verified", true},
+            {"prepared_VM", true},
+            {"old_machine_modified", false},
+            {"clean_base_archive_sha256", definition.at("android").at("sha256")},
+            {"android", {{"abi", "arm64-v8a"}, {"images", {{"system.img", image}}}}},
+            {"checks", Json::array({{{"id", "boot"}, {"passed", true}}})},
+            {"installed", installed},
+            {"events",
+             Json::array({{{"phase", "boot-art-compiled"},
+                           {"files", boot.size()},
+                           {"command", android_candidate_boot_image_command(definition)}}})}};
+
+    if (!development.is_null()) {
+        receipt["development_kernel"] = development;
+    }
+
+    std::filesystem::copy_file(definition_file, candidate / "profile.json");
+    const auto file = candidate / "receipt.json";
+    write_private_json(file, receipt);
+
+    if (validate_profile_android_system_candidate(root, profile, candidate, sha256_file(file)) !=
+        image) {
+        throw std::runtime_error("valid earlier-base system-only candidate rejected");
+    }
+
+    auto reject = [&](const Json &invalid) {
+        write_private_json(file, invalid);
+        bool denied = false;
+        try {
+            validate_profile_android_system_candidate(root, profile, candidate, sha256_file(file));
+        } catch (...) {
+            denied = true;
+        }
+
+        if (!denied) {
+            throw std::runtime_error("unsafe earlier-base system-upgrade candidate accepted");
+        }
+    };
+
+    // A candidate that compiles only the API30 boot extension leaves the replaced bootclasspath
+    // unverified.
+    auto partial = receipt;
+    partial["installed"] = Json::array();
+    partial["events"] = Json::array();
+
+    for (const auto &entry : install) {
+        partial["installed"].push_back({{"artifact", entry.at("artifact")},
+                                        {"target", entry.at("target")},
+                                        {"sha256", std::string(64, 'a')},
+                                        {"mode", "0644"},
+                                        {"mutable", false}});
+    }
+
+    for (std::size_t i = 0; i < 18; ++i) {
+        partial["installed"].push_back(
+                {{"artifact", "compiled-boot-image"}, {"target", boot.at(i)}});
+    }
+
+    partial["events"].push_back({{"phase", "boot-art-compiled"},
+                                 {"files", 18},
+                                 {"command", android_candidate_boot_image_command(definition)}});
+    reject(partial);
+
+    auto without = [](Json value, auto match) {
+        for (auto it = value["installed"].begin(); it != value["installed"].end(); ++it) {
+            if (match(*it)) {
+                value["installed"].erase(it);
+
+                return value;
+            }
+        }
+
+        throw std::runtime_error("earlier-base fixture entry missing");
+    };
+    auto invalid = without(receipt, [](const Json &entry) {
+        return entry.at("target") == "/system/framework/framework.jar";
+    });
+    reject(invalid);
+    invalid = without(receipt, [](const Json &entry) {
+        return entry.at("artifact") == "compiled-boot-image";
+    });
+    reject(invalid);
+    invalid = receipt;
+    invalid["installed"].push_back({{"artifact", "component:base-framework"},
+                                    {"target", "/system/framework/framework.jar"},
+                                    {"sha256", std::string(64, 'a')},
+                                    {"mode", "0644"},
+                                    {"mutable", false}});
+    reject(invalid);
+    invalid = receipt;
+    invalid["events"][0]["command"][0] = "foreign-dex2oat";
+    reject(invalid);
+    invalid = receipt;
+    invalid["events"].erase(0);
+    reject(invalid);
+    write_private_json(file, receipt);
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && std::filesystem::path(argv[0]).stem() == "java" &&
         std::string_view(argv[1]) == "-XshowSettings:properties" &&
@@ -3802,8 +3971,9 @@ int main(int argc, char **argv) {
                 }
             } cleanup{stage};
             system_upgrade_candidate_checks(stage);
+            qinggan09_system_upgrade_candidate_checks(stage);
             std::cout
-                    << "Free A11 7.3.1 system-upgrade source candidate and preserved finalizer gates passed\n";
+                    << "Free A11 7.3.1 and earlier-base system-upgrade source candidates and preserved finalizer gates passed\n";
 
             return 0;
         }
@@ -4597,6 +4767,7 @@ int main(int argc, char **argv) {
         }
 
         system_upgrade_candidate_checks(stage);
+        qinggan09_system_upgrade_candidate_checks(stage);
         media_origin_checks(stage / "media-origin");
         std::cout << "profile build preflight and QNX acceptance publication gate passed\n";
 

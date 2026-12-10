@@ -166,6 +166,12 @@ Json android_candidate_install_plan(const Json &profile, const Json &artifacts,
 void validate_android_candidate_artifacts(const std::filesystem::path &root,
                                           const AndroidCandidateRequest &, const Json &result);
 std::vector<std::string> android_candidate_boot_cache_paths(const Json &profile);
+// The boot images a candidate compiles for its own base API: the API30 boot extension jars, or the
+// whole bootclasspath an earlier base replaces. Empty when the profile replaces no bootclasspath.
+std::vector<std::string> android_candidate_compiled_boot_paths(const Json &profile);
+// True when the build events of a candidate record exactly the compilation of those images with
+// the command of its own API.
+bool android_candidate_boot_compiled(const Json &profile, const Json &events);
 std::vector<std::string> android_candidate_boot_image_command(const Json &profile);
 // API30 compiler diagnostics preserve its exact argv/status before owned VM cleanup.
 std::vector<std::string>

@@ -49,6 +49,14 @@ inline std::string_view android_avd_cpu_arch(std::string_view abi) {
 }
 
 unsigned native_base_api(const Json &descriptor);
+
+// A prepared machine of these base APIs keeps its Android system as one versioned generation per
+// replacement: an in-place system upgrade publishes a new generation beside the previous one and
+// switches to it, so the replaced system and its writable overlay stay for a rollback.
+inline bool android_system_generation_api(unsigned api) {
+    return api == 28 || api == 30;
+}
+
 struct CleanBasePartition {
     std::uint64_t offset{}, bytes{};
 };

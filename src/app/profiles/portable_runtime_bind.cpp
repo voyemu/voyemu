@@ -272,7 +272,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         desired_system = {{"raw", raw.string()},
                           {"overlay", (raw.parent_path() / "system.img.qcow2").string()},
                           {"sha256", system_descriptor.at("sha256")}};
-        (void)android_system_binding({{"api", 30},
+        (void)android_system_binding({{"api", manifest.at("android").at("api")},
                                       {"machine", (seed / "android").string()},
                                       {"system_binding", desired_system}});
     }

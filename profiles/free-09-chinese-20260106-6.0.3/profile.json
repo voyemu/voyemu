@@ -3,6 +3,9 @@
   "title": "Free 6.0.3",
   "platform": "qinggan09",
   "board": "8155",
+  "features": {
+    "system_upgrade": true
+  },
   "wheel": {
     "assets": "profiles/common/wheels/free-2021",
     "androidRoutes": "src/app/android-wheel-routes.json"

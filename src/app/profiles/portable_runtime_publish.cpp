@@ -73,10 +73,11 @@ private:
 Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_view profile,
                                  const MachineIdentity &machine, const std::filesystem::path &seed,
                                  const std::function<Json()> &prepare, bool refresh_configuration) {
-    const bool qinggan09 = embedded_profile_declares(profile, ProfilePlatform::qinggan09,
-                                                     ProfileBoard::sa8155);
+    // The observer binding of an API30 machine names the profile it was built for; an earlier
+    // machine binds the observer alone.
+    const bool named_observer = portable_api30_ui_observer_profile(profile);
 
-    need((qinggan09 || portable_api30_ui_observer_profile(profile)) && machine.valid_for(profile) &&
+    need(portable_ui_observer_api(profile) != 0 && machine.valid_for(profile) &&
                  (machine.selected || !refresh_configuration),
          "exact observer profile and named machine required");
     ordinary(root);
@@ -111,16 +112,18 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     ordinary(manifest_file);
     const auto manifest_bytes = read_private_json_bytes(manifest_file, 128 * 1024);
     const auto manifest = Json::parse(manifest_bytes);
-    const unsigned expected_api = qinggan09 ? 28 : 30;
     need(manifest.at("profile") == profile && manifest.at("kind") == "portable-guest-runtime" &&
-                 manifest.at("schema") == 1 && manifest.at("android").at("api") == expected_api,
-         "exact observer machine API required");
+                 manifest.at("schema") == 1,
+         "exact observer machine required");
     const auto definition = portable_profile_definition(root, profile, machine, seed);
+    const unsigned api = native_base_api(definition.at("android"));
+    need(manifest.at("android").at("api") == api, "exact observer machine API required");
+    // An API30 snapshot names its profile; the reference profile of an earlier base carries no id
+    // of its own, and its machine names it in the manifest alone.
     const bool identity_matches =
-            qinggan09 ? (!definition.contains("id") || definition.at("id") == profile)
-                      : (definition.contains("id") && definition.at("id") == profile);
-    need(identity_matches && native_base_api(definition.at("android")) == expected_api,
-         "exact observer snapshot profile required");
+            api == 30 ? (definition.contains("id") && definition.at("id") == profile)
+                      : (!definition.contains("id") || definition.at("id") == profile);
+    need(identity_matches, "exact observer snapshot profile required");
     const auto scoped = profile_launch_directory(root, profile, machine);
     ordinary(scoped);
     PublicationLock config_lock(scoped.parent_path() /
@@ -148,13 +151,14 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
                      activation.at("manifest_sha256") == sha256_bytes(manifest_bytes) &&
                      activation.at("integrity_audited") == false,
              "exact existing machine configuration required");
-        need(original.at("api") == expected_api && original.at("pins").is_array(),
+        need(original.at("api") == api && original.at("pins").is_array(),
              "matching observer launch API and pins required");
         had_observer = original.contains("ui_observer");
         old = original.value("ui_observer", Json::object());
 
         if (had_observer) {
-            need(portable_ui_observer_binding(old, profile) && old.size() == (qinggan09 ? 2 : 3),
+            need(portable_ui_observer_binding(old, profile) &&
+                         old.size() == (named_observer ? 3 : 2),
                  "exact previous observer required");
             inside(root, old.at("dex").get<std::string>());
             checked_file(old.at("dex").get<std::string>(), old.at("sha256").get<std::string>(),
@@ -175,7 +179,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     auto observer = prepare();
     need(observer.is_object() && observer.size() == 2, "source-built observer descriptor required");
 
-    if (!qinggan09) {
+    if (named_observer) {
         observer["profile"] = std::string(profile);
     }
 
@@ -363,11 +367,9 @@ Json publish_machine_android_system(
         const Json &owned_package, std::uint64_t reserve, const Json &source_evidence,
         const Json &camera_package, const Json &prepared_packages, const Json &can_model,
         const std::filesystem::path &can_model_source) {
-    need((embedded_profile_declares(profile, ProfilePlatform::qinggan11, ProfileBoard::sa8155) ||
-          embedded_profile_declares(profile, ProfilePlatform::passion, ProfileBoard::sa8155)) &&
-                 machine.valid_for(profile) && sha256_text(expected_manifest_sha) &&
-                 sha256_text(source_sha),
-         "exact qinggan11 and Passion system upgrade required");
+    need(portable_system_generation_profile(profile) && machine.valid_for(profile) &&
+                 sha256_text(expected_manifest_sha) && sha256_text(source_sha),
+         "versioned system generation profile required");
     ordinary(root);
     const auto seed = seed_directory(root, profile, machine);
     ordinary(seed);
@@ -407,8 +409,10 @@ Json publish_machine_android_system(
     need(sha256_bytes(before) == expected_manifest_sha, "system upgrade manifest CAS differs");
     auto manifest = Json::parse(before);
     need(manifest.at("profile") == profile && manifest.at("kind") == "portable-guest-runtime" &&
-                 manifest.at("schema") == 1 && manifest.at("android").at("api") == 30,
-         "prepared API30 machine required");
+                 manifest.at("schema") == 1 &&
+                 android_system_generation_api(manifest.at("android").at("api").get<unsigned>()),
+         "prepared machine with versioned system generations required");
+    const auto api = manifest.at("android").at("api").get<unsigned>();
     const auto definition = portable_profile_definition(root, profile, machine, seed);
     need(definition.at("id") == profile, "machine profile snapshot differs");
     need(record_declares(definition, ProfilePlatform::passion, ProfileBoard::sa8155) ==
@@ -436,7 +440,7 @@ Json publish_machine_android_system(
     const auto data = seed / "android";
     ordinary(data);
     const auto old = manifest.at("android").at("images").at("system.img");
-    (void)portable_system_image_file(old, 30);
+    (void)portable_system_image_file(old, api);
     need(source_bytes > 0 && source_bytes <= (8ULL << 30) &&
                  std::filesystem::file_size(source) == source_bytes,
          "bounded candidate system required");

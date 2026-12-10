@@ -21,23 +21,42 @@ inline std::string portable_system_image_file(const Json &descriptor, unsigned a
         return file;
     }
 
-    if (api != 30 || !sha256_text(sha) ||
+    if (!android_system_generation_api(api) || !sha256_text(sha) ||
         file != "android/system-versions/" + sha + "/system.img") {
-        throw VoyemuError("PORTABLE_RUNTIME", "exact versioned API30 system image required");
+        throw VoyemuError("PORTABLE_RUNTIME", "exact versioned system image required");
     }
 
     return file;
 }
 
-// A bundled API30 profile that declares the view-observation component takes the UI observer
-// bound to it.
-inline bool portable_api30_ui_observer_profile(std::string_view profile) {
+// The base API of a bundled profile that declares the view-observation component and therefore
+// carries the UI observer; zero for any other profile.
+inline unsigned portable_ui_observer_api(std::string_view profile) {
     for (const auto &record : embedded_profile_catalog()) {
         if (record.at("id") == profile) {
             const auto &definition = record.at("definition");
 
-            return definition.value("components", Json::object()).contains("view-observation") &&
-                   native_base_api(definition.at("android")) == 30;
+            if (definition.value("components", Json::object()).contains("view-observation")) {
+                return native_base_api(definition.at("android"));
+            }
+        }
+    }
+
+    return 0;
+}
+
+// The UI observer binding of an API30 machine names the profile it was built for.
+inline bool portable_api30_ui_observer_profile(std::string_view profile) {
+    return portable_ui_observer_api(profile) == 30;
+}
+
+// A bundled profile whose base API keeps versioned system generations takes an in-place
+// replacement of the Android system of a stopped machine.
+inline bool portable_system_generation_profile(std::string_view profile) {
+    for (const auto &record : embedded_profile_catalog()) {
+        if (record.at("id") == profile) {
+            return android_system_generation_api(
+                    native_base_api(record.at("definition").at("android")));
         }
     }
 

@@ -280,7 +280,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
                 machine,
                 std::filesystem::path(specification.at("android_sdk_root").get<std::string>()) /
                         "emulator" / ("qemu-img" + std::string(os::executable_suffix)),
-                specification.value("system_binding", Json()));
+                specification.value("api", 28), specification.value("system_binding", Json()));
     }
 
     const auto content = directory_.parent_path().parent_path() / "android";
@@ -1256,7 +1256,7 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
                 android_spec_.at("machine").get<std::string>(),
                 std::filesystem::path(android_spec_.at("android_sdk_root").get<std::string>()) /
                         "emulator" / ("qemu-img" + std::string(os::executable_suffix)),
-                android_spec_.value("system_binding", Json()));
+                android_spec_.value("api", 28), android_spec_.value("system_binding", Json()));
     }
 
     if (snapshot_saved && guest_synced && kill_submitted && owned_shutdown && clean_exit) {

@@ -22,7 +22,8 @@ void validate_accepted_android_profile(const std::filesystem::path &android, con
 }
 
 void require_android_system_upgrade_base(const Json &definition) {
-    need(native_base_api(definition.at("android")) == 30, "API30 system recipe required");
+    need(android_system_generation_api(native_base_api(definition.at("android"))),
+         "versioned system generation base required");
 }
 
 bool qinggan11_camera_delivery_required(const Json &definition) {
@@ -55,7 +56,11 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
     need(profile_feature(definition, "system_upgrade"),
          "system-only upgrade requires a supported profile");
     require_android_system_upgrade_base(definition);
-    api30_framework_boot::verify(definition);
+
+    if (native_base_api(definition.at("android")) == 30) {
+        api30_framework_boot::verify(definition);
+    }
+
     need(candidate.at("schema") == 1 && candidate.at("kind") == "android-candidate" &&
                  candidate.at("profile") == profile && candidate.at("stopped") == true &&
                  candidate.at("cold_boot_verified") == true &&
@@ -84,10 +89,10 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
     unsigned bridge = 0;
 
     for (const auto &entry : candidate.at("installed")) {
-        if ((!original_navi && entry.at("artifact") == "component:view-observation") ||
-            (original_navi && entry.at("target") == "/system/framework/framework.jar")) {
-            need(entry.at("target") == "/system/framework/framework.jar" &&
-                         entry.at("mode") == "0644" && !entry.at("mutable").get<bool>(),
+        // Every system recipe replaces the framework of the machine with its own bridge, so
+        // exactly one immutable entry installs the framework the guest boots.
+        if (entry.at("target") == "/system/framework/framework.jar") {
+            need(entry.at("mode") == "0644" && !entry.at("mutable").get<bool>(),
                  "installed system bridge differs");
             ++bridge;
         }
@@ -98,11 +103,12 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
         }
     }
 
-    const auto paths = api30_framework_boot::paths(definition);
-    need(bridge == 1 && compiled == std::set<std::string>(paths.begin(), paths.end()),
-         "complete API30 bridge and boot extension required");
-    need(api30_framework_boot::compiled(definition, candidate.at("events")),
-         "complete verified API30 boot compilation required");
+    const auto boot = android_candidate_compiled_boot_paths(definition);
+    need(bridge == 1 && !boot.empty() &&
+                 compiled == std::set<std::string>(boot.begin(), boot.end()),
+         "complete system bridge and compiled boot images required");
+    need(android_candidate_boot_compiled(definition, candidate.at("events")),
+         "complete verified boot compilation required");
 
     if (require_package || candidate.contains("owned_package")) {
         const auto &package = candidate.at("owned_package");

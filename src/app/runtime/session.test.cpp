@@ -2627,11 +2627,11 @@ static void android_avd_config_guards() {
     };
     fake_backing("../other/system.img");
     rejects([&] {
-        normalize_android_disk_backings(machine, root / "never-executed");
+        normalize_android_disk_backings(machine, root / "never-executed", 28);
     });
     fake_backing("foreign.img");
     rejects([&] {
-        normalize_android_disk_backings(machine, root / "never-executed");
+        normalize_android_disk_backings(machine, root / "never-executed", 28);
     });
     { std::ofstream(backing_fixture) << "system.img.qcow2"; }
     assert(sha256_file(backing_fixture) == original_overlay);
@@ -2827,10 +2827,11 @@ static void android_avd_config_guards() {
         file << backing;
     };
     selected_backing("system.img");
-    normalize_android_disk_backings(machine, root / "never-executed", version_binding);
+    normalize_android_disk_backings(machine, root / "never-executed", 30, version_binding);
+    normalize_android_disk_backings(machine, root / "never-executed", 28, version_binding);
     selected_backing("../other/system.img");
     rejects([&] {
-        normalize_android_disk_backings(machine, root / "never-executed", version_binding);
+        normalize_android_disk_backings(machine, root / "never-executed", 28, version_binding);
     });
     { std::ofstream(version_dir / "system.img.qcow2") << "new system overlay"; }
     const auto version_home = root / "version-system/avd-home";

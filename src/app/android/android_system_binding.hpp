@@ -1,4 +1,5 @@
 #pragma once
+#include "base_image.hpp"
 #include "check.hpp"
 #include "model.hpp"
 #include <stdexcept>
@@ -18,13 +19,13 @@ inline AndroidSystemBinding android_system_binding(const Json &specification) {
 
     const auto need = [](bool valid) {
         if (!valid) {
-            throw VoyemuError("ANDROID_SYSTEM_BINDING",
-                              "exact API30 versioned system binding required");
+            throw VoyemuError("ANDROID_SYSTEM_BINDING", "exact versioned system binding required");
         }
     };
     const auto &binding = specification.at("system_binding");
-    need(specification.value("api", 0) == 30 && binding.is_object() && binding.size() == 3 &&
-         binding.contains("raw") && binding.contains("overlay") && binding.contains("sha256"));
+    need(android_system_generation_api(specification.value("api", 0)) && binding.is_object() &&
+         binding.size() == 3 && binding.contains("raw") && binding.contains("overlay") &&
+         binding.contains("sha256"));
     need(binding.at("raw").is_string() && binding.at("overlay").is_string() &&
          binding.at("sha256").is_string());
     const auto sha = binding.at("sha256").get<std::string>();

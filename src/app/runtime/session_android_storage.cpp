@@ -21,8 +21,9 @@ void android_regular_input(const std::filesystem::path &path) {
 } // namespace session_detail
 
 void normalize_android_disk_backings(const std::filesystem::path &machine,
-                                     const std::filesystem::path &qemu_img, const Json &binding) {
-    Json system_spec = {{"machine", machine.string()}, {"api", 30}};
+                                     const std::filesystem::path &qemu_img, unsigned api,
+                                     const Json &binding) {
+    Json system_spec = {{"machine", machine.string()}, {"api", api}};
 
     if (!binding.is_null()) {
         system_spec["system_binding"] = binding;

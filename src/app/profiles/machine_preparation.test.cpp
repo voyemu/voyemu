@@ -6294,6 +6294,36 @@ int main(int argc, char **argv) {
                   !path.ends_with(".art.rel") && path.find("/apex/") == std::string::npos);
         }
 
+        // An earlier base replaces the whole bootclasspath and compiles it in place; the API30
+        // boot extension compiles only its own jars.
+        const auto earlier_boot_paths = android_candidate_boot_cache_paths(profile);
+        check(earlier_boot_paths.size() == 180);
+        const auto earlier_compiled = android_candidate_compiled_boot_paths(profile);
+        check(earlier_compiled.size() == 45);
+        check(android_candidate_compiled_boot_paths(acquired_api30) ==
+              api30_framework_boot::paths(acquired_api30));
+
+        for (const auto &path : earlier_compiled) {
+            check(path.starts_with("/system/framework/arm64/boot") && !path.ends_with(".art.rel") &&
+                  std::find(earlier_boot_paths.begin(), earlier_boot_paths.end(), path) !=
+                          earlier_boot_paths.end());
+        }
+
+        {
+            Json events =
+                    Json::array({{{"phase", "boot-art-compiled"},
+                                  {"files", 45},
+                                  {"command", android_candidate_boot_image_command(profile)}}});
+            check(android_candidate_boot_compiled(profile, events));
+            events[0]["files"] = 18;
+            check(!android_candidate_boot_compiled(profile, events));
+            events[0]["files"] = 45;
+            events[0]["command"][0] = "foreign-dex2oat";
+            check(!android_candidate_boot_compiled(profile, events));
+            check(!android_candidate_boot_compiled(profile, Json::array()));
+            check(!android_candidate_boot_compiled(profile, Json::object()));
+        }
+
         {
             const Json multilib = {
                     {"id", "test-x86-vehicle"},

@@ -1507,6 +1507,117 @@ void system_upgrade_checks(const std::filesystem::path &stage,
 #endif
 }
 
+// An earlier base publishes the same versioned generation layout and keeps every application disk.
+void earlier_base_system_upgrade_checks(const std::filesystem::path &stage,
+                                        const std::filesystem::path &executable) {
+    const std::string profile = qinggan09_profile(), machine = "earlier";
+    const auto selected_machine = machine_identity(profile, machine);
+    const auto root = stage / "earlier-base-upgrade", seed = root / "machines" / machine,
+               data = seed / "android", scoped = root / ".local/machines" / machine;
+
+    ensure_private_directory(data);
+    write_private_json(seed / "profile.json", {{"id", profile},
+                                               {"title", "Synthetic Earlier Base 1.0"},
+                                               {"platform", "qinggan09"},
+                                               {"board", "8155"},
+                                               {"android", android_base(28)}});
+    put(data / "system.img", "old earlier system");
+    Json manifest = {{"schema", 1},
+                     {"kind", "portable-guest-runtime"},
+                     {"profile", profile},
+                     {"profile_sha256", sha256_file(seed / "profile.json")},
+                     {"android",
+                      {{"api", 28},
+                       {"images",
+                        {{"system.img",
+                          {{"file", "android/system.img"},
+                           {"bytes", std::filesystem::file_size(data / "system.img")},
+                           {"sha256", sha256_file(data / "system.img")}}}}}}}};
+    write_private_json(seed / "runtime.json", manifest);
+    const auto before_sha = sha256_file(seed / "runtime.json");
+    std::map<std::filesystem::path, std::pair<Json, std::string>> disks;
+
+    for (const auto *name :
+         {"userdata-qemu.img", "userdata-qemu.img.qcow2", "encryptionkey.img",
+          "encryptionkey.img.qcow2", "cache.img", "cache.img.qcow2", "system.img.qcow2",
+          "vendor.img", "vendor.img.qcow2", "ui/fonts.ttf"}) {
+        const auto path = data / name;
+        put(path, name);
+        disks[path] = {cache_file_identity(path), sha256_file(path)};
+    }
+
+    const auto sdk = root / ".local/toolchains/native-sdk";
+#ifdef _WIN32
+    const auto tool = sdk / "emulator/qemu-img.exe";
+#else
+    const auto tool = sdk / "emulator/qemu-img";
+#endif
+    ensure_private_directory(tool.parent_path());
+    std::filesystem::copy_file(executable, tool);
+    write_private_json(scoped / "android-launch.json",
+                       {{"machine", data.string()}, {"android_sdk_root", sdk.string()}});
+    const auto source = root / "candidate/system.img";
+    put(source, "new earlier verified system");
+    const auto sha = sha256_file(source);
+    const auto extent = std::filesystem::file_size(source);
+    const auto target = data / "system-versions" / sha;
+    const Json disk_tool = {{"path", tool.string()}, {"sha256", sha256_file(tool)}};
+    const auto preserved = [&] {
+        for (const auto &[path, state] : disks) {
+            check(cache_file_identity(path) == state.first && sha256_file(path) == state.second,
+                  "earlier base system upgrade changed app disk identity or bytes");
+        }
+    };
+#ifdef _WIN32
+    _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1");
+#else
+    setenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1", 1);
+#endif
+    struct FixtureCleanup {
+        ~FixtureCleanup() {
+#ifdef _WIN32
+            _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "");
+#else
+            unsetenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE");
+#endif
+        }
+    } fixture_cleanup;
+    const auto result = publish_machine_android_system(
+            root, profile, selected_machine, before_sha, source, sha, extent, [] {}, disk_tool,
+            Json(), 0);
+    preserved();
+    check(result.at("applications_preserved") == true &&
+                  result.at("previous_system_sha256") == sha256_bytes("old earlier system") &&
+                  sha256_file(target / "system.img") == sha &&
+                  std::filesystem::file_size(target / "system.img.qcow2") < (16ULL << 20),
+          "earlier base system-only publication differs");
+    auto expected = manifest;
+    expected["android"]["images"]["system.img"] = {
+            {"file", "android/system-versions/" + sha + "/system.img"},
+            {"bytes", extent},
+            {"sha256", sha}};
+    check(read_private_json(seed / "runtime.json") == expected,
+          "earlier base publication changed unrelated manifest fields");
+    check(publish_machine_android_system(
+                  root, profile, selected_machine, sha256_file(seed / "runtime.json"), source, sha,
+                  extent, [] {}, disk_tool, Json(), 0)
+                          .at("cached") == true,
+          "idempotent earlier base upgrade rejected");
+    preserved();
+    bool stale_rejected = false;
+    try {
+        publish_machine_android_system(
+                root, profile, selected_machine, before_sha, source, sha, extent, [] {}, disk_tool,
+                Json(), 0);
+    } catch (...) {
+        stale_rejected = true;
+    }
+
+    check(stale_rejected && read_private_json(seed / "runtime.json") == expected,
+          "stale earlier base publication accepted");
+    preserved();
+}
+
 void passion_wheel_refresh_checks(const std::filesystem::path &stage) {
     const std::string profile = "passion-11-russian-20260403-2.1.4.80";
     const auto default_machine = machine_identity(profile, "");
@@ -2805,12 +2916,17 @@ int main(int argc, char **argv) {
         {
             const std::string sha(64, 'a');
             Json descriptor = {{"file", "android/system.img"}, {"sha256", sha}, {"bytes", 4096}};
-            check(portable_system_image_file(descriptor, 28) == "android/system.img",
-                  "legacy system role changed");
+            check(portable_system_image_file(descriptor, 28) == "android/system.img" &&
+                          portable_system_image_file(descriptor, 30) == "android/system.img",
+                  "plain system role changed");
             descriptor["file"] = "android/system-versions/" + sha + "/system.img";
-            check(portable_system_image_file(descriptor, 30) ==
-                          descriptor.at("file").get<std::string>(),
-                  "versioned system role rejected");
+
+            for (const unsigned api : {28U, 30U}) {
+                check(portable_system_image_file(descriptor, api) ==
+                              descriptor.at("file").get<std::string>(),
+                      "versioned system role rejected");
+            }
+
             auto rejected = [&](Json value, unsigned api) {
                 bool failed = false;
                 try {
@@ -2821,16 +2937,20 @@ int main(int argc, char **argv) {
 
                 check(failed, "unsafe system generation accepted");
             };
-            rejected(descriptor, 28);
             auto wrong = descriptor;
             wrong["sha256"] = std::string(64, 'b');
+            rejected(wrong, 28);
             rejected(wrong, 30);
             wrong = descriptor;
             wrong["file"] = "android/system-versions/../system.img";
+            rejected(wrong, 28);
             rejected(wrong, 30);
             wrong = descriptor;
             wrong["file"] = "/android/system-versions/" + sha + "/system.img";
+            rejected(wrong, 28);
             rejected(wrong, 30);
+            // A base API without versioned generations takes no generation path.
+            rejected(descriptor, 27);
         }
         {
             const std::string qinggan11_731 = "free-11-chinese-20260731-7.3.1";
@@ -3368,6 +3488,7 @@ int main(int argc, char **argv) {
             observer_build_snapshot_checks(root);
             system_upgrade_checks(root, std::filesystem::canonical(argv[0]));
             system_upgrade_checks(root, std::filesystem::canonical(argv[0]), false);
+            earlier_base_system_upgrade_checks(root, std::filesystem::canonical(argv[0]));
             passion_wheel_refresh_checks(root);
             passion_system_upgrade_checks(root, std::filesystem::canonical(argv[0]));
             sparse_copy_checks(root);

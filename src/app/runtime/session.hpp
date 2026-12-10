@@ -193,7 +193,7 @@ void prepare_android_avd_version_marker(const std::filesystem::path &content,
                                         const std::filesystem::path &build_properties,
                                         bool required);
 void normalize_android_disk_backings(const std::filesystem::path &machine,
-                                     const std::filesystem::path &qemu_img,
+                                     const std::filesystem::path &qemu_img, unsigned api,
                                      const Json &system_binding = Json());
 std::filesystem::path
 prepare_android_avd(const std::filesystem::path &home, const std::filesystem::path &machine,

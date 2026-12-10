@@ -142,8 +142,13 @@ int main() try {
 
         assert(rejected);
     };
+    auto earlier_system = upgraded;
+    earlier_system["api"] = 28;
+    const auto earlier_selected = android_system_binding(earlier_system);
+    assert(earlier_selected.raw == system_directory / "system.img" &&
+           earlier_selected.overlay == system_directory / "system.img.qcow2");
     auto invalid_system = upgraded;
-    invalid_system["api"] = 28;
+    invalid_system["api"] = 27;
     rejected_binding(invalid_system);
     invalid_system = upgraded;
     invalid_system["system_binding"]["extra"] = true;

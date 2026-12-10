@@ -31,3 +31,5 @@ In the car the cluster is a separate hardware partition of the same i.MX 8QuadMa
 The tiles HiCar, Bill and FreeBaike open the OEM applications of the firmware unchanged; without the cloud services, the phone or the network of the vehicle they show their own login, connection or error screens. What each of them cannot do without the cloud is listed in [OEM cloud services](../how/cloud.md).
 
 The UserCenter tile and the DrivingInfo tile of the second screen open the OEM account application `com.qinggan.app.login` and the OEM driving information application `com.qinggan.app.driving`; the account application sees the network of the machine as the vehicle network, as in Free 6.0.3.
+
+A multimedia-only `build --force` into an existing stopped machine replaces its Android system and keeps the writable disks. See [Android system generations](../how/profiles-machines.md#android-system-generations).

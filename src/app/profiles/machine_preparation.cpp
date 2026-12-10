@@ -1300,6 +1300,28 @@ std::vector<std::string> android_candidate_boot_cache_paths(const Json &profile)
     return paths;
 }
 
+std::vector<std::string> android_candidate_compiled_boot_paths(const Json &profile) {
+    if (android_candidate_boot_cache_paths(profile).empty()) {
+        return {};
+    }
+
+    if (android_candidate_api(profile) == 30) {
+        return api30_framework_boot::paths(profile);
+    }
+
+    std::vector<std::string> result;
+
+    for (const auto &path : android_candidate_boot_cache_paths(profile)) {
+        // An earlier base compiles its replaced bootclasspath in place, under the one instruction
+        // set directory of its ABI, and writes relocation metadata beside every image.
+        if (path.starts_with("/system/framework/arm64/") && !path.ends_with(".art.rel")) {
+            result.push_back(path);
+        }
+    }
+
+    return result;
+}
+
 std::vector<std::string> android_candidate_boot_image_command(const Json &profile) {
     if (android_candidate_boot_cache_paths(profile).empty()) {
         return {};
@@ -1345,6 +1367,38 @@ std::vector<std::string> android_candidate_boot_image_command(const Json &profil
     }
 
     return args;
+}
+
+bool android_candidate_boot_compiled(const Json &profile, const Json &events) {
+    if (android_candidate_api(profile) == 30) {
+        return api30_framework_boot::compiled(profile, events);
+    }
+
+    if (!events.is_array()) {
+        return false;
+    }
+
+    const auto expected = android_candidate_compiled_boot_paths(profile);
+
+    if (expected.empty()) {
+        return false;
+    }
+
+    const auto command = android_candidate_boot_image_command(profile);
+    unsigned compiled = 0;
+
+    for (const auto &event : events) {
+        if (event.at("phase") == "boot-art-compiled") {
+            if (compiled || event.at("files") != expected.size() ||
+                event.at("command") != command) {
+                return false;
+            }
+
+            ++compiled;
+        }
+    }
+
+    return compiled == 1;
 }
 
 std::vector<std::string> android_candidate_boot_relocation_command(const Json &profile) {
