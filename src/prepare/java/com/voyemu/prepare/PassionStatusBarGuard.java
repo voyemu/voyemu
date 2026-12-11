@@ -3,13 +3,19 @@ package com.voyemu.prepare;
 import org.jf.dexlib2.Opcode;
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.builder.MutableMethodImplementation;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10x;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction11x;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction32x;
 import org.jf.dexlib2.builder.instruction.BuilderInstruction35c;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction;
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction;
 import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.immutable.ImmutableDexFile;
 import org.jf.dexlib2.immutable.ImmutableMethod;
@@ -28,6 +34,60 @@ final class PassionStatusBarGuard {
     static final String OWNER = "Lcom/android/systemui/statusbar/phone/StatusBarWindowController;",
             ROUTER = "Lcom/voyemu/output/PassionStatusBarWindow;";
     static final Set<String> METHODS = Set.of("attach", "apply");
+    private static final String THEME_DIMENSION = "Lcom/voyemu/output/PassionThemeDimension;";
+    private static final List<String> THEME_PARAMETERS = List.of("Landroid/content/Context;", "I");
+
+    private record Corner(
+            String owner,
+            String method,
+            int address,
+            int context,
+            int attribute,
+            int resources,
+            int destination) {}
+
+    private static final List<Corner> CORNERS =
+            List.of(
+                    new Corner(
+                            "Lcom/android/systemui/media/MediaCarouselScrollHandler;",
+                            "onSettingsButtonUpdated(Landroid/view/View;)V",
+                            0x1b,
+                            0,
+                            1,
+                            4,
+                            4),
+                    new Corner(
+                            "Lcom/android/systemui/media/MediaControlPanel;",
+                            "loadDimens()V",
+                            0x0b,
+                            1,
+                            2,
+                            0,
+                            0),
+                    new Corner(
+                            "Lcom/android/systemui/statusbar/notification/row/ExpandableOutlineView;",
+                            "initDimens()V",
+                            0x23,
+                            1,
+                            2,
+                            0,
+                            0),
+                    new Corner(
+                            "Lcom/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout;",
+                            "initView(Landroid/content/Context;)V",
+                            0x97,
+                            3,
+                            1,
+                            0,
+                            3),
+                    new Corner(
+                            "Lcom/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout;",
+                            "onOverlayChanged()V",
+                            0x0b,
+                            1,
+                            2,
+                            0,
+                            0));
 
     private static void require(boolean b) {
         Failure.require(
@@ -110,6 +170,169 @@ final class PassionStatusBarGuard {
                 body);
     }
 
+    private static void requireCornerCall(
+            Instruction instruction, Opcode opcode, String target, int receiver, int argument) {
+        require(
+                instruction.getOpcode() == opcode
+                        && instruction instanceof FiveRegisterInstruction call
+                        && call.getRegisterCount() == 2
+                        && call.getRegisterC() == receiver
+                        && call.getRegisterD() == argument
+                        && instruction instanceof ReferenceInstruction ref
+                        && ref.getReference().toString().equals(target));
+    }
+
+    private static void requireResult(Instruction instruction, int destination) {
+        require(
+                instruction.getOpcode() == Opcode.MOVE_RESULT
+                        && instruction instanceof OneRegisterInstruction result
+                        && result.getRegisterA() == destination);
+    }
+
+    private static Method routeCorner(Method method, Corner corner, boolean inverse) {
+        require(
+                method.getImplementation() != null
+                        && method.getImplementation().getTryBlocks().isEmpty());
+        var body = new MutableMethodImplementation(method.getImplementation());
+        var instructions = body.getInstructions();
+        int address = 0, themeRead = 0;
+
+        while (themeRead < instructions.size() && address < corner.address()) {
+            address += instructions.get(themeRead++).getCodeUnits();
+        }
+
+        require(
+                themeRead >= 1
+                        && themeRead + 3 < instructions.size()
+                        && address == corner.address());
+        var attribute = instructions.get(themeRead - 1);
+        require(
+                attribute.getOpcode() == Opcode.CONST
+                        && attribute instanceof NarrowLiteralInstruction value
+                        && value.getNarrowLiteral() == 0x01010571
+                        && attribute instanceof OneRegisterInstruction register
+                        && register.getRegisterA() == corner.attribute());
+
+        String oldClass = "Lcom/android/settingslib/Utils;";
+        String oldMethod = "getThemeAttr";
+        String type = "(Landroid/content/Context;I)I";
+        requireCornerCall(
+                instructions.get(themeRead),
+                Opcode.INVOKE_STATIC,
+                inverse ? THEME_DIMENSION + "->pixels" + type : oldClass + "->" + oldMethod + type,
+                corner.context(),
+                corner.attribute());
+        requireResult(instructions.get(themeRead + 1), corner.context());
+        body.replaceInstruction(
+                themeRead,
+                new BuilderInstruction35c(
+                        Opcode.INVOKE_STATIC,
+                        2,
+                        corner.context(),
+                        corner.attribute(),
+                        0,
+                        0,
+                        0,
+                        new ImmutableMethodReference(
+                                inverse ? oldClass : THEME_DIMENSION,
+                                inverse ? oldMethod : "pixels",
+                                THEME_PARAMETERS,
+                                "I")));
+
+        // Keep both instruction boundaries so branches and debug positions are unchanged.
+        int lookup = themeRead + 2;
+        String resources = "Landroid/content/res/Resources;";
+
+        if (inverse) {
+            var move = instructions.get(lookup);
+            require(
+                    move.getOpcode() == Opcode.MOVE_16
+                            && move instanceof TwoRegisterInstruction r
+                            && r.getRegisterA() == corner.destination()
+                            && r.getRegisterB() == corner.context()
+                            && instructions.get(lookup + 1).getOpcode() == Opcode.NOP);
+            body.replaceInstruction(
+                    lookup,
+                    new BuilderInstruction35c(
+                            Opcode.INVOKE_VIRTUAL,
+                            2,
+                            corner.resources(),
+                            corner.context(),
+                            0,
+                            0,
+                            0,
+                            new ImmutableMethodReference(
+                                    resources, "getDimensionPixelSize", List.of("I"), "I")));
+            body.replaceInstruction(
+                    lookup + 1,
+                    new BuilderInstruction11x(Opcode.MOVE_RESULT, corner.destination()));
+        } else {
+            requireCornerCall(
+                    instructions.get(lookup),
+                    Opcode.INVOKE_VIRTUAL,
+                    resources + "->getDimensionPixelSize(I)I",
+                    corner.resources(),
+                    corner.context());
+            requireResult(instructions.get(lookup + 1), corner.destination());
+            body.replaceInstruction(
+                    lookup,
+                    new BuilderInstruction32x(
+                            Opcode.MOVE_16, corner.destination(), corner.context()));
+            body.replaceInstruction(lookup + 1, new BuilderInstruction10x(Opcode.NOP));
+        }
+
+        return new ImmutableMethod(
+                method.getDefiningClass(),
+                method.getName(),
+                method.getParameters(),
+                method.getReturnType(),
+                method.getAccessFlags(),
+                method.getAnnotations(),
+                method.getHiddenApiRestrictions(),
+                body);
+    }
+
+    private static List<Method> cornerMethods(
+            Iterable<? extends Method> untouched, Corner corner, boolean inverse, int[] count) {
+        var methods = new ArrayList<Method>();
+        String target = corner.owner() + "->" + corner.method();
+
+        for (var method : untouched) {
+            if (method.toString().equals(target)) {
+                methods.add(routeCorner(method, corner, inverse));
+                count[0]++;
+            } else {
+                methods.add(method);
+            }
+        }
+
+        return methods;
+    }
+
+    private static void routeCorners(TreeMap<String, ClassDef> classes, boolean inverse) {
+        for (Corner corner : CORNERS) {
+            ClassDef before = classes.get(corner.owner());
+            require(before != null);
+            int[] count = {0};
+            var direct = cornerMethods(before.getDirectMethods(), corner, inverse, count);
+            var virtual = cornerMethods(before.getVirtualMethods(), corner, inverse, count);
+            require(count[0] == 1);
+            classes.put(
+                    corner.owner(),
+                    new ImmutableClassDef(
+                            before.getType(),
+                            before.getAccessFlags(),
+                            before.getSuperclass(),
+                            before.getInterfaces(),
+                            before.getSourceFile(),
+                            before.getAnnotations(),
+                            before.getStaticFields(),
+                            before.getInstanceFields(),
+                            direct,
+                            virtual));
+        }
+    }
+
     private static FiveRegisterInstruction requireWindowCall(
             Instruction instruction, boolean add, boolean inverse) {
         require(
@@ -167,6 +390,7 @@ final class PassionStatusBarGuard {
         }
 
         classes.put(OWNER, routedOwner(classes.get(OWNER)));
+        routeCorners(classes, false);
         byte[] output =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(30), classes.values()));
@@ -191,6 +415,7 @@ final class PassionStatusBarGuard {
         }
 
         read.put(OWNER, restoredOwner(read.get(OWNER)));
+        routeCorners(read, true);
 
         for (var e : originalClasses.entrySet()) {
             require(
