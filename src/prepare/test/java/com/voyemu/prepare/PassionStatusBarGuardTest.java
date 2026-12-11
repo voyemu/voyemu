@@ -7,13 +7,16 @@ import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -163,40 +166,81 @@ public final class PassionStatusBarGuardTest {
                 continue;
             }
 
-            int routed = 0, unrelated = 0;
-
-            for (var instruction : method.getImplementation().getInstructions()) {
-                if (instruction instanceof ReferenceInstruction ref) {
-                    if (ref.getReference().toString().equals(DIMENSION)) {
-                        routed++;
-                    }
-
-                    if (ref.getReference()
-                            .toString()
-                            .contains("Resources;->getDimensionPixelSize")) {
-                        unrelated++;
-                    }
-                }
-            }
-
-            check(routed == 1, method + " must read a typed corner dimension");
-            int originally = 0;
-
-            for (var instruction : before.getImplementation().getInstructions()) {
-                if (instruction instanceof ReferenceInstruction ref
-                        && ref.getReference()
-                                .toString()
-                                .contains("Resources;->getDimensionPixelSize")) {
-                    originally++;
-                }
-            }
-
-            check(unrelated == originally - 1, method + " retains ordinary dimension lookups");
+            verifyCornerInstructions(before, method);
             checked.add(method.getName());
         }
 
         check(untouched.isEmpty(), "Same media methods");
         check(checked.equals(lookups), "Every known corner lookup checked");
+    }
+
+    private static void verifyCornerInstructions(Method before, Method after) throws Exception {
+        List<Instruction> original = new ArrayList<>();
+        List<Instruction> patched = new ArrayList<>();
+
+        before.getImplementation().getInstructions().forEach(original::add);
+        after.getImplementation().getInstructions().forEach(patched::add);
+        check(original.size() == patched.size(), after + " keeps its instruction boundaries");
+        int call = -1;
+
+        for (int i = 0; i < patched.size(); i++) {
+            if (reference(patched.get(i)).equals(DIMENSION)) {
+                check(call == -1, after + " redirects only one corner lookup");
+                call = i;
+            }
+        }
+
+        check(
+                call >= 0 && call + 3 < original.size(),
+                after + " must read a typed corner dimension");
+        verifyDimensionResult(original, patched, call);
+
+        for (int i = 0; i < original.size(); i++) {
+            check(
+                    original.get(i).getCodeUnits() == patched.get(i).getCodeUnits(),
+                    after + " keeps its branch and instruction offsets");
+
+            if (i != call && i != call + 2 && i != call + 3) {
+                check(
+                        FrameworkDexMaterializer.semantic(original.get(i))
+                                .equals(FrameworkDexMaterializer.semantic(patched.get(i))),
+                        after + " retains instruction " + i);
+            }
+        }
+    }
+
+    private static String reference(Instruction instruction) {
+        return instruction instanceof ReferenceInstruction ref ? ref.getReference().toString() : "";
+    }
+
+    private static void verifyDimensionResult(
+            List<Instruction> original, List<Instruction> patched, int call) {
+        check(
+                reference(original.get(call))
+                        .equals(
+                                "Lcom/android/settingslib/Utils;->getThemeAttr(Landroid/content/Context;I)I"),
+                "Redirects the original theme attribute call");
+        var oldArgs = (FiveRegisterInstruction) original.get(call);
+        var newArgs = (FiveRegisterInstruction) patched.get(call);
+        check(
+                newArgs.getOpcode() == Opcode.INVOKE_STATIC
+                        && newArgs.getRegisterCount() == 2
+                        && newArgs.getRegisterC() == oldArgs.getRegisterC()
+                        && newArgs.getRegisterD() == oldArgs.getRegisterD(),
+                "Preserves Context and attribute arguments");
+        check(
+                reference(original.get(call + 2))
+                        .equals("Landroid/content/res/Resources;->getDimensionPixelSize(I)I"),
+                "Replaces the resource lookup for that theme value");
+        int contextResult = ((OneRegisterInstruction) original.get(call + 1)).getRegisterA();
+        int destination = ((OneRegisterInstruction) original.get(call + 3)).getRegisterA();
+        check(
+                patched.get(call + 2) instanceof TwoRegisterInstruction move
+                        && move.getOpcode() == Opcode.MOVE_16
+                        && move.getRegisterA() == destination
+                        && move.getRegisterB() == contextResult,
+                "Moves the integer pixel value into the original destination register");
+        check(patched.get(call + 3).getOpcode() == Opcode.NOP, "Preserves the next code offset");
     }
 
     interface Checked {
