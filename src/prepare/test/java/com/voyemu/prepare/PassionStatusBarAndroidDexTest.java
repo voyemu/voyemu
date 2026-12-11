@@ -80,6 +80,7 @@ public class PassionStatusBarAndroidDexTest {
                     public Integer pixels;
                     public boolean recycled;
                     public int getDimensionPixelSize(int index, int fallback) {
+                        if (recycled) throw new IllegalStateException("TypedArray already recycled");
                         if (index != 0 || fallback != 0) throw new AssertionError("Wrong lookup");
                         return pixels == null ? fallback : pixels;
                     }
