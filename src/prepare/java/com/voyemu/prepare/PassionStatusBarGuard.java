@@ -24,6 +24,7 @@ import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -309,7 +310,7 @@ final class PassionStatusBarGuard {
         return methods;
     }
 
-    private static void routeCorners(TreeMap<String, ClassDef> classes, boolean inverse) {
+    private static void routeCorners(Map<String, ClassDef> classes, boolean inverse) {
         for (Corner corner : CORNERS) {
             ClassDef before = classes.get(corner.owner());
             require(before != null);
