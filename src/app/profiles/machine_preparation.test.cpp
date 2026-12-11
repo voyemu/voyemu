@@ -3699,7 +3699,7 @@ int main(int argc, char **argv) {
             const auto x86 = authoring_profile(source_root, older.at("id").get<std::string>(),
                                                "x86");
             auto other_x86 = x86;
-            other_x86["platform"] = "passion";
+            other_x86.erase("platform");
             check(android_candidate_factory_timeout_ms(x86, true) == 1500000);
             check(android_candidate_factory_timeout_ms(x86, false) == 600000);
             check(android_candidate_factory_timeout_ms(other_x86, true) == 900000);
@@ -3724,6 +3724,9 @@ int main(int argc, char **argv) {
             constexpr auto passion_id = "passion-11-russian-20260403-2.1.4.80";
             const auto passion_x86 = authoring_profile(source_root, passion_id, "x86");
             const auto passion_arm = authoring_profile(source_root, passion_id, "arm");
+            check(android_candidate_factory_timeout_ms(passion_x86, true) == 1500000);
+            check(android_candidate_factory_timeout_ms(passion_x86, false) == 600000);
+            check(android_candidate_factory_timeout_ms(passion_arm, false) == 600000);
             check(android_candidate_overlay_scratch_bytes(passion_x86, x86_payload) == 2048 * mib);
             check(android_candidate_overlay_scratch_bytes(passion_x86, audio_payload) ==
                   audio_scratch);

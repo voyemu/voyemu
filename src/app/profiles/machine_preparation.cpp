@@ -870,6 +870,12 @@ int android_candidate_factory_timeout_ms(const Json &profile, bool uses_native_b
             // The x86 Qinggan11 factory also copies and rewrites a larger system image.
             limit += android_candidate_x86_root_layout_timeout_ms;
         }
+
+        if (base.api == 30 && base.abi == "x86_64" && passion_platform(profile)) {
+            // Passion materializes its system image and checks the installed OEM files again after
+            // boot.
+            limit += 600000;
+        }
     }
 
     return limit;
