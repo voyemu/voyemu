@@ -7,18 +7,34 @@ import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.instruction.FiveRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.OneRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
+import org.jf.dexlib2.iface.instruction.TwoRegisterInstruction;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.zip.ZipFile;
 
 public final class PassionStatusBarGuardTest {
+    static final Map<String, Set<String>> CORNER_LOOKUPS =
+            Map.of(
+                    "Lcom/android/systemui/media/MediaCarouselScrollHandler;",
+                            Set.of("onSettingsButtonUpdated"),
+                    "Lcom/android/systemui/media/MediaControlPanel;", Set.of("loadDimens"),
+                    "Lcom/android/systemui/statusbar/notification/row/ExpandableOutlineView;",
+                            Set.of("initDimens"),
+                    "Lcom/android/systemui/statusbar/notification/stack/NotificationStackScrollLayout;",
+                            Set.of("initView", "onOverlayChanged"));
+    static final String DIMENSION =
+            "Lcom/voyemu/output/PassionThemeDimension;->pixels(Landroid/content/Context;I)I";
+
     static void check(boolean b, String s) {
         if (!b) {
             throw new AssertionError(s);
@@ -44,6 +60,11 @@ public final class PassionStatusBarGuardTest {
 
         for (var entry : before.entrySet()) {
             var current = after.get(entry.getKey());
+
+            if (CORNER_LOOKUPS.containsKey(entry.getKey())) {
+                verifyCornerLookups(entry.getValue(), current, CORNER_LOOKUPS.get(entry.getKey()));
+                continue;
+            }
 
             if (!entry.getKey().equals(PassionStatusBarGuard.OWNER)) {
                 check(
@@ -126,6 +147,102 @@ public final class PassionStatusBarGuardTest {
         check(replacements == 2, "Two guarded lifecycle calls");
     }
 
+    static void verifyCornerLookups(ClassDef source, ClassDef output, Set<String> lookups)
+            throws Exception {
+        var untouched = new HashMap<String, Method>();
+
+        source.getMethods().forEach(m -> untouched.put(m.toString(), m));
+        var checked = new java.util.HashSet<String>();
+
+        for (var method : output.getMethods()) {
+            var before = untouched.remove(method.toString());
+            check(before != null, "Same media methods");
+
+            if (!lookups.contains(method.getName())) {
+                check(
+                        FrameworkDexMaterializer.semantic(before)
+                                .equals(FrameworkDexMaterializer.semantic(method)),
+                        "Unrelated media methods retained");
+                continue;
+            }
+
+            verifyCornerInstructions(before, method);
+            checked.add(method.getName());
+        }
+
+        check(untouched.isEmpty(), "Same media methods");
+        check(checked.equals(lookups), "Every known corner lookup checked");
+    }
+
+    private static void verifyCornerInstructions(Method before, Method after) throws Exception {
+        List<Instruction> original = new ArrayList<>();
+        List<Instruction> patched = new ArrayList<>();
+
+        before.getImplementation().getInstructions().forEach(original::add);
+        after.getImplementation().getInstructions().forEach(patched::add);
+        check(original.size() == patched.size(), after + " keeps its instruction boundaries");
+        int call = -1;
+
+        for (int i = 0; i < patched.size(); i++) {
+            if (reference(patched.get(i)).equals(DIMENSION)) {
+                check(call == -1, after + " redirects only one corner lookup");
+                call = i;
+            }
+        }
+
+        check(
+                call >= 0 && call + 3 < original.size(),
+                after + " must read a typed corner dimension");
+        verifyDimensionResult(original, patched, call);
+
+        for (int i = 0; i < original.size(); i++) {
+            check(
+                    original.get(i).getCodeUnits() == patched.get(i).getCodeUnits(),
+                    after + " keeps its branch and instruction offsets");
+
+            if (i != call && i != call + 2 && i != call + 3) {
+                check(
+                        FrameworkDexMaterializer.semantic(original.get(i))
+                                .equals(FrameworkDexMaterializer.semantic(patched.get(i))),
+                        after + " retains instruction " + i);
+            }
+        }
+    }
+
+    private static String reference(Instruction instruction) {
+        return instruction instanceof ReferenceInstruction ref ? ref.getReference().toString() : "";
+    }
+
+    private static void verifyDimensionResult(
+            List<Instruction> original, List<Instruction> patched, int call) {
+        check(
+                reference(original.get(call))
+                        .equals(
+                                "Lcom/android/settingslib/Utils;->getThemeAttr(Landroid/content/Context;I)I"),
+                "Redirects the original theme attribute call");
+        var oldArgs = (FiveRegisterInstruction) original.get(call);
+        var newArgs = (FiveRegisterInstruction) patched.get(call);
+        check(
+                newArgs.getOpcode() == Opcode.INVOKE_STATIC
+                        && newArgs.getRegisterCount() == 2
+                        && newArgs.getRegisterC() == oldArgs.getRegisterC()
+                        && newArgs.getRegisterD() == oldArgs.getRegisterD(),
+                "Preserves Context and attribute arguments");
+        check(
+                reference(original.get(call + 2))
+                        .equals("Landroid/content/res/Resources;->getDimensionPixelSize(I)I"),
+                "Replaces the resource lookup for that theme value");
+        int contextResult = ((OneRegisterInstruction) original.get(call + 1)).getRegisterA();
+        int destination = ((OneRegisterInstruction) original.get(call + 3)).getRegisterA();
+        check(
+                patched.get(call + 2) instanceof TwoRegisterInstruction move
+                        && move.getOpcode() == Opcode.MOVE_16
+                        && move.getRegisterA() == destination
+                        && move.getRegisterB() == contextResult,
+                "Moves the integer pixel value into the original destination register");
+        check(patched.get(call + 3).getOpcode() == Opcode.NOP, "Preserves the next code offset");
+    }
+
     interface Checked {
         void run() throws Exception;
     }
@@ -180,7 +297,7 @@ public final class PassionStatusBarGuardTest {
 
         Files.write(destination, output);
         System.out.println(
-                "Two stock lifecycle calls redirected; unrelated classes and instructions retained;"
-                        + " seven invalid boundaries rejected");
+                "Two stock lifecycle calls and five corner lookups redirected."
+                        + " Unrelated instructions retained. Invalid inputs rejected.");
     }
 }
