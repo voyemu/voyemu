@@ -10,6 +10,9 @@
         <permission name="android.permission.CHANGE_CONFIGURATION" />
         <permission name="android.permission.WRITE_SECURE_SETTINGS" />
     </privapp-permissions>
+    <privapp-permissions package="com.voyah.multiclientinputmethod">
+        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+    </privapp-permissions>
     <privapp-permissions package="com.mega.car">
         <permission name="android.permission.SET_TIME" />
         <permission name="android.permission.LOCAL_MAC_ADDRESS" />
