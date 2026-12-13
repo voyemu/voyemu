@@ -5,9 +5,13 @@ import static com.voyemu.prepare.TestProfiles.SYNTHETIC;
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction;
+import org.jf.dexlib2.iface.instruction.OffsetInstruction;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipFile;
 
@@ -24,6 +28,41 @@ public final class PassionInputManagerTest {
 
         return DexEdits.render(
                 code, new DexText.Frame(code.getRegisterCount(), DexEdits.parameters(method)));
+    }
+
+    private static List<Instruction> code(Method method) {
+        var result = new ArrayList<Instruction>();
+
+        method.getImplementation().getInstructions().forEach(result::add);
+
+        return result;
+    }
+
+    private static int destination(List<Instruction> code, int from) {
+        int remaining = ((OffsetInstruction) code.get(from)).getCodeOffset();
+
+        check(remaining > 0);
+        int target = from;
+
+        while (remaining > 0) {
+            remaining -= code.get(target++).getCodeUnits();
+        }
+
+        check(remaining == 0 && target < code.size());
+
+        return target;
+    }
+
+    // Follow the emitted branch in code units, including its default when the key is absent.
+    private static boolean selectsMulti(List<Instruction> code, Integer setting, boolean property) {
+        int fallback = ((NarrowLiteralInstruction) code.get(3)).getNarrowLiteral();
+        int ordinary = ((NarrowLiteralInstruction) code.get(6)).getNarrowLiteral();
+        int value = setting == null ? fallback : setting;
+        int target = value == ordinary ? destination(code, 7) : 8;
+
+        check(target == 8 || target == 10);
+
+        return target == 8 ? property : fallback != 0;
     }
 
     public static void main(String[] args) throws Exception {
@@ -65,6 +104,15 @@ public final class PassionInputManagerTest {
                             lines.get(7).startsWith("if-eq v0, v1, ")
                                     && lines.get(8).endsWith("->MULTI_CLIENT_IME_ENABLED:Z"));
                     check(lines.get(9).equals("return v0") && lines.get(10).equals("return v2"));
+                    var emitted = code(method);
+                    check(destination(emitted, 7) == 10);
+
+                    for (boolean configured : List.of(false, true)) {
+                        check(selectsMulti(emitted, null, configured) == configured);
+                        check(selectsMulti(emitted, 0, configured) == configured);
+                        check(!selectsMulti(emitted, 1, configured));
+                    }
+
                     selector = true;
                 }
 
@@ -86,6 +134,9 @@ public final class PassionInputManagerTest {
                             lines.get(select + 4)
                                     .contains("/MultiClientInputMethodManagerService$Lifecycle;"));
                     check(lines.get(select + 8).contains("/InputMethodManagerService$Lifecycle;"));
+                    var emitted = code(method);
+                    check(destination(emitted, select + 2) == select + 7);
+                    check(destination(emitted, select + 6) == select + 10);
                     found = true;
                 }
             }
