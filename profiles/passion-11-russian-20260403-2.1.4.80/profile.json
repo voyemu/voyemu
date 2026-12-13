@@ -2868,6 +2868,7 @@
         "original:HandwritingEngine"
       ],
       "steps": [
+        "framework-libraries.json",
         "passion-api30-input-method.json"
       ]
     },

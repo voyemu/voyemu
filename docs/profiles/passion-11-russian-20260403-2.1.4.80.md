@@ -19,7 +19,9 @@ The native audio policy keeps one RENDER mix for each device type and address. W
 
 ## Keyboard
 
-Both targets import `H53_VoyahInputMethod.apk`, `libjni_pinyinime.so` and `libdwEngineHw.so` from the firmware. Preparation keeps the original library paths and includes the ARM32 libraries in the APK so Android can select the ABI when scanning packages. The x86 target uses Native Bridge for these libraries.
+Both Android targets import `H53_VoyahInputMethod.apk`, `libjni_pinyinime.so` and `libdwEngineHw.so` from the firmware. Preparation keeps the original library paths and includes the ARM32 libraries in the APK so Android can select the ABI when scanning packages. The x86 target uses Native Bridge for these libraries.
+
+The manifest declares the shared framework libraries used by the other vehicle apps. In particular, the keyboard needs `MegaTaskStackListener` from `voyemu.mega` when an editor gains focus. The keyboard DEX is unchanged.
 
 At boot Android binds the multi-client manager to `com.voyah.multiclientinputmethod/.MultiClientInputMethod`. As on the car, setting `voyah_enable_multi_client_ime` to 1 in the secure settings of user 0 selects the ordinary input manager on the next boot. A missing setting or a value of 0 selects the car keyboard.
 
