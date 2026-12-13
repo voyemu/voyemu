@@ -558,8 +558,8 @@
         "release": 8
     },
     "javaHelper": {
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/java-helper-90f5e10b/java-helper.zip",
-        "sha256": "915aeb09c42b605364977d09d24ca5ad8a1debbf012cdc10253dc51e318b25ab",
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/java-helper-fa93128d/java-helper.zip",
+        "sha256": "ebb509fbbd701a63912b66c27816acbfd5f3c68bb8b80d23328e93dd15d496ad",
         "profileTargetSchema": 1,
         "signingIdentitySchema": 1,
         "legacyActivityResume": true,
