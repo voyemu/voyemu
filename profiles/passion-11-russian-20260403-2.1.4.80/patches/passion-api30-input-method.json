@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "calls": [
+    {
+      "operation": "guardPassionInputMethod",
+      "args": []
+    }
+  ],
+  "constants": {
+    "original_sha256_allowlist": [
+      "e1ccaf40e8daa7157d655fbb938094fbbf2eb28de646af71cde6478976257698"
+    ]
+  }
+}

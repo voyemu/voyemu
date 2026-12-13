@@ -122,6 +122,27 @@
       }
     },
     {
+      "name": "VoyahInputMethod",
+      "file": "H53_VoyahInputMethod.apk",
+      "source": {
+        "path": "/system/priv-app/H53_VoyahInputMethod/H53_VoyahInputMethod.apk"
+      }
+    },
+    {
+      "name": "PinyinDecoder",
+      "file": "libjni_pinyinime.so",
+      "source": {
+        "path": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libjni_pinyinime.so"
+      }
+    },
+    {
+      "name": "HandwritingEngine",
+      "file": "libdwEngineHw.so",
+      "source": {
+        "path": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libdwEngineHw.so"
+      }
+    },
+    {
       "name": "VOYAH_SceneMode",
       "file": "VOYAH_SceneMode.apk",
       "source": {

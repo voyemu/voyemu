@@ -307,6 +307,16 @@ final class Recipes {
                     5);
         }
 
+        default void guardPassionInputMethod(boolean apply) throws Exception {
+            throw new Failure(
+                    "PATCH_OPERATION_UNSUPPORTED", "Passion input method adapter missing", 5);
+        }
+
+        default void guardPassionInputManager(boolean apply) throws Exception {
+            throw new Failure(
+                    "PATCH_OPERATION_UNSUPPORTED", "Passion input manager adapter missing", 5);
+        }
+
         default void guardPassionAudioRenderMix(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "Passion RENDER mix adapter missing", 5);

@@ -17,6 +17,12 @@ The shared recipe uses the OEM CarService, MegaConfig and vehicle audio settings
 
 The native audio policy keeps one RENDER mix for each device type and address. When CarAudio registers a mix for a BUS or A2DP address that already has one, preparation of both targets makes the SDK `AudioService` drop the earlier mix for that address before it registers the new set. Both targets prepare the same pinned SDK `services.jar`, so they share one pin of the adapted class file, `carAudio.sdkHookDexSha256`.
 
+## Keyboard
+
+Both targets import `H53_VoyahInputMethod.apk`, `libjni_pinyinime.so` and `libdwEngineHw.so` from the firmware. Preparation keeps the original library paths and includes the ARM32 libraries in the APK so Android can select the ABI when scanning packages. The x86 target uses Native Bridge for these libraries.
+
+At boot Android binds the multi-client manager to `com.voyah.multiclientinputmethod/.MultiClientInputMethod`. As on the car, setting `voyah_enable_multi_client_ime` to 1 in the secure settings of user 0 selects the ordinary input manager on the next boot. A missing setting or a value of 0 selects the car keyboard.
+
 ## x86 target
 
 The `x86` target runs the multimedia in an x86_64 guest with hardware acceleration on a host with an x86_64 processor; the pinned Android Emulator boots it on no other host, see [guests](../how/guests.md). It uses the x86_64 image of the `passion` [development kernel](../how/components.md#development-kernels), `kernel-passion-x86_64`. Preparation checks the two OEM home screens and their Android Binder services. This target includes the [Voyemu MCU adapter](../how/vehicle.md#passion-multimedia-vehicle-input) for the battery state of charge and other vehicle inputs, and separate power control for each multimedia display.
@@ -58,7 +64,7 @@ Repeat `status` to watch Android boot. Stop the session when finished. The machi
 
 Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `fetch` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. If you already unpacked the TGZ, point [`fetch --source`](../how/preparation.md#fetch) at its `otaPack` directory, with `system_1.img` through `system_18.img`, `vendor_1.img` through `vendor_29.img`, and the five QNX images declared in `profile-qnx.json`. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, as in the vehicle.
 
-When updating an existing import, move `.local/profiles/passion-11-russian-20260403-2.1.4.80` aside and rerun `fetch` with the original archive. The audio and SELinux files change the receipt for the import. Use a new machine directory if you want to keep running the previous machine.
+When updating an existing import, move `.local/profiles/passion-11-russian-20260403-2.1.4.80` aside and rerun `fetch` with the original archive. The keyboard, audio and SELinux files change the receipt for the import. Use a new machine directory if you want to keep running the previous machine.
 
 The `arm` target follows the [common preparation steps](../how/preparation.md). On Apple Silicon it is the default target, and the machine goes to `machines/passion-11-russian-20260403-2.1.4.80`. The pinned Android Emulator does not boot it on a host with an x86_64 processor. `--cluster=off` prepares only multimedia.
 

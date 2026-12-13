@@ -1234,6 +1234,40 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
+    public void guardPassionInputMethod(boolean apply) throws Exception {
+        Failure.require(
+                api == 30
+                        && profile.platform().equals("passion")
+                        && type.equals("apk")
+                        && reference.equals("original:VoyahInputMethod")
+                        && (abi.equals("arm64-v8a") || abi.equals("x86_64")),
+                "PASSION_IME_LIBRARIES",
+                "Expected the Passion system input method APK",
+                3);
+        PassionInputMethodGuard.libraries(entries, uses, this::originalPin, apply);
+    }
+
+    @Override
+    public void guardPassionInputManager(boolean apply) throws Exception {
+        Failure.require(
+                profile.platform().equals("passion")
+                        && type.equals("jar")
+                        && reference.equals("android:/system/framework/services.jar")
+                        && profile.data().get("target") instanceof Map<?, ?> selected
+                        && abi.equals(selected.get("guestAbi"))
+                        && "sdk".equals(selected.get("preparation")),
+                "PASSION_INPUT_MANAGER",
+                "Expected the Passion SDK services JAR",
+                3);
+        byte[] output =
+                PassionInputManagerGuard.process(api, input, entries.get("classes.dex"), apply);
+
+        if (apply) {
+            entries.put("classes.dex", output);
+        }
+    }
+
+    @Override
     public void guardPassionAudioRenderMix(boolean apply) throws Exception {
         Failure.require(
                 ("arm64-v8a".equals(abi) || "x86_64".equals(abi))

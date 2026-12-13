@@ -22,7 +22,7 @@ set(ROOT_TESTS
 set(PLAIN_TESTS
     SdkJavaCliClosureTest Api30ReceiptTest CameraRecipeTest DexEditsTest
     HiboardRecipeTest OriginalNaviRecipesTest MultiDisplayStartupTest
-    PassionMusicInsetsRecipeTest ProfilePropertiesTest RecipesTest StorageJsonTest VdexQuickeningTest
+    PassionInputMethodTest PassionMusicInsetsRecipeTest ProfilePropertiesTest RecipesTest StorageJsonTest VdexQuickeningTest
     ViewDumpPatchTest DownloadsTest)
 # Classes that take a fresh writable directory as their only argument.
 set(WORK_TESTS ComponentSourcesTest DerivedInputsTest KernelSourceTest OemRecipeAbiTest ProfilePathTest ProfileRegistryIsolationTest RecipeCompletenessTest SharedComponentPathTest)

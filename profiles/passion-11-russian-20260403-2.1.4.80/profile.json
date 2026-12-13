@@ -713,6 +713,42 @@
         "path": "/system/priv-app/LY_AVM/LY_AVM.apk"
       }
     },
+    "VoyahInputMethod": {
+      "file": "H53_VoyahInputMethod.apk",
+      "bytes": 12559488,
+      "sha256": "e1ccaf40e8daa7157d655fbb938094fbbf2eb28de646af71cde6478976257698",
+      "source": {
+        "path": "/system/priv-app/H53_VoyahInputMethod/H53_VoyahInputMethod.apk"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/H53_VoyahInputMethod/H53_VoyahInputMethod.apk"
+      }
+    },
+    "PinyinDecoder": {
+      "file": "libjni_pinyinime.so",
+      "bytes": 243716,
+      "sha256": "a564460588e62f5d4cf09cbb4a89253db536f44717b9d2e7b3901608ac4a1a22",
+      "source": {
+        "path": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libjni_pinyinime.so"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libjni_pinyinime.so"
+      }
+    },
+    "HandwritingEngine": {
+      "file": "libdwEngineHw.so",
+      "bytes": 1668292,
+      "sha256": "880dc364a556174765e84a6f4c991357034f46d03b3a071df0a90d642deb3c5f",
+      "source": {
+        "path": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libdwEngineHw.so"
+      },
+      "acquisition": {
+        "image": "system",
+        "path": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libdwEngineHw.so"
+      }
+    },
     "VOYAH_SceneMode": {
       "file": "VOYAH_SceneMode.apk",
       "bytes": 62548774,
@@ -2824,12 +2860,24 @@
         "passion-api30-phone.json"
       ]
     },
+    "VoyahInputMethod": {
+      "input": "original:VoyahInputMethod",
+      "type": "apk",
+      "uses": [
+        "original:PinyinDecoder",
+        "original:HandwritingEngine"
+      ],
+      "steps": [
+        "passion-api30-input-method.json"
+      ]
+    },
     "passion-api30-secondary-navigation": {
       "type": "jar",
       "input": "android:/system/framework/services.jar",
       "steps": [
         "passion-api30-secondary-navigation.json",
         "passion-api30-display-power.json",
+        "passion-api30-input-manager.json",
         "passion-api30-audio-render-mix.json"
       ]
     },
@@ -3174,6 +3222,24 @@
       "artifact": "patched:LY_AVM",
       "type": "file",
       "target": "/system/priv-app/LY_AVM/LY_AVM.apk",
+      "mode": "0644"
+    },
+    {
+      "artifact": "patched:VoyahInputMethod",
+      "type": "file",
+      "target": "/system/priv-app/H53_VoyahInputMethod/H53_VoyahInputMethod.apk",
+      "mode": "0644"
+    },
+    {
+      "artifact": "original:PinyinDecoder",
+      "type": "file",
+      "target": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libjni_pinyinime.so",
+      "mode": "0644"
+    },
+    {
+      "artifact": "original:HandwritingEngine",
+      "type": "file",
+      "target": "/system/priv-app/H53_VoyahInputMethod/lib/arm/libdwEngineHw.so",
       "mode": "0644"
     },
     {
@@ -3982,12 +4048,19 @@
     "bootProperties": {
       "ro.product.model": "VOYAH H53",
       "ro.build.display.id": "V2.1.4.80-20260403174306",
+      "ro.sys.multi_client_ime": "com.voyah.multiclientinputmethod/.MultiClientInputMethod",
+      "persist.debug.multi_client_ime": "com.voyah.multiclientinputmethod/.MultiClientInputMethod",
       "persist.audio.matrix.parse": "csv",
       "persist.bluetooth.bluetooth_audio_hal.disabled": "true"
     }
   },
   "verify": {
+    "bindings": [
+      "com.voyah.multiclientinputmethod/.MultiClientInputMethod",
+      "com.voyah.multiclientinputmethod/.PinyinDecoderService"
+    ],
     "services": [
+      "input_method",
       "car_service",
       "com.mega.NexusService",
       "com.mega.car.CarService"
@@ -5078,7 +5151,7 @@
       }
     },
     "carAudio": {
-      "sdkHookDexSha256": "a78cba80e3a5bc38643f1633a48ba2fc7dab0aef36e53fec79af29f3c509a4b7"
+      "sdkHookDexSha256": "42f0a7dce3af94fec47179b536e4343a5ac73db90db19fc041329b90e4eec16a"
     }
   }
 }

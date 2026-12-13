@@ -100,6 +100,8 @@ set(CASES_passion
     "PassionNexusPowerGuardTest ORIGINAL:${PASSION}/MegaNexusService.apk NEW"
     "PassionPowerAdapterTest ROOT ORIGINAL:${PASSION}/framework/framework.jar PLATFORM"
     "PassionStatusBarGuardTest ANDROID:${PASSION}/system_ext/priv-app/SystemUI/SystemUI.apk NEW"
+    "PassionInputApkTest ROOT ORIGINAL:${PASSION}/H53_VoyahInputMethod.apk"
+    "PassionInputManagerTest ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "PassionDisplayPowerGuardTest ANDROID:${PASSION}/system/system/framework/services.jar NEW"
     "PassionLegacyActivityResumeTest ROOT ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "PassionNavigationReadyGuardTest ROOT WORK NEEDS:${PASSION}"
