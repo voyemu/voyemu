@@ -4416,6 +4416,9 @@
           "android.permission.CHANGE_CONFIGURATION",
           "android.permission.WRITE_SECURE_SETTINGS"
         ],
+        "com.voyah.multiclientinputmethod": [
+          "android.permission.WRITE_SECURE_SETTINGS"
+        ],
         "com.mega.car": [
           "android.permission.SET_TIME",
           "android.permission.LOCAL_MAC_ADDRESS",

@@ -1728,7 +1728,7 @@ int main(int argc, char **argv) {
               "Passion retains persisted global policies alongside the pinned stock SystemUI window guard");
         check(passion.at("configure").at("disabled") == Json::array({"com.android.provision"}),
               "H53 must disable only the actual clean API30 competing Provision HOME");
-        check(passion.at("compatibility").at("privapp_whitelist").at("packages").size() == 7 &&
+        check(passion.at("compatibility").at("privapp_whitelist").at("packages").size() == 8 &&
                       passion.at("compatibility")
                                       .at("privapp_whitelist")
                                       .at("packages")
@@ -1854,6 +1854,24 @@ int main(int argc, char **argv) {
                                      "files/voyemu-framework.xml";
         std::ifstream permission_source(permission_file);
         const std::string permission_xml((std::istreambuf_iterator<char>(permission_source)), {});
+        const std::string ime_tag =
+                "<privapp-permissions package=\"com.voyah.multiclientinputmethod\">";
+        const auto ime_begin = permission_xml.find(ime_tag);
+        check(ime_begin != std::string::npos, "Missing input method privileged permission block");
+        const auto ime_end = permission_xml.find("</privapp-permissions>", ime_begin);
+        const auto ime_block = permission_xml.substr(ime_begin, ime_end - ime_begin);
+        check(passion.at("compatibility")
+                                      .at("privapp_whitelist")
+                                      .at("packages")
+                                      .at("com.voyah.multiclientinputmethod") ==
+                              Json::array({"android.permission.WRITE_SECURE_SETTINGS"}) &&
+                      ime_end != std::string::npos &&
+                      permission_xml.find(ime_tag, ime_begin + 1) == std::string::npos &&
+                      ime_block.find(
+                              "<permission name=\"android.permission.WRITE_SECURE_SETTINGS\"") !=
+                              std::string::npos &&
+                      ime_block.find("<permission ") == ime_block.rfind("<permission "),
+              "Passion input method requires exactly WRITE_SECURE_SETTINGS at system boot");
         const auto car_begin =
                 permission_xml.find("<privapp-permissions package=\"com.android.car.settings\">");
         check(car_begin != std::string::npos, "CarSettings privileged package declaration missing");
