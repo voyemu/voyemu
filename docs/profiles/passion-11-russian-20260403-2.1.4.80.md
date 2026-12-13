@@ -23,6 +23,8 @@ Both Android targets import `H53_VoyahInputMethod.apk`, `libjni_pinyinime.so` an
 
 The manifest declares the shared framework libraries used by the other vehicle apps. In particular, the keyboard needs `MegaTaskStackListener` from `voyemu.mega` when an editor gains focus. The keyboard DEX is unchanged.
 
+The car enables the local input method on the passenger display by physical port. The SDK guest uses the stable unique ID of its second display in `/vendor/etc/display_settings.xml`. This lets Android show the keyboard on the same display as the editor.
+
 At boot Android binds the multi-client manager to `com.voyah.multiclientinputmethod/.MultiClientInputMethod`. As on the car, setting `voyah_enable_multi_client_ime` to 1 in the secure settings of user 0 selects the ordinary input manager on the next boot. A missing setting or a value of 0 selects the car keyboard.
 
 ## x86 target

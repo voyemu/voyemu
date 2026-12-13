@@ -1262,6 +1262,22 @@ int main(int argc, char **argv) {
                           Json::array({component,
                                        "com.voyah.multiclientinputmethod/.PinyinDecoderService"}),
                   "cold verification requires the car input method and its decoder");
+            const auto &install = resolved->at("install");
+            check(std::ranges::count(install, Json{{"artifact", "files:display-settings"},
+                                                   {"type", "file"},
+                                                   {"target", "/vendor/etc/display_settings.xml"},
+                                                   {"mode", "0644"}}) == 1,
+                  "both targets select the secondary display input policy");
+            std::ifstream settings(
+                    std::filesystem::path(argv[1]) / passion_id / "files" /
+                    resolved->at("files").at("display-settings").at("file").get<std::string>());
+            const std::string policy((std::istreambuf_iterator<char>(settings)), {});
+            check(policy.find("<config identifier=\"0\"") != std::string::npos &&
+                          policy.find(
+                                  "<display name=\"virtual:com.android.emulator.multidisplay:1234562\" shouldShowIme=\"true\"") !=
+                                  std::string::npos &&
+                          policy.find("<display ") == policy.rfind("<display "),
+                  "only the SDK passenger display needs an explicit local IME");
             const std::string ime_root = "/system/priv-app/H53_VoyahInputMethod/";
 
             for (const auto &[id, suffix] : std::map<std::string, std::string>{
@@ -1347,7 +1363,7 @@ int main(int argc, char **argv) {
                                    {"view-observation", "components/view-observation"},
                                    {"statusbar-overlay", "components/statusbar-overlay"},
                                    {"hab-socket", "components/hab-socket"}} &&
-                      passion.at("patches").size() == 17 && passion.at("install").size() == 175,
+                      passion.at("patches").size() == 17 && passion.at("install").size() == 176,
               "H53 shared graph requires its named compatibility and display "
               "adapters");
         const auto &passion_install = passion.at("install");

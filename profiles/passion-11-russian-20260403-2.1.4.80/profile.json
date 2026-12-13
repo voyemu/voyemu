@@ -3154,6 +3154,12 @@
       "mode": "0644"
     },
     {
+      "artifact": "files:display-settings",
+      "type": "file",
+      "target": "/vendor/etc/display_settings.xml",
+      "mode": "0644"
+    },
+    {
       "artifact": "original:ProductOverlay",
       "type": "file",
       "target": "/system/product/overlay/framework-res__auto_generated_rro_product.apk",
@@ -4455,10 +4461,13 @@
           "android.permission.DUMP"
         ]
       },
-      "scope": "exact26 manifest-requested privileged permissions: existing25 plus one Drive recorder requirement; no enforcement change"
+      "scope": "27 manifest-requested privileged permissions including WRITE_SECURE_SETTINGS for the input method, with enforcement unchanged"
     }
   },
   "files": {
+    "display-settings": {
+      "file": "display_settings.xml"
+    },
     "framework-libraries": {
       "file": "voyemu-framework.xml"
     },
