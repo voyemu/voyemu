@@ -6810,6 +6810,33 @@ int main(int argc, char **argv) {
                 {{"ro.product.board", "sa8155"}, {"ro.product.locale", "zh-CN"}});
         check(properties ==
               "# preserve\nro.hardware=ranchu\nro.product.board=sa8155\nro.product.locale=zh-CN\n");
+        const std::string component = "com.voyah.multiclientinputmethod/.MultiClientInputMethod";
+        const Json ime = {{"ro.sys.multi_client_ime", component},
+                          {"persist.debug.multi_client_ime", component}};
+        const auto ime_properties =
+                android_candidate_boot_properties("ro.sys.multi_client_ime=unused\n", ime);
+        check(ime_properties == "ro.sys.multi_client_ime=" + component +
+                                        "\npersist.debug.multi_client_ime=" + component + "\n");
+
+        for (const auto &bad :
+             std::vector<Json>{{{"ro.sys.multi_client_ime", component}},
+                               {{"persist.debug.multi_client_ime", component}},
+                               {{"ro.sys.multi_client_ime", component},
+                                {"persist.debug.multi_client_ime", "other/.Service"}},
+                               {{"ro.sys.multi_client_ime", "invalid"},
+                                {"persist.debug.multi_client_ime", "invalid"}},
+                               {{"ro.sys.multi_client_ime", "a/.Service\nother=1"},
+                                {"persist.debug.multi_client_ime", "a/.Service\nother=1"}}}) {
+            bool refused = false;
+            try {
+                android_candidate_boot_properties("", bad);
+            } catch (const VoyemuError &) {
+                refused = true;
+            }
+
+            check(refused);
+        }
+
         const auto x86_properties = android_candidate_boot_properties(
                 "ro.product.model=SDK\nro.build.display.id=SDK\n",
                 {{"ro.product.model", "Fixture Model"},

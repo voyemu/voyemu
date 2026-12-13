@@ -192,7 +192,22 @@ final class RecipesApi30 {
         }
     }
 
+    private static void requireExactInputRecipe(String name, List<Object> calls) {
+        if (name.equals(PassionInputManagerGuard.NAME + ".json")
+                || name.equals(PassionInputMethodGuard.NAME + ".json")) {
+            String operation =
+                    name.equals(PassionInputManagerGuard.NAME + ".json")
+                            ? "guardPassionInputManager"
+                            : "guardPassionInputMethod";
+            require(
+                    calls.equals(List.of(Map.of("operation", operation, "args", List.of()))),
+                    "Exact Passion input operation required");
+        }
+    }
+
     static void requireExactPassionRecipes(String name, List<Object> pins, List<Object> calls) {
+        requireExactInputRecipe(name, calls);
+
         if (name.equals(PassionMusicInsetsGuard.NAME + ".json")) {
             require(
                     calls.equals(
@@ -616,6 +631,20 @@ final class RecipesApi30 {
     private boolean validateVehicleRoutingOperations(String operation, List<Object> args)
             throws Exception {
         switch (operation) {
+            case "guardPassionInputManager" -> {
+                require(
+                        name.equals(PassionInputManagerGuard.NAME + ".json")
+                                && pins.equals(List.of(Api30SecondaryNavigationPolicy.PIN)),
+                        "Expected the Passion SDK input manager recipe");
+                target.guardPassionInputManager(false);
+            }
+            case "guardPassionInputMethod" -> {
+                require(
+                        name.equals(PassionInputMethodGuard.NAME + ".json")
+                                && pins.equals(List.of(target.originalPin())),
+                        "Expected the Passion input method recipe");
+                target.guardPassionInputMethod(false);
+            }
             case "guardPassionAudioRenderMix" -> {
                 require(
                         name.equals(PassionAudioRenderMixGuard.NAME + ".json")
@@ -1127,6 +1156,8 @@ final class RecipesApi30 {
                 case "guardPassionLauncherAudio" -> target.guardPassionLauncherAudio(true);
                 case "guardPassionBluetoothVolume" -> target.guardPassionBluetoothVolume(true);
                 case "guardPassionAudioGroupMute" -> target.guardPassionAudioGroupMute(true);
+                case "guardPassionInputManager" -> target.guardPassionInputManager(true);
+                case "guardPassionInputMethod" -> target.guardPassionInputMethod(true);
                 case "guardPassionAudioRenderMix" -> target.guardPassionAudioRenderMix(true);
                 case "guardPassionVehicleAnimation" -> target.guardPassionVehicleAnimation(true);
                 case "guardPassionVehicleAudio" -> target.guardPassionVehicleAudio(true);

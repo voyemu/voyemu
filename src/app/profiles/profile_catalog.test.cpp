@@ -1248,6 +1248,41 @@ int main(int argc, char **argv) {
         };
 
         for (const auto *resolved : {&arm_passion, &audio_passion}) {
+            const auto &ime = resolved->at("configure").at("bootProperties");
+            const std::string component =
+                    "com.voyah.multiclientinputmethod/.MultiClientInputMethod";
+            check(ime.value("ro.sys.multi_client_ime", "") == component &&
+                          ime.value("persist.debug.multi_client_ime", "") == component &&
+                          !resolved->at("configure")
+                                   .at("settings")
+                                   .at("secure")
+                                   .contains("voyah_enable_multi_client_ime"),
+                  "both targets boot the car multi-client IME without overriding the user setting");
+            check(resolved->at("verify").at("bindings") ==
+                          Json::array({component,
+                                       "com.voyah.multiclientinputmethod/.PinyinDecoderService"}),
+                  "cold verification requires the car input method and its decoder");
+            const std::string ime_root = "/system/priv-app/H53_VoyahInputMethod/";
+
+            for (const auto &[id, suffix] : std::map<std::string, std::string>{
+                         {"VoyahInputMethod", "H53_VoyahInputMethod.apk"},
+                         {"PinyinDecoder", "lib/arm/libjni_pinyinime.so"},
+                         {"HandwritingEngine", "lib/arm/libdwEngineHw.so"}}) {
+                const auto &original = resolved->at("original").at(id);
+                const auto path = ime_root + suffix;
+                const auto artifact = (suffix.ends_with(".apk") ? "patched:" : "original:") + id;
+                check(original.at("source") == Json{{"path", path}} &&
+                              original.at("acquisition") ==
+                                      Json{{"image", "system"}, {"path", path}} &&
+                              installed(*resolved, artifact) == 1 &&
+                              std::ranges::count(resolved->at("install"),
+                                                 Json{{"artifact", artifact},
+                                                      {"type", "file"},
+                                                      {"target", path},
+                                                      {"mode", "0644"}}) == 1,
+                      "the original input method and both ARM libraries retain their car paths");
+            }
+
             check(installed(*resolved, "patched:AudioCarService") == 1 &&
                           installed(*resolved, "component:audio-focus-overlay") == 1 &&
                           resolved->at("configure").at("start").at(0).at("component") ==
@@ -1312,7 +1347,7 @@ int main(int argc, char **argv) {
                                    {"view-observation", "components/view-observation"},
                                    {"statusbar-overlay", "components/statusbar-overlay"},
                                    {"hab-socket", "components/hab-socket"}} &&
-                      passion.at("patches").size() == 16 && passion.at("install").size() == 172,
+                      passion.at("patches").size() == 17 && passion.at("install").size() == 175,
               "H53 shared graph requires its named compatibility and display "
               "adapters");
         const auto &passion_install = passion.at("install");
@@ -1543,6 +1578,7 @@ int main(int argc, char **argv) {
         check(passion.at("patches").at("passion-api30-secondary-navigation").at("steps") ==
                               Json::array({"passion-api30-secondary-navigation.json",
                                            "passion-api30-display-power.json",
+                                           "passion-api30-input-manager.json",
                                            "passion-api30-audio-render-mix.json"}) &&
                       passion.at("patches").at("MegaNexusService").at("steps").back() ==
                               "passion-api30-nexus-power.json",
@@ -1597,6 +1633,9 @@ int main(int argc, char **argv) {
         for (const auto &steps :
              {Json::array({"passion-api30-secondary-navigation.json",
                            "passion-api30-display-power.json", "passion-api30-startup-volume.json",
+                           "passion-api30-audio-render-mix.json"}),
+              Json::array({"passion-api30-secondary-navigation.json",
+                           "passion-api30-display-power.json",
                            "passion-api30-audio-render-mix.json"}),
               Json::array({"passion-api30-secondary-navigation.json",
                            "passion-api30-display-power.json"}),

@@ -707,6 +707,7 @@ Json declared_patch_plan(const Json &definition) {
                                 {"input", "android:/system/framework/services.jar"},
                                 {"steps", Json::array({"passion-api30-secondary-navigation.json",
                                                        "passion-api30-display-power.json",
+                                                       "passion-api30-input-manager.json",
                                                        "passion-api30-audio-render-mix.json"})}}));
         const bool audio_consumer_jar =
                 qinggan11 && id == "QGAPI" && api30 &&

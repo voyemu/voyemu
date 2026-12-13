@@ -118,8 +118,9 @@ inline std::string passion_power_sdk_hook_pin(const Json &definition) {
 
     power_need(steps == Json::array({"passion-api30-secondary-navigation.json",
                                      "passion-api30-display-power.json",
+                                     "passion-api30-input-manager.json",
                                      "passion-api30-audio-render-mix.json"}),
-               "exact composed navigation/power/render-mix order required");
+               "exact composed navigation/power/input/render-mix order required");
     power_need(passion_car_audio_requested(definition), "automotive audio declaration required");
     const auto &pin = definition.at("target").at("carAudio").at("sdkHookDexSha256");
     power_need(pin.is_string() && power_pin(pin.get<std::string>()),

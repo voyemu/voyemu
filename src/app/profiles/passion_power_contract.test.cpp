@@ -20,9 +20,9 @@ template <class F> void rejects(F f) {
 
 int main() try {
     const std::string audio_dex_pin(64, 'd');
-    const auto composed_steps = Json::array({"passion-api30-secondary-navigation.json",
-                                             "passion-api30-display-power.json",
-                                             "passion-api30-audio-render-mix.json"});
+    const auto composed_steps = Json::array(
+            {"passion-api30-secondary-navigation.json", "passion-api30-display-power.json",
+             "passion-api30-input-manager.json", "passion-api30-audio-render-mix.json"});
     Json definition = {
             {"id", "test-passion"},
             {"platform", "passion"},

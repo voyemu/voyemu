@@ -1526,6 +1526,11 @@ std::string android_candidate_boot_properties(std::string_view source, const Jso
     need(source.size() <= 1ULL << 20 && source.find('\0') == std::string_view::npos &&
                  values.is_object() && values.size() <= 7,
          "bounded boot property input required");
+    const auto ime = values.find("ro.sys.multi_client_ime");
+    const auto debug_ime = values.find("persist.debug.multi_client_ime");
+    need((ime == values.end() && debug_ime == values.end()) ||
+                 (ime != values.end() && debug_ime != values.end() && *ime == *debug_ime),
+         "matching multi-client input method properties required");
     const std::set<std::string> allowed = {"ro.product.board",
                                            "ro.build.product_3rdparty",
                                            "ro.build.product",
@@ -1536,11 +1541,19 @@ std::string android_candidate_boot_properties(std::string_view source, const Jso
                                            "ro.qg.presentation",
                                            "ro.product.model",
                                            "ro.build.display.id",
+                                           "ro.sys.multi_client_ime",
+                                           "persist.debug.multi_client_ime",
                                            "persist.audio.matrix.parse",
                                            "persist.bluetooth.bluetooth_audio_hal.disabled",
                                            "ro.build.type"};
 
     for (auto it = values.begin(); it != values.end(); ++it) {
+        if (it == ime || it == debug_ime) {
+            need(it.value() == "com.voyah.multiclientinputmethod/.MultiClientInputMethod",
+                 "expected the multi-client input method service");
+            continue;
+        }
+
         const bool display_identity = it.key() == "ro.product.model" ||
                                       it.key() == "ro.build.display.id";
         need(allowed.contains(it.key()) && it.value().is_string() &&
