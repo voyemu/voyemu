@@ -3,6 +3,7 @@ package com.voyemu.prepare;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -62,8 +63,12 @@ public final class PassionInputApkTest {
             Recipes.apply(step, metadata, target);
 
             if (entries.size() != size + 2
-                    || !entries.containsKey("lib/armeabi-v7a/libjni_pinyinime.so")
-                    || !entries.containsKey("lib/armeabi-v7a/libdwEngineHw.so")) {
+                    || !Arrays.equals(
+                            entries.get("lib/armeabi-v7a/libjni_pinyinime.so"),
+                            Files.readAllBytes(inputs.get("original:PinyinDecoder")))
+                    || !Arrays.equals(
+                            entries.get("lib/armeabi-v7a/libdwEngineHw.so"),
+                            Files.readAllBytes(inputs.get("original:HandwritingEngine")))) {
                 throw new AssertionError("ARM32 libraries missing from the prepared input method");
             }
         }
