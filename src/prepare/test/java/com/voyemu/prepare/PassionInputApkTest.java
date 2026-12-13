@@ -19,15 +19,12 @@ public final class PassionInputApkTest {
         var data = Json.object(Json.parse(Files.readString(dir.resolve("profile.json"))));
         var profile = new ProfileRegistry.Profile(id, "test", data, "");
         var patch = Json.obj(Json.obj(data, "patches"), "VoyahInputMethod");
-        String step = name + ".json";
+        var steps = List.of("framework-libraries.json", name + ".json");
 
-        if (!Json.list(patch.get("steps")).equals(List.of(step))) {
+        if (!Json.list(patch.get("steps")).equals(steps)) {
             throw new AssertionError("Expected the input method recipe");
         }
 
-        Path recipe = dir.resolve("patches").resolve(step);
-        var metadata = Json.object(Json.parse(Files.readString(recipe)));
-        metadata.put("sourceSha256", FilesSupport.hash(recipe));
         var inputs = new HashMap<String, Path>();
 
         for (Object use : Json.list(patch.get("uses"))) {
@@ -55,12 +52,34 @@ public final class PassionInputApkTest {
                             Map.of(),
                             new ArrayList<>(),
                             Map.of());
-            var target =
-                    new PatchTarget(
-                            state, recipe.getParent(), Json.obj(metadata, "constants"), false);
-            Recipes.validateApi30(step, metadata, target);
             int size = entries.size();
-            Recipes.apply(step, metadata, target);
+            byte[] manifest = entries.get("AndroidManifest.xml");
+            byte[] dex = entries.get("classes.dex");
+
+            for (String step : steps) {
+                Path recipe = dir.resolve("patches").resolve(step);
+                var metadata = Json.object(Json.parse(Files.readString(recipe)));
+                metadata.put("sourceSha256", FilesSupport.hash(recipe));
+                var target =
+                        new PatchTarget(
+                                state, recipe.getParent(), Json.obj(metadata, "constants"), false);
+                Recipes.validateApi30(step, metadata, target);
+                Recipes.apply(step, metadata, target);
+            }
+
+            var libraries =
+                    List.of(
+                            "android.car",
+                            "voyemu.platform.callbacks",
+                            "voyemu.window",
+                            "voyemu.mega");
+
+            if (!Arrays.equals(entries.get("classes.dex"), dex)
+                    || !Arrays.equals(
+                            entries.get("AndroidManifest.xml"),
+                            ManifestLibraries.add(manifest, libraries))) {
+                throw new AssertionError("Missing framework libraries or altered keyboard DEX");
+            }
 
             if (entries.size() != size + 2
                     || !Arrays.equals(
