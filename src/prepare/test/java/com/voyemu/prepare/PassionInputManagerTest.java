@@ -90,19 +90,31 @@ public final class PassionInputManagerTest {
             for (Method method : type.getMethods()) {
                 if (method.getName().equals("useMultiClientIme")) {
                     var lines = instructions(method);
-                    check(lines.get(2).contains("\"voyah_enable_multi_client_ime\""));
+                    check(
+                            lines.get(0)
+                                            .equals(
+                                                    "invoke-virtual {p0},"
+                                                        + " Landroid/content/Context;->getContentResolver()Landroid/content/ContentResolver;")
+                                    && lines.get(1).equals("move-result-object v0")
+                                    && lines.get(2)
+                                            .equals(
+                                                    "const-string/jumbo v1,"
+                                                        + " \"voyah_enable_multi_client_ime\""));
                     check(lines.get(3).equals("const/4 v2, 0x0"));
                     check(
                             lines.get(4)
-                                    .startsWith(
+                                    .equals(
                                             "invoke-static {v0, v1, v2, v2},"
-                                                + " Landroid/provider/Settings$Secure;->getIntForUser("));
+                                                + " Landroid/provider/Settings$Secure;->getIntForUser(Landroid/content/ContentResolver;Ljava/lang/String;II)I"));
                     check(
                             lines.get(5).equals("move-result v0")
                                     && lines.get(6).equals("const/4 v1, 0x1"));
                     check(
                             lines.get(7).startsWith("if-eq v0, v1, ")
-                                    && lines.get(8).endsWith("->MULTI_CLIENT_IME_ENABLED:Z"));
+                                    && lines.get(8)
+                                            .equals(
+                                                    "sget-boolean v0,"
+                                                        + " Lcom/android/server/inputmethod/InputMethodSystemProperty;->MULTI_CLIENT_IME_ENABLED:Z"));
                     check(lines.get(9).equals("return v0") && lines.get(10).equals("return v2"));
                     var emitted = code(method);
                     check(destination(emitted, 7) == 10);
@@ -125,8 +137,9 @@ public final class PassionInputManagerTest {
                     check(
                             select > 0
                                     && lines.get(select - 1)
-                                            .endsWith(
-                                                    "->mSystemContext:Landroid/content/Context;"));
+                                            .equals(
+                                                    "iget-object v0, v6,"
+                                                        + " Lcom/android/server/SystemServer;->mSystemContext:Landroid/content/Context;"));
                     check(
                             lines.get(select + 1).equals("move-result v0")
                                     && lines.get(select + 2).startsWith("if-eqz v0, "));
