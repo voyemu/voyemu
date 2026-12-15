@@ -17,7 +17,7 @@ set(ROOT_TESTS
     PassionVehicleAnimationRecipeTest
     PreparationMainTest QnxFileClientTest QnxOriginalsTest SigningIdentityTest SigningIntermediateTest SourceEditsTest
     VehicleCaptureTest VehicleSurveyTest Api30BootstrapTest RecipeCoverageTest SecondDonorApkTest
-    ComponentInstallTest)
+    ComponentInstallTest IvokaCoverageTest)
 # Classes that take no arguments and read the repository from the working directory.
 set(PLAIN_TESTS
     SdkJavaCliClosureTest Api30ReceiptTest CameraRecipeTest DexEditsTest
@@ -75,7 +75,9 @@ set(ARGS_PassionStatusBarWindowTest
     "${WORK}/PassionStatusBarWindowTest")
 set(ARGS_ResourceLinkTest "${ROOT}" "${AAPT2}" "${PLATFORM}")
 set(ARGS_SignaturesTest "${PLATFORM}")
-set(ARGUMENT_TESTS Api28ViewObservationTest NxpSettingsRecipeDispatchTest NetworkSetupReadinessTest FreeKeyInputProviderHostTest
+set(ARGS_BootNoticeHostTest "${WORK}/BootNoticeHostTest"
+    "${ROOT}/profiles/common-qinggan-11/patches/api30-ivoka-boot/src/com/voyemu/ivoka/BootNotice.java")
+set(ARGUMENT_TESTS BootNoticeHostTest Api28ViewObservationTest NxpSettingsRecipeDispatchTest NetworkSetupReadinessTest FreeKeyInputProviderHostTest
     HiboardTopGestureHostTest PassionPowerHelperHostTest PassionPowerHelperContractTest
     Api30StatusBarAndroidDexTest DonorJarTest DonorJarBranchTest
     PhoneDexTest PhoneRecipeTest OriginalNaviHelperCompileTest

@@ -4389,9 +4389,14 @@ int main(int argc, char **argv) {
                 const auto scope = bind_machine_configuration(app, profile, can_model_machine,
                                                               machine, program, true, false);
                 auto launch = read_private_json(scope / "android-launch.json");
+                const auto raw = machine / manifest.at("android")
+                                                   .at("images")
+                                                   .at("system.img")
+                                                   .at("file")
+                                                   .get<std::string>();
                 const auto expected_binding =
-                        Json{{"raw", (generation / "system.img").string()},
-                             {"overlay", (generation / "system.img.qcow2").string()},
+                        Json{{"raw", raw.string()},
+                             {"overlay", (raw.parent_path() / "system.img.qcow2").string()},
                              {"sha256", system_sha}};
                 const auto manifest_before = read_private_json_bytes(machine / "runtime.json");
                 const auto receipt_before = read_private_json_bytes(receipt);
@@ -4417,16 +4422,46 @@ int main(int argc, char **argv) {
                                            false);
                 launch = read_private_json(scope / "android-launch.json");
                 args = launch.at("args").get<std::vector<std::string>>();
-                check(launch.at("system_binding") == expected_binding &&
-                              std::find(args.begin(), args.end(), "-system") == args.end() &&
-                              std::count(args.begin(), args.end(), "-vendor") == 1 &&
-                              read_private_json_bytes(machine / "runtime.json") ==
-                                      manifest_before &&
-                              read_private_json_bytes(receipt) == receipt_before &&
-                              cache_file_identity(generation / "system.img.qcow2") ==
-                                      overlay_before &&
-                              read_private_json(scope / "activation.json") == activation_before,
-                      "published API28 conflicting cache not regenerated safely");
+                std::vector<std::string> failures;
+                const auto predicate = [&](const char *name, const auto &passed) {
+                    try {
+                        if (!passed()) {
+                            failures.push_back(name);
+                        }
+                    } catch (...) {
+                        failures.push_back(name);
+                    }
+                };
+                predicate("binding", [&] {
+                    return launch.at("system_binding") == expected_binding;
+                });
+                predicate("-system absent", [&] {
+                    return std::find(args.begin(), args.end(), "-system") == args.end();
+                });
+                predicate("single -vendor", [&] {
+                    return std::count(args.begin(), args.end(), "-vendor") == 1;
+                });
+                predicate("runtime bytes", [&] {
+                    return read_private_json_bytes(machine / "runtime.json") == manifest_before;
+                });
+                predicate("CAN receipt bytes", [&] {
+                    return read_private_json_bytes(receipt) == receipt_before;
+                });
+                predicate("identity overlay", [&] {
+                    return cache_file_identity(generation / "system.img.qcow2") == overlay_before;
+                });
+                predicate("JSON activation", [&] {
+                    return read_private_json(scope / "activation.json") == activation_before;
+                });
+                auto message =
+                        std::string("published API28 conflicting cache not regenerated safely");
+
+                for (const auto &name : failures) {
+                    message += ": ";
+                    message += name;
+                }
+
+                check(failures.empty(), message.c_str());
                 const auto vendor_arg = std::find(args.begin(), args.end(), "-vendor");
                 check(vendor_arg != args.end() && std::next(vendor_arg) != args.end() &&
                               *std::next(vendor_arg) == (machine / "android/vendor.img").string(),

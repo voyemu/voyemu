@@ -295,12 +295,20 @@ void verify_cold_original_navi(Candidate &c, Json &checks, const std::string &bo
     } catch (...) {
         observing = true;
         deadline = Clock::now() + std::chrono::seconds(5);
-        try {
-            navi_observe(run, report, attempt);
-        } catch (...) { /* Never replace the launch failure. */
-        }
+        // Observation and reporting are best effort: never replace the launch failure.
+        const auto best_effort = [](auto &&op) noexcept {
+            try {
+                op();
+            } catch (...) {
+                return;
+            }
+        };
 
-        try {
+        best_effort([&] {
+            navi_observe(run, report, attempt);
+        });
+
+        best_effort([&] {
             if (lost) {
                 report = {{"transport_rc", report.at("transport_rc")},
                           {"guest_rc", nullptr},
@@ -313,8 +321,7 @@ void verify_cold_original_navi(Candidate &c, Json &checks, const std::string &bo
                                 : report.at("guest_rc").is_null() ? "unknown"
                                                                   : "unconfirmed";
             write_private_json(c.stage / "failure-navi.json", report, 8192);
-        } catch (...) { /* Never replace the launch failure. */
-        }
+        });
 
         if (!dispatched) {
             throw VoyemuError("MACHINE_PREPARATION", "original Navi launch not attempted");

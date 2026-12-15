@@ -1095,7 +1095,8 @@
       "type": "apk",
       "input": "original:Ivoka",
       "steps": [
-        "framework-libraries.json"
+        "framework-libraries.json",
+        "api30-ivoka-boot.json"
       ]
     },
     "AudioPolicy": {

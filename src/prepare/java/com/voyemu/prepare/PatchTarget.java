@@ -334,7 +334,10 @@ final class PatchTarget implements Recipes.Target {
         var names = List.of("classes2.dex", "classes3.dex");
 
         Failure.require(
-                type.equals("apk")
+                profile.platform().equals("qinggan11")
+                        && api == 30
+                        && Set.of("arm64-v8a", "x86_64").contains(abi)
+                        && type.equals("apk")
                         && reference.equals("original:Ivoka")
                         && entries.keySet().containsAll(names)
                         && FilesSupport.tree(Storage.confined(stepRoot, helper))
@@ -385,12 +388,37 @@ final class PatchTarget implements Recipes.Target {
                                 "Lcom/qinggan/qingai/ivoka/adapter/IvokaAdapter;->startServiceForeground(Landroid/app/Service;)V",
                                 null,
                                 List.of(
-                                        DexEdits.Edit.after(
-                                                List.of("const/4 v2, 0x2"),
+                                        new DexEdits.Edit(
+                                                List.of(
+                                                        "const-string v1, \"40\"",
+                                                        "if-eqz v0, :cond_3c",
+                                                        "new-instance v2,"
+                                                            + " Landroid/app/NotificationChannel;",
+                                                        "const/4 v3, 0x3",
+                                                        "const-string v4, \"WindowService"
+                                                                + " Service\"",
+                                                        "invoke-direct {v2, v1, v4, v3},"
+                                                            + " Landroid/app/NotificationChannel;-><init>(Ljava/lang/String;Ljava/lang/CharSequence;I)V",
+                                                        "invoke-virtual {v0, v2},"
+                                                            + " Landroid/app/NotificationManager;->createNotificationChannel(Landroid/app/NotificationChannel;)V",
+                                                        "new-instance v2,"
+                                                            + " Landroid/app/Notification$Builder;",
+                                                        "invoke-direct {v2, p1, v1},"
+                                                            + " Landroid/app/Notification$Builder;-><init>(Landroid/content/Context;Ljava/lang/String;)V",
+                                                        "move-object v1, v2",
+                                                        "const/4 v2, 0x2",
+                                                        "invoke-virtual {v1},"
+                                                            + " Landroid/app/Notification$Builder;->build()Landroid/app/Notification;",
+                                                        "move-result-object v3",
+                                                        "invoke-virtual {p1, v2, v3},"
+                                                            + " Landroid/app/Service;->startForeground(ILandroid/app/Notification;)V"),
+                                                11,
+                                                0,
                                                 List.of(
                                                         "invoke-static {p1, v1}, "
                                                                 + hook
-                                                                + "prepare(Landroid/app/Service;Landroid/app/Notification$Builder;)V"))))));
+                                                                + "prepare(Landroid/app/Service;Landroid/app/Notification$Builder;)V"),
+                                                false)))));
 
         if (apply) {
             addDex(helper);

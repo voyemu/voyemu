@@ -21,12 +21,12 @@ set(CASES_qinggan09
     "NxpStatusbarOverlayTest ROOT NEW NEEDS:${NXP}"
     "SystemPolicyHardwareTest ORIGINAL:${A9}/SystemPolicy-release.apk ORIGINAL:${A9}/VehicleSetting.apk ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/MusicConcate.apk ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/MusicConcate.apk")
 set(CASES_qinggan11_prepared_apks
+    "IvokaBootTest ROOT WORK ${F611} ${F731}"
     "Api30PreparedApkTest ROOT WORK ${F611} ${F731}")
 set(CASES_qinggan11_611
     "Api30SystemPolicyPowerGuardTest ROOT SOURCE:${F611} SOURCE:${F731} SOURCE:${A9}"
     "AqyProviderGuardTest ROOT SOURCE:${F611} SOURCE:${F731}"
     "FrameworkLibrariesTest ROOT SOURCE:${F611}"
-    "IvokaBootTest ORIGINAL:${F611}/Ivoka.apk profiles/${F611} PLATFORM NEW"
     "LauncherDvrRecomputedTest ROOT SOURCE:${F611} SOURCE:${F731}"
     "MediaGuardsTest ROOT SOURCE:${F611} SOURCE:${F731}"
     "MediaNotificationCrossVersionTest ROOT SOURCE:${F611} SOURCE:${F731}"

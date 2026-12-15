@@ -177,7 +177,73 @@ final class Artifacts {
                 3);
     }
 
+    private static final String IVOKA_BOOT = "api30-ivoka-boot.json";
+
+    // Validate the consumer too: a missing step or a raw install never reaches PatchTarget.
+    static void requireIvokaInstall(Map<String, Object> data) {
+        var originals = Json.object(data.getOrDefault("original", Map.of()));
+        boolean qinggan = "qinggan11".equals(data.get("platform"));
+        boolean required = qinggan && originals.containsKey("Ivoka");
+        var definitions = Json.object(data.getOrDefault("patches", Map.of()));
+
+        if (qinggan) {
+            originals.forEach((name, value) -> {
+                var source = Json.object(value).get("source");
+                boolean ivoka =
+                        source instanceof Map<?, ?> fields
+                                && "com.qinggan.ivoka".equals(fields.get("package"));
+                Failure.require(
+                        ivoka == name.equals("Ivoka"),
+                        "PATCH_SOURCE",
+                        "Unexpected Ivoka package alias",
+                        3);
+            });
+        }
+
+        definitions.forEach((name, value) -> {
+            var patch = Json.object(value);
+            boolean guard =
+                    Json.list(patch.get("steps")).stream()
+                            .anyMatch(step ->
+                                    IVOKA_BOOT.equals(ProfileRegistry.stepName((String) step)));
+            boolean owner = required && name.equals("Ivoka");
+            Failure.require(
+                    guard == owner, "PATCH_SOURCE", "Unexpected Ivoka boot step: " + name, 3);
+
+            if (qinggan) {
+                Failure.require(
+                        "original:Ivoka".equals(patch.get("input")) == owner,
+                        "PATCH_SOURCE",
+                        "Unexpected Ivoka input: " + name,
+                        3);
+            }
+        });
+
+        if (required) {
+            var patch = Json.object(definitions.getOrDefault("Ivoka", Map.of()));
+            var installs =
+                    Json.list(data.get("install")).stream()
+                            .map(Json::object)
+                            .filter(item ->
+                                    "patched:Ivoka".equals(item.get("artifact"))
+                                            || "original:Ivoka".equals(item.get("artifact")))
+                            .toList();
+            Failure.require(
+                    installs.equals(List.of(Map.of("type", "apk", "artifact", "patched:Ivoka")))
+                            && "apk".equals(patch.get("type"))
+                            && (List.of("framework-libraries.json", IVOKA_BOOT)
+                                            .equals(patch.get("steps"))
+                                    || List.of("api30-framework-libraries.json", IVOKA_BOOT)
+                                            .equals(patch.get("steps"))),
+                    "PATCH_SOURCE",
+                    "Exact Ivoka install and library/boot steps required",
+                    3);
+        }
+    }
+
     Map<String, Path> build() throws Exception {
+        requireIvokaInstall(profile.data());
+
         Failure.require(
                 Inputs.check(profile, storage, originals).ok(),
                 "ORIGINAL_HASH_MISMATCH",
@@ -1144,7 +1210,8 @@ final class Artifacts {
                         2);
                 Path stepRoot = ProfileRegistry.path(recipe, "patches", step).getParent();
 
-                if (step.equals("original-navi-vin.json")
+                if (step.equals(IVOKA_BOOT)
+                        || step.equals("original-navi-vin.json")
                         || step.equals(NavigationOwnerGuard.NAME + ".json")) {
                     // OEM pins are profile-local, the helpers belong to the shared tree.
                     stepRoot = Storage.confined(recipe.getParent(), "common-qinggan-11/patches");

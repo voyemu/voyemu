@@ -232,7 +232,8 @@ static void external_artifact_checks(const std::filesystem::path &root, Json req
                                      const Json &receipt, const auto &publish, const auto &refuse) {
     const auto profile = request.at("profile").get<std::string>();
     const auto definition = root / "profiles" / profile / "profile.json";
-    const auto library = root / "fetch" / profile, originals = library / "payload/originals";
+    const auto library = root / "fetch" / profile;
+    const auto originals = (library / "payload" / "originals").make_preferred();
     const auto file = originals / "Navi.apk", tree = originals / "policy", member = tree / "a";
     const auto fetch = library / "fetch.json";
     const auto top = std::filesystem::path(receipt.at("transport").get<std::string>()) /

@@ -45,17 +45,10 @@ public final class Api30PreparedApkTest {
         return Inputs.definitions(profile).containsKey("QGVehicle");
     }
 
-    private static void checkProfile(Path root, Path work, ProfileRegistry.Profile profile)
-            throws Exception {
-        checkInstallGraph(profile);
-        checkGraphMutations(profile);
-        Path originals = OemApkInputs.originals(root, profile);
-        Path recipe = root.resolve("profiles").resolve(profile.id());
+    static Toolchains toolchain(Path root, Path tools, Storage storage) throws Exception {
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         var signing = Json.obj(Json.obj(manifest, "signing"), "platform");
-        Path tools = root.resolve(".local/toolchains").toRealPath();
-        var storage = new Storage(work, work, tools.resolve("downloads"), work, work, work);
         Path platform = tools.resolve("java-sdk/platforms/android-34/android.jar");
 
         if (!FilesSupport.hash(platform)
@@ -63,14 +56,26 @@ public final class Api30PreparedApkTest {
             throw new AssertionError("Wrong Android platform");
         }
 
-        var toolchain =
-                new Toolchains(
-                        storage,
-                        manifest,
-                        tools.resolve("java-sdk"),
-                        OemApkInputs.signingInput(tools, Json.obj(signing, "key")),
-                        OemApkInputs.signingInput(tools, Json.obj(signing, "cert")),
-                        platform);
+        return new Toolchains(
+                storage,
+                manifest,
+                tools.resolve("java-sdk"),
+                OemApkInputs.signingInput(tools, Json.obj(signing, "key")),
+                OemApkInputs.signingInput(tools, Json.obj(signing, "cert")),
+                platform);
+    }
+
+    private static void checkProfile(Path root, Path work, ProfileRegistry.Profile profile)
+            throws Exception {
+        checkInstallGraph(profile);
+        checkGraphMutations(profile);
+        Path originals = OemApkInputs.originals(root, profile);
+        Path recipe = root.resolve("profiles").resolve(profile.id());
+        Path tools = root.resolve(".local/toolchains").toRealPath();
+        var storage = new Storage(work, work, tools.resolve("downloads"), work, work, work);
+        var toolchain = toolchain(root, tools, storage);
+        var manifest = toolchain.manifest;
+        Path platform = toolchain.platform();
         var producer =
                 new Artifacts(
                         profile,
@@ -327,7 +332,7 @@ public final class Api30PreparedApkTest {
                         "api30-dvr-arm64",
                         "api30-framework-libraries",
                         "api30-dvr-camera-virtual"));
-        steps.put("Ivoka", vehicle ? List.of(framework) : List.of(framework, "api30-ivoka-boot"));
+        steps.put("Ivoka", List.of(framework, "api30-ivoka-boot"));
         steps.put("SystemPolicy", List.of("api30-systempolicy-hardware"));
         steps.put("QGBus", List.of("api30-qgbus-libraries"));
         steps.put("api30-stock-statusbar", List.of("api30-stock-statusbar"));
@@ -475,6 +480,7 @@ public final class Api30PreparedApkTest {
         for (boolean omit : List.of(true, false)) {
             for (var step :
                     List.of(
+                            Map.entry("Ivoka", "api30-ivoka-boot.json"),
                             Map.entry("UserCenter", "api30-login-str-power.json"),
                             Map.entry("Gallery", "usb-gallery-port-metadata.json"),
                             Map.entry("Video", "usb-video-port-metadata.json"),
@@ -915,7 +921,7 @@ public final class Api30PreparedApkTest {
         }
     }
 
-    private static void checkSignature(String name, Path output) throws Exception {
+    static void checkSignature(String name, Path output) throws Exception {
         var signature =
                 new ApkVerifier.Builder(output.toFile())
                         .setMinCheckedPlatformVersion(30)

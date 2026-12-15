@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "05faa989d65bb0495196d52926e40dc60c5d6dc81c551f671223eebc340696ad"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardIvokaBoot",
+      "args": []
+    }
+  ]
+}

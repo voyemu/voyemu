@@ -2,106 +2,148 @@
 
 English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
-## 1.0.0-beta7 — 2026-12-15
+## 1.0.0-beta7 — 2026-12-16
 
 ### Upgrading from beta6
 
-1. Run `deps` to install Android Emulator 37.3.10. It replaces an SDK installed with earlier pins.
-2. Run `fetch` again with the original firmware archive for each beta7 profile used with beta6: the list of OEM inputs has changed. If `fetch` rejects an earlier import, move it aside and retry.
-3. Prepare new machines with `build`. The beta6 cluster layout is no longer accepted (`MACHINE_OUTDATED`). Apps, settings and files stay in the old machine; preparation in a new directory does not transfer them.
-4. Update clients of `session.ui` for the field changes in “API” below.
+1. Run `voyemu deps`. It replaces the Android SDK from beta6 and installs Android Emulator 37.3.10.
+2. For each profile used in beta6 that is available in beta7, [import the original firmware archive](docs/how/preparation.md#fetch) again with `voyemu fetch PROFILE --source=FILE`. The list of required files has changed. If `fetch` rejects an earlier import, move its directory aside and retry.
+3. Prepare new machines with `voyemu build PROFILE MACHINE`. The beta6 cluster configuration is incompatible with beta7 (`MACHINE_OUTDATED`). Apps, settings and files stay in the old machine and do not transfer to the new directory.
+4. Update clients that read the interface with `session.ui` for the [response field changes](#api).
 
 ### Machine snapshots
 
-- `voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable disks of a stopped machine prepared with both Android and QNX in `.local/snapshots/`.
-- `voyemu machine restore MACHINE_PATH --name NAME` restores apps, settings and data from those disks. The machine preparation must still match the snapshot.
-- A snapshot includes neither guest RAM nor the vehicle scenario. The next start of each guest after a restore is a cold boot. See [launch and sessions](docs/how/launch.md#machine-disk-snapshots).
+Snapshots can now save and restore apps, settings and files on a machine with both multimedia (Android) and a cluster (QNX). Stop the machine first.
+
+- `voyemu machine snapshot MACHINE_PATH --name NAME` saves copies of the writable disks in `.local/snapshots/`.
+- `voyemu machine restore MACHINE_PATH --name NAME` replaces the current disks with the saved copies. Changes made since the snapshot are lost. The machine configuration must still match the snapshot.
+
+A [disk snapshot](docs/how/launch.md#machine-disk-snapshots) does not include guest RAM or the vehicle scenario. The first start of both Android and QNX after a restore is a cold boot.
 
 ### Profiles
 
-- Android system generations now also cover Android 9 (API 28) on Free 6.0.3 and Free NXP RC45. `build PROFILE MACHINE --force --cluster=off` can replace the Android system of a compatible stopped machine while keeping its writable disks and any existing cluster. The previous Android system stays on disk. See [Android system generations](docs/how/profiles-machines.md#android-system-generations).
-- Free NXP RC45: `fetch` from a vehicle also records how the multimedia connects to the cluster. This read-only survey leaves the profile unchanged and does not add a cluster to the machine.
+- Free 6.0.3 and Free NXP RC45: [replacing the Android system](docs/how/profiles-machines.md#android-system-generations) without losing data now works on Android 9 (API 28) too. Stop a compatible machine and run `voyemu build PROFILE MACHINE --force --cluster=off`. The command keeps the writable disks and any existing cluster. The previous system stays on disk.
+- Free NXP RC45: when importing from a vehicle, `fetch` now records how multimedia connects to the cluster. This read-only operation neither changes the profile nor adds a cluster to the machine.
 
 ### Closer to the car
 
-- Voyemu uses the car’s SELinux policy as the basis for each profile and adds the rules needed by the emulator.
-- Free profiles use the OEM `busybox`. Free 6.0.3 also runs the OEM `qvm_telnetd` service, which provides a root shell inside the guest.
-- Passion 2.1.4.80: the OEM keyboard opens on the screen with the active text field, including the passenger display.
-- Passion: the OEM Music, Video and Camera notifications keep their sound.
-- Free profiles report the product identity from the firmware. Free NXP RC45, Free 6.11.1 and 7.3.1 also use the firmware’s system language. Passion reports the car’s model and firmware display ID.
-- The synthetic phone on Free profiles has no built-in contacts; `multimedia.phone.configure` sets them. Numbers can have 3 to 20 digits with an optional leading `+`.
+- Passion 2.1.4.80: the OEM keyboard opens on the screen with the active text field, including the passenger screen.
+- Passion: notifications from the OEM Music, Video and Camera apps now play a sound.
+- The simulated phone on Free profiles no longer has built-in contacts. Set contacts with `multimedia.phone.configure`. Numbers take 3 to 20 digits with an optional leading `+`.
+- On Free profiles, apps get device information from the firmware. On Free NXP RC45, Free 6.11.1 and 7.3.1, the firmware also sets the system language. On Passion, apps can read the car model and the firmware version shown to the driver.
+- All profiles use the car’s SELinux security rules with additions for the emulator.
+- Free profiles include the OEM `busybox` utilities. On Free 6.0.3, the OEM `qvm_telnetd` service provides a root shell inside the guest.
 
 ### API
 
-- `session.ui` omits hidden or undrawn windows and views. A drawn view clipped out of sight, such as a list row scrolled past the edge, stays in the tree with `visible: false`.
-- Windows no longer have `visible`, `has_surface`, `drawn` or `view_visible`; nodes no longer have `view_visibility` or `shown`. The `window_hidden` occlusion value is gone. A node’s `clipped_bounds` accounts for its window, the screen and clipping by parent views. See [Voyemu API](docs/how/api.md#visible-windows-and-nodes).
-- Changes on another screen no longer interrupt a read. If the screen being read changes size, rotation or density, `session.ui` retries the read. When one of two screen reads fails, the result gives its `error_code` and keeps the other tree.
+- The `session.ui` tree no longer includes hidden windows and views or those Android has not drawn.
+- `clipped_bounds` shows the bounds of a view after clipping by its parents, window and screen. A fully clipped view, such as a list row scrolled off screen, stays in the tree with empty `clipped_bounds` and `visible: false`.
+- The response no longer includes `visible`, `has_surface`, `drawn` or `view_visible` for windows, or `view_visibility` or `shown` for nodes. The occlusion flag no longer takes the value `window_hidden`. See [visible windows and nodes](docs/how/api.md#visible-windows-and-nodes).
+- Changes on another screen no longer interrupt a read. If the current screen changes size, rotation or pixel density, `session.ui` retries the read. If only one of two screens can be read, the response includes its tree and an `error_code` for the other screen.
 
 ### Fixes
 
-- Free 6.11.1: preparation now applies the sound balance patch for short arrays in the settings app.
-- An Android upgrade switches the CAN observer receipt together with the system. A package-only update keeps the active receipt. On API 28, launch no longer overrides the selected system with the original image.
-- Preparation checks the declared CAN observer and verifies the origin of the OEM navigation app for the selected build target.
-- On Windows, `fetch` can now unpack firmware archives with zstd compression without a separate library.
-- Preparing Free 6.0.3 no longer fails at the wallpaper step. Its OEM analytics service no longer crashes when reading the installed system version.
-- Switching Android SELinux to Permissive with `setenforce 0` no longer breaks the interguest link.
-- `deps` and `build` accept `platform-tools/package.xml` from other Android SDK tool versions if it describes the installed Platform Tools.
-- On macOS and Linux, cluster preparation refreshes an outdated binding to the installed QNX engine instead of rejecting it.
+- Free 6.11.1: sound settings no longer crash when the audio service returns incomplete balance data.
+- Free 6.0.3: setting the wallpaper no longer interrupts machine preparation. The OEM analytics service no longer crashes when reading the system version.
+- After an Android 9 update, the selected system now starts instead of the original image.
+- When reading CAN bus signals, Voyemu uses the observer information for the selected Android system. This information changes with the system, not with package-only updates.
+- `build` stops preparation if the CAN observer does not match the profile or the OEM navigation app comes from the wrong source for the selected build target.
+- On Windows, `fetch` unpacks zstd-compressed firmware archives without a separate library.
+- `deps` and `build` no longer reject `platform-tools/package.xml` from another Android SDK version if it correctly describes the installed Platform Tools.
+- On macOS and Linux, Voyemu refreshes an outdated link to the installed QNX engine without interrupting cluster preparation.
+- In Android, `setenforce 0` switches SELinux to Permissive without breaking communication between Android and QNX.
 
 ### For developers
 
-- Android Emulator 37.3.10 accepts `auto`, `host`, `software`, `lavapipe`, `swiftshader` and `swangle` in `gpuMode`. The old `auto-no-window`, `guest` and `swiftshader_indirect` values are no longer accepted by Voyemu.
-- `.local/build/assets/SHA256SUMS` replaces `VOYEMU_LOCAL_ASSETS` for locally built assets. `build` records only the listed assets it uses, including cached native components, and keeps existing pins on upgrade. `check` reports `ASSET_UNPUBLISHED` for these machines. See [local assets](docs/dev/ci.md#installing-release-assets).
+- For Android Emulator 37.3.10, `gpuMode` selects the graphics mode: `auto`, `host`, `software`, `lavapipe`, `swiftshader` or `swangle`. Replace `auto-no-window`, `guest` and `swiftshader_indirect` in profiles. Voyemu no longer accepts these values.
+- List [locally built assets](docs/dev/ci.md#installing-release-assets) in `.local/build/assets/SHA256SUMS` instead of using the `VOYEMU_LOCAL_ASSETS` variable. `build` records only the listed assets it uses, including cached native components. On upgrade it keeps the pins for unchanged components.
+- If a machine uses local assets, `check` rejects it with `ASSET_UNPUBLISHED`. Only machines prepared with published assets are portable.
 
 ### Known limitations
 
-- Voyemu does not emulate the manufacturer’s [cloud services](docs/how/cloud.md) or provide an account.
-- Free 6.11.1 and 7.3.1 are the only Free profiles on Android 11 in beta7. Support for Free Sport RC7.1 is deferred.
+- Free 6.11.1 and 7.3.1 are the only Free profiles available on Android 11. Support for Free Sport RC7.1 is deferred.
 - Passion 2.1.4.80: only multimedia is available. Cluster support is deferred.
-- The multimedia uses an Android system from the Google SDK with OEM apps, not the full system of the car. Voyemu adds code to the Android framework to read the UI.
-- Free 6.0.3: pinyin and handwriting input, online media sources, CarPlay, the tuner, child space, HiSight, QingPlay, TSP, firmware updates and the media provider do not work. Playback volume resets to zero after a cold boot or checkpoint restore.
-- The Free phone scenario uses a synthetic peer; a real phone cannot connect. The Passion phone scenario accepts only `+7` followed by ten digits.
-- The second and rear Android screens can get different display IDs after a reboot.
-- On Free profiles, Voyemu replaces some OEM car services with its own, including vehicle inputs and power control.
-- `session.ui` can be incomplete and still includes windows that another window fully covers.
-- Passion: Voyemu uses root ADB for preparation and control, unlike the car.
-- Linux without a graphical session (X11 or Wayland): Android does not start.
-- Free 6.0.3 and Free NXP RC45 ship only an ARM64 Android guest (API 28, `arm64-v8a`), with no `x86` target. Android Emulator 37.3.10 on Linux and Windows x86_64 cannot run this guest. This is an Android limitation, independent of the QNX cluster.
-- Free 7.3.1 with the original Navi app requires a clean machine. Upgrading existing user data in place is not supported. Preparation for `x86` stops with `ORIGINAL_NAVI_EGL`.
-- Windows does not support Passion or delivery of machine packages through `prepared_packages`.
-- Free 6.11.1 and 7.3.1: support for the ARM64 QNX cluster on x64 hosts is incomplete. On Linux the cluster can fail to boot and `build` can hang during cold boot verification. For Free 6.11.1, use `--cluster=off` for multimedia alone.
+- Free 6.0.3 and Free NXP RC45: Android 9 is available only for ARM64 (API 28, `arm64-v8a`), with no `x86` target. On Linux and Windows `x86_64` hosts, Android Emulator 37.3.10 cannot run this guest even without the QNX cluster.
+- Free 7.3.1 with the OEM Navi app requires a clean machine. An in-place upgrade cannot preserve user data. For `x86`, preparation stops at the Navi graphics check with `ORIGINAL_NAVI_EGL`.
+- Free 6.11.1 and 7.3.1: the ARM64 QNX cluster does not always work on x64 hosts. On Linux, the cluster may fail to boot and `build` may hang during the cold boot check. For Free 6.11.1, use `--cluster=off` to prepare multimedia alone.
+- On Linux, Android needs an X11 or Wayland graphical session to start.
+- Windows does not support Passion or installing packages from the machine’s `prepared_packages` list into Android.
+- Voyemu does not emulate the manufacturer’s [cloud services](docs/how/cloud.md) or provide an account.
+- Free 6.0.3: handwriting and pinyin input, CarPlay, the tuner, child space, HiSight and QingPlay do not work. Online media sources, the media provider, TSP telematics services and firmware updates are unavailable.
+- Free 6.0.3: playback volume resets to zero after a cold boot or checkpoint restore.
+- In the Free phone scenario, Voyemu simulates the other party. A real phone cannot connect. Passion accepts only numbers with ten digits after `+7`.
+- After a reboot, Android can assign different IDs to the secondary and rear-seat screens.
+- `session.ui` may omit some elements and still return windows completely covered by other windows.
+- OEM multimedia apps run on Android from the Google SDK, not the full system from the car. Voyemu modifies Android system code to read the interface.
+- On Free profiles, Voyemu replaces some OEM services. For example, it handles vehicle signals and controls power.
+- On Passion, Voyemu uses ADB with root privileges to prepare and control the machine. ADB does not have these privileges in the car.
 
 ### Known issues
 
-- Free NXP RC45: the left drawer on the main display is empty. The Edit button does not open the editor.
-- Passion: some displayed values can differ from the car’s, and head-up display (HUD) support is incomplete. SystemUI can fail, and startup on `x86` can time out.
-- The navigation map is not shown on the cluster.
-- Free 7.3.1: `session.ui` can return `TREE_REJECTED` instead of the UI tree.
-- Free 6.11.1 and 7.3.1: the audio analysis service can crash during startup. Selecting a source with the steering-wheel button may have no effect.
-- Free 7.3.1: the volume slider may stay unchanged when steering-wheel buttons adjust the Android volume.
-- Starting Android can connect to or start the host’s local ADB server on port 5037.
+- Free 6.11.1 and 7.3.1: the side drawers do not work.
+- Free NXP RC45: the left drawer on the main screen is empty. The Edit button does not open the editor.
+- The navigation map does not appear on the cluster.
+- Free 6.11.1 and 7.3.1: the audio analysis service can crash at startup. The steering-wheel button does not always switch audio sources.
+- Free 7.3.1: the steering-wheel buttons change the Android volume, but the slider may stay in place.
+- Free 7.3.1: `session.ui` sometimes returns `TREE_REJECTED` instead of the UI tree. This means Android could not confirm that the tree was current.
+- Passion: some readings may differ from those in the car. Head-up display (HUD) support is incomplete. The Android system interface (SystemUI) may crash. On `x86`, startup may time out.
+- When starting Android, Voyemu may connect to or start the host’s local ADB server on port 5037.
 
-### Verification gaps
+## Future plans
 
-- The full CTest suite has not passed for this version.
-- On Macs with Apple silicon, simultaneous operation of Android and the cluster on Free 6.0.3, 6.11.1 and 7.3.1 was tested on earlier builds.
-- In-place Android upgrades on Free NXP RC45 and Free 6.0.3 were verified only on earlier builds.
-- Free 6.11.1 and 7.3.1: playback volume after startup, hiding Launcher3 and Quick Search Box, and navigation bar visibility on the second screen remain unverified. On Free 7.3.1, how UserCenter reads activation status is also unverified.
-- Free 6.11.1: saving the sound balance and audible media playback have not been verified.
-- Linux and Windows verification is incomplete, including the cluster on Windows x64. Starting a copied machine with all enabled guests in a clean installation on a compatible host remains unverified.
+Plans may change. Items marked “Under consideration” are still being explored. See also [known issues](#known-issues).
 
-## Planned for beta8
+### Navigation
 
-These are goals, not beta7 features or guaranteed outcomes for beta8. See [Known issues in beta7](#known-issues).
+- Free 6.11.1 and 7.3.1 on Android (`arm` and `x86`): show a Baidu map behind the cluster gauges with route guidance. Switch between a compact map, a full-screen map and the regular instruments.
+- **Under consideration:** the same cluster map modes on Free 6.0.3 with PateoNavi guidance.
 
-- Prepare the Free Sport+ RC13.1 and RC1 profiles. Neither is ready yet.
-- Test multimedia startup on Android 9 with `--target=x86` separately for Free 6.0.3 and Free NXP RC45.
-- Prototype the navigation map on the Free 6.0.3 cluster.
-- Check that Android display IDs stay stable across boots and improve how `session.ui` reports visible elements.
-- Test the OEM phone app with an emulated Bluetooth controller.
-- Test OEM services with emulated MCU and CAN, and investigate using the car’s Android system instead of the SDK image.
-- Improve how Voyemu detects QNX boot failures. Separately, investigate `ORIGINAL_NAVI_EGL` when preparing navigation for Free 7.3.1 on `x86`.
-- Strengthen checks on kernel source archives before caching them and verify release packages for all three platforms.
+### Profiles and clusters
+
+- Free Sport+ RC13.1 and RC1: run multimedia and keep settings between sessions.
+
+**Under consideration:**
+
+- Free Sport+ RC13.1 and RC1: a cluster with switchable themes.
+- Free 6.0.3 and Free NXP RC45: Android 9 multimedia with `--target=x86`.
+- Passion 2.1.4.80: the OEM cluster with live readings and data that persists across cold boots.
+- Free Sport RC7.1: a cluster that responds to vehicle signals and retains its data.
+
+### Screens and interface
+
+- Keep Android screen roles and IDs across restarts and checkpoint restores. Accept input and take screenshots immediately after a restore.
+- In `session.ui`, avoid marking hidden, undrawn or fully obscured elements as visible.
+- On Free, read the interface with standard Android tools. Leave Passion unchanged.
+- **Under consideration:** faster UI reads without changing the `session.ui` API.
+
+### Car systems
+
+- Free on Android 11: update cluster readings in response to signals from the vehicle controller (MCU).
+
+**Under consideration:**
+
+- Free: let OEM apps read controller and CAN bus signals, subscribe to changes and keep settings across cold boots.
+- OEM power management and key handling.
+- OEM control over which app gets priority for audio playback, and TBox telematics without external connections.
+- Passion: let OEM apps subscribe to vehicle signals without external connections.
+
+### Connectivity and multimedia
+
+- Ethernet between Android and QNX. A virtual Wi-Fi access point for communication with a local device, isolated from the host and LAN.
+- View simulated video from the OEM cameras and record it with the OEM video recorder in supported modes. Each camera keeps its ID and role.
+- Connect and eject a virtual USB drive. Let OEM apps automatically discover and play media files.
+- **Under consideration:** Bluetooth phone pairing, contact downloads via PBAP and a simulated incoming call without voice. Answer and end the call with the OEM buttons.
+
+### Startup and performance
+
+- Reduce CPU use by the QNX cluster without sacrificing smoothness or responsiveness.
+- Show why QNX failed to start during machine preparation. Avoid reporting slow boots, cancellations or restarts as failures.
+- Passion: prepare files, wallpaper and settings before startup without root privileges or weaker SELinux protections.
+
+**Under consideration:**
+
+- Boot the OEM Android system instead of the SDK image on Free 6.0.3 (ARM32 and ARM64) and Free NXP RC45. For Free and Passion on Android 11, boot the OEM ARM system on `x86_64` hosts.
+- Linux: run Android without X11 or Wayland and explain why graphics are unavailable if rendering fails.
 
 ## 1.0.0-beta6 — 2026-12-03
 
