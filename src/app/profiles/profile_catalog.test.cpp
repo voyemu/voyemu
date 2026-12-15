@@ -3350,6 +3350,9 @@ int main(int argc, char **argv) {
                                            ? Json::array({"api30-systempolicy-hardware.json"})
                                    : it.key() == "QGBus"
                                            ? Json::array({"api30-qgbus-libraries.json"})
+                                   : it.key() == "Ivoka"
+                                           ? Json::array({"framework-libraries.json",
+                                                          "api30-ivoka-boot.json"})
                                            : Json::array({"framework-libraries.json"})),
                   "A11 generic adapter must bind its actual original APK");
         }

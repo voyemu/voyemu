@@ -200,8 +200,13 @@ public final class BootNoticeHostTest {
         }
 
         for (String scenario :
-                "boot manual restore wrong-action service-first late delayed duplicate uid instance service-twice no-channel silent custom user importance user-importance vibrate light unknown external wrong-file music ambiguous missing denied icon resource action"
-                        .split(" ")) {
+                new String[] {
+                    "boot", "manual", "restore", "wrong-action", "service-first", "late",
+                    "delayed", "duplicate", "uid", "instance", "service-twice", "no-channel",
+                    "silent", "custom", "user", "importance", "user-importance", "vibrate",
+                    "light", "unknown", "external", "wrong-file", "music", "ambiguous",
+                    "missing", "denied", "icon", "resource", "action"
+                }) {
             try (var loader =
                     new URLClassLoader(
                             new URL[] {dir.toUri().toURL()},
@@ -210,7 +215,7 @@ public final class BootNoticeHostTest {
                         .getMethod("run", String.class)
                         .invoke(null, scenario);
             } catch (ReflectiveOperationException e) {
-                throw new AssertionError(scenario, e);
+                throw new LinkageError(scenario, e);
             }
         }
     }

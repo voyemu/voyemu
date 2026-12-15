@@ -1004,6 +1004,7 @@ int main(int argc, char **argv) {
                 "api30-hiboard-libraries.json",
                 "api30-hiboard-routing.json",
                 "api30-hiboard-startup.json",
+                "api30-ivoka-boot.json",
                 "api30-phone-provider.json",
                 "api30-key-ingress.json",
                 "api30-keymanager.json",
