@@ -1,4 +1,5 @@
 #pragma once
+#include "check.hpp"
 #include "error.hpp"
 #include "os/fs.hpp"
 #include "profile_identity.hpp"
