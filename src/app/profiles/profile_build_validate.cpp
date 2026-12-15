@@ -144,7 +144,8 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
         const auto artifact_lease = artifact_reader(
                 root, origin, proof.at("artifact_receipt_sha256").get<std::string>());
         const auto verified = validate_profile_artifact_resume(
-                root, profile, origin, proof.at("artifact_receipt_sha256").get<std::string>());
+                root, profile, origin, proof.at("artifact_receipt_sha256").get<std::string>(),
+                target);
         need(verified.at("result_sha256") == candidate.at("artifact_result_sha256"),
              "original Navi artifact epoch differs");
         const auto result = read_private_json(

@@ -38,6 +38,8 @@ std::filesystem::path install_java_runtime(const std::filesystem::path &root, co
                               "installed runtime lacks bin/java: " + folder.string());
         }
 
+        record_local_asset_use(root, sha);
+
         return java;
     }
 

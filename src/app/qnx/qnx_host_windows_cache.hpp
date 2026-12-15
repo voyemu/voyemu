@@ -109,6 +109,7 @@ inline Json install_cached_windows_qnx_host(const std::filesystem::path &root,
                         receipt.at("archive_sha256") == archive,
                 "installed Windows engine receipt differs");
         verify(target);
+        record_local_asset_use(root, archive);
 
         return result(true);
     }

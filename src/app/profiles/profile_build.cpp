@@ -1,6 +1,7 @@
 #include "java_toolchain.hpp"
 #include "native_bridge.hpp"
 #include "ordinary_path.hpp"
+#include "pinned_asset.hpp"
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
 #include "qnx_guest_build.hpp"
@@ -1010,8 +1011,15 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     progress::Phase checking("build_check");
     // Check the configured local host before spending time preparing or booting Android.
     const auto binding_file = qnx_host_bindings_path(root);
-    const auto bindings = profile_source_graphics_bindings(
-            root, ensure_qnx_host_bindings(root, offline), current_program);
+    Json host_assets = Json::object();
+    const auto bindings = [&] {
+        LocalAssetUse assets(root);
+        auto result = profile_source_graphics_bindings(
+                root, ensure_qnx_host_bindings(root, offline), current_program);
+        assets.save(host_assets);
+
+        return result;
+    }();
     hash(binding_file, 128 * 1024);
     need(bindings.at("schema") == 1, "portable host binding schema required");
     const std::filesystem::path qemu = bindings.at("qnx_qemu").get<std::string>(),
@@ -1076,19 +1084,20 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
 
     const auto request_file = temporary / ("qnx-source-acceptance-" + token + ".json"),
                accepted = root / ".local/build" / ("qnx-accepted-" + name + "-" + token);
-    write_private_json(
-            request_file,
-            {{"schema", 1},
-             {"profile", name},
-             {"source_receipt",
-              {{"file", (qnx_source / "build.json").string()},
-               {"sha256", hash(qnx_source / "build.json", 1 << 20)}}},
-             {"images", images},
-             {"tools",
-              {{"qemu", {{"file", qemu.string()}, {"sha256", pins.at(qemu.string())}}},
-               {"graphics", {{"file", graphics.string()}, {"sha256", pins.at(graphics.string())}}},
-               {"angle", angle.string()},
-               {"libraries", libraries}}}});
+    Json acceptance_request = {
+            {"schema", 1},
+            {"profile", name},
+            {"source_receipt",
+             {{"file", (qnx_source / "build.json").string()},
+              {"sha256", hash(qnx_source / "build.json", 1 << 20)}}},
+            {"images", images},
+            {"tools",
+             {{"qemu", {{"file", qemu.string()}, {"sha256", pins.at(qemu.string())}}},
+              {"graphics", {{"file", graphics.string()}, {"sha256", pins.at(graphics.string())}}},
+              {"angle", angle.string()},
+              {"libraries", libraries}}}};
+    acceptance_request.update(host_assets);
+    write_private_json(request_file, acceptance_request);
 
     if (bindings.contains("qnx_file_backend")) {
         auto request = read_private_json(request_file, 128 * 1024);
@@ -1141,6 +1150,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
         (void)inspect_portable_runtime(root, profile, machine);
     }
 
+    LocalAssetUse assets(root);
     progress::Phase phase("build_android");
     (void)prepare_profile_ui_observer(root);
     auto artifact_lease = artifact_receipt.empty()
@@ -1178,6 +1188,8 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
 
         return prepared;
     }();
+
+    assets.retain(artifacts.receipt);
 
     if (!artifact_lease) {
         artifact_lease =
@@ -1337,6 +1349,12 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
         receipt["mcu_property"] = build_passion_mcu_proof(
                 root, definition,
                 read_private_json(request.artifact_result, 16 << 20).at("artifacts"), receipt);
+        write_private_json(candidate / "receipt.json", receipt, 1 << 20);
+    }
+
+    assets.save(receipt);
+
+    if (receipt.contains("unpublished_assets")) {
         write_private_json(candidate / "receipt.json", receipt, 1 << 20);
     }
 

@@ -1618,6 +1618,469 @@ void earlier_base_system_upgrade_checks(const std::filesystem::path &stage,
     preserved();
 }
 
+// The authenticated machine snapshot of an earlier API28 base carries no id of its own: the
+// manifest profile names it, and an explicit snapshot id must match that profile exactly.
+void earlier_base_reference_snapshot_upgrade_checks(const std::filesystem::path &stage,
+                                                    const std::filesystem::path &executable) {
+    const std::string profile = qinggan09_profile(), machine = "reference";
+    const auto selected_machine = machine_identity(profile, machine);
+    const auto root = stage / "earlier-base-reference-upgrade", seed = root / "machines" / machine,
+               data = seed / "android", scoped = root / ".local/machines" / machine;
+
+    ensure_private_directory(data);
+    Json manifest = {{"schema", 1},
+                     {"kind", "portable-guest-runtime"},
+                     {"profile", profile},
+                     {"android",
+                      {{"api", 28},
+                       {"images",
+                        {{"system.img",
+                          {{"file", "android/system.img"},
+                           {"bytes", std::string("old reference system").size()},
+                           {"sha256", sha256_bytes("old reference system")}}}}}}}};
+    const auto prepare = [&](const Json &definition) {
+        write_private_json(seed / "profile.json", definition);
+        manifest["profile_sha256"] = sha256_file(seed / "profile.json");
+        put(data / "system.img", "old reference system");
+        write_private_json(seed / "runtime.json", manifest);
+    };
+    prepare({{"title", "Synthetic Earlier Base Reference 1.0"},
+             {"platform", "qinggan09"},
+             {"board", "8155"},
+             {"android", android_base(28)}});
+    std::map<std::filesystem::path, std::pair<Json, std::string>> disks;
+
+    for (const auto *name :
+         {"userdata-qemu.img", "userdata-qemu.img.qcow2", "encryptionkey.img",
+          "encryptionkey.img.qcow2", "cache.img", "cache.img.qcow2", "system.img.qcow2",
+          "vendor.img", "vendor.img.qcow2", "ui/fonts.ttf"}) {
+        const auto path = data / name;
+        put(path, name);
+        disks[path] = {cache_file_identity(path), sha256_file(path)};
+    }
+
+    const auto preserved = [&] {
+        for (const auto &[path, state] : disks) {
+            check(cache_file_identity(path) == state.first && sha256_file(path) == state.second,
+                  "reference snapshot upgrade changed app disk identity or bytes");
+        }
+    };
+    const auto sdk = root / ".local/toolchains/native-sdk";
+#ifdef _WIN32
+    const auto tool = sdk / "emulator/qemu-img.exe";
+#else
+    const auto tool = sdk / "emulator/qemu-img";
+#endif
+    ensure_private_directory(tool.parent_path());
+    std::filesystem::copy_file(executable, tool);
+    write_private_json(scoped / "android-launch.json",
+                       {{"machine", data.string()}, {"android_sdk_root", sdk.string()}});
+    const auto source = root / "candidate/system.img";
+    put(source, "new reference verified system");
+    const auto sha = sha256_file(source);
+    const auto extent = std::filesystem::file_size(source);
+    const auto target = data / "system-versions" / sha;
+    const Json disk_tool = {{"path", tool.string()}, {"sha256", sha256_file(tool)}};
+#ifdef _WIN32
+    _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1");
+#else
+    setenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1", 1);
+#endif
+    struct FixtureCleanup {
+        ~FixtureCleanup() {
+#ifdef _WIN32
+            _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "");
+#else
+            unsetenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE");
+#endif
+        }
+    } fixture_cleanup;
+    const auto publish = [&] {
+        return publish_machine_android_system(
+                root, profile, selected_machine, sha256_file(seed / "runtime.json"), source, sha,
+                extent, [] {}, disk_tool, Json(), 0);
+    };
+    const auto result = publish();
+    preserved();
+    check(result.at("applications_preserved") == true &&
+                  result.at("previous_system_sha256") == sha256_bytes("old reference system") &&
+                  sha256_file(target / "system.img") == sha,
+          "reference snapshot publication differs");
+    auto expected = manifest;
+    expected["android"]["images"]["system.img"] = {
+            {"file", "android/system-versions/" + sha + "/system.img"},
+            {"bytes", extent},
+            {"sha256", sha}};
+    check(read_private_json(seed / "runtime.json") == expected,
+          "reference snapshot publication changed unrelated manifest fields");
+    check(publish().at("cached") == true, "idempotent reference snapshot upgrade rejected");
+    preserved();
+
+    // A snapshot that names a foreign profile must be refused even with its own consistent hashes.
+    std::filesystem::remove_all(data / "system-versions");
+    std::string rejection;
+    const auto refusal = [&] {
+        bool denied = false;
+        const auto before = read_private_json_bytes(seed / "runtime.json");
+
+        try {
+            publish();
+        } catch (const std::exception &error) {
+            denied = true;
+            rejection = error.what();
+        }
+
+        check(denied && rejection.find("machine profile snapshot differs") != std::string::npos &&
+                      read_private_json_bytes(seed / "runtime.json") == before &&
+                      !std::filesystem::exists(target),
+              "foreign snapshot id accepted for publication");
+        preserved();
+    };
+    prepare({{"id", "free-11-chinese-20260731-7.3.1"},
+             {"title", "Synthetic Earlier Base Reference 1.0"},
+             {"platform", "qinggan09"},
+             {"board", "8155"},
+             {"android", android_base(28)}});
+    refusal();
+    auto numeric = Json({{"title", "Synthetic Earlier Base Reference 1.0"},
+                         {"platform", "qinggan09"},
+                         {"board", "8155"},
+                         {"android", android_base(28)}});
+    numeric["id"] = 28;
+    prepare(numeric);
+    refusal();
+    // An API30 snapshot keeps its explicit id required.
+    manifest["android"]["api"] = 30;
+    prepare({{"title", "Synthetic Earlier Base Reference 1.0"},
+             {"platform", "qinggan09"},
+             {"board", "8155"},
+             {"android", android_base(30)}});
+    const auto generations = data / "system-versions";
+    bool api30_denied = false;
+    std::string api30_rejection;
+    const auto api30_before = read_private_json_bytes(seed / "runtime.json");
+
+    try {
+        publish();
+    } catch (const std::exception &error) {
+        api30_denied = true;
+        api30_rejection = error.what();
+    }
+
+    check(api30_denied &&
+                  api30_rejection.find("machine profile snapshot differs") != std::string::npos &&
+                  read_private_json_bytes(seed / "runtime.json") == api30_before &&
+                  !std::filesystem::exists(generations),
+          "API30 reference snapshot without id accepted");
+    preserved();
+}
+
+void can_model_system_upgrade_checks(const std::filesystem::path &stage,
+                                     const std::filesystem::path &executable, bool android_only) {
+    const unsigned api = android_only ? 28 : 30;
+    const std::string profile = android_only ? qinggan09_profile()
+                                             : "free-11-chinese-20260731-7.3.1";
+    const auto machine = machine_identity(profile, "can-system");
+    auto base = android_base(api);
+
+    base.erase("development_kernel");
+    const auto root = stage / (android_only ? "can-android-upgrade" : "can-combined-upgrade"),
+               seed = root / "machines" / machine.name, data = seed / "android";
+    const auto runtime = seed / "runtime.json", receipt = seed / "can-model/candidate.json";
+    Json definition = {{"title", "Synthetic CAN System Upgrade"},
+                       {"platform", android_only ? "qinggan09" : "qinggan11"},
+                       {"board", "8155"},
+                       {"android", base}};
+
+    if (!android_only) {
+        definition["id"] = profile;
+    }
+
+    write_private_json(seed / "profile.json", definition);
+    const auto profile_sha = sha256_file(seed / "profile.json");
+    const auto image = [&](const std::string &role) {
+        return Json{{"file", role},
+                    {"bytes", std::filesystem::file_size(seed / role)},
+                    {"sha256", sha256_file(seed / role)}};
+    };
+    Json images = Json::object();
+    put(data / "system.img", "old system with CAN helper");
+    images["system.img"] = image("android/system.img");
+    std::map<std::filesystem::path, std::pair<Json, std::string>> disks;
+    const auto preserve = [&](const std::filesystem::path &file) {
+        disks.emplace(file, std::make_pair(cache_file_identity(file), sha256_file(file)));
+    };
+
+    for (const auto *name : {"vendor.img", "userdata-qemu.img", "encryptionkey.img", "cache.img"}) {
+        if (std::string_view(name) == "cache.img") {
+            cache(data / name);
+        } else {
+            put(data / name, name);
+            const auto overlay = data / (std::string(name) + ".qcow2");
+            put(overlay, "existing application overlay");
+            preserve(overlay);
+        }
+
+        preserve(data / name);
+        images[name] = image("android/" + std::string(name));
+    }
+
+    const auto make_receipt = [&](const auto &file, const Json &system, char digit) {
+        const std::string artifact = "component:can-model-observer",
+                          target = "/system/bin/voyemu-can-model-observer", helper(64, digit);
+        const Json installed = {{"artifact", artifact}, {"target", target}, {"mode", "0755"},
+                                {"mutable", false},     {"package", ""},    {"sha256", helper}};
+        const Json checked = {{"id", "artifact:" + artifact + ":" + target},
+                              {"passed", true},
+                              {"expected", helper},
+                              {"actual", helper}};
+        write_private_json(file, {{"schema", 1},
+                                  {"kind", "android-candidate"},
+                                  {"profile", profile},
+                                  {"profile_sha256", profile_sha},
+                                  {"stopped", true},
+                                  {"prepared_VM", true},
+                                  {"cold_boot_verified", true},
+                                  {"old_machine_modified", false},
+                                  {"android", {{"images", {{"system.img", {{"sha256", system}}}}}}},
+                                  {"installed", Json::array({installed})},
+                                  {"checks", Json::array({checked})}});
+
+        return Json{{"file", "can-model/candidate.json"},
+                    {"sha256", sha256_file(file)},
+                    {"bytes", std::filesystem::file_size(file)}};
+    };
+    const auto old_can = make_receipt(receipt, images.at("system.img").at("sha256"), 'a');
+    Json manifest = {{"schema", 1},
+                     {"kind", "portable-guest-runtime"},
+                     {"profile", profile},
+                     {"profile_sha256", profile_sha},
+                     {"android",
+                      {{"api", api},
+                       {"abi", "arm64-v8a"},
+                       {"base_archive_sha256", base.at("sha256")},
+                       {"images", images},
+                       {"can_model_receipt", old_can}}}};
+
+    if (android_only) {
+        manifest["scope"] = "android";
+        manifest["cluster_available"] = false;
+        manifest["candidate_receipt_sha256"] = old_can.at("sha256");
+    } else {
+        auto &qnx = manifest["qnx"];
+        const auto layout = qnx_runtime_layout(profile);
+        qnx["guest_arch"] = "aarch64";
+        qnx_runtime_metadata(qnx, layout);
+        // The previous build used a local asset for its retained QNX closure.
+        manifest["unpublished_assets"] = {std::string(64, 'b')};
+
+        for (const auto &name : layout.images) {
+            const auto role = "qnx/" + name;
+            put(seed / role, "existing cluster image");
+            qnx["images"][name] = image(role);
+            preserve(seed / role);
+        }
+    }
+
+    write_private_json(runtime, manifest);
+    check(inspect_portable_runtime(root, profile, machine) == manifest,
+          "accepted CAN system fixture failed inspection");
+    const auto sdk = root / ".local/toolchains/native-sdk";
+#ifdef _WIN32
+    const auto tool = sdk / "emulator/qemu-img.exe";
+    _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1");
+#else
+    const auto tool = sdk / "emulator/qemu-img";
+    setenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1", 1);
+#endif
+    ensure_private_directory(tool.parent_path());
+    std::filesystem::copy_file(executable, tool);
+    write_private_json(profile_launch_directory(root, profile, machine) / "android-launch.json",
+                       {{"machine", data.string()}, {"android_sdk_root", sdk.string()}});
+    const auto source = root / "candidate/system.img", can_source = root / "candidate/receipt.json";
+    put(source, "replacement system with new CAN helper");
+    const auto sha = sha256_file(source);
+    preserve(receipt);
+    preserve(data / "system.img");
+    const Json disk_tool = {{"path", tool.string()}, {"sha256", sha256_file(tool)}};
+    const auto unchanged = [&] {
+        check(inspect_portable_runtime(root, profile, machine) == manifest,
+              "active CAN system changed before commit");
+    };
+    const auto &current = images.at("system.img");
+    const auto other = make_receipt(can_source, current.at("sha256"), 'c');
+    const auto same_system = [&](const Json &packages) {
+        return publish_machine_android_system(
+                root, profile, machine, sha256_file(runtime), data / "system.img",
+                current.at("sha256"), current.at("bytes"), [] {}, disk_tool, Json(), 0, Json(),
+                Json(), packages, other, can_source);
+    };
+    check(same_system(Json()).at("cached") == true, "CAN no-op rewrote the machine");
+    unchanged();
+
+    if (!android_only) {
+        Json packages = Json::array();
+
+        for (const auto *name : {"com.qinggan.camera", "com.baidu.naviauto"}) {
+            const auto file = root / "candidate" / name;
+            put(file, name);
+            packages.push_back({{"package", name},
+                                {"file", file.string()},
+                                {"sha256", sha256_file(file)},
+                                {"bytes", std::filesystem::file_size(file)}});
+        }
+
+        check(same_system(packages).at("cached") == false, "CAN package update skipped");
+        check(same_system(packages).at("cached") == true, "CAN package update not cached");
+
+        for (auto &package : packages) {
+            package["file"] = "android/packages/" + package.at("sha256").get<std::string>() +
+                              ".apk";
+        }
+
+        manifest["android"]["prepared_packages"] = packages;
+        unchanged();
+    }
+
+    const auto publish = [&](const Json &descriptor, const std::function<void()> &verify) {
+        return publish_machine_android_system(
+                root, profile, machine, sha256_file(runtime), source, sha256_file(source),
+                std::filesystem::file_size(source), verify, disk_tool, Json(), 0, Json(), Json(),
+                Json(), descriptor, can_source,
+                android_only ? Json() : Json{{"unpublished_assets", {std::string(64, 'a')}}});
+    };
+    const auto reject = [&](const Json &descriptor) {
+        bool denied = false;
+        try {
+            (void)publish(descriptor, [] {});
+        } catch (const VoyemuError &) {
+            denied = true;
+        }
+
+        check(denied && !std::filesystem::exists(data / "system-versions" / sha),
+              "invalid CAN candidate published");
+        unchanged();
+    };
+    reject(other);
+    reject(Json());
+    auto can = make_receipt(can_source, sha, 'b');
+
+    for (const auto *key : {"sha256", "bytes"}) {
+        auto invalid = manifest;
+        invalid["android"]["can_model_receipt"][key] =
+                std::string_view(key) == "sha256" ? can.at("sha256") : Json(1U);
+        write_private_json(runtime, invalid);
+        bool denied = false;
+        try {
+            (void)publish(can, [] {});
+        } catch (const VoyemuError &) {
+            denied = true;
+        }
+
+        check(denied && read_private_json(runtime) == invalid, "invalid old CAN proof replaced");
+        write_private_json(runtime, manifest);
+        unchanged();
+    }
+
+    auto bad = can;
+    bad["sha256"] = old_can.at("sha256");
+    reject(bad);
+    bad = can;
+    bad["bytes"] = std::filesystem::file_size(can_source) + 1;
+    reject(bad);
+    auto candidate = read_private_json(can_source);
+    candidate["profile_sha256"] = std::string(64, '0');
+    write_private_json(can_source, candidate);
+    bad = can;
+    bad["sha256"] = sha256_file(can_source);
+    reject(bad);
+
+    put(source, "interrupted generation");
+    const auto interrupted = sha256_file(source);
+    bool injected = false;
+    try {
+        (void)publish(make_receipt(can_source, interrupted, 'd'), [&] {
+            if (std::filesystem::exists(data / "system-versions" / interrupted /
+                                        "can-model.json")) {
+                injected = true;
+                throw std::runtime_error("interrupted before CAN commit");
+            }
+        });
+    } catch (const std::runtime_error &) {
+        check(injected, "unexpected CAN interruption");
+    }
+
+    check(injected, "CAN generation not staged before commit");
+    unchanged();
+    put(source, "replacement system with new CAN helper");
+    candidate["profile_sha256"] = profile_sha;
+    candidate["extra"] = "different receipt length";
+    write_private_json(can_source, candidate);
+    can["sha256"] = sha256_file(can_source);
+    can["bytes"] = std::filesystem::file_size(can_source);
+    const auto result = publish(can, [] {});
+    can["file"] = "android/system-versions/" + sha + "/can-model.json";
+#ifdef _WIN32
+    _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "");
+#else
+    unsetenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE");
+#endif
+    check(result.at("applications_preserved") == true && result.at("guest_started") == false &&
+                  sha256_file(seed / can.at("file").get<std::string>()) ==
+                          can.at("sha256").get<std::string>(),
+          "CAN system publication failed");
+
+    for (const auto &[file, pin] : disks) {
+        check(cache_file_identity(file) == pin.first && sha256_file(file) == pin.second,
+              "CAN system publication changed an application or QNX disk");
+    }
+
+    auto expected = manifest;
+    const auto role = "android/system-versions/" + sha + "/system.img";
+    expected["android"]["images"]["system.img"] = image(role);
+    check(expected.at("android").at("images").at("system.img").at("sha256") == sha,
+          "published CAN system generation differs");
+    expected["android"]["can_model_receipt"] = can;
+
+    if (android_only) {
+        expected["candidate_receipt_sha256"] = can.at("sha256");
+    } else {
+        expected["unpublished_assets"] = {std::string(64, 'a'), std::string(64, 'b')};
+    }
+
+    check(inspect_portable_runtime(root, profile, machine) == expected,
+          "published CAN system manifest changed unrelated bindings");
+
+    auto foreign = expected;
+    const auto misplaced = "android/system-versions/" + interrupted + "/other.json";
+    std::filesystem::copy_file(can_source, seed / misplaced);
+    foreign["android"]["can_model_receipt"]["file"] = misplaced;
+    write_private_json(runtime, foreign);
+    bool refused = false;
+    try {
+        (void)inspect_portable_runtime(root, profile, machine);
+    } catch (const VoyemuError &) {
+        refused = true;
+    }
+
+    check(refused, "CAN proof outside the selected generation accepted");
+    write_private_json(runtime, expected);
+
+    if (android_only) {
+        expected["candidate_receipt_sha256"] = old_can.at("sha256");
+        write_private_json(runtime, expected);
+        bool denied = false;
+        try {
+            (void)inspect_portable_runtime(root, profile, machine);
+        } catch (const VoyemuError &error) {
+            denied = std::string_view(error.what()) ==
+                     "PORTABLE_RUNTIME: CAN receipt scope differs";
+        }
+
+        check(denied, "stale Android-only CAN scope pin was not rejected");
+    }
+}
+
 void passion_wheel_refresh_checks(const std::filesystem::path &stage) {
     const std::string profile = "passion-11-russian-20260403-2.1.4.80";
     const auto default_machine = machine_identity(profile, "");
@@ -2735,14 +3198,18 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        if (argc == 2 && std::string_view(argv[1]) == "--passion-system-upgrade-only") {
+        const bool can_upgrade_only = argc == 2 &&
+                                      std::string_view(argv[1]) == "--can-upgrade-only";
+
+        if (can_upgrade_only ||
+            (argc == 2 && std::string_view(argv[1]) == "--passion-system-upgrade-only")) {
             const auto scratch = std::filesystem::canonical(std::filesystem::path(__FILE__))
                                          .parent_path()
                                          .parent_path()
                                          .parent_path()
                                          .parent_path() /
                                  ".local/build/tmp" /
-                                 ("passion-system-regression-" + random_token());
+                                 ("system-upgrade-regression-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
                 std::filesystem::path path;
@@ -2752,9 +3219,17 @@ int main(int argc, char **argv) {
                     std::filesystem::remove_all(path, error);
                 }
             } cleanup{scratch};
-            passion_system_upgrade_checks(scratch, std::filesystem::canonical(argv[0]));
-            std::cout
-                    << "Passion stopped cold lineage, CAS and preserved application disks passed\n";
+            const auto executable = std::filesystem::canonical(argv[0]);
+
+            if (can_upgrade_only) {
+                can_model_system_upgrade_checks(scratch, executable, false);
+                can_model_system_upgrade_checks(scratch, executable, true);
+                std::cout << "CAN receipt and local asset provenance upgrades passed\n";
+            } else {
+                passion_system_upgrade_checks(scratch, executable);
+                std::cout
+                        << "Passion stopped cold lineage, CAS and preserved application disks passed\n";
+            }
 
             return 0;
         }
@@ -3489,6 +3964,10 @@ int main(int argc, char **argv) {
             system_upgrade_checks(root, std::filesystem::canonical(argv[0]));
             system_upgrade_checks(root, std::filesystem::canonical(argv[0]), false);
             earlier_base_system_upgrade_checks(root, std::filesystem::canonical(argv[0]));
+            earlier_base_reference_snapshot_upgrade_checks(root,
+                                                           std::filesystem::canonical(argv[0]));
+            can_model_system_upgrade_checks(root, std::filesystem::canonical(argv[0]), false);
+            can_model_system_upgrade_checks(root, std::filesystem::canonical(argv[0]), true);
             passion_wheel_refresh_checks(root);
             passion_system_upgrade_checks(root, std::filesystem::canonical(argv[0]));
             sparse_copy_checks(root);
@@ -3892,12 +4371,72 @@ int main(int argc, char **argv) {
                         {"file", "can-model/candidate.json"},
                         {"sha256", sha256_file(receipt)},
                         {"bytes", std::filesystem::file_size(receipt)}};
+                const auto system_sha = manifest.at("android")
+                                                .at("images")
+                                                .at("system.img")
+                                                .at("sha256")
+                                                .get<std::string>();
+                const auto generation = machine / "android/system-versions" / system_sha;
+                ensure_private_directory(generation);
+                std::filesystem::copy_file(machine / "android/system.img",
+                                           generation / "system.img");
+                put(generation / "system.img.qcow2", "published overlay");
+                manifest["android"]["images"]["system.img"]["file"] = "android/system-versions/" +
+                                                                      system_sha + "/system.img";
                 write_private_json(machine / "runtime.json", manifest);
                 const auto author = app / "profiles" / profile / "profile.json";
                 std::filesystem::rename(author, author.string() + ".hidden-can-model");
                 const auto scope = bind_machine_configuration(app, profile, can_model_machine,
                                                               machine, program, true, false);
                 auto launch = read_private_json(scope / "android-launch.json");
+                const auto expected_binding =
+                        Json{{"raw", (generation / "system.img").string()},
+                             {"overlay", (generation / "system.img.qcow2").string()},
+                             {"sha256", system_sha}};
+                const auto manifest_before = read_private_json_bytes(machine / "runtime.json");
+                const auto receipt_before = read_private_json_bytes(receipt);
+                const auto overlay_before = cache_file_identity(generation / "system.img.qcow2");
+                std::map<std::string, Json> disk_ids;
+
+                for (const auto *name :
+                     {"vendor.img", "vendor.img.qcow2", "userdata-qemu.img",
+                      "userdata-qemu.img.qcow2", "encryptionkey.img", "encryptionkey.img.qcow2"}) {
+                    disk_ids[name] = cache_file_identity(machine / "android" / name);
+                }
+
+                const auto activation_before = read_private_json(scope / "activation.json");
+                auto args = launch.at("args").get<std::vector<std::string>>();
+
+                if (std::find(args.begin(), args.end(), "-system") == args.end()) {
+                    launch["args"].push_back("-system");
+                    launch["args"].push_back((generation / "system.img").string());
+                }
+
+                write_private_json(scope / "android-launch.json", launch);
+                bind_machine_configuration(app, profile, can_model_machine, machine, program, true,
+                                           false);
+                launch = read_private_json(scope / "android-launch.json");
+                args = launch.at("args").get<std::vector<std::string>>();
+                check(launch.at("system_binding") == expected_binding &&
+                              std::find(args.begin(), args.end(), "-system") == args.end() &&
+                              std::count(args.begin(), args.end(), "-vendor") == 1 &&
+                              read_private_json_bytes(machine / "runtime.json") ==
+                                      manifest_before &&
+                              read_private_json_bytes(receipt) == receipt_before &&
+                              cache_file_identity(generation / "system.img.qcow2") ==
+                                      overlay_before &&
+                              read_private_json(scope / "activation.json") == activation_before,
+                      "published API28 conflicting cache not regenerated safely");
+                const auto vendor_arg = std::find(args.begin(), args.end(), "-vendor");
+                check(vendor_arg != args.end() && std::next(vendor_arg) != args.end() &&
+                              *std::next(vendor_arg) == (machine / "android/vendor.img").string(),
+                      "published API28 vendor changed");
+
+                for (const auto &[name, identity] : disk_ids) {
+                    check(cache_file_identity(machine / "android" / name) == identity,
+                          "published API28 disk identity changed");
+                }
+
                 check(launch.at("can_model_observer_sha256") == helper,
                       "CAN hash not passed to launch");
                 launch["can_model_observer_sha256"] = std::string(64, 'd');

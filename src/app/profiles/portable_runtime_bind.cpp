@@ -448,6 +448,18 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             (void)qinggan11_wheel_unsupported(launch);
         }
 
+        if (!desired_system.empty() && launch.contains("args") && launch.at("args").is_array()) {
+            for (const auto &arg : launch.at("args")) {
+                if (arg.is_string()) {
+                    const auto value = arg.get<std::string>();
+
+                    if (value == "-system" || value.starts_with("-system=")) {
+                        return false;
+                    }
+                }
+            }
+        }
+
         const auto abi = android_guest_abi(retained_definition);
 
         if (abi == "x86_64" &&
@@ -1428,8 +1440,11 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             }
 
             if (api == 28) {
-                launch["args"].insert(launch["args"].end(),
-                                      {"-system", system.string(), "-vendor", vendor.string()});
+                if (desired_system.empty()) {
+                    launch["args"].insert(launch["args"].end(), {"-system", system.string()});
+                }
+
+                launch["args"].insert(launch["args"].end(), {"-vendor", vendor.string()});
             }
 
             if (manifest.contains("qnx") && manifest.at("qnx").contains("interguest_network")) {

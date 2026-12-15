@@ -687,6 +687,11 @@ std::filesystem::path install_qnx_guest_modules(const std::filesystem::path &roo
                               "installed module differs from its pin: " + folder.string());
         }
 
+        for (const auto &module : names) {
+            record_local_asset_use(root,
+                                   pins.at("files").at(module).at("sha256").get<std::string>());
+        }
+
         return folder;
     }
 
@@ -780,6 +785,7 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
     // The pinned modules carry the initial native state they were built with.
     const auto &expected = qnx_guest_module_pins(adapter);
     need(expected.at("initialNativeState") == initial_native_state, "QNX_GUEST_INITIAL_STATE_PIN");
+    LocalAssetUse assets(root);
     const auto installed = install_qnx_guest_modules(root, adapter, expected, offline);
     need(std::filesystem::create_directory(output), "QNX_GUEST_FRESH_OUTPUT");
     ensure_private_directory(output);
@@ -876,6 +882,7 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
         receipt["sysmgrtool_compat"] = sysmgrtool_compat;
     }
 
+    assets.save(receipt);
     write_private_json(output / "source-provenance.json", receipt);
 
     return receipt;

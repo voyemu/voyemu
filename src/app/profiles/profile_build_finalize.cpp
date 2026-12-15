@@ -117,7 +117,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
                            {"candidate_bytes",
                             read_private_json_bytes(android / "receipt.json", 1 << 20)}}
                     : Json(),
-            camera, prepared, can_model, can_model_source);
+            camera, prepared, can_model, can_model_source, candidate);
     // A source rebuild publishes its observer even when only the Android system changed.
     // Private launch configuration is regenerated from this portable snapshot at start.
     result["ui_observer"] = refresh_machine_ui_observer(
@@ -358,20 +358,24 @@ static Json upgrade_profile_qnx_impl(const std::filesystem::path &root, std::str
                     ? std::filesystem::path(accepted.at("directory").get<std::string>())
                     : payload_source;
     auto result = !explicit_seed.empty()
-                          ? publish_machine_qnx_boot_at(root, profile, explicit_seed, expected,
-                                                        source, replacement,
-                                                        [&] {
-                                                            verify_qnx();
-                                                        })
-                  : persistent ? publish_machine_qnx_boot(root, profile, machine, expected, source,
-                                                          replacement,
-                                                          [&] {
-                                                              verify_qnx();
-                                                          })
-                               : publish_machine_qnx(root, profile, machine, expected, source,
-                                                     replacement, [&] {
-                                                         verify_qnx();
-                                                     });
+                          ? publish_machine_qnx_boot_at(
+                                    root, profile, explicit_seed, expected, source, replacement,
+                                    [&] {
+                                        verify_qnx();
+                                    },
+                                    accepted)
+                  : persistent ? publish_machine_qnx_boot(
+                                         root, profile, machine, expected, source, replacement,
+                                         [&] {
+                                             verify_qnx();
+                                         },
+                                         accepted)
+                               : publish_machine_qnx(
+                                         root, profile, machine, expected, source, replacement,
+                                         [&] {
+                                             verify_qnx();
+                                         },
+                                         accepted);
     inspect_portable_runtime(root, profile, machine, explicit_seed);
     result["qnx_acceptance_sha256"] = qnx_pin;
     result["runtime_sha256"] = hash(target / "runtime.json", 128 * 1024);
@@ -635,13 +639,12 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
         runtime["android"]["target"] = selected;
     }
 
+    LocalAssetUse assets(root);
+    assets.retain(candidate);
+    assets.retain(qnx);
     export_android_machine_parts(root, profile, definition, candidate, android, built, profile_pin,
                                  runtime);
-
-    // A machine prepared on locally built assets names them, and check refuses to call it portable.
-    if (const auto unpublished = unpublished_asset_pins(root); !unpublished.empty()) {
-        runtime["unpublished_assets"] = unpublished;
-    }
+    assets.save(runtime);
 
     if (!reused_qnx.is_null()) {
         write_private_json(stage / "build-provenance.json", {{"schema", 1}, {"qnx", reused_qnx}});
@@ -731,13 +734,11 @@ Json finalize_android_profile_build(const std::filesystem::path &root, std::stri
         runtime["android"]["target"] = selected;
     }
 
+    LocalAssetUse assets(root);
+    assets.retain(candidate);
     export_android_machine_parts(root, profile, definition, candidate, android, built, profile_pin,
                                  runtime);
-
-    // A machine prepared on locally built assets names them, and check refuses to call it portable.
-    if (const auto unpublished = unpublished_asset_pins(root); !unpublished.empty()) {
-        runtime["unpublished_assets"] = unpublished;
-    }
+    assets.save(runtime);
 
     write_private_json(stage / "runtime.json", runtime);
     need(sha256_bytes(authoring_profile_bytes(root, profile, selected)) == authoring_pin &&
@@ -977,6 +978,7 @@ Json cached_profile_ui_observer(const std::filesystem::path &root) {
         need(pin == record.at("sha256").get<std::string>(), "observer runtime artifact differs");
         need(selected.empty() || selected.at("sha256") == pin,
              "ambiguous source-matched observer artifacts");
+        record_local_asset_use(root, inputs.at("android_java").get_ref<const std::string &>());
         selected = {{"dex", dex.string()}, {"sha256", pin}};
     }
 

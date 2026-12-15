@@ -356,6 +356,7 @@ std::filesystem::path install_java_helper(const std::filesystem::path &root, con
 
     if (std::filesystem::exists(folder)) {
         verify_published_helper(root, folder, inputs);
+        record_local_asset_use(root, inputs.at("asset_sha256").get_ref<const std::string &>());
 
         return folder;
     }
@@ -365,6 +366,7 @@ std::filesystem::path install_java_helper(const std::filesystem::path &root, con
 
     if (std::filesystem::exists(folder)) {
         verify_published_helper(root, folder, inputs);
+        record_local_asset_use(root, inputs.at("asset_sha256").get_ref<const std::string &>());
 
         return folder;
     }

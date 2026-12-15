@@ -2886,6 +2886,28 @@ static void android_avd_config_guards() {
             {"pins", Json::array({{{"path", engine.string()}, {"sha256", sha256_file(engine)}},
                                   {{"path", source.string()}, {"sha256", expected}}})}};
 
+    // A direct runtime specification cannot override the versioned system binding.
+    if (!os::host_windows) {
+        const auto conflict_id = random_token();
+        const auto conflict_dir = root / ".local/machines/test-profile/sessions" / conflict_id;
+        ensure_private_directory(conflict_dir);
+        Session conflict(conflict_dir, conflict_id);
+        auto overridden = spec;
+        overridden["api"] = 28;
+        overridden["system_binding"] = version_binding;
+        overridden["args"] = Json::array({"-system", (version_dir / "system.img").string()});
+        bool denied = false;
+        try {
+            conflict.attach_android(overridden, true);
+        } catch (const VoyemuError &error) {
+            denied = std::string_view(error.what()) ==
+                     "ANDROID_AVD: prepared partition/configuration override forbidden";
+        }
+
+        assert(denied && conflict.handle({{"op", "status"}}).at("android_pid") == 0);
+        conflict.stop();
+    }
+
     // Windows attaches Android through its startup transaction, covered by its own fixtures.
     if (!os::host_windows) {
         {

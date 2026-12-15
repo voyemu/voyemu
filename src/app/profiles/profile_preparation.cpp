@@ -15,6 +15,7 @@
 #include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "owner_lock.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "profile_file_nodes.hpp"
@@ -436,6 +437,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
                                   {{"profile", std::string(name)}});
     }
 
+    LocalAssetUse assets(root);
     const auto dependencies = install_native_dependencies(root, offline);
     const auto tools = ensure_java_preparation_tools(
             root, offline, android_candidate_reserve_bytes(profile, name));
@@ -766,6 +768,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
                                           {"provenance", native_files->provenance}};
     }
 
+    assets.save(output.receipt);
     write_private_json(output.transport / "profile-artifacts.json", output.receipt);
 
     return output;

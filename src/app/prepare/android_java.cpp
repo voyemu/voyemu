@@ -17,6 +17,8 @@ std::filesystem::path install_android_java(const std::filesystem::path &root, co
                               "installed guest Java differs from its pin: " + archive.string());
         }
 
+        record_local_asset_use(root, sha);
+
         return archive;
     }
 

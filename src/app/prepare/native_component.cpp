@@ -6,6 +6,7 @@
 #include "logging.hpp"
 #include "ordinary_path.hpp"
 #include "os/fs.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "quickboot.hpp"
@@ -910,6 +911,7 @@ std::filesystem::path install_native_component(const std::filesystem::path &root
                     {"sha256", sha}};
     receipt.update(origin);
     write_private_json(handoff / "receipt.json", receipt);
+    record_local_asset_use(root, sha);
 
     return handoff / "receipt.json";
 }

@@ -1,9 +1,10 @@
 #pragma once
 #include "download.hpp"
+#include "model.hpp"
 #include <filesystem>
+#include <set>
 #include <string>
 #include <string_view>
-#include <vector>
 namespace voyemu {
 // The checksum list of the locally built assets of a source checkout, relative to its root, which
 // `java src/dev/ci/AssetPins.java . local KIND...` writes in the format of sha256sum; each line
@@ -22,8 +23,25 @@ std::filesystem::path install_pinned_asset(const std::filesystem::path &root,
                                            const DownloadPin &pin, bool offline,
                                            std::uint64_t reserve,
                                            const DownloadTransport &transport = {});
-// The SHA-256 of each asset that the local asset list of the source checkout root names and the
-// toolchain manifest of the launcher pins, sorted. A machine prepared while the list names one is
-// not portable: its assets are not published yet.
-std::vector<std::string> unpublished_asset_pins(const std::filesystem::path &root);
+// Records the pinned assets actually selected by one preparation step on this thread. A warm
+// cache hit is also use of that pin; index membership alone is not. Receipts carry this snapshot
+// when the output of the step is published or reused later.
+class LocalAssetUse {
+public:
+    explicit LocalAssetUse(const std::filesystem::path &root);
+    ~LocalAssetUse();
+    LocalAssetUse(const LocalAssetUse &) = delete;
+    LocalAssetUse &operator=(const LocalAssetUse &) = delete;
+
+    void retain(const Json &receipt);
+    void save(Json &receipt) const;
+
+private:
+    friend void record_local_asset_use(const std::filesystem::path &, std::string_view);
+    std::filesystem::path root_;
+    std::set<std::string> used_;
+    LocalAssetUse *previous_;
+};
+
+void record_local_asset_use(const std::filesystem::path &root, std::string_view sha);
 } // namespace voyemu

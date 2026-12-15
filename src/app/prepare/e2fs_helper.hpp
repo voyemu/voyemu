@@ -37,6 +37,8 @@ inline std::filesystem::path install_e2fs_helper(const std::filesystem::path &ro
                               "installed helper differs from its pin: " + helper.string());
         }
 
+        record_local_asset_use(root, sha);
+
         return helper;
     }
 

@@ -1790,11 +1790,20 @@ std::string checked_can_model_receipt(const std::filesystem::path &seed, const J
     }
 
     const auto &d = android.at("can_model_receipt");
-    need(d.is_object() && d.size() == 3 && d.at("file") == "can-model/candidate.json" &&
+    const auto &system = android.at("images").at("system.img");
+    const auto image = portable_system_image_file(system, android.at("api").get<unsigned>());
+    // Initial exports and previously upgraded machines use the fixed receipt.
+    std::string relative = "can-model/candidate.json";
+
+    if (image != "android/system.img" && d.at("file") != relative) {
+        relative = (std::filesystem::path(image).parent_path() / "can-model.json").generic_string();
+    }
+
+    need(d.is_object() && d.size() == 3 && d.at("file") == relative &&
                  d.at("bytes").is_number_unsigned() &&
                  d.at("bytes").get<std::uint64_t>() <= (1ULL << 20),
          "CAN receipt descriptor invalid");
-    const auto file = seed / "can-model/candidate.json";
+    const auto file = seed / relative;
     const auto sha = d.at("sha256").get<std::string>();
     checked_file(file, sha, 1 << 20);
     need(std::filesystem::file_size(file) == d.at("bytes").get<std::uint64_t>(),

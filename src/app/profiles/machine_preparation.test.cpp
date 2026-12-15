@@ -4565,9 +4565,83 @@ int main(int argc, char **argv) {
             reject_checks(passion, Json::array({observed[0]}), "declaration missing");
             reject_checks(passion, Json(), "bounded");
             reject_checks(passion, Json::object(), "bounded");
+            // The declaration alone never makes a receipt: a real cold verification executes
+            // and records at least one positive check, whatever the platform declares.
+            reject_checks(passion, Json::array({unsupported}),
+                          "executed positive cold check required");
+            reject_checks(Json{{"id", qinggan09_profile()}}, Json::array({unsupported}),
+                          "vehicle-observer");
             reject_checks(Json{{"id", qinggan09_profile()}}, observed, "vehicle-observer");
             validate_android_candidate_checks(Json{{"id", qinggan09_profile()}},
                                               Json::array({observed[0]}));
+            // The NXP Free profile declares its own source policy; the accepted upgrade
+            // candidate carries exactly that row and no substitute, damaged or missing one.
+            const Json &nxp_rc45 =
+                    embedded_profile("free-09-chinese-20221230-nxp-rc45").at("definition");
+            const auto nxp_observer = android_candidate_vehicle_observer_policy(nxp_rc45);
+            check(!nxp_observer.at("supported").get<bool>() &&
+                  nxp_observer.at("id") == "vehicle-observer" &&
+                  nxp_observer.at("status") == "unsupported");
+            const Json nxp_observed =
+                    Json::array({Json{{"id", "boot"}, {"passed", true}}, nxp_observer});
+            const auto nxp_original = nxp_observed;
+            validate_android_candidate_checks(nxp_rc45, nxp_observed);
+            check(nxp_observed == nxp_original && !nxp_observed.back().contains("passed"));
+            reject_checks(nxp_rc45, Json::array({nxp_observed[0]}), "declaration missing");
+            reject_checks(nxp_rc45, Json::array({nxp_observer}),
+                          "executed positive cold check required");
+            reject_checks(nxp_rc45, Json::array({nxp_observed[0], unsupported}),
+                          "vehicle-observer");
+            reject_checks(passion, Json::array({nxp_observed[0], nxp_observer}),
+                          "vehicle-observer");
+            // A row that fakes observer support with a passed execution is still a declaration
+            // of the platform and is no substitute for the source policy of the profile.
+            const Json fake_supported = {{"id", "vehicle-observer"},
+                                         {"passed", true},
+                                         {"supported", true},
+                                         {"status", "supported"}};
+            reject_checks(passion, Json::array({observed[0], fake_supported}), "vehicle-observer");
+            reject_checks(nxp_rc45, Json::array({nxp_observed[0], fake_supported}),
+                          "vehicle-observer");
+
+            // The full embedded definitions agree with the fixture rows of both supported
+            // targets: the 8155 Free keeps its observer, NXP and Passion declare unsupported.
+            check(android_candidate_vehicle_observer_policy(
+                          embedded_profile(qinggan09_profile()).at("definition")) ==
+                  Json{{"supported", true}});
+            check(android_candidate_vehicle_observer_policy(
+                          embedded_profile("free-11-chinese-20260731-7.3.1").at("definition")) ==
+                  Json{{"supported", true}});
+            const Json &passion_full =
+                    embedded_profile("passion-11-russian-20260403-2.1.4.80").at("definition");
+            check(android_candidate_vehicle_observer_policy(passion_full) == unsupported);
+            validate_android_candidate_checks(passion_full, observed);
+
+            for (unsigned variant = 0; variant < 4; ++variant) {
+                auto bad = nxp_observed;
+
+                if (variant == 0) {
+                    bad[1]["reason"] = "invented reason";
+                }
+
+                if (variant == 1) {
+                    bad[1]["supported"] = "false";
+                }
+
+                if (variant == 2) {
+                    bad[1]["passed"] = true;
+                }
+
+                if (variant == 3) {
+                    bad[1].erase("supported");
+                }
+
+                reject_checks(nxp_rc45, bad, "vehicle-observer");
+            }
+
+            auto nxp_duplicate = nxp_observed;
+            nxp_duplicate.push_back(nxp_observer);
+            reject_checks(nxp_rc45, nxp_duplicate, "duplicate");
         }
         auto wrong_api = passion;
         wrong_api["android"]["package"] = "system-images;android-28;default;arm64-v8a";

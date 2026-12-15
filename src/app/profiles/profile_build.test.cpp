@@ -5,6 +5,7 @@
 #include "java_toolchain.hpp"
 #include "machine_preparation.hpp"
 #include "model.hpp"
+#include "native_component.hpp"
 #include "os/fs.hpp"
 #include "portable_resources.hpp"
 #include "portable_runtime.hpp"
@@ -18,6 +19,7 @@
 #include "qnx_runtime_layout.hpp"
 #include "quickboot.hpp"
 #include "startup_video_fixture.hpp"
+#include "toolchain_manifest.hpp"
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -3195,6 +3197,66 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
         throw std::runtime_error("valid system-only source candidate rejected");
     }
 
+    // Without an OEM APK, distinguish a matching Navi target by reaching the next pin check.
+    {
+        auto source = definition;
+        source["emulator"] = Json::object();
+        source["targets"]["arm"] = {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}};
+        write_private_json(definition_file, source);
+        const auto arm = authoring_profile(root, profile, "arm");
+        write_private_json(candidate / "profile.json", arm);
+        auto cold = receipt;
+        cold["profile_sha256"] = sha256_file(candidate / "profile.json");
+        cold["target"] = profile_target_identity(arm);
+        cold["original_navi_system"] = Json::object();
+        write_private_json(file, cold);
+        const auto pin = sha256_file(file);
+        const auto sdk = root / ".local/toolchains/native-sdk";
+        ensure_private_directory(sdk);
+        const auto origin = candidate / "profile-artifacts.json";
+        write_private_json(candidate / "base.json", Json::object());
+        write_private_json(candidate / "result.json", Json::object());
+        const auto check_origin = [&](const Json &target, std::string_view expected) {
+            write_private_json(origin,
+                               {{"schema", 1},
+                                {"kind", "native-profile-artifacts"},
+                                {"profile", profile},
+                                {"target", target},
+                                {"machine_ready", false},
+                                {"guest_started", false},
+                                {"work", candidate.string()},
+                                {"transport", candidate.string()},
+                                {"sdk", sdk.string()},
+                                {"base", candidate.string()},
+                                {"base_receipt_sha256", sha256_file(candidate / "base.json")},
+                                {"result_sha256", std::string(64, '0')}});
+            write_private_json(candidate / "artifact-origin.json",
+                               {{"schema", 1},
+                                {"kind", "android-artifact-origin"},
+                                {"profile", profile},
+                                {"candidate_receipt_sha256", pin},
+                                {"artifact_receipt", origin.string()},
+                                {"artifact_receipt_sha256", sha256_file(origin)}});
+            try {
+                (void)validate_profile_android_system_candidate(root, profile, candidate, pin);
+            } catch (const VoyemuError &error) {
+                if (std::string_view(error.what()).find(expected) != std::string_view::npos) {
+                    return;
+                }
+
+                throw;
+            }
+
+            throw std::runtime_error("invalid original Navi artifact accepted");
+        };
+        check_origin(cold.at("target"), "prepared base/result receipt changed");
+        check_origin({{"name", "x86"}, {"abi", "x86_64"}, {"base_sha256", pin}},
+                     "artifact preparation epoch differs");
+        write_private_json(definition_file, definition);
+        write_private_json(candidate / "profile.json", definition);
+        write_private_json(file, receipt);
+    }
+
     auto reject = [&](const Json &invalid) {
         write_private_json(file, invalid);
         bool denied = false;
@@ -4411,9 +4473,20 @@ int main(int argc, char **argv) {
         // A verified candidate owns its exact profile output, not the author's
         // formatting.
         std::ofstream(def, std::ios::app) << " \n\n";
+        // The local index describes the whole checkout, not this Android candidate.
+        ensure_private_directory(isolated / "src");
+        const auto local_list = isolated / ".local/build/assets/SHA256SUMS";
+        ensure_private_directory(local_list.parent_path());
+        const auto unused = embedded_toolchain_manifest().at("javaHelper").at("sha256");
+        std::ofstream(local_list) << unused.get<std::string>() << "  unused.zip\n";
         const auto finalized = finalize_android_profile_build(
                 isolated, qinggan09_profile(), machine_identity(qinggan09_profile(), {}),
                 own_candidate, sha256_file(own_receipt));
+
+        if (read_private_json(isolated / "machines" / qinggan09_profile() / "runtime.json")
+                    .contains("unpublished_assets")) {
+            throw std::runtime_error("unused global pin blocked the Android-only publication");
+        }
 
         if (sha256_file(isolated / "machines" / qinggan09_profile() / "profile.json") !=
             accepted.at("profile_sha256").get<std::string>()) {
@@ -4439,6 +4512,99 @@ int main(int argc, char **argv) {
         if (read_private_json(isolated / "machines" / qinggan09_profile() / "runtime.json")
                     .at("schema") != 1) {
             throw std::runtime_error("new candidate did not publish portable schema 1");
+        }
+
+        if (const auto *launcher = std::getenv("VOYEMU_CHECK_FIXTURE")) {
+            const auto program = isolated / std::filesystem::path(launcher).filename();
+            std::filesystem::copy_file(launcher, program);
+            const auto check_machine = [&](const std::string &name) {
+                return execute({.executable = program,
+                                .arguments = {"check", (isolated / "machines" / name).string(),
+                                              "--lang=en"},
+                                .directory = isolated,
+                                .output = stage / "asset-check.log"},
+                               20000);
+            };
+            const auto valid = check_machine(qinggan09_profile());
+
+            if (valid.exit_code != 0) {
+                throw std::runtime_error("check rejected the clean Android-only machine: " +
+                                         valid.output);
+            }
+
+            const auto preparation = stage / "asset-preparation";
+            const auto preparation_list = preparation / local_asset_list;
+            ensure_private_directory(preparation / "src");
+            ensure_private_directory(preparation_list.parent_path());
+            const auto asset = preparation / "local-test-asset";
+            std::ofstream(asset) << "synthetic preparation asset";
+            const auto sha = sha256_file(asset);
+            std::ofstream(preparation_list) << sha << "  local-test-asset\n";
+            auto used = accepted;
+            {
+                LocalAssetUse assets(preparation);
+                install_pinned_asset(preparation, {"https://example.invalid/local", sha}, true, 0);
+                assets.save(used);
+            }
+            const auto blocked = machine_identity(qinggan09_profile(), "local-asset-machine");
+            write_private_json(own_receipt, used);
+            finalize_android_profile_build(isolated, qinggan09_profile(), blocked, own_candidate,
+                                           sha256_file(own_receipt));
+            const auto denied = check_machine(blocked.name);
+
+            if (denied.exit_code != 4 ||
+                denied.output.find("ASSET_UNPUBLISHED:") == std::string::npos) {
+                throw std::runtime_error("check did not block the consumed local asset: " +
+                                         denied.output);
+            }
+
+            const auto fixture = preparation / "profiles/fixture";
+            write_private_json(fixture / "profile.json",
+                               {{"local", true}, {"components", {{"own", "components/own"}}}});
+            write_private_json(fixture / "components/own/component.json",
+                               {{"type", "native"}, {"minSdk", 28}, {"output", "libown.so"}});
+            std::string elf(64, '\0');
+            elf.replace(0, 6, "\177ELF\002\001");
+            elf[16] = 3;
+            elf[18] = static_cast<char>(183);
+            const auto native_sha = sha256_bytes(elf);
+            const auto downloads = preparation / ".local/toolchains/downloads/android-native";
+            ensure_private_directory(downloads);
+            std::ofstream(downloads / (native_sha + ".blob"), std::ios::binary) << elf;
+            std::ofstream(preparation_list, std::ios::app)
+                    << native_sha << "  .local/toolchains/downloads/android-native/" << native_sha
+                    << ".blob\n";
+            const Json pins = {{"fixture/own",
+                                {{"sha256", native_sha},
+                                 {"url", "https://example.invalid/fixture-own-libown.so"}}}};
+
+            for (const auto *name : {"native-cold", "native-warm"}) {
+                Json artifacts = Json::object();
+                {
+                    LocalAssetUse assets(preparation);
+                    (void)install_native_component(preparation, "fixture", "own", pins, true);
+                    assets.save(artifacts);
+                }
+                LocalAssetUse candidate_assets(preparation);
+                candidate_assets.retain(artifacts);
+                auto native = accepted;
+                candidate_assets.save(native);
+                write_private_json(own_receipt, native);
+                const auto selected = machine_identity(qinggan09_profile(), name);
+                finalize_android_profile_build(isolated, qinggan09_profile(), selected,
+                                               own_candidate, sha256_file(own_receipt));
+                const auto runtime = inspect_portable_runtime(isolated, qinggan09_profile(),
+                                                              selected);
+                const auto result = check_machine(name);
+
+                if (runtime.at("unpublished_assets") != Json::array({native_sha}) ||
+                    result.exit_code != 4 ||
+                    result.output.find("ASSET_UNPUBLISHED:") == std::string::npos) {
+                    throw std::runtime_error("native asset provenance lost: " + result.output);
+                }
+            }
+
+            write_private_json(own_receipt, accepted);
         }
 
         if (finalized.at("profile_ready") != false || finalized.at("android_ready") != true ||

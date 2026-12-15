@@ -142,15 +142,24 @@ int main(int argc, char **) {
               "a list without the SHA-256 leaves the download");
         std::cout << "PASS local asset\n";
 
-        // Listed assets that the toolchain manifest pins are unpublished; other lines are not.
-        const auto helper =
-                embedded_toolchain_manifest().at("javaHelper").at("sha256").get<std::string>();
-        write(list, sha256_bytes("other\n") + "  out/other\n" + helper + "  out/helper.zip\n");
-        check(unpublished_asset_pins(local) == std::vector<std::string>{helper},
-              "a listed pinned asset is unpublished");
-        std::filesystem::remove(list);
-        check(unpublished_asset_pins(local).empty() && unpublished_asset_pins(empty).empty(),
-              "without a list nothing is unpublished");
+        write(list, sha256_bytes("other\n") + "  out/other\n" + pin.sha256 + "  out/asset\n");
+        Json receipt = Json::object();
+        {
+            LocalAssetUse use(local);
+            use.save(receipt);
+            check(receipt.empty(), "listing an unused pin does not mark a preparation");
+            check(install_pinned_asset(local, pin, true, 0, missing) == installed,
+                  "a cached asset is used offline");
+            use.save(receipt);
+        }
+        check(receipt.at("unpublished_assets") == Json::array({pin.sha256}),
+              "only the consumed pin is attributed, including on a cache hit");
+        write(list, "");
+        Json published = Json::object();
+        LocalAssetUse reuse(local);
+        reuse.retain(receipt);
+        reuse.save(published);
+        check(published == receipt, "reuse preserves the receipt without consulting the index");
         std::cout << "PASS unpublished assets\n";
 
         return 0;

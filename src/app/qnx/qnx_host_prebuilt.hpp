@@ -221,6 +221,7 @@ inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const J
 
     if (std::filesystem::exists(target)) {
         verify(target, true);
+        record_local_asset_use(root, archive);
 
         return result(true);
     }

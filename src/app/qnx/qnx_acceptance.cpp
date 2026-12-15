@@ -7,6 +7,7 @@
 #include "ordinary_path.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "progress.hpp"
 #include "project_files.hpp"
@@ -608,6 +609,10 @@ Json run(const std::filesystem::path &root, const std::string &profile,
                   {"sha256", sha256_file(output / "cold-boot-evidence.json")}}},
                 {"tcg_verified", host_qnx_engine != QnxEngine::hvf}};
         qnx_runtime_metadata(accepted, layout);
+        LocalAssetUse assets(root);
+        assets.retain(source.at("guest_build"));
+        assets.retain(request);
+        assets.save(accepted);
         write_private_json(output / "acceptance.json", accepted);
 
         return accepted;

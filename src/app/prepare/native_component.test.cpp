@@ -2,6 +2,7 @@
 #include "download.hpp"
 #include "native_ndk_fixture.hpp"
 #include "os/https.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "qnx_link_interface.hpp"
@@ -724,23 +725,56 @@ int main(int argc, char **argv) {
                       !x86_receipt.contains("source") && x86_receipt.at("abi") == "x86_64" &&
                       x86_receipt.at("sha256") == x86_sha && install_x86() == x86_receipt,
               "an x86_64 component installs its pinned asset from the validated cache");
-        auto wrong_consumer = x86_definition;
-        wrong_consumer["abi"] = "arm64-v8a";
-        write_private_json(x86_component / "component.json", wrong_consumer);
-        bool mismatch = false;
-        try {
-            // The x86_64 bytes pinned under the ARM64 key of the component.
-            (void)install_native_component(
-                    root, "x86", "own",
-                    {{"x86/own",
-                      {{"sha256", x86_sha}, {"url", "https://example.invalid/x86-own-libown.so"}}}},
-                    true);
-        } catch (const VoyemuError &error) {
-            mismatch = std::string_view(error.what()).starts_with("COMPONENT_ELF:");
+        const auto list = root / local_asset_list;
+        ensure_private_directory(root / "src");
+        ensure_private_directory(list.parent_path());
+        std::ofstream(list) << private_sha << "  private-direct/libown.so\n";
+        {
+            LocalAssetUse assets(root);
+            auto selected = install_x86();
+            assets.save(selected);
+            check(!selected.contains("unpublished_assets"), "unlisted ABI recorded");
         }
+        std::ofstream(list, std::ios::app) << x86_sha << "  x86-compiler/libown.so\n";
+        {
+            LocalAssetUse assets(root);
+            auto selected = install_x86();
+            assets.save(selected);
+            check(selected.at("unpublished_assets") == Json::array({x86_sha}),
+                  "unused ABI recorded or selected ABI missing");
+        }
+        {
+            LocalAssetUse rejected_assets(root);
+            auto wrong_consumer = x86_definition;
+            wrong_consumer["abi"] = "arm64-v8a";
+            write_private_json(x86_component / "component.json", wrong_consumer);
+            bool mismatch = false;
+            try {
+                // The x86_64 bytes pinned under the ARM64 key of the component.
+                (void)install_native_component(
+                        root, "x86", "own",
+                        {{"x86/own",
+                          {{"sha256", x86_sha},
+                           {"url", "https://example.invalid/x86-own-libown.so"}}}},
+                        true);
+            } catch (const VoyemuError &error) {
+                mismatch = std::string_view(error.what()).starts_with("COMPONENT_ELF:");
+            }
 
-        check(mismatch, "cached x86 DSO rejected for ARM consumer");
-        write_private_json(x86_component / "component.json", x86_definition);
+            check(mismatch, "cached x86 DSO rejected for ARM consumer");
+            write_private_json(x86_component / "component.json", x86_definition);
+            std::ofstream(x86_cache / "libown.so", std::ios::app) << "corrupt";
+            bool corrupt = false;
+            try {
+                (void)install_x86();
+            } catch (const VoyemuError &error) {
+                corrupt = error.code() == "COMPONENT_PIN";
+            }
+
+            Json rejected = Json::object();
+            rejected_assets.save(rejected);
+            check(corrupt && rejected.empty(), "rejected native component recorded");
+        }
         // An x86_64 output has its own pin; an ARM64 pin never supplies it.
         bool arm_pin_for_x86 = false;
         try {

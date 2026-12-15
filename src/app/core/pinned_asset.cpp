@@ -5,7 +5,6 @@
 #include "process.hpp"
 #include "progress.hpp"
 #include "project_files.hpp"
-#include "toolchain_manifest.hpp"
 #include <fstream>
 #include <optional>
 #include <set>
@@ -68,22 +67,7 @@ std::optional<std::filesystem::path> local_asset(const std::filesystem::path &ro
     return std::nullopt;
 }
 
-// Adds the SHA-256 of every {url, sha256} pin of value to pins.
-void collect_pins(const Json &value, std::set<std::string> &pins) {
-    if (value.is_object()) {
-        if (value.contains("url") && value.contains("sha256") && value.at("sha256").is_string()) {
-            pins.insert(value.at("sha256").get<std::string>());
-        }
-
-        for (const auto &[key, member] : value.items()) {
-            collect_pins(member, pins);
-        }
-    } else if (value.is_array()) {
-        for (const auto &member : value) {
-            collect_pins(member, pins);
-        }
-    }
-}
+thread_local LocalAssetUse *current_use = nullptr;
 } // namespace
 
 std::filesystem::path pinned_asset_cache(const std::filesystem::path &root) {
@@ -133,7 +117,10 @@ std::filesystem::path install_pinned_asset(const std::filesystem::path &root,
     }
 
     try {
-        return download_pinned(pin, cache, offline, reserve, transport).file;
+        const auto file = download_pinned(pin, cache, offline, reserve, transport).file;
+        record_local_asset_use(root, pin.sha256);
+
+        return file;
     } catch (const DownloadHttpError &error) {
         if (error.status() != 404) {
             throw;
@@ -146,17 +133,40 @@ std::filesystem::path install_pinned_asset(const std::filesystem::path &root,
     }
 }
 
-std::vector<std::string> unpublished_asset_pins(const std::filesystem::path &root) {
-    std::set<std::string> pinned, unpublished;
+LocalAssetUse::LocalAssetUse(const std::filesystem::path &root)
+    : root_(root), previous_(current_use) {
+    current_use = this;
+}
 
-    collect_pins(embedded_toolchain_manifest(), pinned);
+LocalAssetUse::~LocalAssetUse() {
+    current_use = previous_;
+}
 
-    for (const auto &[sha, file] : local_assets(root)) {
-        if (pinned.contains(sha)) {
-            unpublished.insert(sha);
-        }
+void LocalAssetUse::retain(const Json &receipt) {
+    if (!receipt.contains("unpublished_assets")) {
+        return;
     }
 
-    return {unpublished.begin(), unpublished.end()};
+    const auto &pins = receipt.at("unpublished_assets");
+    const Check require{"ASSET_LOCAL"};
+    require(pins.is_array() && !pins.empty(), "invalid unpublished asset provenance");
+
+    for (const auto &pin : pins) {
+        require(pin.is_string() && sha256_text(pin.get_ref<const std::string &>()),
+                "invalid unpublished asset pin");
+        used_.insert(pin.get_ref<const std::string &>());
+    }
+}
+
+void LocalAssetUse::save(Json &receipt) const {
+    if (!used_.empty()) {
+        receipt["unpublished_assets"] = used_;
+    }
+}
+
+void record_local_asset_use(const std::filesystem::path &root, std::string_view sha) {
+    if (current_use && current_use->root_ == root && local_asset(root, sha)) {
+        current_use->used_.emplace(sha);
+    }
 }
 } // namespace voyemu

@@ -657,9 +657,11 @@ void validate_android_candidate_checks(const Json &profile, const Json &checks) 
         fail("bounded nonempty cold check array required");
     }
 
-    const bool passion = passion_platform(profile);
-    const auto unsupported = passion ? android_candidate_vehicle_observer_policy(profile) : Json();
-    unsigned declarations = 0;
+    // The cold producer records the profile's own observer policy as its declaration; the exact
+    // source policy of the validated profile is the only unsupported row a candidate may carry.
+    const auto unsupported = android_candidate_vehicle_observer_policy(profile);
+    const bool declares_unsupported = !unsupported.at("supported").get<bool>();
+    unsigned declarations = 0, executed = 0;
 
     for (std::size_t index = 0; index < checks.size(); ++index) {
         const auto &row = checks.at(index);
@@ -676,15 +678,14 @@ void validate_android_candidate_checks(const Json &profile, const Json &checks) 
         }
 
         const auto context = location + " (" + id + ")";
-        const bool declaration = (passion && id == "vehicle-observer") ||
+        const bool declaration = (declares_unsupported && id == "vehicle-observer") ||
                                  (row.contains("supported") && (!row.at("supported").is_boolean() ||
                                                                 row.at("supported") == false)) ||
                                  (row.contains("status") && row.at("status") == "unsupported");
 
         if (declaration) {
-            if (!passion || row != unsupported) {
-                fail(context +
-                     ": exact source-declared unsupported Passion vehicle observer required");
+            if (row != unsupported) {
+                fail(context + ": exact source-declared unsupported vehicle observer required");
             }
 
             if (++declarations != 1) {
@@ -697,10 +698,18 @@ void validate_android_candidate_checks(const Json &profile, const Json &checks) 
         if (!row.contains("passed") || !row.at("passed").is_boolean() || row.at("passed") != true) {
             fail(context + ": executed cold check requires explicit passed=true");
         }
+
+        ++executed;
     }
 
-    if (passion && declarations != 1) {
-        fail("exact unsupported Passion vehicle observer declaration missing");
+    // A real cold receipt carries the executed evidence of its verification; the observer
+    // declaration alone never substitutes for a performed positive check.
+    if (executed < 1) {
+        fail("executed positive cold check required");
+    }
+
+    if (declares_unsupported && declarations != 1) {
+        fail("exact unsupported vehicle observer declaration missing");
     }
 }
 
