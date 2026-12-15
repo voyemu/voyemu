@@ -168,7 +168,15 @@ public final class FreeWheelIngressTest {
         new Fixture().own();
 
         for (int[] event :
-                new int[][] {{2, 4096, 0}, {2, 65536, 0}, {1, 4096, 0}, {1, 65536, 32}}) {
+                new int[][] {
+                    {2, 4096, 0},
+                    {2, 65536, 0},
+                    {1, 4096, 0},
+                    {1, 65536, 32},
+                    {3090, 4096, 0},
+                    {3090, 65536, 0},
+                    {3090, 65536, 32}
+                }) {
             Fixture f = new Fixture();
             f.message.keyEvent = new QGKeyEvent(event[0], event[1], event[2]);
             f.own();

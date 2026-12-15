@@ -20,20 +20,24 @@ set(CASES_qinggan09
     "NxpLauncherWindowThreadTest ROOT NEW NEEDS:${NXP}"
     "NxpStatusbarOverlayTest ROOT NEW NEEDS:${NXP}"
     "SystemPolicyHardwareTest ORIGINAL:${A9}/SystemPolicy-release.apk ORIGINAL:${A9}/VehicleSetting.apk ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/MusicConcate.apk ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/MusicConcate.apk")
+set(CASES_qinggan11_prepared_apks
+    "Api30PreparedApkTest ROOT WORK ${F611} ${F731}")
 set(CASES_qinggan11_611
-    "Api30SystemPolicyPowerGuardTest ROOT NEEDS:${F611} NEEDS:${F731} NEEDS:${A9}"
-    "AqyProviderGuardTest ROOT NEEDS:${F611} NEEDS:${F731}"
-    "FrameworkLibrariesTest ROOT NEEDS:${F611}"
-    "LauncherDvrRecomputedTest ROOT NEEDS:${F611} NEEDS:${F731}"
-    "MediaGuardsTest ROOT NEEDS:${F611} NEEDS:${F731}"
-    "MediaNotificationCrossVersionTest ROOT NEEDS:${F611}"
-    "MediaRecipesTest ROOT NEEDS:${F611}"
-    "MusicGuardsTest ROOT NEEDS:${F611} NEEDS:${F731}"
-    "NetworkGuardTest ROOT NEEDS:${F611} NEEDS:${F731}"
-    "PhoneProviderChainTest ROOT NEEDS:${F611}"
-    "SettingsVoiceMuteGuardTest ROOT NEEDS:${F611} NEEDS:${F731}"
-    "StrPowerGuardTest ROOT NEEDS:${F611} NEEDS:${F731}"
+    "Api30SystemPolicyPowerGuardTest ROOT SOURCE:${F611} SOURCE:${F731} SOURCE:${A9}"
+    "AqyProviderGuardTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "FrameworkLibrariesTest ROOT SOURCE:${F611}"
+    "IvokaBootTest ORIGINAL:${F611}/Ivoka.apk profiles/${F611} PLATFORM NEW"
+    "LauncherDvrRecomputedTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "MediaGuardsTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "MediaNotificationCrossVersionTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "MediaRecipesTest ROOT SOURCE:${F611}"
+    "MusicGuardsTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "NetworkGuardTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "PhoneProviderChainTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "SettingsVoiceMuteGuardTest ROOT SOURCE:${F611} SOURCE:${F731}"
+    "StrPowerGuardTest ROOT SOURCE:${F611} SOURCE:${F731}"
     "HiboardGuardChainTest ORIGINAL:${F611}/Hiboard.apk ORIGINAL:${F731}/Hiboard.apk"
+    "Api30DvrFrameworkTest ROOT WORK ${F611} SOURCE:${F611}"
     "DriveModeStartupOemTest ROOT WORK ORIGINAL:${F611}/CanBusService-release.apk ${PEPS}/qinggan11/com/qinggan/canbus/service/PepsPowerMode.java ${H97C} dongfeng-h97c"
     "KeyManagerIngressChainTest ORIGINAL:${F611}/KeyManagerService.apk NEW ORIGINAL:${F731}/KeyManagerService.apk"
     "LauncherPowerGuardTest ORIGINAL:${F611}/Launcher.apk ORIGINAL:${F731}/Launcher.apk"
@@ -45,22 +49,31 @@ set(CASES_qinggan11_611
     "AudioPolicyGuardTest ${F611} ORIGINAL:${F611}/AudioPolicy-release.apk WORK ORIGINAL:${F731}/AudioPolicy-release.apk ORIGINAL:${F611}/framework/QGAPI.jar profiles/${F611}/patches/api30-audio-policy.json"
     "CameraVirtualGuardTest ${F611} ORIGINAL:${F611}/Camera.apk ORIGINAL:${F611}/Camera.apk ORIGINAL:${F731}/Camera.apk"
     "LauncherCanbusRecomputedTest ORIGINAL:${F611}/Launcher.apk ORIGINAL:${F731}/Launcher.apk"
+    "WidgetBtMusicGuardTest ${F611} ORIGINAL:${F611}/Launcher.apk ORIGINAL:${F731}/Launcher.apk"
+    "WidgetBtMusicSyntheticTest ROOT NEW"
+    "UsbMediaGuardTest ROOT NEW ORIGINAL:${F611}/framework/QGAPI.jar ORIGINAL:${F611}/Video.apk ORIGINAL:${F611}/Gallery.apk ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/Video.apk ORIGINAL:${F731}/Gallery.apk ANDROID:${F611}/system/system/framework/services.jar"
     "InterguestStartupGuardTest ANDROID:${F611}/system/system/framework/services.jar"
-    "Api30SystemPolicyCarLibraryTest ROOT ANDROID:${F611}/system/system/framework/framework.jar ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/framework/QGAPI.jar ORIGINAL:${F611}/framework/QGMOD.jar ORIGINAL:${F611}/framework/android.car.jar ORIGINAL:${F611}/framework/framework.jar ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/framework/QGMOD.jar ORIGINAL:${F731}/framework/android.car.jar ORIGINAL:${F731}/framework/framework.jar")
+    "Api30SystemPolicyCarLibraryTest ROOT ANDROID:${F611}/system/system/framework/framework.jar ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/framework/QGAPI.jar ORIGINAL:${F611}/framework/QGMOD.jar ORIGINAL:${F611}/framework/android.car.jar ORIGINAL:${F611}/framework/framework.jar ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/framework/QGMOD.jar ORIGINAL:${F731}/framework/android.car.jar ORIGINAL:${F731}/framework/framework.jar"
+    "UsbServicesGraphTest ROOT PLATFORM ${F611} arm ANDROID:${F611}/system/system/framework/services.jar NEW"
+    "UsbServicesGraphTest ROOT PLATFORM ${F611} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
+    "OriginalNaviMatrixTest ROOT PLATFORM ${F611} arm ANDROID:${F611}/system/system/framework/framework.jar ANDROID:${F611}/system/system/framework/services.jar NEW"
+    "OriginalNaviMatrixTest ROOT PLATFORM ${F611} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/framework.jar ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
+    "OriginalNaviOemRecipesTest ROOT PLATFORM ${F611} ORIGINAL:${F611}/framework/QGAPI.jar WORK")
 set(CASES_qinggan11_731
+    "AudioPolicyGuardTest ${F731} ORIGINAL:${F731}/AudioPolicy-release.apk WORK ORIGINAL:${F611}/AudioPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar profiles/${F731}/patches/api30-audio-policy.json"
     "CanbusSeatBeltTest --oem ROOT ORIGINAL:${F731}/CanBusService-release.apk"
-    "Api30AqyProviderGuardTest ROOT NEEDS:${F731}"
-    "Api30FrameworkLibrariesTest ROOT NEEDS:${F731}"
-    "Api30DvrFrameworkTest ROOT WORK NEEDS:${F731}"
-    "Api30LauncherPowerGuardTest ROOT NEEDS:${F731}"
-    "Api30NetworkNullGuardTest ROOT NEEDS:${F731}"
-    "Api30StrPowerGuardTest ROOT NEEDS:${F731}"
-    "Api30SystemUiRoutingTest ROOT NEEDS:${F731}"
-    "MusicFullscreenGuardTest ROOT NEEDS:${F731}"
-    "MusicPageGuardTest ROOT NEEDS:${F731}"
-    "OemPowerCompileTest ROOT NEW NEEDS:${F731}"
+    "Api30AqyProviderGuardTest ROOT SOURCE:${F731}"
+    "Api30FrameworkLibrariesTest ROOT SOURCE:${F731}"
+    "Api30DvrFrameworkTest ROOT WORK SOURCE:${F731}"
+    "Api30LauncherPowerGuardTest ROOT SOURCE:${F731}"
+    "Api30NetworkNullGuardTest ROOT SOURCE:${F731}"
+    "Api30StrPowerGuardTest ROOT SOURCE:${F731}"
+    "Api30SystemUiRoutingTest ROOT SOURCE:${F731}"
+    "MusicFullscreenGuardTest ROOT SOURCE:${F731}"
+    "MusicPageGuardTest ROOT SOURCE:${F731}"
+    "OemPowerCompileTest ROOT NEW SOURCE:${F731}"
     "OriginalNaviInputsDeterminismTest ROOT PLATFORM ANDROID:${F731}/system/system/framework/framework.jar ANDROID:${F731}/system/system/framework/services.jar NEW"
-    "PhoneCallWindowGuardTest ROOT NEW NEEDS:${F731}"
+    "PhoneCallWindowGuardTest ROOT NEW SOURCE:${F731}"
     "HiboardRoutingTest ORIGINAL:${F731}/Hiboard.apk NEW"
     "DriveModeStartupOemTest ROOT WORK ORIGINAL:${F731}/CanBusService-release.apk ${PEPS}/qinggan11/com/qinggan/canbus/service/PepsPowerMode.java ${H97C} dongfeng-h97c"
     "HiboardStartupGuardTest ORIGINAL:${F731}/Hiboard.apk WORK"
@@ -77,10 +90,19 @@ set(CASES_qinggan11_731
     "MediaCloudManifestGuardTest ORIGINAL:${F731}/QGMedia.apk ORIGINAL:${F611}/QGMedia.apk WORK"
     "OriginalNaviVinChainTest ORIGINAL:${F731}/framework/QGAPI.jar"
     "InterguestStartupGuardTest ANDROID:${F731}/system/system/framework/services.jar"
-    "SecondaryNavigationGuardTest ANDROID:${F731}/system/system/framework/services.jar NEW")
+    "SecondaryNavigationGuardTest ANDROID:${F731}/system/system/framework/services.jar NEW"
+    "UsbServicesGraphTest ROOT PLATFORM ${F731} arm ANDROID:${F731}/system/system/framework/services.jar NEW"
+    "UsbServicesGraphTest ROOT PLATFORM ${F731} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
+    "OriginalNaviMatrixTest ROOT PLATFORM ${F731} arm ANDROID:${F731}/system/system/framework/framework.jar ANDROID:${F731}/system/system/framework/services.jar NEW"
+    "OriginalNaviMatrixTest ROOT PLATFORM ${F731} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/framework.jar ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
+    "OriginalNaviOemRecipesTest ROOT PLATFORM ${F731} ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/framework/QGVehicle.jar WORK")
 set(CASES_launcher_apps
-    "OemArm64LibrariesTest ROOT WORK"
-    "OemStockApksTest ROOT WORK")
+    "LauncherDvrArtifactTest ROOT WORK ${F611} ${F731}"
+    "OemArm64LibrariesTest ROOT WORK ${F611} ${F731}")
+# The stock suite scans installed profiles only; never mix them into an explicit fetch run.
+if(NOT DEFINED ENV{VOYEMU_FETCH_ROOT})
+    list(APPEND CASES_launcher_apps "OemStockApksTest ROOT WORK")
+endif()
 set(CASES_passion
     "GuestChainPreflightTest ROOT WORK NEEDS:${PASSION}"
     "PassionAmbientLightGuardTest ROOT NEW NEEDS:${PASSION}"

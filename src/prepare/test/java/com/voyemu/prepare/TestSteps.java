@@ -57,10 +57,20 @@ final class TestSteps {
 
     /** The imported original FILE that the constants admit. */
     static Path original(Path root, Map<String, Object> constants, String file) throws Exception {
-        String pin = StepConstants.pins(constants).get(0);
+        return original(root, constants, file, (String[]) null);
+    }
 
-        return root.resolve(".local/profiles/" + TestProfiles.pinning(root, pin) + "/originals")
-                .resolve(file);
+    /**
+     * The original FILE that the constants admit: the installed import without a source argument,
+     * or the verified originals directory that the OEM dispatcher passes for the profile pinning
+     * the constants.
+     */
+    static Path original(Path root, Map<String, Object> constants, String file, String[] sourceArgs)
+            throws Exception {
+        String pin = StepConstants.pins(constants).get(0);
+        String profile = TestProfiles.pinning(root, pin);
+
+        return OemSources.originals(sourceArgs, root, profile).resolve(file);
     }
 
     private static Map<String, Object> constants(Path directory, String name) throws Exception {

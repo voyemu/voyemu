@@ -163,30 +163,31 @@ NativeAbi native_abi(std::string_view abi) {
         return {1, 3, "x86"};
     }
 
+    need(abi == "arm64-v8a", "unsupported APK ABI");
+
     return {2, 183, "arm64"};
 }
 
-void install_system_native_library(Candidate &c, const Json &entry,
-                                   const std::filesystem::path &source, const std::string &sha,
-                                   const ZipEntry &file, const NativeAbi &elf,
-                                   const std::string &folder, std::vector<Installed> &installed) {
-    const auto bytes = read_pinned_zip_entry(source, sha, file.name, 64U << 20,
-                                             ZipNamePolicy::exact);
+void install_system_native_library(Candidate &c, const Json &entry, const Json &artifact,
+                                   const Json &row, bool navi, std::vector<Installed> &installed) {
+    const auto sha = row.at("apk_sha256").get<std::string>();
 
-    need(bytes.size() == file.bytes && bytes.size() >= 20 &&
-                 bytes.substr(0, 4) == std::string("\x7f"
-                                                   "ELF",
-                                                   4) &&
-                 static_cast<unsigned char>(bytes[4]) == elf.elf_class &&
-                 static_cast<unsigned char>(bytes[5]) == 1 &&
-                 static_cast<unsigned char>(bytes[18]) == elf.machine && bytes[19] == 0,
-         "native APK entry must be an ELF of its ABI: " + file.name);
-    const auto pin = sha256_bytes(bytes),
-               target = folder + std::filesystem::path(file.name).filename().generic_string();
+    need(artifact.at("sha256") == sha, "planned APK differs");
+    const auto bytes = read_pinned_zip_entry(artifact.at("file").get<std::string>(), sha,
+                                             row.at("member").get<std::string>(), 64U << 20,
+                                             ZipNamePolicy::exact);
+    const auto pin = sha256_bytes(bytes), target = row.at("target").get<std::string>();
+    need(row.at("bytes") == bytes.size() && row.at("sha256") == pin, "native APK member changed");
+    require_apk_elf(bytes, row.at("abi").get<std::string>(), navi);
+
+    if (navi) {
+        c.shell({"test", "!", "-L", target});
+    }
+
     c.shell({"test", "!", "-e", target});
     const auto unpacked = c.stage / "apk-native" / (pin + ".so");
 
-    if (!std::filesystem::exists(unpacked)) {
+    if (!std::filesystem::exists(std::filesystem::symlink_status(unpacked))) {
         ensure_private_directory(unpacked.parent_path());
         std::ofstream output(unpacked, std::ios::binary);
         output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -202,25 +203,64 @@ void install_system_native_library(Candidate &c, const Json &entry,
             unpacked, pin, target));
 }
 
-void install_system_native_libraries(Candidate &c, const Json &entry, const Json &artifact,
-                                     const std::filesystem::path &aapt2,
-                                     std::vector<Installed> &installed) {
+void plan_native_libraries(const Json &profile, const Json &entry, const Json &artifact,
+                           const std::filesystem::path &aapt2, const std::filesystem::path &work,
+                           Clock::time_point deadline, const Json *bridge,
+                           std::map<std::string, std::string> &manifests, Json &rows) {
     const std::filesystem::path source = artifact.at("file").get<std::string>();
     const auto sha = artifact.at("sha256").get<std::string>();
     const auto inventory = pinned_zip_inventory(source, sha, ZipNamePolicy::exact);
 
-    for (const auto &abi : android_guest_native_abis(android_guest_abi(c.boot_profile))) {
+    const auto guest = android_guest_abi(profile);
+    auto abis = android_guest_native_abis(guest);
+    const bool navi = original_navi_requested(profile) && entry.at("artifact") == "original:Navi";
+
+    if (navi) {
+        need(entry.at("type") == "apk" && entry.at("package") == "com.baidu.naviauto" &&
+                     entry.at("target") == original_navi_target,
+             "original Navi installation differs");
+        abis = {original_navi_abi(inventory, guest, bridge)};
+    }
+
+    auto &manifest = manifests[sha];
+
+    for (const auto &abi : abis) {
         if (std::none_of(inventory.begin(), inventory.end(), [&](const auto &e) {
                 return !e.directory && e.name.starts_with("lib/" + abi + "/");
             })) {
             continue;
         }
 
-        const auto manifest =
-                c.host(aapt2, {"dump", "xmltree", "--file", "AndroidManifest.xml", source.string()})
-                        .output;
+        if (manifest.empty()) {
+            ProcessSpec command;
+            command.executable = aapt2;
+            command.arguments = {"dump", "xmltree", "--file", "AndroidManifest.xml",
+                                 source.string()};
+            command.directory = work;
+            command.environment = {
+                    {"TMPDIR", work.string()}, {"TEMP", work.string()}, {"TMP", work.string()}};
+            const auto left =
+                    std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now())
+                            .count();
+            need(left > 0, "APK manifest deadline exceeded");
+            constexpr auto limit = 1U << 20;
+            const auto result =
+                    execute(command, static_cast<int>(std::min<std::int64_t>(left, 60000)), limit);
+            need(!result.timed_out && result.exit_code == 0 && result.output.size() < limit &&
+                         result.output.find("E: manifest") != std::string::npos &&
+                         result.output.find("E: application") != std::string::npos,
+                 "complete APK manifest required");
+            manifest = result.output;
+        }
+
         const auto selected = android_candidate_system_native_libraries(entry, inventory, manifest,
                                                                         abi);
+
+        if (navi) {
+            need(!selected.empty() && manifest.find("multiArch(") == std::string::npos &&
+                         manifest.find("use32bitAbi(") == std::string::npos,
+                 "original Navi requires extracted single-ABI libraries");
+        }
 
         if (selected.empty()) {
             continue;
@@ -231,18 +271,59 @@ void install_system_native_libraries(Candidate &c, const Json &entry, const Json
                                     .parent_path()
                                     .generic_string();
 
-        for (const auto &folder : {parent + "/lib", parent + "/lib/" + elf.isa}) {
+        for (const auto &file : selected) {
+            const auto bytes = read_pinned_zip_entry(source, sha, file.name, 64U << 20,
+                                                     ZipNamePolicy::exact);
+            need(bytes.size() == file.bytes, "native APK entry size differs");
+            require_apk_elf(bytes, abi, navi);
+            const auto target = parent + "/lib/" + elf.isa + "/" +
+                                std::filesystem::path(file.name).filename().generic_string();
+            rows.push_back({{"artifact", entry.at("artifact")},
+                            {"apk", entry.at("target")},
+                            {"apk_sha256", sha},
+                            {"member", file.name},
+                            {"abi", abi},
+                            {"isa", elf.isa},
+                            {"target", target},
+                            {"bytes", file.bytes},
+                            {"sha256", sha256_bytes(bytes)}});
+        }
+    }
+}
+
+void install_system_native_libraries(Candidate &c, const Json &entry, const Json &artifact,
+                                     const InstallFootprint &footprint,
+                                     std::vector<Installed> &installed) {
+    const bool navi = original_navi_requested(c.boot_profile) &&
+                      entry.at("artifact") == "original:Navi";
+    std::set<std::string> made;
+
+    for (const auto &row : footprint.libraries) {
+        if (row.at("apk") != entry.at("target")) {
+            continue;
+        }
+
+        need(row.at("artifact") == entry.at("artifact"), "planned native artifact differs");
+        const auto path = std::filesystem::path(row.at("target").get<std::string>()).parent_path();
+
+        for (const auto &folder : {path.parent_path().generic_string(), path.generic_string()}) {
+            if (!made.insert(folder).second) {
+                continue;
+            }
+
             c.shell({"test", "!", "-L", folder});
+
+            if (navi) {
+                c.shell({"test", "!", "-e", folder});
+            }
+
             c.shell({"mkdir", "-p", folder});
             c.shell({"chmod", "0755", folder});
             c.shell({"chown", "0:0", folder});
             c.shell({"restorecon", folder});
         }
 
-        for (const auto &file : selected) {
-            install_system_native_library(c, entry, source, sha, file, elf,
-                                          parent + "/lib/" + elf.isa + "/", installed);
-        }
+        install_system_native_library(c, entry, artifact, row, navi, installed);
     }
 }
 
@@ -322,7 +403,93 @@ std::string black_png(unsigned width, unsigned height) {
 }
 } // namespace
 
+// Reconstruct expected rows from the pinned APK, never from the installation receipt.
+NaviLibraries original_navi_libraries(const Json &artifact, std::string_view guest,
+                                      const Json *bridge) {
+    const std::filesystem::path apk = artifact.at("file").get<std::string>();
+    const auto pin = artifact.at("sha256").get<std::string>();
+    const auto inventory = pinned_zip_inventory(apk, pin, ZipNamePolicy::exact);
+    const auto abi = original_navi_abi(inventory, guest, bridge);
+    NaviLibraries libraries;
+
+    for (const auto &file : android_candidate_system_native_libraries(
+                 {{"target", original_navi_target}}, inventory, "", abi)) {
+        const auto bytes = read_pinned_zip_entry(apk, pin, file.name, 64U << 20,
+                                                 ZipNamePolicy::exact);
+        require_apk_elf(bytes, abi, true);
+        const auto path = std::string(navi_lib_root) + "/" + native_abi(abi).isa + "/" +
+                          std::filesystem::path(file.name).filename().generic_string();
+        need(bytes.size() == file.bytes && libraries.emplace(path, sha256_bytes(bytes)).second,
+             "original Navi library differs");
+    }
+
+    return libraries;
+}
+
 namespace machine_preparation_detail {
+std::string original_navi_abi(const std::vector<ZipEntry> &inventory, std::string_view guest,
+                              const Json *installed_bridge) {
+    auto supported = android_guest_native_abis(guest);
+
+    if (guest == "x86_64") {
+        need(installed_bridge != nullptr, "original Navi needs installed Native Bridge");
+        const auto &files = installed_bridge->at("propertyFiles");
+        const auto &cpu = files.at("/system/build.prop").at("values");
+        const auto &props = files.at("/system/etc/prop.default").at("values");
+        const auto list = cpu.at("ro.product.cpu.abilist").get<std::string>();
+        need(list == "x86_64,x86,arm64-v8a,armeabi-v7a,armeabi" &&
+                     cpu.at("ro.product.cpu.abilist64") == "x86_64,arm64-v8a" &&
+                     props.at("ro.dalvik.vm.isa.arm64") == "x86_64" &&
+                     props.at("ro.enable.native.bridge.exec") == "1" &&
+                     files.at("/vendor/default.prop")
+                                     .at("values")
+                                     .at("ro.dalvik.vm.native.bridge") == "libndk_translation.so",
+             "original Navi bridge properties differ");
+        supported.clear();
+        std::istringstream stream(list);
+
+        for (std::string abi; std::getline(stream, abi, ',');) {
+            supported.push_back(abi);
+        }
+    } else {
+        need(guest == "arm64-v8a" && !installed_bridge, "original Navi SDK differs");
+    }
+
+    std::set<std::string> present;
+
+    for (const auto &file : inventory) {
+        if (!file.directory && file.name.starts_with("lib/")) {
+            const auto slash = file.name.find('/', 4);
+            need(slash != std::string::npos, "original Navi library path differs");
+            present.insert(file.name.substr(4, slash - 4));
+        }
+    }
+
+    need(present.size() == 1, "original Navi single ABI required");
+    const auto selected = std::ranges::find_first_of(supported, present);
+    need(selected != supported.end(), "unsupported original Navi ABI");
+    (void)native_abi(*selected);
+
+    return *selected;
+}
+
+void require_apk_elf(std::string_view bytes, std::string_view abi, bool navi) {
+    const auto elf = native_abi(abi);
+
+    need(bytes.size() >= 20 &&
+                 bytes.starts_with("\x7f"
+                                   "ELF") &&
+                 static_cast<unsigned char>(bytes[4]) == elf.elf_class && bytes[5] == 1 &&
+                 static_cast<unsigned char>(bytes[18]) == elf.machine && bytes[19] == 0,
+         "native APK entry must be an ELF of its ABI");
+
+    if (navi) {
+        need(bytes.size() >= (elf.elf_class == 2 ? 64U : 52U) && bytes[6] == 1 && bytes[16] == 3 &&
+                     bytes[17] == 0,
+             "original Navi shared object differs");
+    }
+}
+
 void ordinary(const std::filesystem::path &p) {
     ordinary_path(p, need, PathForm::Normalized, "normalized absolute path required",
                   "linked path rejected", PathLinks::Reparse);
@@ -880,9 +1047,142 @@ std::filesystem::path merged_lines(Candidate &c, const Json &entry,
 }
 } // namespace
 
+InstallFootprint install_footprint(const std::filesystem::path &root, const Json &profile,
+                                   const Json &plan, const Json &artifacts,
+                                   const std::filesystem::path &aapt2, const NativeBridge &bridge,
+                                   Clock::time_point deadline) {
+    InstallFootprint result;
+    std::set<std::string> paths, staged;
+    std::map<std::string, std::string> manifests;
+    auto claim = [&](std::string target) {
+        for (char &ch : target) {
+            if (ch >= 'A' && ch <= 'Z') {
+                ch += 32;
+            }
+        }
+
+        need(paths.insert(target).second, "duplicate portable install destination");
+    };
+    auto add = [&](std::uint64_t bytes) {
+        need(bytes <= (2ULL << 30) - result.payload, "bounded measured system payload required");
+        result.payload += bytes;
+    };
+
+    if (!bridge.directory.empty()) {
+        verify_native_bridge(bridge);
+
+        for (const auto &[path, pin] : bridge.descriptor.at("files").items()) {
+            claim(path);
+            add(std::filesystem::file_size(bridge.directory / path.substr(1)));
+        }
+    }
+
+    const auto work = root / ".local/build/tmp" / ("apk-manifest-" + random_token());
+    ensure_private_directory(work);
+    struct Cleanup {
+        std::filesystem::path path;
+
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(path, ec);
+        }
+    } cleanup{work};
+
+    for (const std::string list : {"system", "root"}) {
+        const auto start = result.payload;
+
+        for (const auto &entry : plan.at(list)) {
+            if (entry.at("type") == "apk" && !entry.contains("target")) {
+                continue;
+            }
+
+            const auto target = entry.at("target").get<std::string>();
+            claim(target);
+
+            if (entry.at("type") == "directory") {
+                continue;
+            }
+
+            const auto &artifact = artifacts.at(entry.at("artifact").get<std::string>());
+
+            if (artifact.contains("file")) {
+                add(std::filesystem::file_size(artifact.at("file").get<std::string>()));
+
+                if (entry.at("type") == "apk" || target.ends_with(".apk")) {
+                    plan_native_libraries(profile, entry, artifact, aapt2, work, deadline,
+                                          bridge.directory.empty() ? nullptr : &bridge.descriptor,
+                                          manifests, result.libraries);
+                }
+            } else {
+                for (const auto &[member, pin] : artifact.at("files").items()) {
+                    claim(target + "/" + member);
+                    add(std::filesystem::file_size(
+                            std::filesystem::path(artifact.at("directory").get<std::string>()) /
+                            member));
+                }
+            }
+        }
+
+        if (list == "system") {
+            result.system_progress = result.payload - start;
+        }
+    }
+
+    for (const auto &row : result.libraries) {
+        claim(row.at("target").get<std::string>());
+        const auto n = row.at("bytes").get<std::uint64_t>();
+        add(n);
+        result.native_bytes += n;
+
+        if (staged.insert(row.at("sha256").get<std::string>()).second) {
+            result.staging += n;
+        }
+    }
+
+    return result;
+}
+
+void verify_native_install(const InstallFootprint &footprint, const Json &installed,
+                           const Json &checks) {
+    std::map<std::string, std::string> planned, actual, cold;
+
+    for (const auto &row : footprint.libraries) {
+        const auto key = "artifact:native:" + row.at("artifact").get<std::string>() + ":" +
+                         row.at("target").get<std::string>();
+        need(planned.emplace(key, row.at("sha256").get<std::string>()).second,
+             "duplicate native plan row");
+    }
+
+    for (const auto &item : installed) {
+        const auto ref = item.at("artifact").get<std::string>();
+
+        if (ref.starts_with("native:")) {
+            need(item.at("mode") == "0644" && item.at("mutable") == false &&
+                         item.at("package") == "" &&
+                         actual.emplace("artifact:" + ref + ":" +
+                                                item.at("target").get<std::string>(),
+                                        item.at("sha256").get<std::string>())
+                                 .second,
+                 "native installation differs");
+        }
+    }
+
+    for (const auto &check : checks) {
+        const auto id = check.at("id").get<std::string>();
+
+        if (id.starts_with("artifact:native:")) {
+            need(check.at("passed") == true && check.at("actual") == check.at("expected") &&
+                         cold.emplace(id, check.at("actual").get<std::string>()).second,
+                 "native cold verification differs");
+        }
+    }
+
+    need(planned == actual && planned == cold, "native installation or cold inventory differs");
+}
+
 void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
                      const std::filesystem::path &aapt2, std::vector<Installed> &installed,
-                     progress::Meter *meter) {
+                     progress::Meter *meter, const InstallFootprint *footprint) {
     for (const auto &entry : entries) {
         const auto &artifact = entry.at("type") == "directory"
                                        ? Json::object()
@@ -911,7 +1211,8 @@ void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
             installed.push_back(std::move(item));
 
             if (entry.contains("target")) {
-                install_system_native_libraries(c, entry, artifact, aapt2, installed);
+                need(footprint != nullptr, "system APK plan required");
+                install_system_native_libraries(c, entry, artifact, *footprint, installed);
             }
         } else if (entry.at("type") == "directory") {
             installed.push_back(install_directory(c, entry));
@@ -928,8 +1229,8 @@ void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
                                                  artifact.at("sha256").get<std::string>(), target));
             }
 
-            if (entry.at("target").get<std::string>().ends_with(".apk")) {
-                install_system_native_libraries(c, entry, artifact, aapt2, installed);
+            if (footprint && target.ends_with(".apk")) {
+                install_system_native_libraries(c, entry, artifact, *footprint, installed);
             }
         } else {
             const std::filesystem::path folder = artifact.at("directory").get<std::string>();
@@ -1100,18 +1401,22 @@ bool native_bridge_files_pinned(Candidate &c, const NativeBridge &bridge) {
         sums.push_back(target);
     }
 
-    std::size_t matched = 0;
+    std::set<std::string> matched;
 
     for (const auto &line : lines(c.shell(sums, 120000))) {
         const auto space = line.find("  ");
 
         if (space != std::string::npos && files.contains(line.substr(space + 2)) &&
             files.at(line.substr(space + 2)) == line.substr(0, space)) {
-            ++matched;
+            if (!matched.insert(line.substr(space + 2)).second) {
+                return false;
+            }
+        } else {
+            return false;
         }
     }
 
-    return matched == files.size();
+    return matched.size() == files.size();
 }
 
 void verify_cold_native_bridge(Candidate &c, const NativeBridge &bridge, Json &checks) {
@@ -1600,7 +1905,8 @@ void wake_displays(Candidate &c, const Json &profile) {
     need(c.shell({"pm", "list", "packages", "com.android.emulator.multidisplay"})
                          .find("package:com.android.emulator.multidisplay") != std::string::npos,
          "multidisplay provider missing");
-    const bool bootstrap_first = original_navi_requested(profile);
+    const bool bootstrap_first = original_navi_requested(profile) &&
+                                 profile.at("patches").contains("api30-secondary-navigation");
     const auto activate_multidisplay = [&] {
         c.identity();
         android_candidate_start_multidisplay(c.process, c.adb, c.stage, c.port, c.remaining(30000),

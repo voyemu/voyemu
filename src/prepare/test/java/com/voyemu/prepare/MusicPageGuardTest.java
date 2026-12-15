@@ -167,10 +167,11 @@ public final class MusicPageGuardTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]).toRealPath();
+        String[] plain = OemSources.positional(args);
         Map<String, Object> constants =
                 TestSteps.select(
                         root, "music_fullscreen_boundary", false, MusicFullscreenGuard.NAME);
-        Path original = TestSteps.original(root, constants, "MusicConcate.apk");
+        Path original = TestSteps.original(root, constants, "MusicConcate.apk", args);
         byte[] source;
 
         try (var zip = new ZipFile(original.toFile())) {
@@ -187,7 +188,7 @@ public final class MusicPageGuardTest {
         }
 
         byte[] patched =
-                args.length > 1 && args[1].equals("--original")
+                plain.length > 1 && plain[1].equals("--original")
                         ? source
                         : MusicPageGuard.apply(constants, 30, original, source);
         var support = method(patched, MusicPageGuard.OWNER, "isSupportKwMusic");
@@ -244,8 +245,8 @@ public final class MusicPageGuardTest {
         reject(() -> MusicPageGuard.apply(constants, 28, original, source));
         reject(() -> MusicPageGuard.apply(constants, 30, original, patched));
 
-        if (args.length > 1 && !args[1].equals("--original")) {
-            try (var zip = new ZipFile(args[1])) {
+        if (plain.length > 1 && !plain[1].equals("--original")) {
+            try (var zip = new ZipFile(plain[1])) {
                 check(
                         Arrays.equals(
                                 MusicFullscreenGuard.apply(constants, 30, original, patched),

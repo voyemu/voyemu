@@ -1,3 +1,4 @@
+#include "adas_ecu.hpp"
 #include "cluster_ui_internal.hpp"
 #include "field_delivery.hpp"
 
@@ -618,11 +619,15 @@ bool wheel_action_available(const ViewState &state, std::string_view id) {
     }
 
     if (partial) {
-        const auto routes = capability.at("routes");
+        const auto &routes = capability.at("routes");
+        const auto route = state.routes.value(std::string(id), Json::object());
+
+        if (AdasEcu::handles(id) && route.value("ecu", Json{}) == AdasEcu::policy()) {
+            return true;
+        }
 
         if (routes.contains(id) &&
-            state.routes.value(std::string(id), Json::object()).value("android", Json{}) ==
-                    Json{{"key_code", routes.at(id)}}) {
+            route.value("android", Json{}) == Json{{"key_code", routes.at(id)}}) {
             return true;
         }
     }

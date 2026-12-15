@@ -3,6 +3,7 @@
 #include "check.hpp"
 #include "model.hpp"
 #include "profile_catalog.hpp"
+#include "profile_identity.hpp"
 #include <algorithm>
 #include <stdexcept>
 #include <string>
@@ -60,13 +61,44 @@ inline bool qinggan11_pinned_original(const Json &original, const std::string &i
            acquisition.at("path").get<std::string>().starts_with("/" + image + "/");
 }
 
+// The SDK guest of a qinggan11 startup definition: an unresolved definition uses the default
+// ARM64 package, while an x86_64 guest is accepted only through its verified SDK base, Native
+// Bridge and ARM64 OEM recipe ABI.
+inline bool qinggan11_startup_android(const Json &definition) {
+    const auto android = definition.value("android", Json::object());
+    const auto package = android.value("package", std::string{});
+
+    if (package == "system-images;android-30;default;arm64-v8a") {
+        if (!definition.contains("target")) {
+            return true;
+        }
+
+        const auto target = definition.value("target", Json{});
+
+        return target.is_object() && target.value("guestAbi", std::string{}) == "arm64-v8a" &&
+               target.value("preparation", std::string{}) == "sdk" &&
+               !target.contains("androidBase") && !target.contains("oemRecipeAbi");
+    }
+
+    if (package != "system-images;android-30;default;x86_64" ||
+        android.value("native_bridge", std::string{}) != "android-30-x86_64" ||
+        !definition.contains("target")) {
+        return false;
+    }
+
+    const auto target = definition.value("target", Json{});
+
+    return target.is_object() && target.value("guestAbi", std::string{}) == "x86_64" &&
+           target.value("preparation", std::string{}) == "sdk" &&
+           target.value("androidBase", std::string{}) == "android-30-x86_64" &&
+           target.value("oemRecipeAbi", std::string{}) == "arm64-v8a";
+}
+
 inline Json qinggan11_startup_values(const Json &definition) {
     const auto status = definition.value("status", std::string{});
 
     if (definition.value("schema", 0) != 1 || !qinggan11_wheel_provider(definition) ||
-        (status != "incomplete" && status != "ready") ||
-        definition.value("android", Json::object()).value("package", std::string{}) !=
-                "system-images;android-30;default;arm64-v8a" ||
+        (status != "incomplete" && status != "ready") || !qinggan11_startup_android(definition) ||
         definition.value("configure", Json::object()).value("home", std::string{}) !=
                 "com.qinggan.app.launcher" ||
         definition.value("configure", Json::object()).value("homeActivity", std::string{}) !=
@@ -96,17 +128,28 @@ inline bool qinggan11_presentation(const Json &android) {
                          "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity"}};
 }
 
-inline Json qinggan11_wheel_adapter() {
-    return {{"authority", "com.voyemu.input.wheel"},
-            {"routes",
-             {{"volume_up", 2},
-              {"volume_down", 1},
-              {"next", 3},
-              {"previous", 4},
-              {"ok", 6},
-              {"photo", 173},
-              {"voice", 130},
-              {"phone", 128}}}};
+inline bool qinggan11_custom_key(std::string_view profile) {
+    return qinggan11_wheel_provider_profile(profile) &&
+           embedded_profile(profile).at("definition").at("wheel").value("custom", Json{}) == true;
+}
+
+inline Json qinggan11_wheel_adapter(std::string_view profile) {
+    Json adapter = {{"authority", "com.voyemu.input.wheel"},
+                    {"routes",
+                     {{"volume_up", 2},
+                      {"volume_down", 1},
+                      {"next", 3},
+                      {"previous", 4},
+                      {"ok", 6},
+                      {"photo", 173},
+                      {"voice", 130},
+                      {"phone", 128}}}};
+
+    if (qinggan11_custom_key(profile)) {
+        adapter["routes"]["custom"] = 3090;
+    }
+
+    return adapter;
 }
 
 inline Json qinggan11_partial_wheel_capability(std::string_view profile) {
@@ -115,7 +158,7 @@ inline Json qinggan11_partial_wheel_capability(std::string_view profile) {
             {"status", "partial"},
             {"supported", true},
             {"authority", "com.voyemu.input.wheel"},
-            {"routes", qinggan11_wheel_adapter().at("routes")}};
+            {"routes", qinggan11_wheel_adapter(profile).at("routes")}};
 }
 
 // A partial capability of any valid profile name is accepted at runtime; preparation derives it
@@ -133,9 +176,14 @@ inline bool qinggan11_partial_wheel_capability_matches(const Json &capability) {
 }
 
 inline Json qinggan11_wheel_capability(const Json &definition) {
-    const std::string profile_id = definition.value("id", std::string{});
+    const auto profile_id = runtime_profile_reference(definition);
 
     (void)qinggan11_startup_values(definition);
+
+    if (definition.at("wheel").value("custom", Json(false)) != qinggan11_custom_key(profile_id)) {
+        throw VoyemuError("QINGGAN11_WHEEL", "unexpected custom key policy");
+    }
+
     const bool original_navi = original_navi_requested(definition);
     const Json components = {{"canbus", "components/canbus"},
                              {"qg-runtime", "components/qg-runtime"},
@@ -159,8 +207,7 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
                  ++p) {
                 if (p.value().value("input", std::string{}) == "component:view-observation" &&
                     p.value().value("type", std::string{}) == "jar" &&
-                    p.value().value("steps", Json::array()) ==
-                            Json::array({"original-navi-egl.json"})) {
+                    p.value().value("steps", Json::array()) == Json::array({original_navi_egl})) {
                     install["artifact"] = "patched:" + p.key();
                 }
             }
@@ -292,11 +339,16 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
 
     if (declared.is_object() && declared.contains("dvr-arm64-libraries")) {
         const auto dvr = definition.value("original", Json::object()).value("Dvr", Json{});
-        // Only the OEM donor pinned by api30-dvr-camera-virtual.json uses this camera layout.
+        // Only the OEM donor the profile pins for api30-dvr-camera-virtual.json uses this camera
+        // layout: the Free 7.3.1 machine also carries the OEM QGVehicle jar, the Free 6.11.1 one
+        // does not, so the donor must fit the rest of the OEM set of the same profile.
         const bool virtual_camera =
                 dvr.is_object() &&
-                dvr.value("sha256", Json{}) ==
-                        "2e21118dabce9f6a093f90dc2eaa84360ea7292873e784f285adce761a4caf84";
+                (definition.value("original", Json::object()).contains("QGVehicle")
+                         ? dvr.value("sha256", Json{}) ==
+                                   "2e21118dabce9f6a093f90dc2eaa84360ea7292873e784f285adce761a4caf84"
+                         : dvr.value("sha256", Json{}) ==
+                                   "6061242a4d7ffee196c11556e8794be94d155c48e4c66d1f03d38f74ff07c3e6");
 
         if (declared.at("dvr-arm64-libraries") != "components/dvr-arm64-libraries" ||
             !qinggan11_pinned_original(dvr, "vendor") ||
@@ -522,7 +574,17 @@ inline Json qinggan11_wheel_capability(const Json &definition) {
 }
 
 inline bool qinggan11_wheel_unsupported(const Json &android) {
+    if (android.is_null()) {
+        return false;
+    }
+
+    const auto profile = android.value("reference_profile", std::string{});
+
     if (!android.contains("wheel_capability")) {
+        if (qinggan11_custom_key(profile)) {
+            throw VoyemuError("QINGGAN11_WHEEL", "missing wheel capability");
+        }
+
         return false;
     }
 
@@ -530,10 +592,11 @@ inline bool qinggan11_wheel_unsupported(const Json &android) {
             android.at("wheel_capability").value("profile", std::string{});
 
     if (android.at("wheel_capability").value("status", std::string{}) == "partial") {
-        if (!valid_profile_name(capability_profile) || !qinggan11_presentation(android) ||
+        if (capability_profile != profile || !valid_profile_name(capability_profile) ||
+            !qinggan11_presentation(android) ||
             android.at("wheel_capability") !=
                     qinggan11_partial_wheel_capability(capability_profile) ||
-            android.value("wheel_adapter", Json{}) != qinggan11_wheel_adapter() ||
+            android.value("wheel_adapter", Json{}) != qinggan11_wheel_adapter(capability_profile) ||
             android.value("vehicle_adapter", Json{}) !=
                     Json{{"authority", "com.voyemu.output.vehicle"}}) {
             throw VoyemuError("QINGGAN11_WHEEL",
@@ -562,6 +625,26 @@ inline bool qinggan11_wheel_unsupported(const Json &android) {
                 Json{{"authority", "com.voyemu.output.vehicle"}}) {
         throw VoyemuError("QINGGAN11_WHEEL",
                           "invalid unsupported-wheel contract or missing genuine vehicle adapter");
+    }
+
+    return true;
+}
+
+// The Android provider encodes the button ID itself. Check the bound route before any IPC.
+inline bool android_wheel_input_mapped(const Json &android, const std::string &button) {
+    if (!android.contains("wheel_adapter")) {
+        return false;
+    }
+
+    const auto &adapter = android.at("wheel_adapter");
+
+    if (!adapter.contains("routes") || !adapter.at("routes").contains(button) ||
+        adapter.at("routes").at(button).is_null()) {
+        return false;
+    }
+
+    if (qinggan11_wheel_provider_profile(android.value("reference_profile", std::string{}))) {
+        return android.contains("wheel_capability") && !qinggan11_wheel_unsupported(android);
     }
 
     return true;

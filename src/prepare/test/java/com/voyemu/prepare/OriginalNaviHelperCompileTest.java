@@ -16,9 +16,7 @@ public final class OriginalNaviHelperCompileTest {
             throw new AssertionError();
         }
 
-        Path src =
-                Path.of(
-                        "profiles/free-11-chinese-20260731-7.3.1/patches/original-navi-libraries/src");
+        Path src = Path.of("profiles/common-qinggan-11/patches/original-navi-libraries/src");
         Path dex =
                 DexOperations.javaDex(
                         src,
@@ -41,7 +39,7 @@ public final class OriginalNaviHelperCompileTest {
             throw new AssertionError("compile-only declarations leaked: " + classes);
         }
 
-        Path egl = Path.of("profiles/free-11-chinese-20260731-7.3.1/patches/original-navi-egl/src");
+        Path egl = Path.of("profiles/common-qinggan-11/patches/original-navi-egl/src");
         Path edex =
                 DexOperations.javaDex(
                         egl, null, List.of(), Path.of(a[0]), Path.of(a[1] + "-egl"), 30);

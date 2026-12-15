@@ -678,6 +678,12 @@ int main() try {
     auto free_spec = spec;
     free_spec["wheel_capability"] =
             qinggan11_partial_wheel_capability("free-11-chinese-20260731-7.3.1");
+    auto earlier = spec;
+    earlier["wheel_capability"] =
+            qinggan11_partial_wheel_capability("free-11-chinese-20250710-6.11.1");
+    assert(android_presave_required(earlier));
+    earlier["wheel_capability"]["routes"].erase("custom");
+    assert(!android_presave_required(earlier));
     auto ru_spec = spec;
     ru_spec["wheel_capability"] =
             qinggan11_partial_wheel_capability("free-11-russian-20260318-rc1");

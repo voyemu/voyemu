@@ -90,9 +90,10 @@ public final class Api30SystemUiRoutingTest {
     }
 
     public static void main(String[] a) throws Exception {
-        Path root = Path.of(a[0]);
+        String[] plain = OemSources.positional(a);
+        Path root = Path.of(plain[0]);
         String id = TestProfiles.pinning(root, PIN);
-        Path original = root.resolve(".local/profiles/" + id + "/originals/SystemUI.apk");
+        Path original = OemSources.originals(a, root, id).resolve("SystemUI.apk");
         Map<String, Object> constants = TestProfiles.constants(root, SystemUiRouting.NAME, PIN);
         byte[] dex;
 
@@ -100,7 +101,7 @@ public final class Api30SystemUiRoutingTest {
             dex = z.getInputStream(z.getEntry("classes.dex")).readAllBytes();
         }
 
-        if (a.length == 2 && a[1].equals("--original")) {
+        if (plain.length == 2 && plain[1].equals("--original")) {
             verify(dex, dex);
 
             return;
@@ -115,11 +116,11 @@ public final class Api30SystemUiRoutingTest {
                 SystemUiRouting.apply(
                         constants,
                         30,
-                        root.resolve(".local/profiles/" + id + "/originals/SystemService.apk"),
+                        OemSources.originals(a, root, id).resolve("SystemService.apk"),
                         dex));
 
-        if (a.length == 2) {
-            try (var z = new ZipFile(a[1])) {
+        if (plain.length == 2) {
+            try (var z = new ZipFile(plain[1])) {
                 verify(dex, z.getInputStream(z.getEntry("classes.dex")).readAllBytes());
             }
         }

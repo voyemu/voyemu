@@ -4,20 +4,44 @@ import java.util.ArrayDeque;
 
 /** Queues work for the test thread, which runs it with drain() regardless of the delay. */
 public class Handler {
-    private static final ArrayDeque<Runnable> QUEUE = new ArrayDeque<>();
+    private record Task(Runnable work, long delayMillis) {}
+
+    private static final ArrayDeque<Task> QUEUE = new ArrayDeque<>();
 
     public Handler(Looper looper) {}
 
     public boolean post(Runnable work) {
+        return postDelayed(work, 0);
+    }
+
+    public boolean postDelayed(Runnable work, long delayMillis) {
         synchronized (QUEUE) {
-            QUEUE.add(work);
+            QUEUE.add(new Task(work, delayMillis));
         }
 
         return true;
     }
 
-    public boolean postDelayed(Runnable work, long delayMillis) {
-        return post(work);
+    /** Run only work already queued for delivery before the OEM UI refresh. */
+    public static void runBefore(long timeoutMillis) {
+        var ready = new ArrayDeque<Task>();
+
+        synchronized (QUEUE) {
+            var iterator = QUEUE.iterator();
+
+            while (iterator.hasNext()) {
+                Task task = iterator.next();
+
+                if (task.delayMillis() < timeoutMillis) {
+                    ready.add(task);
+                    iterator.remove();
+                }
+            }
+        }
+
+        for (Task task : ready) {
+            task.work().run();
+        }
     }
 
     /** Runs the queued work, including work it queues, and returns the number of tasks run. */
@@ -25,17 +49,17 @@ public class Handler {
         int count = 0;
 
         for (; ; ) {
-            Runnable work;
+            Task task;
 
             synchronized (QUEUE) {
-                work = QUEUE.poll();
+                task = QUEUE.poll();
             }
 
-            if (work == null) {
+            if (task == null) {
                 return count;
             }
 
-            work.run();
+            task.work().run();
             count++;
         }
     }

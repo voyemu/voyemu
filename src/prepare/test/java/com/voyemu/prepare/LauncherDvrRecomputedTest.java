@@ -92,8 +92,21 @@ public final class LauncherDvrRecomputedTest {
                 new ImmutableDexFile(Opcodes.forApi(30), cs.values()));
     }
 
+    private static Path launcher(Path root, Map<String, Object> constants, String[] args)
+            throws Exception {
+        Path fetch = OemSources.override(args, 1);
+
+        if (fetch == null) {
+            return TestSteps.original(root, constants, "Launcher.apk", args);
+        }
+
+        String profile = TestProfiles.pinning(root, StepConstants.pins(constants).get(0));
+
+        return fetch.resolve(profile).resolve("payload/originals/Launcher.apk");
+    }
+
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]);
+        Path root = Path.of(OemSources.positional(args)[0]);
         Map<String, Object>
                 constants =
                         TestSteps.select(
@@ -111,8 +124,7 @@ public final class LauncherDvrRecomputedTest {
                                 LauncherDvrGuard.NAME,
                                 LauncherPowerGuard.NAME,
                                 AqyProviderGuard.NAME);
-        Path apk = TestSteps.original(root, constants, "Launcher.apk"),
-                foreign = TestSteps.original(root, other, "Launcher.apk");
+        Path apk = launcher(root, constants, args), foreign = launcher(root, other, args);
         String abi = "arm64-v8a";
         byte[] raw = NativeCore.entries(apk).get("classes2.dex");
 

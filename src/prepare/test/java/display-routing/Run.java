@@ -12,15 +12,16 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Host fixture for Free A11 display routing. Run with java Run.java
- * <hiboard|statusbar|rearscreen|rearscreen611> ROOT WORK JDK.
+ * <hiboard|statusbar|rearscreen|rearscreen611|navigation> ROOT WORK JDK.
  */
 class Run {
     public static void main(String[] args) throws Exception {
         if (args.length != 4
-                || !List.of("hiboard", "statusbar", "rearscreen", "rearscreen611")
+                || !List.of("hiboard", "statusbar", "rearscreen", "rearscreen611", "navigation")
                         .contains(args[0])) {
             throw new IllegalArgumentException(
-                    "Arguments: <hiboard|statusbar|rearscreen|rearscreen611> ROOT WORK JDK");
+                    "Arguments: <hiboard|statusbar|rearscreen|rearscreen611|navigation> ROOT WORK"
+                            + " JDK");
         }
 
         boolean free611Rear = args[0].equals("rearscreen611");
@@ -32,18 +33,24 @@ class Run {
 
         String routerName =
                 switch (variant) {
+                    case "navigation" -> "NavigationOwner";
                     case "hiboard" -> "HiboardRouter";
                     case "statusbar" -> "StatusBarRouter";
                     default -> "RearScreen";
                 };
         String patch =
                 switch (variant) {
+                    case "navigation" -> "api30-navigation-owner";
                     case "hiboard" -> "api30-hiboard-routing";
                     case "statusbar" -> "systemui-routing";
                     default -> "api30-thirdscreen-rear";
                 };
         String profile =
-                free611Rear ? "free-11-chinese-20250710-6.11.1" : "free-11-chinese-20260731-7.3.1";
+                variant.equals("navigation")
+                        ? "common-qinggan-11"
+                        : free611Rear
+                                ? "free-11-chinese-20250710-6.11.1"
+                                : "free-11-chinese-20260731-7.3.1";
         Path router =
                 root.resolve("profiles")
                         .resolve(profile)
@@ -61,9 +68,11 @@ class Run {
                                 "-d",
                                 classes.toString()));
         Path fixtures = root.resolve("src/prepare/test/java/display-routing/fixtures");
-        copyFixtures(fixtures.resolve("common"), work.resolve("fixtures"), compile);
-        copyFixtures(fixtures.resolve(variant), work.resolve("fixtures"), compile);
-        compile.add(router.toString());
+        boolean navigation = variant.equals("navigation");
+        copyFixtures(fixtures.resolve("common"), work.resolve("fixtures"), compile, navigation);
+        copyFixtures(fixtures.resolve(variant), work.resolve("fixtures"), compile, false);
+
+        addRouter(compile, router, navigation);
 
         int javac = run(root, work, "javac", compile);
         int lifecycle =
@@ -107,6 +116,14 @@ class Run {
                         lifecycle));
     }
 
+    private static void addRouter(List<String> compile, Path router, boolean navigation) {
+        if (navigation) {
+            compile.add(router.resolveSibling("ActivitySnapshot.java").toString());
+        }
+
+        compile.add(router.toString());
+    }
+
     private static Path newWorkDirectory(Path root, Path requested) throws IOException {
         Path work = requested.getRoot();
 
@@ -128,12 +145,19 @@ class Run {
         return Files.createDirectory(work);
     }
 
-    private static void copyFixtures(Path sourceRoot, Path destination, List<String> compile)
+    private static void copyFixtures(
+            Path sourceRoot, Path destination, List<String> compile, boolean skipHandler)
             throws IOException {
         try (var sources = Files.walk(sourceRoot)) {
             for (Path source :
                     sources.filter(p -> p.toString().endsWith(".java")).sorted().toList()) {
                 Path target = destination.resolve(sourceRoot.relativize(source));
+
+                // Only navigation needs the thread-safe Handler for cross-thread posts.
+                if (skipHandler && target.endsWith("android/os/Handler.java")) {
+                    continue;
+                }
+
                 Files.createDirectories(target.getParent());
                 Files.copy(source, target);
                 compile.add(target.toString());

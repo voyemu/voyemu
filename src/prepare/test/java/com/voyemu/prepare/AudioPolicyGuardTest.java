@@ -48,6 +48,39 @@ public final class AudioPolicyGuardTest {
         return i instanceof ReferenceInstruction r ? r.getReference().toString() : "";
     }
 
+    private static void checkCallbackSites(ClassDef service) throws Exception {
+        int sites = 0;
+
+        for (var m : service.getMethods()) {
+            if (m.getImplementation() == null) {
+                continue;
+            }
+
+            var body =
+                    new org.jf.dexlib2.builder.MutableMethodImplementation(m.getImplementation());
+
+            for (var i : body.getInstructions()) {
+                if (reference(i).contains("->setAudioSessChgCallback(")) {
+                    int index = i.getLocation().getIndex();
+                    body.removeInstruction(index);
+                    reject(() -> AudioPolicyGuard.rewrite(PassionDexClasses.copy(m, body)));
+                    body.addInstruction(index, i);
+                    var duplicate =
+                            new org.jf.dexlib2.builder.MutableMethodImplementation(
+                                    m.getImplementation());
+                    var extra = duplicate.getInstructions().get(index);
+                    duplicate.removeInstruction(index);
+                    body.addInstruction(index + 1, extra);
+                    reject(() -> AudioPolicyGuard.rewrite(PassionDexClasses.copy(m, body)));
+                    sites++;
+                    break;
+                }
+            }
+        }
+
+        check(sites == 2);
+    }
+
     public static void main(String[] arguments) throws Exception {
         long start = System.nanoTime();
         // The first argument names the profile for the runner; the guard reads only step data.
@@ -58,7 +91,11 @@ public final class AudioPolicyGuardTest {
                         ? Json.obj(
                                 Json.object(Json.parse(Files.readString(Path.of(args[4])))),
                                 "constants")
-                        : Map.of(StepConstants.PINS, List.of(FilesSupport.hash(apk)));
+                        : Map.of(
+                                StepConstants.PINS,
+                                List.of(FilesSupport.hash(apk)),
+                                "fft_without_vendor_sessions",
+                                true);
         byte[] dex;
 
         try (var z = new ZipFile(apk.toFile())) {
@@ -107,6 +144,24 @@ public final class AudioPolicyGuardTest {
 
         check(delegates == 116 && sourceInterface.equals(delegated));
         checkPreservedOwners(original, actual);
+        checkFft(actual);
+        var ordinary = new TreeMap<>(step);
+        ordinary.remove("fft_without_vendor_sessions");
+        var untouched =
+                AudioPolicyGuard.classes(
+                        AudioPolicyGuard.apply(ordinary, 30, "arm64-v8a", apk, dex));
+
+        for (String owner : List.of("FFTService;", "SoundFFT3;")) {
+            String type = "Lcom/qinggan/audiopolicy/service/fft/" + owner;
+            check(
+                    FrameworkDexMaterializer.semantic(original.get(type))
+                            .equals(FrameworkDexMaterializer.semantic(untouched.get(type))));
+        }
+
+        ordinary.put("fft_without_vendor_sessions", "true");
+        reject(() -> AudioPolicyGuard.apply(ordinary, 30, "arm64-v8a", apk, dex));
+        reject(() -> AudioPolicyGuard.apply(step, 30, "arm64-v8a", apk, after));
+        checkCallbackSites(original.get("Lcom/qinggan/audiopolicy/service/fft/FFTService;"));
         checkRejectedApplies(args, apk, dex, step);
         check(Arrays.equals(after, AudioPolicyGuard.apply(step, 30, "arm64-v8a", apk, dex)));
         Files.write(stage.resolve("guarded-classes.dex"), after);
@@ -190,6 +245,55 @@ public final class AudioPolicyGuardTest {
                                 : 0));
 
         return boxed;
+    }
+
+    static void checkFft(Map<String, ClassDef> actual) {
+        String prefix = "Lcom/qinggan/audiopolicy/service/fft/";
+        var expected = new TreeMap<String, List<String>>();
+
+        expected.put(
+                "FFTService;->onCreate()V",
+                List.of(
+                        "->registerReceiver(",
+                        "->registerAudioPlaybackCallback(",
+                        "fft.service",
+                        "->addService("));
+        expected.put("FFTService;->onDestroy()V", List.of("->unregisterAudioPlaybackCallback("));
+        expected.put(
+                "SoundFFT3;->b()V",
+                List.of(
+                        "->getActivePlaybackConfigurations(",
+                        "->a(Ljava/util/List;)V",
+                        "BT listAudioSessions unavailable",
+                        "Landroid/util/Log;->w("));
+
+        for (String owner : List.of("FFTService;", "SoundFFT3;")) {
+            for (var m : actual.get(prefix + owner).getMethods()) {
+                var required = expected.remove(owner + "->" + AudioPolicyGuard.signature(m));
+
+                if (required == null) {
+                    continue;
+                }
+
+                int next = 0;
+
+                for (var i : m.getImplementation().getInstructions()) {
+                    String ref = reference(i);
+                    check(
+                            !ref.contains("->setAudioSessChgCallback(")
+                                    && !ref.contains("->listAudioSessions(")
+                                    && !ref.equals(prefix + "SoundFFT3;->e()V"));
+
+                    if (next < required.size() && ref.contains(required.get(next))) {
+                        next++;
+                    }
+                }
+
+                check(next == required.size());
+            }
+        }
+
+        check(expected.isEmpty());
     }
 
     static void checkPreservedOwners(Map<String, ClassDef> original, Map<String, ClassDef> actual)

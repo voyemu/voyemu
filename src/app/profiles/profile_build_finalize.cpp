@@ -212,13 +212,10 @@ static void export_built_owned_package(const std::filesystem::path &root, std::s
 
     // Both callers publish complete fresh disks. Never migrate a differently signed Navi over
     // existing userdata.
-    if (candidate.contains("original_navi_system")) {
-        need(original_navi_requested(definition) && family == profile &&
-                     !std::filesystem::exists(destination) &&
+    if (original_navi_requested(definition)) {
+        need(family == profile && !std::filesystem::exists(destination) &&
                      !std::filesystem::is_symlink(destination),
              "original Navi requires an absent clean destination");
-        (void)validate_profile_android_system_candidate(root, profile, android,
-                                                        hash(android / "receipt.json", 1 << 20));
     }
 
     if (embedded_profile_declares(family, ProfilePlatform::qinggan09, ProfileBoard::sa8155)) {
@@ -432,13 +429,24 @@ static Json upgrade_profile_combined(const std::filesystem::path &root, std::str
 
 // Checks that candidate is an accepted stopped Android candidate of the authoring definition, with
 // its registered clean base, ABI and development kernel.
-static void validate_android_candidate(const std::filesystem::path &android, const Json &candidate,
+static void validate_android_candidate(const std::filesystem::path &root,
+                                       const std::filesystem::path &android, const Json &candidate,
                                        std::string_view profile, const Json &definition) {
     need(candidate.at("schema") == 1 && candidate.at("kind") == "android-candidate" &&
                  candidate.at("profile") == profile && candidate.at("stopped") == true &&
                  candidate.at("cold_boot_verified") == true && candidate.at("prepared_VM") == true,
          "accepted stopped Android candidate required");
     validate_accepted_android_profile(android, candidate, profile, definition);
+
+    if (original_navi_requested(definition)) {
+        const auto receipt = android / "receipt.json";
+        const auto pin = hash(receipt, 1 << 20);
+        need(read_private_json(receipt, 1 << 20) == candidate &&
+                     validate_profile_android_system_candidate(root, profile, android, pin) ==
+                             candidate.at("android").at("images").at("system.img"),
+             "verified original Navi disk required");
+    }
+
     need(candidate.at("clean_base_archive_sha256") == definition.at("android").at("sha256") &&
                  candidate.at("android").at("abi") ==
                          native_base_identity(definition.at("android")).abi &&
@@ -578,7 +586,7 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
                                  "cold-boot-evidence.json");
 
     const auto definition = authoring_profile(root, profile, selected);
-    validate_android_candidate(android, candidate, profile, definition);
+    validate_android_candidate(root, android, candidate, profile, definition);
     const auto profile_pin = candidate.at("profile_sha256").get<std::string>();
     const auto reused_qnx = reuse_qnx ? validate_accepted_qnx_reuse(root, profile, qnx_file,
                                                                     qnx_pin, reuse_qnx_source)
@@ -698,7 +706,7 @@ Json finalize_android_profile_build(const std::filesystem::path &root, std::stri
     const auto authoring_bytes = authoring_profile_bytes(root, profile, selected);
     const auto authoring_pin = sha256_bytes(authoring_bytes);
     const auto definition = portable_profile_json(authoring_bytes);
-    validate_android_candidate(android, candidate, profile, definition);
+    validate_android_candidate(root, android, candidate, profile, definition);
     const auto profile_pin = candidate.at("profile_sha256").get<std::string>();
     const auto api = native_base_api(definition.at("android"));
     MachineStage built(build_target(root, profile, machine), machine.name);

@@ -3,12 +3,14 @@ package com.voyemu.prepare;
 import org.jf.dexlib2.Opcode;
 import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.builder.MutableMethodImplementation;
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21c;
 import org.jf.dexlib2.builder.instruction.BuilderInstruction22c;
 import org.jf.dexlib2.builder.instruction.BuilderInstruction35c;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.Method;
 import org.jf.dexlib2.iface.instruction.Instruction;
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
 import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.immutable.ImmutableDexFile;
 import org.jf.dexlib2.immutable.ImmutableMethod;
@@ -117,8 +119,142 @@ final class AudioPolicyGuard {
         return out;
     }
 
-    static boolean target(Method m) {
-        return (m.getDefiningClass().equals(STUB) && (m.getAccessFlags() & 1) != 0)
+    private static final String FFT = "Lcom/qinggan/audiopolicy/service/fft/FFTService;",
+            SOUND = "Lcom/qinggan/audiopolicy/service/fft/SoundFFT3;",
+            CALLBACK =
+                    "Landroid/media/AudioSystem;->setAudioSessChgCallback(Landroid/media/AudioSystem$AudioSessChgCallback;)V",
+            FALLBACK = SOUND + "->e()V";
+    private static final Map<String, Integer> FFT_SITES =
+            Map.of(FFT + "->onCreate()V", 89, FFT + "->onDestroy()V", 11, SOUND + "->b()V", 41);
+
+    // The APK supplies the callback interface, but boot AudioSystem shadows its vendor stub.
+    // Keep the normal playback callback and Visualizer path, including the monitor exit.
+    private static Method rewriteFft(Method m) {
+        var body = new MutableMethodImplementation(m.getImplementation());
+        boolean fallback = m.getDefiningClass().equals(SOUND);
+        String expected = fallback ? FALLBACK : CALLBACK;
+        int site = -1;
+
+        for (var i : body.getInstructions()) {
+            if (i instanceof ReferenceInstruction r
+                    && expected.equals(r.getReference().toString())) {
+                require(
+                        site == -1
+                                && i.getLocation().getCodeAddress() == FFT_SITES.get(key(m))
+                                && i.getOpcode()
+                                        == (fallback
+                                                ? Opcode.INVOKE_DIRECT
+                                                : Opcode.INVOKE_STATIC));
+                site = i.getLocation().getIndex();
+            }
+        }
+
+        require(site >= 0);
+
+        if (fallback) {
+            require(body.getRegisterCount() == 3);
+            body.replaceInstruction(
+                    site,
+                    new BuilderInstruction21c(
+                            Opcode.CONST_STRING, 0, new ImmutableStringReference("SoundFFT3")));
+            body.addInstruction(
+                    site + 1,
+                    new BuilderInstruction21c(
+                            Opcode.CONST_STRING,
+                            1,
+                            new ImmutableStringReference("BT listAudioSessions unavailable")));
+            body.addInstruction(
+                    site + 2,
+                    new BuilderInstruction35c(
+                            Opcode.INVOKE_STATIC,
+                            2,
+                            0,
+                            1,
+                            0,
+                            0,
+                            0,
+                            ref(
+                                    "Landroid/util/Log;",
+                                    "w",
+                                    List.of("Ljava/lang/String;", "Ljava/lang/String;"),
+                                    "I")));
+        } else {
+            // Preserve the original try ranges, debug positions and instruction offsets.
+            var original = m.getImplementation();
+            var code = new ArrayList<Instruction>();
+            original.getInstructions().forEach(code::add);
+            code.remove(site);
+            code.addAll(
+                    site,
+                    java.util.Collections.nCopies(3, new ImmutableInstruction10x(Opcode.NOP)));
+
+            return new ImmutableMethod(
+                    m.getDefiningClass(),
+                    m.getName(),
+                    m.getParameters(),
+                    m.getReturnType(),
+                    m.getAccessFlags(),
+                    m.getAnnotations(),
+                    m.getHiddenApiRestrictions(),
+                    new ImmutableMethodImplementation(
+                            original.getRegisterCount(),
+                            code,
+                            original.getTryBlocks(),
+                            original.getDebugItems()));
+        }
+
+        return PassionDexClasses.copy(m, body);
+    }
+
+    private static void validateFft(Map<String, ClassDef> classes) {
+        int listings = 0;
+
+        for (var c : classes.values()) {
+            for (var m : c.getMethods()) {
+                if (m.getImplementation() == null) {
+                    continue;
+                }
+
+                int pc = 0;
+
+                for (var i : m.getImplementation().getInstructions()) {
+                    if (i instanceof ReferenceInstruction r) {
+                        String ref = r.getReference().toString();
+                        require(
+                                !ref.startsWith(
+                                                "Landroid/media/AudioSystem;->setAudioSessChgCallback(")
+                                        && !ref.equals(FALLBACK));
+
+                        if (ref.startsWith("Landroid/media/AudioSystem;->listAudioSessions(")) {
+                            require(
+                                    key(m).equals(FALLBACK)
+                                            && pc == 5
+                                            && i.getOpcode() == Opcode.INVOKE_STATIC
+                                            && ref.equals(
+                                                    "Landroid/media/AudioSystem;->listAudioSessions(Ljava/util/ArrayList;)I"));
+                            listings++;
+                        }
+                    }
+
+                    pc += i.getCodeUnits();
+                }
+            }
+        }
+
+        require(listings == 1);
+    }
+
+    private static boolean fftGuard(Map<String, Object> constants) {
+        Object enabled = constants.getOrDefault("fft_without_vendor_sessions", false);
+
+        require(enabled instanceof Boolean);
+
+        return (boolean) enabled;
+    }
+
+    static boolean target(Method m, boolean fft) {
+        return (fft && FFT_SITES.containsKey(key(m)))
+                || (m.getDefiningClass().equals(STUB) && (m.getAccessFlags() & 1) != 0)
                 || (m.getDefiningClass().equals(SERVICE)
                         && (m.getName().equals("onCreate") || m.getName().equals("onDestroy")));
     }
@@ -159,6 +295,10 @@ final class AudioPolicyGuard {
     }
 
     static Method rewrite(Method m) {
+        if (FFT_SITES.containsKey(key(m))) {
+            return rewriteFft(m);
+        }
+
         if (m.getDefiningClass().equals(SERVICE)) {
             if (m.getName().equals("onDestroy")) {
                 var b = new MutableMethodImplementation(m.getImplementation());
@@ -308,11 +448,12 @@ final class AudioPolicyGuard {
                         && abi.equals("arm64-v8a")
                         && dex != null
                         && StepConstants.admits(constants, FilesSupport.hash(apk)));
-        transform(classes(dex), null);
+        transform(classes(dex), null, fftGuard(constants));
     }
 
     static Map<String, ClassDef> transform(
-            Map<String, ClassDef> source, Map<String, Method> restore) throws Exception {
+            Map<String, ClassDef> source, Map<String, Method> restore, boolean fft)
+            throws Exception {
         var out = new TreeMap<String, ClassDef>();
         int count = 0;
 
@@ -325,7 +466,7 @@ final class AudioPolicyGuard {
                 var dest = group++ == 0 ? direct : virtual;
 
                 for (var m : methods) {
-                    if (target(m)) {
+                    if (target(m, fft)) {
                         m = restore == null ? rewrite(m) : restore.get(key(m));
                         require(m != null);
                         count++;
@@ -350,7 +491,12 @@ final class AudioPolicyGuard {
                             virtual));
         }
 
-        require(count == 118);
+        require(count == 118 + (fft ? FFT_SITES.size() : 0));
+
+        if (fft && restore == null) {
+            require(source.containsKey("Landroid/media/AudioSystem$AudioSessChgCallback;"));
+            validateFft(out);
+        }
 
         return out;
     }
@@ -369,7 +515,8 @@ final class AudioPolicyGuard {
             throws Exception {
         validate(constants, api, abi, apk, dex);
         var before = classes(dex);
-        var expected = transform(before, null);
+        boolean fft = fftGuard(constants);
+        var expected = transform(before, null, fft);
         byte[] result =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(Opcodes.forApi(30), expected.values()));
@@ -380,13 +527,13 @@ final class AudioPolicyGuard {
 
         for (var c : before.values()) {
             for (var m : c.getMethods()) {
-                if (target(m)) {
+                if (target(m, fft)) {
                     originals.put(key(m), m);
                 }
             }
         }
 
-        equal(before, transform(actual, originals));
+        equal(before, transform(actual, originals, fft));
         require(StepConstants.admits(constants, FilesSupport.hash(apk)));
 
         return result;

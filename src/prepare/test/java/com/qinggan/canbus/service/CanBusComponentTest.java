@@ -23,8 +23,10 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 
 /**
@@ -329,6 +331,74 @@ public final class CanBusComponentTest {
         same(component.getSeatBeltStatus(), null, "seat belts with input");
     }
 
+    static void seatWrite(
+            DongfengCanBusComponentImpl component,
+            Observer observer,
+            VehicleState command,
+            int value,
+            Map<VehicleState, Integer> feedback) {
+        var expected = new EnumMap<VehicleState, Integer>(VehicleState.class);
+
+        for (VehicleState state : VehicleState.values()) {
+            if (state.name().startsWith("FRONT_SEAT_")) {
+                expected.put(state, component.getVehicleState(state));
+            }
+        }
+
+        expected.putAll(feedback);
+        component.setVehicleState(command, value);
+        // SeatFrontManager re-reads CAN after three seconds, undoing optimistic UI changes.
+        Handler.runBefore(3000);
+        var events = new ArrayList<>(observer.take());
+        same(events.removeFirst(), "onVehicleStateSettingResponse " + command + " true", "ack");
+        same(events.removeFirst(), "onVehicleStateSettingResponseEx " + command + " 1", "ack Ex");
+        feedback.forEach((state, result) ->
+                check(
+                        events.remove("onVehicleStateChanged " + state + " " + result),
+                        "missing seat feedback: " + state));
+        same(events, List.of(), "unexpected callbacks for " + command);
+        expected.forEach((state, result) ->
+                same(component.getVehicleState(state), result, command + " -> " + state));
+    }
+
+    static void frontSeats(DongfengCanBusComponentImpl component, Observer observer) {
+        for (String side : List.of("LEFT", "RIGHT")) {
+            for (String mode : List.of("HEATING", "VENTILATION", "MASS")) {
+                String prefix = "FRONT_SEAT_" + mode;
+                boolean massage = mode.equals("MASS");
+                VehicleState level =
+                        VehicleState.valueOf(prefix + (massage ? "_INTEN_" : "_COMMAND_") + side);
+                VehicleState toggle = VehicleState.valueOf(prefix + "_SWITCH_" + side);
+
+                // Cold CAN reads are zero. Establish explicit off feedback before cycling levels.
+                same(component.getVehicleState(toggle), 0, "cold switch " + toggle);
+                same(component.getVehicleState(level), 0, "cold level " + level);
+                seatWrite(component, observer, level, 0, Map.of(toggle, 1, level, 0));
+
+                for (int intensity : List.of(3, 2, 1, 0)) {
+                    seatWrite(
+                            component,
+                            observer,
+                            level,
+                            intensity,
+                            Map.of(level, intensity, toggle, intensity == 0 ? 1 : 2));
+
+                    if (massage && intensity != 0) {
+                        VehicleState way = VehicleState.valueOf(prefix + "_COMMAND_" + side);
+
+                        for (int program : List.of(1, 2)) {
+                            seatWrite(component, observer, way, program, Map.of(way, program));
+                        }
+                    }
+                }
+
+                // Identical switch pulses; only feedback and readback distinguish on from off.
+                seatWrite(component, observer, toggle, 1, Map.of(toggle, 2, level, 3));
+                seatWrite(component, observer, toggle, 1, Map.of(toggle, 1, level, 0));
+            }
+        }
+    }
+
     /** A setting write answers with the response, its Ex form and the changed values. */
     static void settings(DongfengCanBusComponentImpl component, Observer observer) {
         component.setVehicleState(VehicleState.DRIVING_MODE_SET, 3);
@@ -594,6 +664,7 @@ public final class CanBusComponentTest {
         initialValues(component);
         vehicleInput(component, observer);
         unfilledSignals(component, observer);
+        frontSeats(component, observer);
         settings(component, observer);
         dvrSignals(component, observer);
         ipkEntries(component);

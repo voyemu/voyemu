@@ -1267,67 +1267,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
             return build_android_candidate(root, request, candidate);
         }
 
-        const auto clean = read_private_json(request.clean_base / "base.json", 512 * 1024),
-                   produced = read_private_json(request.artifact_result, 16 << 20).at("artifacts");
-        std::uint64_t base_bytes = 0, payload_bytes = 0;
-        // A machine system base replaces the stock system role and its extent.
-        const auto system_base = resolve_android_system_base(root, profile, definition);
-
-        for (auto file = clean.at("files").begin(); file != clean.at("files").end(); ++file) {
-            const auto bytes = system_base && file.key() == "system.img"
-                                       ? std::filesystem::file_size(system_base->image)
-                                       : file.value().at("bytes").get<std::uint64_t>();
-            const std::uint64_t bound = system_base ? 8ULL << 30 : 4ULL << 30;
-            need(bytes <= bound && base_bytes <= bound - bytes,
-                 "bounded measured clean base extent required");
-            base_bytes += bytes;
-        }
-
-        const auto plan =
-                android_candidate_install_plan(definition, produced,
-                                               system_base ? android_system_base_files(*system_base)
-                                                           : std::map<std::string, std::string>{});
-        const auto add_payload = [&](const std::filesystem::path &file) {
-            const auto bytes = std::filesystem::file_size(file);
-            need(bytes <= 2ULL << 30 && payload_bytes <= (2ULL << 30) - bytes,
-                 "bounded measured system payload required");
-            payload_bytes += bytes;
-        };
-
-        // The system partition also holds the root filesystem of a system-as-root base.
-        for (const auto *list : {"system", "root"}) {
-            for (const auto &item : plan.at(list)) {
-                if (item.at("type") == "directory") {
-                    continue;
-                }
-
-                const auto &artifact = produced.at(item.at("artifact").get<std::string>());
-
-                if (artifact.contains("file")) {
-                    add_payload(artifact.at("file").get<std::string>());
-                } else {
-                    for (auto file = artifact.at("files").begin();
-                         file != artifact.at("files").end(); ++file) {
-                        add_payload(
-                                std::filesystem::path(artifact.at("directory").get<std::string>()) /
-                                file.key());
-                    }
-                }
-            }
-        }
-
-        if (!request.native_bridge.empty()) {
-            for (const auto &[path, pin] : request.native_bridge_descriptor.at("files").items()) {
-                (void)pin;
-                add_payload(request.native_bridge / path.substr(1));
-            }
-        }
-
-        const auto budget = android_candidate_build_budget(definition, base_bytes, payload_bytes,
-                                                           profile);
-
-        return build_android_candidate(root, request, candidate, budget.reserve_bytes,
-                                       budget.peak_extra_bytes);
+        return build_measured_android_candidate(root, request, candidate);
     }();
 
     if (passion_power_requested(definition)) {

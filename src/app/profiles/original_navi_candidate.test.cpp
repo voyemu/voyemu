@@ -14,9 +14,10 @@ static void check(bool b) {
 
 int main() {
     try {
-        const std::string pin(original_navi_sha), cert(original_navi_cert),
-                target(original_navi_target), profile("free-11-chinese-20260731-7.3.1"),
-                dummy(64, 'a');
+        const std::string profile("free-11-chinese-20260731-7.3.1");
+        const auto &base = embedded_profile(profile).at("definition");
+        const std::string pin = base.at("original").at("Navi").at("sha256"),
+                          cert(original_navi_cert), target(original_navi_target), dummy(64, 'a');
         Json definition = {{"features", {{"original_navi", true}}},
                            {"original",
                             {{"Navi",
@@ -28,6 +29,13 @@ int main() {
                                                      {"target", target},
                                                      {"package", "com.baidu.naviauto"}}})},
                            {"patches", Json::object()}};
+
+        for (const auto *key : {"platform", "board", "original", "acquisition", "features"}) {
+            definition[key] = base.at(key);
+        }
+
+        definition["patches"]["api30-secondary-navigation"] =
+                base.at("patches").at("api30-secondary-navigation");
         Json installed = Json::array({{{"artifact", "original:Navi"},
                                        {"package", "com.baidu.naviauto"},
                                        {"target", target},
@@ -36,12 +44,11 @@ int main() {
                                        {"mutable", false}}});
         Json artifacts = {{"original:Navi", {{"sha256", pin}, {"bytes", 226402144}}}};
         const std::array<std::tuple<std::string, std::string, Json, std::string>, 4> graph = {
-                {{"component:view-observation", "egl", Json::array({"original-navi-egl.json"}),
+                {{"component:view-observation", "egl", Json::array({original_navi_egl}),
                   "/system/framework/framework.jar"},
                  {"patched:api30-secondary-navigation", "libs",
-                  Json::array({"original-navi-libraries.json"}), "/system/framework/services.jar"},
-                 {"original:QGAPI", "api",
-                  Json::array({"api30-audio-consumer.json", "original-navi-vin.json"}),
+                  original_navi_services_steps(definition), "/system/framework/services.jar"},
+                 {"original:QGAPI", "api", original_navi_qgapi_steps(definition),
                   "/system/framework/QGAPI.jar"},
                  {"original:QGVehicle", "vehicle", Json::array({"original-navi-vehicle.json"}),
                   "/system/framework/QGVehicle.jar"}}};
@@ -60,7 +67,12 @@ int main() {
                                  {"mutable", false}});
         }
 
-        Json candidate = {{"camera_package", Json::object()},
+        definition["features"]["package_delivery"] = true;
+        Json candidate = {{"camera_package",
+                           {{"package", "com.qinggan.camera"},
+                            {"file", "android/packages/" + dummy + ".apk"},
+                            {"sha256", dummy},
+                            {"bytes", 1234}}},
                           {"original_navi_system",
                            {{"schema", 1},
                             {"artifact", "original:Navi"},
@@ -91,6 +103,10 @@ int main() {
                                        {"policy_seinfo", "platform"},
                                        {"policy_seinfo_source", "pinned-mac-policy"},
                                        {"process_context", "u:r:platform_app:s0:c123,c456"},
+                                       {"transport_rc", 0},
+                                       {"guest_rc", 0},
+                                       {"component", "com.baidu.naviauto/.NaviAutoActivity"},
+                                       {"resumed", true},
                                        {"pid", "1234"}});
         definition["components"]["canbus"] = "components/canbus";
         definition["install"].push_back(
@@ -268,6 +284,128 @@ int main() {
                                             "1862 1863")
                       .empty());
 
+        const std::string root(navi_lib_root), library = root + "/arm64/libfixture.so";
+        const NaviLibraries libraries{{library, dummy}};
+        candidate["installed"].push_back({{"artifact", "native:original:Navi"},
+                                          {"target", library},
+                                          {"mode", "0644"},
+                                          {"mutable", false},
+                                          {"package", ""},
+                                          {"sha256", dummy}});
+
+        for (const auto &[id, value] : std::map<std::string, std::string>{
+                     {"artifact:native:original:Navi:" + library, dummy},
+                     {"mode:" + library, "644"},
+                     {"navi-directory:" + root, "755 0:0 u:object_r:system_file:s0"},
+                     {"navi-directory:" + root + "/arm64", "755 0:0 u:object_r:system_file:s0"},
+                     {"navi-file:" + library, "644 0:0 u:object_r:system_file:s0"}}) {
+            candidate["checks"].push_back(
+                    {{"id", id}, {"expected", value}, {"actual", value}, {"passed", true}});
+        }
+
+        verify_navi_libraries(candidate, libraries, nullptr);
+        const std::string path = "/vendor/default.prop";
+        const Json bridge = {
+                {"propertyFiles",
+                 {{path,
+                   {{"outputSha256", dummy},
+                    {"values", {{"ro.dalvik.vm.native.bridge", "libndk_translation.so"}}}}}}}};
+        auto translated = candidate;
+        translated["installed"].push_back({{"artifact", "native-bridge"},
+                                           {"target", path},
+                                           {"sha256", dummy},
+                                           {"mode", "0644"},
+                                           {"mutable", false},
+                                           {"package", ""}});
+        const auto first = translated["checks"].size();
+
+        for (const auto &[id, value] : std::map<std::string, std::string>{
+                     {"native-bridge-files", "pinned"},
+                     {"native-bridge-property:ro.dalvik.vm.native.bridge", "libndk_translation.so"},
+                     {"artifact:native-bridge:" + path, dummy},
+                     {"mode:" + path, "644"}}) {
+            translated["checks"].push_back(
+                    {{"id", id}, {"expected", value}, {"actual", value}, {"passed", true}});
+        }
+
+        verify_navi_libraries(translated, libraries, &bridge);
+        auto reject_bridge = [&](Json copy, const Json *descriptor) {
+            bool rejected = false;
+            try {
+                verify_navi_libraries(copy, libraries, descriptor);
+            } catch (const std::exception &) {
+                rejected = true;
+            }
+
+            check(rejected);
+        };
+        reject_bridge(candidate, &bridge);
+        reject_bridge(translated, nullptr);
+
+        for (auto i = first; i < translated["checks"].size(); ++i) {
+            auto copy = translated;
+            copy["checks"].erase(i);
+            reject_bridge(copy, &bridge);
+            copy = translated;
+            copy["checks"].push_back(translated["checks"][i]);
+            reject_bridge(copy, &bridge);
+
+            for (const auto *field : {"id", "actual", "expected", "passed"}) {
+                copy = translated;
+                copy["checks"][i][field] = "other";
+                reject_bridge(copy, &bridge);
+            }
+        }
+
+        auto wrong_pin = translated;
+        wrong_pin["installed"].back()["sha256"] = std::string(64, '9');
+        reject_bridge(wrong_pin, &bridge);
+        auto reject_library = [&](auto mutate) {
+            auto copy = candidate;
+            mutate(copy["installed"], copy["checks"]);
+            bool rejected = false;
+            try {
+                verify_navi_libraries(copy, libraries, nullptr);
+            } catch (const std::exception &) {
+                rejected = true;
+            }
+
+            check(rejected);
+        };
+        reject_library([](Json &rows, Json &) {
+            rows.erase(rows.size() - 1);
+        });
+        reject_library([](Json &rows, Json &) {
+            rows.push_back(Json(rows.back()));
+        });
+        reject_library([](Json &rows, Json &) {
+            rows.back()["mode"] = "0755";
+        });
+        reject_library([](Json &rows, Json &) {
+            rows.back()["sha256"] = std::string(64, '9');
+        });
+        reject_library([](Json &rows, Json &) {
+            rows.back()["target"] = "/system/lib64/libfixture.so";
+        });
+        reject_library([](Json &rows, Json &) {
+            rows.back()["mutable"] = true;
+        });
+        reject_library([](Json &, Json &checks) {
+            checks.erase(checks.size() - 1);
+        });
+        reject_library([](Json &, Json &checks) {
+            checks.push_back(Json(checks.back()));
+        });
+        reject_library([](Json &, Json &checks) {
+            checks.back()["actual"] = "644 0:1 u:object_r:system_file:s0";
+        });
+        reject_library([](Json &, Json &checks) {
+            checks.back()["passed"] = false;
+        });
+        reject_library([](Json &, Json &checks) {
+            checks.back()["id"] = "artifact:native:original:Navi:/wrong";
+        });
+
         const Json storage_check = {{"id", "original-navi-storage-appop"},
                                     {"expected", "allow"},
                                     {"actual", "NO_ISOLATED_STORAGE: allow; time=+1s"},
@@ -303,7 +441,7 @@ int main() {
 
             bool rejected = false;
             try {
-                original_navi_candidate(definition, 30, c, artifacts, cert);
+                original_navi_candidate(definition, 30, c, artifacts, cert, libraries, nullptr);
             } catch (...) {
                 rejected = true;
             }
@@ -311,17 +449,23 @@ int main() {
             check(rejected);
         }
 
-        original_navi_candidate(definition, 30, candidate, artifacts, cert);
+        original_navi_candidate(definition, 30, candidate, artifacts, cert, libraries, nullptr);
         // The feature, not the profile id, selects the stock navigation app.
         auto renamed = definition;
         renamed["id"] = "api30-fixture";
         original_navi_preflight(renamed, 30);
-        original_navi_candidate(renamed, 30, candidate, artifacts, cert);
+        original_navi_candidate(renamed, 30, candidate, artifacts, cert, libraries, nullptr);
         check(!original_navi_requested(Json{{"features", {{"original_navi", false}}}}) &&
               !original_navi_requested(Json{{"features", true}}) &&
               original_navi_requested(Json{{"features", {{"original_navi", true}}}}));
 
-        for (int mode = 0; mode < 29; ++mode) {
+        auto ordinary_camera = definition, ordinary_candidate = candidate;
+        ordinary_camera["features"].erase("package_delivery");
+        ordinary_candidate.erase("camera_package");
+        original_navi_candidate(ordinary_camera, 30, ordinary_candidate, artifacts, cert, libraries,
+                                nullptr);
+
+        for (int mode = 0; mode < 35; ++mode) {
             auto d = definition, c = candidate, a = artifacts;
             auto sign = cert;
             int api = 30;
@@ -385,6 +529,30 @@ int main() {
 
             if (mode == 14) {
                 c.erase("camera_package");
+            }
+
+            if (mode == 29) {
+                c["camera_package"] = Json::object();
+            }
+
+            if (mode == 31) {
+                c["checks"][2]["guest_rc"] = 1;
+            }
+
+            if (mode == 32) {
+                c["checks"][2].erase("transport_rc");
+            }
+
+            if (mode == 33) {
+                c["checks"][2]["component"] = "other/.Activity";
+            }
+
+            if (mode == 34) {
+                c["checks"][2]["resumed"] = false;
+            }
+
+            if (mode == 30) {
+                d["features"].erase("package_delivery");
             }
 
             if (mode == 15) {
@@ -451,7 +619,7 @@ int main() {
 
             bool rejected = false;
             try {
-                original_navi_candidate(d, api, c, a, sign);
+                original_navi_candidate(d, api, c, a, sign, libraries, nullptr);
             } catch (const std::exception &) {
                 rejected = true;
             }

@@ -329,6 +329,76 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
+    public void guardIvokaBoot(boolean apply) throws Exception {
+        String helper = "api30-ivoka-boot/src";
+        var names = List.of("classes2.dex", "classes3.dex");
+
+        Failure.require(
+                type.equals("apk")
+                        && reference.equals("original:Ivoka")
+                        && entries.keySet().containsAll(names)
+                        && FilesSupport.tree(Storage.confined(stepRoot, helper))
+                                .keySet()
+                                .equals(Set.of("com/voyemu/ivoka/BootNotice.java")),
+                "PATCH_SOURCE",
+                "Ivoka boot DEX and helper required",
+                3);
+        var classes = new DexClasses(entries, names, api);
+        String hook = "Lcom/voyemu/ivoka/BootNotice;->";
+        classes.edit(
+                List.of(
+                        new DexEdits.MethodEdit(
+                                "Lcom/qinggan/ivoka/VoiceApplication;->onCreate()V",
+                                null,
+                                List.of(
+                                        DexEdits.Edit.after(
+                                                List.of(
+                                                        "invoke-static {p0},"
+                                                            + " Lcom/qinggan/ivoka/utils/BaseUtil;->startWindowService(Landroid/content/Context;)V"),
+                                                List.of(
+                                                        "invoke-static {}, "
+                                                                + hook
+                                                                + "requested()V")))),
+                        new DexEdits.MethodEdit(
+                                "Lcom/qinggan/ivoka/VoiceApplication$BootCompleteReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+                                null,
+                                List.of(
+                                        DexEdits.Edit.before(
+                                                List.of("return-void"),
+                                                List.of(
+                                                        "invoke-static {p2}, "
+                                                                + hook
+                                                                + "received(Landroid/content/Intent;)V")))),
+                        new DexEdits.MethodEdit(
+                                "Lcom/qinggan/ivoka/service/WindowService;->onCreate()V",
+                                null,
+                                List.of(
+                                        DexEdits.Edit.after(
+                                                List.of(
+                                                        "invoke-super {p0},"
+                                                            + " Landroid/app/Service;->onCreate()V"),
+                                                List.of(
+                                                        "invoke-static {p0}, "
+                                                                + hook
+                                                                + "created(Landroid/app/Service;)V")))),
+                        new DexEdits.MethodEdit(
+                                "Lcom/qinggan/qingai/ivoka/adapter/IvokaAdapter;->startServiceForeground(Landroid/app/Service;)V",
+                                null,
+                                List.of(
+                                        DexEdits.Edit.after(
+                                                List.of("const/4 v2, 0x2"),
+                                                List.of(
+                                                        "invoke-static {p1, v1}, "
+                                                                + hook
+                                                                + "prepare(Landroid/app/Service;Landroid/app/Notification$Builder;)V"))))));
+
+        if (apply) {
+            addDex(helper);
+            classes.write(entries);
+        }
+    }
+
+    @Override
     public void guardMediaNotification(boolean apply) throws Exception {
         if (apply) {
             entries.put(
@@ -384,6 +454,17 @@ final class PatchTarget implements Recipes.Target {
         }
     }
 
+    private boolean originalNaviOemJar(String expected) {
+        return api == 30
+                && abi.equals("arm64-v8a")
+                && type.equals("jar")
+                && reference.equals(expected)
+                && profile.originalNavi()
+                && "qinggan11".equals(profile.platform())
+                && "8155".equals(profile.board())
+                && originalPin().equals(originalSha256());
+    }
+
     @Override
     public void guardOriginalNaviVin(boolean apply) throws Exception {
         String root = "api30-original-navi-identity/vin-src",
@@ -392,7 +473,7 @@ final class PatchTarget implements Recipes.Target {
         var files = FilesSupport.tree(source);
 
         Failure.require(
-                files.keySet().equals(Set.of(relative)),
+                files.keySet().equals(Set.of(relative)) && originalNaviOemJar("original:QGAPI"),
                 "ORIGINAL_NAVI_VIN",
                 "Exact helper required",
                 3);
@@ -400,16 +481,12 @@ final class PatchTarget implements Recipes.Target {
         if (apply) {
             byte[] result =
                     OriginalNaviVinGuard.apply(
-                            profile.referenceProfile(),
-                            api,
-                            abi,
-                            input,
-                            entries.get("classes.dex"));
+                            originalPin(), api, abi, input, entries.get("classes.dex"));
             entries.put("classes.dex", result);
             addDex(root);
         } else {
             OriginalNaviVinGuard.validateInput(
-                    profile.referenceProfile(), api, abi, input, entries.get("classes.dex"));
+                    originalPin(), api, abi, input, entries.get("classes.dex"));
         }
     }
 
@@ -421,7 +498,7 @@ final class PatchTarget implements Recipes.Target {
         var files = FilesSupport.tree(source);
 
         Failure.require(
-                files.keySet().equals(Set.of(relative)),
+                files.keySet().equals(Set.of(relative)) && originalNaviOemJar("original:QGVehicle"),
                 "ORIGINAL_NAVI_VEHICLE",
                 "Exact helper required",
                 3);
@@ -433,6 +510,51 @@ final class PatchTarget implements Recipes.Target {
             entries.put("classes.dex", result);
             addDex(root);
         }
+    }
+
+    // Framework and services belong to the SDK, not to the translated OEM application.
+    boolean originalNaviSdkJar(String predecessor) {
+        if (api != 30
+                || !type.equals("jar")
+                || !Set.of(
+                                "component:view-observation",
+                                "android:/system/framework/services.jar",
+                                "patched:api30-secondary-navigation")
+                        .contains(predecessor)
+                || !reference.equals(predecessor)
+                || !profile.originalNavi()
+                || !"qinggan11".equals(profile.platform())
+                || !"8155".equals(profile.board())) {
+            return false;
+        }
+
+        var data = profile.data();
+        var android = Json.obj(data, "android");
+
+        if (!("system-images;android-30;default;" + abi).equals(android.get("package"))) {
+            return false;
+        }
+
+        boolean arm = abi.equals("arm64-v8a") && !android.containsKey("native_bridge");
+
+        if (!data.containsKey("target")) {
+            return arm;
+        }
+
+        var target = Json.obj(data, "target");
+
+        if (!abi.equals(target.get("guestAbi")) || !"sdk".equals(target.get("preparation"))) {
+            return false;
+        }
+
+        if (arm) {
+            return !target.containsKey("oemRecipeAbi") && !target.containsKey("androidBase");
+        }
+
+        return abi.equals("x86_64")
+                && "android-30-x86_64".equals(target.get("androidBase"))
+                && "android-30-x86_64".equals(android.get("native_bridge"))
+                && "arm64-v8a".equals(target.get("oemRecipeAbi"));
     }
 
     @Override
@@ -447,7 +569,7 @@ final class PatchTarget implements Recipes.Target {
                                                 "com/voyemu/egl/ScopedEgl.java",
                                                 "com/voyemu/egl/ScopedEglHook.java",
                                                 "com/voyemu/navi/OwnContext.java"))
-                        && abi.equals("arm64-v8a"),
+                        && originalNaviSdkJar("component:view-observation"),
                 "ORIGINAL_NAVI_EGL",
                 "Exact helper and ABI required",
                 3);
@@ -461,6 +583,12 @@ final class PatchTarget implements Recipes.Target {
         }
     }
 
+    private String servicesInput() {
+        return Json.obj(profile.data(), "original").containsKey("QGVehicle")
+                ? "patched:api30-secondary-navigation"
+                : "android:/system/framework/services.jar";
+    }
+
     @Override
     public void guardFree731Usb(Free731UsbGuard.Layout layout, boolean apply) throws Exception {
         boolean visibility = layout == Free731UsbGuard.Layout.SERVICES;
@@ -468,7 +596,7 @@ final class PatchTarget implements Recipes.Target {
                 layout == Free731UsbGuard.Layout.VIDEO || layout == Free731UsbGuard.Layout.GALLERY;
         String required =
                 switch (layout) {
-                    case SERVICES -> "patched:api30-secondary-navigation";
+                    case SERVICES -> servicesInput();
                     case QGAPI -> "original:QGAPI";
                     case VIDEO -> "original:Video";
                     case GALLERY -> "original:Gallery";
@@ -487,7 +615,7 @@ final class PatchTarget implements Recipes.Target {
                 "qinggan11".equals(profile.platform())
                         && "8155".equals(profile.board())
                         && profile.originalNavi()
-                        && abi.equals("arm64-v8a")
+                        && (visibility ? originalNaviSdkJar(required) : abi.equals("arm64-v8a"))
                         && api == 30
                         && type.equals(media ? "apk" : "jar")
                         && reference.equals(required)
@@ -511,6 +639,21 @@ final class PatchTarget implements Recipes.Target {
 
     @Override
     public void guardOriginalNaviLibraries(boolean apply) throws Exception {
+        boolean vehicle = Json.obj(profile.data(), "original").containsKey("QGVehicle");
+        var patches = Json.obj(profile.data(), "patches");
+        String predecessor = servicesInput();
+        boolean usb =
+                Boolean.TRUE.equals(
+                        Json.obj(profile.data(), "features").get("usb_test_volume_visibility"));
+        boolean usbServices = false;
+
+        if (patches.get("original-navi-services") instanceof Map<?, ?> services
+                && services.get("steps") instanceof List<?> steps) {
+            usbServices =
+                    steps.size() >= 2
+                            && "usb-mount-visibility.json".equals(steps.get(steps.size() - 1));
+        }
+
         Path source = Storage.confined(stepRoot, "original-navi-libraries/src");
         var files = FilesSupport.tree(source);
 
@@ -521,13 +664,13 @@ final class PatchTarget implements Recipes.Target {
                                                 "com/android/server/pm/parsing/library/QgLibraries.java",
                                                 "compile-only/com/android/server/pm/parsing/pkg/ParsedPackage.java",
                                                 "compile-only/com/android/server/pm/parsing/library/PackageSharedLibraryUpdater.java"))
-                        && abi.equals("arm64-v8a"),
+                        && originalNaviSdkJar(predecessor)
+                        && patches.containsKey("api30-secondary-navigation") == vehicle
+                        && (vehicle || !usb || usbServices),
                 "ORIGINAL_NAVI_LIBRARIES",
                 "Exact helper and ABI required",
                 3);
-        byte[] result =
-                OriginalNaviLibrariesGuard.apply(
-                        profile.referenceProfile(), api, entries.get("classes.dex"));
+        byte[] result = OriginalNaviLibrariesGuard.apply(api, entries.get("classes.dex"), vehicle);
 
         if (apply) {
             entries.put("classes.dex", result);
@@ -715,6 +858,42 @@ final class PatchTarget implements Recipes.Target {
     }
 
     @Override
+    public void guardNavigationOwner(boolean apply) throws Exception {
+        String root = NavigationOwnerGuard.HELPER_ROOT;
+
+        Failure.require(
+                FilesSupport.tree(Storage.confined(stepRoot, root))
+                        .keySet()
+                        .equals(
+                                Set.of(
+                                        "com/voyemu/output/NavigationOwner.java",
+                                        "com/voyemu/output/ActivitySnapshot.java")),
+                "PATCH_SOURCE",
+                "Exact navigation owner sources required",
+                3);
+        byte[] source = entries.get("classes2.dex");
+
+        if (apply) {
+            entries.put("classes2.dex", NavigationOwnerGuard.apply(input, source));
+            addDex(root);
+        } else {
+            NavigationOwnerGuard.validate(input, source);
+        }
+    }
+
+    @Override
+    public void guardWidgetBtMusic(boolean apply) throws Exception {
+        if (apply) {
+            entries.put(
+                    "classes2.dex",
+                    WidgetBtMusicGuard.apply(
+                            constants, api, abi, input, entries.get("classes2.dex")));
+        } else {
+            WidgetBtMusicGuard.validate(constants, api, abi, input, entries.get("classes2.dex"));
+        }
+    }
+
+    @Override
     public void guardLauncherPower(boolean apply) throws Exception {
         for (String entry : List.of("classes.dex", "classes2.dex")) {
             if (apply) {
@@ -766,6 +945,59 @@ final class PatchTarget implements Recipes.Target {
             }
 
             SoundBalanceGuard.validate(api, entries.get("classes.dex"));
+        }
+    }
+
+    @Override
+    public void guardLoginStrPower(boolean apply) throws Exception {
+        String entry = "classes11.dex";
+
+        Failure.require(
+                api == 30
+                        && type.equals("apk")
+                        && reference.equals("original:UserCenter")
+                        && entries.containsKey(entry),
+                "STR_POWER_CONTRACT",
+                "UserCenter STR receiver DEX required",
+                3);
+        var classes = new DexClasses(entries, List.of(entry), api);
+        String listener =
+                "Lcom/qinggan/app/loginstr/-$$Lambda$LoginStrReceiver$RCjTLjgIKL_3Be0NdMa17qsRB5I;";
+        String manager = StrPowerGuard.MANAGER;
+        var boundary =
+                List.of(
+                        "const-string v1, \"power\"",
+                        "invoke-virtual {v0, v1},"
+                            + " Landroid/car/Car;->getCarManager(Ljava/lang/String;)Ljava/lang/Object;",
+                        "move-result-object v1",
+                        "check-cast v1, " + manager,
+                        "new-instance v2, " + listener,
+                        "invoke-direct {v2, p1}, "
+                                + listener
+                                + "-><init>(Landroid/content/Context;)V",
+                        "invoke-virtual {v1, v2}, "
+                                + manager
+                                + "->setListener(Landroid/car/hardware/power/CarPowerManager$CarPowerStateListener;)V",
+                        "return-void");
+        // Without CarService the query can return a plain Object. Reuse the listener's dead
+        // register and the action mismatch return; leave the typed registration untouched.
+        var noCar = DexEdits.Edit.before(boundary, List.of("if-eqz v0, :cond_2c"));
+        var guard =
+                new DexEdits.Edit(
+                        boundary,
+                        3,
+                        0,
+                        List.of("instance-of v2, v1, " + manager, "if-eqz v2, :cond_2c"),
+                        true);
+        classes.edit(
+                List.of(
+                        new DexEdits.MethodEdit(
+                                "Lcom/qinggan/app/loginstr/LoginStrReceiver;->onReceive(Landroid/content/Context;Landroid/content/Intent;)V",
+                                null,
+                                List.of(noCar, guard))));
+
+        if (apply) {
+            classes.write(entries);
         }
     }
 

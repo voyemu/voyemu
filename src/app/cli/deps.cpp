@@ -484,6 +484,47 @@ bool native_dependency_receipt_matches(const Json &receipt, std::string_view hos
     return true;
 }
 
+Json verified_native_sdk_files(const std::filesystem::path &sdk) {
+    const auto host = native_dependency_host();
+    const auto components = native_dependencies(host);
+    const auto receipt = read_private_json(sdk / "native-deps.json", 8 * 1024 * 1024);
+    auto installed_components = components;
+
+    // An SDK of an earlier launcher also holds the NDK and the CMake that its receipt names;
+    // they stay verified with it until the SDK is reinstalled.
+    for (const auto &retired : retired_native_dependencies(host)) {
+        const auto &named = receipt.contains("components") && receipt.at("components").is_array()
+                                    ? receipt.at("components")
+                                    : Json::array();
+
+        if (std::any_of(named.begin(), named.end(), [&](const Json &c) {
+                return c.is_object() && c.value("target", std::string{}) == retired.target;
+            })) {
+            installed_components.push_back(retired);
+        }
+    }
+
+    const bool replace = !std::filesystem::is_symlink(sdk) &&
+                         !native_dependency_receipt_matches(receipt, host, installed_components);
+
+    if (!replace) {
+        for (const auto &component : installed_components) {
+            verify_component(sdk / component.target, component, false);
+        }
+
+        const auto files = tree_manifest(sdk);
+
+        if (files.size() != receipt.at("files").get<std::size_t>() ||
+            sha256_bytes(files.dump()) != receipt.at("tree_sha256").get<std::string>()) {
+            throw VoyemuError("DEPS_INSTALL", "installed payload differs from receipt");
+        }
+
+        return files;
+    }
+
+    return nullptr;
+}
+
 Json install_native_dependencies(const std::filesystem::path &root, bool offline,
                                  std::uint64_t reserve) {
     if (!root.is_absolute() || std::filesystem::canonical(root) != root) {
@@ -512,41 +553,13 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
     bool replace = false;
 
     if (std::filesystem::exists(sdk) || std::filesystem::is_symlink(sdk)) {
-        const auto receipt = read_private_json(sdk / "native-deps.json", 8 * 1024 * 1024);
-        auto installed_components = components;
+        const auto files = verified_native_sdk_files(sdk);
 
-        // An SDK of an earlier launcher also holds the NDK and the CMake that its receipt names;
-        // they stay verified with it until the SDK is reinstalled.
-        for (const auto &retired : retired_native_dependencies(host)) {
-            const auto &named = receipt.contains("components") &&
-                                                receipt.at("components").is_array()
-                                        ? receipt.at("components")
-                                        : Json::array();
-
-            if (std::any_of(named.begin(), named.end(), [&](const Json &c) {
-                    return c.is_object() && c.value("target", std::string{}) == retired.target;
-                })) {
-                installed_components.push_back(retired);
-            }
-        }
-
-        replace = !std::filesystem::is_symlink(sdk) &&
-                  !native_dependency_receipt_matches(receipt, host, installed_components);
-
-        if (!replace) {
-            for (const auto &component : installed_components) {
-                verify_component(sdk / component.target, component, false);
-            }
-
-            const auto files = tree_manifest(sdk);
-
-            if (files.size() != receipt.at("files").get<std::size_t>() ||
-                sha256_bytes(files.dump()) != receipt.at("tree_sha256").get<std::string>()) {
-                throw VoyemuError("DEPS_INSTALL", "installed payload differs from receipt");
-            }
-
+        if (!files.is_null()) {
             return result(true, files);
         }
+
+        replace = true;
     }
 
     const auto parent = root / ".local/toolchains";

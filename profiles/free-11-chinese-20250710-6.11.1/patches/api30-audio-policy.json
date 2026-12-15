@@ -2,6 +2,7 @@
   "schema": 1,
   "api": 30,
   "constants": {
+    "fft_without_vendor_sessions": true,
     "original_sha256_allowlist": [
       "83fe6f4fd7a02135fb84e02ef8298cefa42365e970f0760a3b90a60de9582aac"
     ]

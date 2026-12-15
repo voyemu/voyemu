@@ -74,6 +74,9 @@ std::filesystem::path authoring_definition(const std::filesystem::path &root,
                                            std::string_view profile);
 void root_profile(const std::filesystem::path &root, std::string_view profile);
 void require_android_system_upgrade_base(const Json &definition);
+Json validate_artifact_epoch(const std::filesystem::path &root, std::string_view profile,
+                             const std::filesystem::path &file, const std::string &pin,
+                             std::string_view target, const Json &android_java);
 // Validate the cold candidate's captured output profile, independently of
 // authoring byte layout.
 void validate_accepted_android_profile(const std::filesystem::path &android, const Json &candidate,

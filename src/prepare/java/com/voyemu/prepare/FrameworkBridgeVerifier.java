@@ -73,7 +73,7 @@ final class FrameworkBridgeVerifier {
     // The helper strings shift the framework string pool, so the writer widens a const-string
     // whose index passes 65535 to const-string/jumbo and moves the following code addresses.
     // Widening keeps the meaning, so compare both definitions with every string load widened.
-    private static boolean sameDefinition(ClassDef before, ClassDef after) throws Exception {
+    static boolean sameDefinition(ClassDef before, ClassDef after) throws Exception {
         return FrameworkDexMaterializer.semantic(before)
                         .equals(FrameworkDexMaterializer.semantic(after))
                 || FrameworkDexMaterializer.semantic(jumboClass(before))

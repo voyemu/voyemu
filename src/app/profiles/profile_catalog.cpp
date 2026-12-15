@@ -720,9 +720,9 @@ Json declared_patch_plan(const Json &definition) {
                 original_navi && api30 &&
                 (patch == Json{{"type", "jar"},
                                {"input", "component:view-observation"},
-                               {"steps", Json::array({"original-navi-egl.json"})}} ||
+                               {"steps", Json::array({original_navi_egl})}} ||
                  patch == Json{{"type", "jar"},
-                               {"input", "patched:api30-secondary-navigation"},
+                               {"input", original_navi_services_input(definition)},
                                {"steps", original_navi_services_steps(definition)}} ||
                  (qinggan11_pinned_original(definition.value("original", Json::object())
                                                     .value("QGAPI", Json::object())) &&

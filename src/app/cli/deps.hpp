@@ -28,6 +28,8 @@ enum class RuntimeSdkUse {
 Json verify_native_runtime_dependencies(const std::filesystem::path &sdk, const Json &binding,
                                         const std::vector<NativeDependency> &expected = {},
                                         RuntimeSdkUse use = RuntimeSdkUse::full_audit);
+// Read-only audit of the installed SDK. Null indicates a different component recipe.
+Json verified_native_sdk_files(const std::filesystem::path &sdk);
 Json install_native_dependencies(const std::filesystem::path &root, bool offline = false,
                                  std::uint64_t reserve_bytes = 20ULL << 30);
 } // namespace voyemu

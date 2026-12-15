@@ -137,7 +137,13 @@ public final class KeyManagerIngressChainTest {
 
         denied(() -> KeyManagerGuard.apply(OTHER_STEP, 30, owner, original));
         denied(() -> KeyManagerGuard.apply(STEP, 30, other, otherDex));
-        denied(() -> KeyManagerGuard.apply(OTHER_STEP, 30, owner, original));
+        byte[] otherPredecessor = KeyManagerGuard.apply(OTHER_STEP, 30, other, otherDex);
+        byte[] otherOutput = KeyManagerIngressGuard.apply(OTHER_STEP, 30, other, otherPredecessor);
+        check(
+                calls(otherOutput, "Lcom/voyemu/input/FreeWheelIngress;->route") == 1,
+                "second owner has exactly one ingress");
+        KeyManagerIngressGuard.validateMethod(selected(otherOutput), true);
+        denied(() -> KeyManagerIngressGuard.apply(OTHER_STEP, 30, other, otherOutput));
         byte[] predecessor = KeyManagerGuard.apply(STEP, 30, owner, original);
         denied(() -> KeyManagerGuard.apply(STEP, 30, owner, predecessor));
         boolean legacy = args.length == 4 && args[3].equals("--legacy");

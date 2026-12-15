@@ -50,6 +50,10 @@ final class OriginalNaviLibrariesGuard {
     }
 
     static byte[] apply(String profile, int api, byte[] b) throws Exception {
+        return apply(api, b, true);
+    }
+
+    static byte[] apply(int api, byte[] b, boolean externalVehicle) throws Exception {
         need(api == 30 && b != null);
         var dex = new DexBackedDexFile(Opcodes.forApi(30), b);
         Map<String, ClassDef> all = new TreeMap<>();
@@ -61,7 +65,7 @@ final class OriginalNaviLibrariesGuard {
         ClassDef target = all.get(OWNER);
         need(target != null && target.getAccessFlags() == 1);
         Method found = sharedLibrariesMethod(target);
-        Method replacement = hookedSharedLibraries(found);
+        Method replacement = hookedSharedLibraries(found, externalVehicle);
         Map<String, ClassDef> out = new TreeMap<>();
 
         for (ClassDef c : all.values()) {
@@ -134,7 +138,7 @@ final class OriginalNaviLibrariesGuard {
         return found;
     }
 
-    static Method hookedSharedLibraries(Method found) {
+    static Method hookedSharedLibraries(Method found, boolean externalVehicle) {
         List<Instruction> ins = new ArrayList<>();
 
         found.getImplementation().getInstructions().forEach(ins::add);
@@ -173,7 +177,7 @@ final class OriginalNaviLibrariesGuard {
                         0,
                         new ImmutableMethodReference(
                                 "Lcom/android/server/pm/parsing/library/QgLibraries;",
-                                "apply",
+                                externalVehicle ? "apply" : "applyEmbedded",
                                 List.of(PKG),
                                 "V")));
 

@@ -263,14 +263,13 @@ public class PhoneCallWindowGuardTest {
     }
 
     public static void main(String[] a) throws Exception {
-        Path root = Path.of(a[0]), stage = Path.of(a[1]);
+        Path root = Path.of(OemSources.positional(a)[0]),
+                stage = Path.of(OemSources.positional(a)[1]);
 
         Files.createDirectories(stage);
         Path apk =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, PIN)
-                                + "/originals/BluetoothPhone.apk");
+                OemSources.originals(a, root, TestProfiles.pinning(root, PIN))
+                        .resolve("BluetoothPhone.apk");
         Map<String, Object> constants = TestProfiles.constants(root, PhoneProviderGuard.NAME, PIN);
         byte[] old = NativeCore.entries(apk).get("classes.dex"),
                 fixed = PhoneCallWindowGuard.apply(constants, 30, apk, old);

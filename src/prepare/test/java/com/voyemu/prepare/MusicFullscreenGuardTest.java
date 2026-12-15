@@ -119,11 +119,12 @@ public final class MusicFullscreenGuardTest {
     }
 
     public static void main(String[] a) throws Exception {
-        Path root = Path.of(a[0]).toRealPath();
+        String[] plain = OemSources.positional(a);
+        Path root = Path.of(plain[0]).toRealPath();
         Map<String, Object> constants =
                 TestSteps.select(
                         root, "music_fullscreen_boundary", false, MusicFullscreenGuard.NAME);
-        Path apk = TestSteps.original(root, constants, "MusicConcate.apk");
+        Path apk = TestSteps.original(root, constants, "MusicConcate.apk", a);
         byte[] original;
 
         try (var z = new ZipFile(apk.toFile())) {
@@ -137,7 +138,7 @@ public final class MusicFullscreenGuardTest {
         rejectOriginalChain(
                 () -> MusicFullscreenGuard.validateOriginalChain(constants, 30, apk, predecessor));
         byte[] after =
-                a.length > 1 && a[1].equals("--original")
+                plain.length > 1 && plain[1].equals("--original")
                         ? predecessor
                         : MusicFullscreenGuard.apply(constants, 30, apk, predecessor);
         verify(method(predecessor), method(after));
@@ -154,8 +155,8 @@ public final class MusicFullscreenGuardTest {
         reject(() -> MusicFullscreenGuard.apply(constants, 28, apk, predecessor));
         reject(() -> MusicFullscreenGuard.apply(constants, 30, apk, null));
 
-        if (a.length > 1 && !a[1].equals("--original")) {
-            try (var z = new ZipFile(a[1])) {
+        if (plain.length > 1 && !plain[1].equals("--original")) {
+            try (var z = new ZipFile(plain[1])) {
                 check(
                         Arrays.equals(
                                 after, z.getInputStream(z.getEntry("classes.dex")).readAllBytes()),

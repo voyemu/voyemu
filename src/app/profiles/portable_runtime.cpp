@@ -1670,7 +1670,7 @@ Json portable_android_launch(const std::filesystem::path &root,
         android["wheel_capability"] = qinggan11_wheel_capability(definition);
 
         if (android.at("wheel_capability").at("supported") == true) {
-            android["wheel_adapter"] = qinggan11_wheel_adapter();
+            android["wheel_adapter"] = qinggan11_wheel_adapter(reference);
         }
 
         (void)qinggan11_wheel_unsupported(android);

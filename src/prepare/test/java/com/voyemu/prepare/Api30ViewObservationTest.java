@@ -275,7 +275,9 @@ public final class Api30ViewObservationTest {
                             && "component:view-observation".equals(naviFramework.get("input")));
             check(
                     Json.list(naviFramework.get("steps"))
-                            .equals(java.util.List.of("original-navi-egl.json")));
+                            .equals(
+                                    java.util.List.of(
+                                            "voyemu/profiles/common-qinggan-11/patches/original-navi-egl.json")));
         }
     }
 

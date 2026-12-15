@@ -936,6 +936,102 @@ static void verify_capture_manifests(const std::filesystem::path &profiles) {
     check(endpoints > 0, "the source profiles hold a qconn capture");
 }
 
+static void verify_qinggan11_resolved_targets(const std::filesystem::path &profiles) {
+    const auto root = std::filesystem::absolute(profiles).parent_path();
+
+    for (const auto *id : {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
+        const auto arm = authoring_profile(root, id, "arm");
+        const auto x86 = authoring_profile(root, id, "x86");
+        check(x86.at("target").at("guestAbi") == "x86_64" &&
+                      x86.at("target").at("preparation") == "sdk" &&
+                      x86.at("target").at("androidBase") == "android-30-x86_64" &&
+                      x86.at("target").at("oemRecipeAbi") == "arm64-v8a" &&
+                      x86.at("android").at("package") ==
+                              "system-images;android-30;default;x86_64" &&
+                      x86.at("android").at("native_bridge") == "android-30-x86_64",
+              "x86 target resolves its SDK base, Native Bridge and OEM ABI");
+        check(qinggan11_startup_android(arm) && qinggan11_startup_android(x86),
+              "both resolved targets satisfy the SDK startup capabilities");
+
+        auto authoring_x86 = arm;
+        authoring_x86["android"] = x86.at("android");
+        check(!qinggan11_startup_android(authoring_x86),
+              "an unresolved x86 base cannot claim the ARM64 startup package");
+
+        if (!qinggan11_wheel_provider(arm)) {
+            // Free 6.11.1 keeps the legacy wheel branch and declares no wheel provider.
+            check(!qinggan11_wheel_provider(x86),
+                  "resolved x86_64 target does not invent a wheel provider");
+            continue;
+        }
+
+        check(qinggan11_wheel_capability(arm) == qinggan11_partial_wheel_capability(id),
+              "resolved ARM64 target retains the bounded wheel capability");
+        check(qinggan11_wheel_capability(x86) == qinggan11_partial_wheel_capability(id),
+              "resolved x86_64 target retains the bounded wheel capability");
+
+        for (int mode = 0; mode < 9; ++mode) {
+            auto bad = x86;
+
+            if (mode == 0) {
+                bad["target"]["oemRecipeAbi"] = "x86_64";
+            }
+
+            if (mode == 1) {
+                bad["target"]["androidBase"] = "android-30-arm64";
+            }
+
+            if (mode == 2) {
+                bad["android"]["native_bridge"] = "other";
+            }
+
+            if (mode == 3) {
+                bad["android"].erase("native_bridge");
+            }
+
+            if (mode == 4) {
+                bad["target"]["guestAbi"] = "arm64-v8a";
+            }
+
+            if (mode == 5) {
+                bad["target"]["preparation"] = "oem";
+            }
+
+            if (mode == 6) {
+                bad["target"].erase("oemRecipeAbi");
+            }
+
+            if (mode == 7) {
+                bad["android"]["package"] = "system-images;android-30;default;arm64-v8a";
+            }
+
+            if (mode == 8) {
+                bad["configure"]["home"] = "other.package";
+            }
+
+            bool denied = false;
+
+            try {
+                (void)qinggan11_wheel_capability(bad);
+            } catch (...) {
+                denied = true;
+            }
+
+            check(denied, "QINGGAN11 startup rejects a target outside its verified capabilities");
+        }
+
+        bool denied = false;
+
+        try {
+            (void)qinggan11_wheel_capability(authoring_x86);
+        } catch (...) {
+            denied = true;
+        }
+
+        check(denied, "an unresolved x86 base cannot claim the ARM64 startup package");
+    }
+}
+
 int main(int argc, char **argv) {
     try {
         verify_profile_pair_unit();
@@ -960,6 +1056,7 @@ int main(int argc, char **argv) {
 
         if (argc == 2) {
             verify_qinggan11_view_graph(argv[1]);
+            verify_qinggan11_resolved_targets(argv[1]);
             verify_capture_manifests(argv[1]);
         }
 
@@ -1054,7 +1151,28 @@ int main(int argc, char **argv) {
             check(embedded_profile_gauge_observer(id) == qnx.value("gauge_observer", std::string{}),
                   "the catalog keeps the Gauge observer that profile-qnx.json declares");
 
+            const bool split = id == "free-11-chinese-20250710-6.11.1" ||
+                               id == "free-11-chinese-20260731-7.3.1";
+            check(!split || qinggan11_wheel_provider_profile(id), "Free requires wheel provider");
+
+            if (split) {
+                for (const auto *target : {"arm", "x86"}) {
+                    const auto profile = authoring_profile(
+                            std::filesystem::absolute(argv[1]).parent_path(), id, target);
+                    const auto capability = qinggan11_wheel_capability(profile);
+                    check(capability == qinggan11_partial_wheel_capability(id) &&
+                                  capability.at("routes").at("custom") == 3090 &&
+                                  !capability.at("routes").contains("menu"),
+                          "both SDK targets preserve the same partial wheel routes");
+                }
+            }
+
             if (qinggan11_wheel_provider_profile(id)) {
+                const auto routes = qinggan11_wheel_capability(item.at("definition")).at("routes");
+                check(!routes.contains("menu") && routes.size() == (split ? 9 : 8) &&
+                              (split ? routes.value("custom", 0) == 3090
+                                     : !routes.contains("custom")),
+                      "only selected profiles route the star to Android");
                 check(item.at("definition").at("components").contains("view-observation") &&
                               !qinggan11_wheel_capability(item.at("definition")).is_null(),
                       "a Free API30 profile installs the exact view observation bridge");
@@ -2085,18 +2203,69 @@ int main(int argc, char **argv) {
                 std::ifstream source(profiles / id / "profile.json");
                 Json foreign;
                 source >> foreign;
+
+                if (profile_feature(foreign, "usb_test_volume_visibility")) {
+                    check(profile_scope(foreign) == ProfileScope{ProfilePlatform::qinggan11,
+                                                                 ProfileBoard::sa8155} &&
+                                  original_navi_requested(foreign),
+                          "wired USB opt-in belongs to the exact OEM Navi scope");
+                    check(free731_usb_test_volume_visibility(foreign),
+                          "wired USB opt-in of a qualifying profile follows its OEM Navi");
+                    auto opted_out = foreign;
+                    opted_out["features"].erase("usb_test_volume_visibility");
+                    check(!free731_usb_test_volume_visibility(opted_out),
+                          "USB adaptation is disabled without a profile opt-in");
+                    auto orphan = foreign;
+                    orphan["features"]["original_navi"] = false;
+                    bool denied = false;
+
+                    try {
+                        (void)free731_usb_test_volume_visibility(orphan);
+                    } catch (const VoyemuError &error) {
+                        denied = error.code() == "QINGGAN11_ORIGINAL_NAVI";
+                    }
+
+                    check(denied, "USB adaptation requires OEM Navi along with profile opt-in");
+                    try {
+                        (void)original_navi_preflight(foreign, 30);
+                    } catch (const std::exception &error) {
+                        throw std::runtime_error(
+                                std::string("wired USB Navi preflight rejected: ") + error.what());
+                    }
+
+                    continue;
+                }
+
                 check(!free731_usb_test_volume_visibility(foreign),
                       "USB adaptation is disabled without a profile opt-in");
                 foreign["features"]["usb_test_volume_visibility"] = true;
                 bool denied = false;
 
-                try {
-                    (void)free731_usb_test_volume_visibility(foreign);
-                } catch (const VoyemuError &error) {
-                    denied = error.code() == "QINGGAN11_ORIGINAL_NAVI";
+                if (!original_navi_requested(foreign)) {
+                    // Without OEM Navi the USB opt-in is rejected on its own.
+                    try {
+                        (void)free731_usb_test_volume_visibility(foreign);
+                    } catch (const VoyemuError &error) {
+                        denied = error.code() == "QINGGAN11_ORIGINAL_NAVI";
+                    }
+
+                    check(denied, "USB adaptation requires OEM Navi along with profile opt-in");
+                    continue;
                 }
 
-                check(denied, "USB adaptation requires OEM Navi along with profile opt-in");
+                // A profile that declares OEM Navi may opt in; its complete OEM supply, including
+                // every USB recipe, is still checked by the full preflight.
+                check(free731_usb_test_volume_visibility(foreign),
+                      "USB opt-in of a qualifying profile follows its OEM Navi");
+                bool rejected = false;
+
+                try {
+                    (void)original_navi_preflight(foreign, 30);
+                } catch (const std::exception &) {
+                    rejected = true;
+                }
+
+                check(rejected, "USB opt-in requires the complete OEM Navi and USB supply");
             }
 
             auto disabled = a11;
@@ -2405,22 +2574,49 @@ int main(int argc, char **argv) {
         }
 
         check(nvram_seed, "A11 own NVRAM seed missing");
-        const auto active_fixture = std::filesystem::path(argv[1]) / qinggan11_id /
-                                    "files/nvram-active.txt";
-        check(a11.at("files").at("nvram").at("file") == "nvram-active.txt",
-              "Free simulation must use its own active fixture");
-        std::ifstream active_source(active_fixture);
-        std::string active_row;
-        unsigned active_rows = 0;
 
-        while (std::getline(active_source, active_row)) {
-            if (active_row.starts_with("8=")) {
-                ++active_rows;
-                check(active_row == "8=true", "own fixture must expose raw string true at NVRAM8");
+        // H97C reads 14 hex bytes. Only driver bits 4..6 and passenger bits 0..2
+        // enable heating, ventilation and massage; neither memory bit is required.
+        for (const auto *id : {"free-11-chinese-20250710-6.11.1", qinggan11_id.c_str()}) {
+            const auto root = std::filesystem::path(argv[1]) / id;
+            std::ifstream source(root / "profile.json");
+            Json profile;
+            source >> profile;
+            const auto file = profile.at("files").at("nvram").at("file").get<std::string>();
+            check(file == "nvram-active.txt", "Free simulation must use its own active fixture");
+            unsigned installs = 0;
+
+            for (const auto &item : profile.at("install")) {
+                if (item.at("artifact") == "files:nvram") {
+                    ++installs;
+                    check(item.at("target") == "/system/etc/nvram" && item.at("mode") == "0644" &&
+                                  !item.contains("uid") && !item.value("mutable", false),
+                          "Free must install a read-only system seed, not replace the user store");
+                }
             }
+
+            check(installs == 1, "Free requires one system seed");
+            std::ifstream seed(root / "files" / file);
+            unsigned activation = 0, equipment = 0, seats = 0;
+
+            for (std::string row; std::getline(seed, row);) {
+                if (row.starts_with("8=")) {
+                    ++activation;
+                    check(row == "8=true", "Free must expose raw string true at NVRAM8");
+                } else if (row.starts_with("43=")) {
+                    ++equipment;
+                    check(row == "43=134", "Free must preserve NVRAM43");
+                } else if (row.starts_with("51=")) {
+                    ++seats;
+                    check(row == "51=0000700700000000000000000000",
+                          "H97C must enable only the six front seat options");
+                }
+            }
+
+            check(seed.eof() && activation == 1 && equipment == 1 && seats == 1,
+                  "Free requires exactly one NVRAM8, NVRAM43 and NVRAM51 record");
         }
 
-        check(active_rows == 1, "own activation fixture requires exactly one NVRAM8 row");
         check(a11.at("configure").at("bootProperties") ==
                       Json({{"ro.build.product", "msmnile_gvmq"},
                             {"ro.build.product_3rdparty", "f6802h"},
@@ -2564,6 +2760,7 @@ int main(int argc, char **argv) {
                                                         {"ok", 6},
                                                         {"photo", 173},
                                                         {"voice", 130},
+                                                        {"custom", 3090},
                                                         {"phone", 128}}}},
               "exact authenticated Free ingress exposes only verified OEM handler routes");
         {
@@ -3006,12 +3203,13 @@ int main(int argc, char **argv) {
                                    : it.key() == "original-navi-services"
                                            ? "patched:api30-secondary-navigation"
                                            : "original:QGVehicle";
-                const auto steps = it.key() == "original-navi-framework"
-                                           ? Json::array({"original-navi-egl.json"})
-                                   : it.key() == "original-navi-services"
-                                           ? Json::array({"original-navi-libraries.json",
-                                                          "usb-mount-visibility.json"})
-                                           : Json::array({"original-navi-vehicle.json"});
+                const auto steps =
+                        it.key() == "original-navi-framework" ? Json::array({original_navi_egl})
+                        : it.key() == "original-navi-services"
+                                ? Json::array({"voyemu/profiles/common-qinggan-11/patches/"
+                                               "original-navi-libraries.json",
+                                               "usb-mount-visibility.json"})
+                                : Json::array({"original-navi-vehicle.json"});
                 check(it.value() == Json{{"type", "jar"}, {"input", input}, {"steps", steps}},
                       "original Navi JAR recipe is exact");
                 continue;
@@ -3106,9 +3304,10 @@ int main(int argc, char **argv) {
                                            ? Json::array({"api30-dvr-arm64.json",
                                                           "api30-framework-libraries.json",
                                                           "api30-dvr-camera-virtual.json"})
+                                   : it.key() == "UserCenter"
+                                           ? Json::array({"api30-login-str-power.json"})
                                    : (it.key() == "CloudApp" || it.key() == "WecarFlow" ||
-                                      it.key() == "HiCar" || it.key() == "Bill" ||
-                                      it.key() == "UserCenter")
+                                      it.key() == "HiCar" || it.key() == "Bill")
                                            ? Json::array()
                                    : it.key() == "QGMedia"
                                            ? Json::array({"api30-media-runtime.json",
@@ -3132,7 +3331,9 @@ int main(int argc, char **argv) {
                                                           "api30-launcher-power.json",
                                                           "api30-aqy-provider.json",
                                                           "api30-launcher-canbus.json",
-                                                          "api30-launcher-dvr.json"})
+                                                          "api30-launcher-dvr.json",
+                                                          "api30-widget-bt-music.json",
+                                                          "api30-navigation-owner.json"})
                                    : it.key() == "SystemUI"
                                            ? Json::array({"framework-libraries.json",
                                                           "api30-systemui-routing.json"})

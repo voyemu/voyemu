@@ -1,4 +1,5 @@
 #include "machine_preparation_internal.hpp"
+#include "qinggan11_startup.hpp"
 #include "system_base.hpp"
 #include <charconv>
 
@@ -890,7 +891,8 @@ int android_candidate_factory_timeout_ms(const Json &profile, bool uses_native_b
     return limit;
 }
 
-std::uint64_t android_candidate_overlay_scratch_bytes(const Json &profile, std::uint64_t payload) {
+ScratchPlan machine_preparation_detail::candidate_scratch_plan(const Json &profile,
+                                                               std::uint64_t payload) {
     const bool original_navi = original_navi_requested(profile);
 
     if (original_navi) {
@@ -905,14 +907,14 @@ std::uint64_t android_candidate_overlay_scratch_bytes(const Json &profile, std::
 
     if (!original_navi && !qinggan11) {
         if (!passion_platform(profile)) {
-            return 0;
+            return {};
         }
 
         const auto originals = profile.value("original", Json::object());
 
         if (!originals.contains("LY_Camera") && !originals.contains("LY_Video") &&
             !originals.contains("LY_AVM")) {
-            return 0;
+            return {};
         }
 
         need(originals.contains("LY_Camera") && originals.contains("LY_Video") &&
@@ -925,31 +927,61 @@ std::uint64_t android_candidate_overlay_scratch_bytes(const Json &profile, std::
     need(android_system_base(profile).is_null(),
          "machine system base cannot take an overlay scratch");
     need(payload > 0 && payload <= 2ULL << 30, "bounded system install payload required");
-    const auto required = (payload + (384ULL << 20)) * 5 / 4;
-
-    if (required <= lp_scratch_size_limit) {
-        constexpr std::uint64_t quantum = 256ULL << 20;
-
-        return (required + quantum - 1) / quantum * quantum;
-    }
-
-    const auto target = profile.find("target");
-    need((qinggan11 || passion_platform(profile)) && target != profile.end() &&
-                 target->value("guestAbi", std::string{}) == "x86_64" &&
-                 target->value("preparation", std::string{}) == "sdk",
-         "system install payload exceeds the scratch budget of 2 GiB");
+    // The bound on payload also bounds the numerator and both round-ups.
+    const auto required = ((payload + (384ULL << 20)) * 5 + 3) / 4;
+    const auto quantum = required <= lp_scratch_size_limit ? 256ULL << 20 : 16ULL << 20;
+    const auto bytes = (required + quantum - 1) / quantum * quantum;
+    const auto target = profile.value("target", Json::object());
+    const bool sdk = target.value("preparation", "") == "sdk";
     const auto &android = profile.at("android");
     const auto base = native_base_identity(android);
-    need(base.api == 30 && base.abi == "x86_64",
-         "extended scratch requires a pinned API30 x86_64 SDK base");
-    (void)native_base_pin(android, "images", "system.img");
-    // Keep the extension small enough for the pinned SDK super's bounded tail growth.
-    constexpr std::uint64_t quantum = 16ULL << 20;
-    const auto bytes = (required + quantum - 1) / quantum * quantum;
-    need(bytes <= lp_scratch_x86_sdk_size_limit,
-         "system install payload exceeds the API30 x86_64 SDK scratch budget of 2112 MiB");
 
-    return bytes;
+    if (original_navi && qinggan11 && sdk && target.value("name", "") == "arm" &&
+        target.value("guestAbi", "") == "arm64-v8a") {
+        need(base.api == 30 && base.abi == "arm64-v8a" && !android.contains("native_bridge") &&
+                     qinggan11_startup_android(profile) &&
+                     std::ranges::any_of(
+                             embedded_profile_catalog(),
+                             [&](const Json &record) {
+                                 const auto &trusted = record.at("definition");
+
+                                 return original_navi_requested(trusted) &&
+                                        trusted.at("acquisition").at("images").at("system") ==
+                                                profile.at("acquisition")
+                                                        .at("images")
+                                                        .at("system") &&
+                                        trusted.at("android") == android;
+                             }),
+             "pinned ARM64 SDK recipe required");
+        need(bytes <= lp_scratch_arm_sdk_size_limit,
+             "system install payload exceeds the ARM64 SDK scratch budget of 2144 MiB");
+
+        return {bytes, LpScratchPlacement::grow_arm64_sdk_terminal_super, lp_scratch_growth_limit};
+    }
+
+    if (bytes > lp_scratch_size_limit) {
+        need(sdk && target.value("guestAbi", "") == "x86_64",
+             "system install payload exceeds the scratch budget of 2 GiB");
+        need(base.api == 30 && base.abi == "x86_64",
+             "extended scratch requires a pinned API30 x86_64 SDK base");
+        (void)native_base_pin(android, "images", "system.img");
+        need(bytes <= lp_scratch_x86_sdk_size_limit,
+             "system install payload exceeds the API30 x86_64 SDK scratch budget of 2112 MiB");
+    }
+
+    if (base.abi == "x86_64") {
+        return {bytes, LpScratchPlacement::grow_x86_sdk_terminal_super, lp_scratch_max_growth};
+    }
+
+    if (passion_platform(profile)) {
+        return {bytes, LpScratchPlacement::grow_terminal_super, lp_scratch_growth_limit};
+    }
+
+    return {bytes};
+}
+
+std::uint64_t android_candidate_overlay_scratch_bytes(const Json &profile, std::uint64_t payload) {
+    return candidate_scratch_plan(profile, payload).bytes;
 }
 
 std::vector<ZipEntry>

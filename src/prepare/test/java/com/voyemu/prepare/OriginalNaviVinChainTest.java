@@ -27,8 +27,9 @@ public final class OriginalNaviVinChainTest {
             original = z.getInputStream(z.getEntry("classes.dex")).readAllBytes();
         }
 
-        String profile = "free-11-chinese-20260731-7.3.1";
-        OriginalNaviVinGuard.validateInput(profile, 30, "arm64-v8a", jar, original);
+        String pin = FilesSupport.hash(jar);
+        TestProfiles.constants(Path.of("").toAbsolutePath(), "api30-audio-consumer", pin);
+        OriginalNaviVinGuard.validateInput(pin, 30, "arm64-v8a", jar, original);
         byte[] predecessor =
                 AudioPolicyConsumerGuard.apply(
                         TestProfiles.constants(
@@ -37,7 +38,7 @@ public final class OriginalNaviVinChainTest {
                         "arm64-v8a",
                         jar,
                         original);
-        OriginalNaviVinGuard.validateInput(profile, 30, "arm64-v8a", jar, predecessor);
+        OriginalNaviVinGuard.validateInput(pin, 30, "arm64-v8a", jar, predecessor);
         Map<String, List<String>> members = new HashMap<>();
         List<String> before = new ArrayList<>(), after = new ArrayList<>();
 
@@ -57,8 +58,23 @@ public final class OriginalNaviVinChainTest {
         check(
                 HiddenApiOffsets.rawFlags(original, before, members)
                         .equals(HiddenApiOffsets.rawFlags(predecessor, after, members)));
-        byte[] result = OriginalNaviVinGuard.apply(profile, 30, "arm64-v8a", jar, predecessor);
+        byte[] result = OriginalNaviVinGuard.apply(pin, 30, "arm64-v8a", jar, predecessor);
         check(!NativeCore.hash(result).equals(NativeCore.hash(predecessor)));
+
+        try {
+            OriginalNaviVinGuard.apply(pin, 30, "arm64-v8a", jar, original);
+            throw new AssertionError("VIN before audio accepted");
+        } catch (Failure expected) {
+            check(expected.code.equals("AUDIO_CONSUMER_CONTRACT"));
+        }
+
+        try {
+            OriginalNaviVinGuard.apply("0".repeat(64), 30, "arm64-v8a", jar, predecessor);
+            throw new AssertionError("Wrong QGAPI pin accepted");
+        } catch (Failure expected) {
+            check(expected.code.equals("ORIGINAL_NAVI_VIN"));
+        }
+
         System.out.println(
                 "PASS original validation, audio predecessor exact raw member flags, VIN guard and"
                         + " reversed-order rejection");

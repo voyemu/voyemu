@@ -12,6 +12,6 @@
       "6a902c0458c68b66317fa666f7ee783d38d028392a3c114d1ae3675bdedc2c03"
     ],
     "settings_voice_clone_boundary": true,
-    "sound_balance": false
+    "sound_balance": true
   }
 }

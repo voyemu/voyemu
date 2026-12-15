@@ -34,8 +34,7 @@ inline void verify(const Json &profile) {
         for (auto p = profile.at("patches").begin(); p != profile.at("patches").end(); ++p) {
             if (p.value().value("input", std::string{}) == "component:view-observation" &&
                 p.value().value("type", std::string{}) == "jar" &&
-                p.value().value("steps", Json::array()) ==
-                        Json::array({"original-navi-egl.json"})) {
+                p.value().value("steps", Json::array()) == Json::array({original_navi_egl})) {
                 install["artifact"] = "patched:" + p.key();
             }
         }

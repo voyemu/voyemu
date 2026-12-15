@@ -1,5 +1,8 @@
 package com.voyemu.prepare;
 
+import org.jf.dexlib2.Opcodes;
+import org.jf.dexlib2.dexbacked.DexBackedDexFile;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -20,13 +23,12 @@ final class Artifacts {
     private final ProfileRegistry.Profile profile;
     private final Storage storage;
     private final Toolchains tools;
-    private final Path recipe, work;
+    private final Path recipe, work, originals;
     private final AndroidFiles android;
     private final java.util.function.Consumer<String> log;
     private final Map<String, Path> produced = new LinkedHashMap<>();
     private final Set<String> visiting = new java.util.HashSet<>();
     private final Map<String, Object> patches;
-    private Path frameworkClasspath;
     final int api;
     final String abi;
     private final String oemRecipeAbi;
@@ -51,7 +53,12 @@ final class Artifacts {
     }
 
     /** A profile with the recipe metadata of its patch steps. */
-    record PatchedProfile(ProfileRegistry.Profile profile, Map<String, Object> patchData) {}
+    record PatchedProfile(
+            ProfileRegistry.Profile profile, Map<String, Object> patchData, Path originals) {
+        PatchedProfile(ProfileRegistry.Profile profile, Map<String, Object> patchData) {
+            this(profile, patchData, null);
+        }
+    }
 
     Artifacts(
             PatchedProfile patched,
@@ -72,6 +79,7 @@ final class Artifacts {
         this.work = work;
         this.android = android;
         this.log = log;
+        this.originals = patched.originals();
         var androidDefinition = Json.obj(profile.data(), "android");
         String image = Json.str(androidDefinition, "package");
         var version = java.util.regex.Pattern.compile("android-([0-9]+)").matcher(image);
@@ -123,6 +131,20 @@ final class Artifacts {
                 3);
     }
 
+    /** Bind a pinned original in place when the producer reads a fetch payload directly. */
+    void useOriginal(String name, Path originals) throws Exception {
+        var definition = Json.obj(Json.obj(profile.data(), "original"), name);
+        Path input = Storage.confined(originals, Json.str(definition, "file"));
+
+        Failure.require(
+                Files.isRegularFile(input)
+                        && FilesSupport.hash(input).equals(Json.str(definition, "sha256"))
+                        && produced.putIfAbsent("original:" + name, input) == null,
+                "ORIGINAL_HASH_MISMATCH",
+                "Expected a unique pinned original: " + name,
+                3);
+    }
+
     void useNativeComponent(String reference, Path file) throws Exception {
         Failure.require(
                 reference.startsWith("component:")
@@ -157,7 +179,7 @@ final class Artifacts {
 
     Map<String, Path> build() throws Exception {
         Failure.require(
-                Inputs.check(profile, storage).ok(),
+                Inputs.check(profile, storage, originals).ok(),
                 "ORIGINAL_HASH_MISMATCH",
                 "Verify owner originals before building",
                 3);
@@ -263,7 +285,7 @@ final class Artifacts {
                 case "original" -> {
                     Map<String, Object> definition =
                             Json.object(Json.obj(profile.data(), "original").get(name));
-                    output = Inputs.source(profile, storage, name, definition).path();
+                    output = Inputs.source(profile, storage, name, definition, originals).path();
                 }
                 case "android" -> {
                     Failure.require(
@@ -740,34 +762,23 @@ final class Artifacts {
                 "FRAMEWORK_API_UNSUPPORTED",
                 "Framework restoration requires a proved format adapter",
                 3);
-        Path root = resolve("original:" + Json.str(definition, "frameworkOriginal"));
+        String original = Json.str(definition, "frameworkOriginal");
+        Path root = resolve("original:" + original);
 
-        if (frameworkClasspath == null) {
-            frameworkClasspath = work.resolve("framework-classpath");
-            Storage.directory(frameworkClasspath);
+        var spec = Json.obj(Json.obj(profile.data(), "original"), original);
 
-            for (var entry : FilesSupport.tree(root).entrySet()) {
-                String file = entry.getValue().getFileName().toString();
+        return restoreFramework(
+                root, Json.obj(spec, "sha256"), Json.str(definition, "output"), dir);
+    }
 
-                if (!NativeCore.BOOT.matcher(file).matches()) {
-                    continue;
-                }
+    static Path restoreFramework(Path root, Map<String, Object> pins, String filename, Path dir)
+            throws Exception {
+        String base = filename.replaceFirst("\\.jar$", "");
 
-                if (entry.getKey().startsWith("arm64/") && file.endsWith(".oat")) {
-                    Files.copy(entry.getValue(), frameworkClasspath.resolve(file));
-                }
-
-                if (!entry.getKey().contains("/") && file.endsWith(".vdex")) {
-                    Files.write(
-                            frameworkClasspath.resolve(file),
-                            BootVdex.decode(Files.readAllBytes(entry.getValue())));
-                }
-            }
-        }
-
-        String filename = Json.str(definition, "output"),
-                base = filename.replaceFirst("\\.jar$", "");
-        NativeCore.framework(frameworkClasspath, Storage.confined(root, filename), base, dir);
+        NativeCore.check(
+                filename.equals(base + ".jar") && pins.containsKey(filename), "INPUT_TREE_INVALID");
+        NativeCore.framework(
+                new BootClasspath(root, pins), Storage.confined(root, filename), base, dir);
 
         return dir.resolve(filename);
     }
@@ -1020,6 +1031,24 @@ final class Artifacts {
             for (String dexName : dexNames) {
                 classSets.put(dexName, dex.classes(dexName));
             }
+        } else {
+            // API30 steps edit DEX entries in place, so their original classes still take part in
+            // the collision check of appended donor and helper slots.
+            for (String dexName : dexNames) {
+                Set<String> classes = new TreeSet<>();
+
+                for (var defined :
+                        new DexBackedDexFile(Opcodes.forApi(api), entries.get(dexName))
+                                .getClasses()) {
+                    Failure.require(
+                            classes.add(defined.getType()),
+                            "DEX_CLASS_COLLISION",
+                            "Original APK has duplicate classes",
+                            5);
+                }
+
+                classSets.put(dexName, classes);
+            }
         }
 
         List<Path> added = new ArrayList<>();
@@ -1079,8 +1108,34 @@ final class Artifacts {
 
     private void applySteps(String name, Map<String, Object> definition, PatchTarget.Patch patch)
             throws Exception {
+        var steps = Json.list(definition.get("steps"));
+        String visibility = "usb-mount-visibility.json";
+
+        if (steps.stream()
+                        .anyMatch(
+                                step -> visibility.equals(ProfileRegistry.stepName((String) step)))
+                || (name.equals("original-navi-services")
+                        && profile.data().get("features") instanceof Map<?, ?> features
+                        && Boolean.TRUE.equals(features.get("usb_test_volume_visibility")))) {
+            // Both passes operate on the same input reference. Only this node may add the
+            // visibility helper, immediately after the corresponding library rewrite.
+            boolean secondary = Json.obj(profile.data(), "original").containsKey("QGVehicle");
+            String libraries =
+                    secondary ? "original-navi-libraries.json" : "original-navi-sdk-libraries.json";
+            Failure.require(
+                    name.equals("original-navi-services")
+                            && steps.equals(
+                                    List.of(
+                                            "voyemu/profiles/common-qinggan-11/patches/"
+                                                    + libraries,
+                                            visibility)),
+                    "PATCH_SOURCE",
+                    "Exact services predecessor and USB step order required",
+                    3);
+        }
+
         for (int pass = api == 30 ? 0 : 1; pass < 2; pass++) {
-            for (Object value : Json.list(definition.get("steps"))) {
+            for (Object value : steps) {
                 String step = (String) value;
                 Failure.require(
                         step.endsWith(".json"),
@@ -1088,6 +1143,13 @@ final class Artifacts {
                         "Native patch step must have a registered handler",
                         2);
                 Path stepRoot = ProfileRegistry.path(recipe, "patches", step).getParent();
+
+                if (step.equals("original-navi-vin.json")
+                        || step.equals(NavigationOwnerGuard.NAME + ".json")) {
+                    // OEM pins are profile-local, the helpers belong to the shared tree.
+                    stepRoot = Storage.confined(recipe.getParent(), "common-qinggan-11/patches");
+                }
+
                 Map<String, Object> metadata = Json.object(patches.get(step));
                 Recipes.Target target =
                         new PatchTarget(

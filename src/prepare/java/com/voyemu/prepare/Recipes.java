@@ -161,6 +161,10 @@ final class Recipes {
                     5);
         }
 
+        default void guardIvokaBoot(boolean apply) throws Exception {
+            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Ivoka boot adapter missing", 5);
+        }
+
         default void guardMediaNotification(boolean apply) throws Exception {
             throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Notification adapter missing", 5);
         }
@@ -480,6 +484,15 @@ final class Recipes {
                     "PATCH_OPERATION_UNSUPPORTED", "Launcher CAN startup adapter missing", 5);
         }
 
+        default void guardNavigationOwner(boolean apply) throws Exception {
+            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Navigation owner adapter missing", 5);
+        }
+
+        default void guardWidgetBtMusic(boolean apply) throws Exception {
+            throw new Failure(
+                    "PATCH_OPERATION_UNSUPPORTED", "Media widget Bluetooth adapter missing", 5);
+        }
+
         default void guardLauncherPower(boolean apply) throws Exception {
             throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Launcher power adapter missing", 5);
         }
@@ -492,6 +505,10 @@ final class Recipes {
         default void guardSettingsVoiceMute(boolean apply) throws Exception {
             throw new Failure(
                     "PATCH_OPERATION_UNSUPPORTED", "Settings voice mute adapter missing", 5);
+        }
+
+        default void guardLoginStrPower(boolean apply) throws Exception {
+            throw new Failure("PATCH_OPERATION_UNSUPPORTED", "Login STR power adapter missing", 5);
         }
 
         default void guardStrPower(boolean apply) throws Exception {

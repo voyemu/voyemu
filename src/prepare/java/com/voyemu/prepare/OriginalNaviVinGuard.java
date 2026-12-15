@@ -14,11 +14,8 @@ import org.jf.dexlib2.immutable.ImmutableDexFile;
 import org.jf.dexlib2.immutable.ImmutableMethod;
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.MessageDigest;
 import java.util.ArrayList;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -29,10 +26,6 @@ public final class OriginalNaviVinGuard {
 
     static void need(boolean b, String why) {
         Failure.require(b, "ORIGINAL_NAVI_VIN", why, 3);
-    }
-
-    static String hash(byte[] b) throws Exception {
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(b));
     }
 
     static Map<String, ClassDef> classes(byte[] raw) {
@@ -67,25 +60,22 @@ public final class OriginalNaviVinGuard {
         return found;
     }
 
-    static void validateInput(String profile, int api, String abi, Path jar, byte[] raw)
+    static void validateInput(String expectedPin, int api, String abi, Path jar, byte[] raw)
             throws Exception {
         need(api == 30 && "arm64-v8a".equals(abi), "profile pin");
-        need(
-                "c178682be164be4872697dbb5accdc6ea28446941b6d681ddb736f2fdb627c07"
-                        .equals(hash(Files.readAllBytes(jar))),
-                "jar pin");
+        need(FilesSupport.hash(jar).equals(expectedPin), "jar pin");
         need(raw != null, "original or predecessor dex");
     }
 
-    static byte[] apply(String profile, int api, String abi, Path jar, byte[] raw)
+    static byte[] apply(String expectedPin, int api, String abi, Path jar, byte[] raw)
             throws Exception {
-        need(api == 30 && "arm64-v8a".equals(abi), "profile pin");
-        need(
-                "c178682be164be4872697dbb5accdc6ea28446941b6d681ddb736f2fdb627c07"
-                        .equals(hash(Files.readAllBytes(jar))),
-                "jar pin");
-        need(raw != null, "predecessor dex");
+        validateInput(expectedPin, api, abi, jar, raw);
         var old = classes(raw);
+        // The planning pass sees the original. Only the apply pass must see the audio rewrite.
+        AudioPolicyConsumerGuard.equal(
+                classes(NativeCore.entries(jar).get("classes.dex")),
+                AudioPolicyConsumerGuard.transform(old, true),
+                "VIN predecessor");
         ClassDef owner = old.get(OWNER);
         need(owner != null, "owner");
         Method m = method(owner);

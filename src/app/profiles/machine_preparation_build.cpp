@@ -415,25 +415,10 @@ std::uint64_t checked_add(std::uint64_t a, std::uint64_t b) {
     return a + b;
 }
 
-static std::uint64_t candidate_scratch_growth_limit(const Json &profile) {
-    const bool passion = record_declares(profile, ProfilePlatform::passion, ProfileBoard::sa8155);
-
-    if (!passion && !record_declares(profile, ProfilePlatform::qinggan11, ProfileBoard::sa8155)) {
-        return 0;
-    }
-
-    // The API30 x86_64 super has only 1630 MiB free after its original aligned extents.
-    // seed_lp_overlay_scratch grows it only if the actual scratch request needs more space.
-    if (native_base_identity(profile.at("android")).abi == "x86_64") {
-        return lp_scratch_max_growth;
-    }
-
-    return passion ? lp_scratch_growth_limit : 0;
-}
-
-std::uint64_t android_candidate_peak_extra_bytes(const Json &profile, std::uint64_t base_bytes,
-                                                 std::uint64_t payload_bytes,
-                                                 std::string_view requested_profile) {
+static std::uint64_t candidate_peak(const ScratchPlan &scratch, std::uint64_t staging,
+                                    const Json &profile, std::uint64_t base_bytes,
+                                    std::uint64_t payload_bytes,
+                                    std::string_view requested_profile) {
     if (!requested_profile.empty() &&
         embedded_profile_declares(runtime_profile_reference(profile, requested_profile),
                                   ProfilePlatform::qinggan09, ProfileBoard::sa8155)) {
@@ -452,16 +437,23 @@ std::uint64_t android_candidate_peak_extra_bytes(const Json &profile, std::uint6
     constexpr std::uint64_t guest_growth = 2ULL << 30;
     need(base_bytes <= 4ULL << 30 && payload_bytes <= 2ULL << 30,
          "bounded base/payload extents required");
-    const auto scratch = android_candidate_overlay_scratch_bytes(profile, payload_bytes);
+
     // Peak concurrent extras beyond the copied base: the in-place scratch preseed
     // plus the RAW re-export of the grown guest images (installed payload plus
     // measured guest growth) written while base copy and scratch remain on disk.
     const auto export_raw = checked_add(checked_add(base_bytes, payload_bytes), guest_growth);
 
     // Include the extended base and the raw export at the same time.
-    const auto growth = scratch ? 2 * candidate_scratch_growth_limit(profile) : 0;
+    const auto growth = 2 * scratch.growth_limit;
 
-    return checked_add(checked_add(scratch, export_raw), growth);
+    return checked_add(checked_add(scratch.bytes, export_raw), checked_add(growth, staging));
+}
+
+std::uint64_t android_candidate_peak_extra_bytes(const Json &profile, std::uint64_t base_bytes,
+                                                 std::uint64_t payload_bytes,
+                                                 std::string_view requested_profile) {
+    return candidate_peak(candidate_scratch_plan(profile, payload_bytes), 0, profile, base_bytes,
+                          payload_bytes, requested_profile);
 }
 
 std::uint64_t android_candidate_reserve_bytes(const Json &profile,
@@ -531,6 +523,28 @@ AndroidCandidateBudget android_candidate_build_budget(const Json &profile, std::
                              ? android_candidate_peak_extra_bytes(profile, base_bytes,
                                                                   payload_bytes, requested_profile)
                              : 12ULL << 30};
+}
+
+AndroidCandidateBudget machine_preparation_detail::candidate_admission(
+        const Json &profile, std::string_view requested_profile, std::uint64_t base_bytes,
+        const InstallFootprint &footprint, const ScratchPlan &scratch,
+        std::optional<AndroidCandidateBudget> caller) {
+    const auto reserve = android_candidate_reserve_bytes(profile, requested_profile);
+    // Non-overlay recipes retain their existing base and payload allowances.
+    const auto payload = scratch.bytes ? footprint.payload
+                                       : footprint.payload - footprint.native_bytes;
+    const auto peak = candidate_peak(scratch, scratch.bytes ? footprint.staging : 0, profile,
+                                     base_bytes, payload, requested_profile);
+    const auto budget = caller.value_or(AndroidCandidateBudget{
+            reserve, (reserve == (8ULL << 30) || profile_feature(profile, "measured_disk_reserve"))
+                             ? peak
+                             : 12ULL << 30});
+
+    need(budget.reserve_bytes >= reserve, "candidate reserve below the profile floor");
+    need(budget.peak_extra_bytes >= peak,
+         "peak_extra below the measured remaining-write peak; callers may raise it, never lower");
+
+    return budget;
 }
 
 void prepare_android_candidate_base(const std::filesystem::path &source, const Json &files,
@@ -894,11 +908,85 @@ static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase
                                 {"removed_services", base.removed_services}});
 }
 
-Json build_android_candidate(const std::filesystem::path &root,
-                             const AndroidCandidateRequest &request,
-                             const std::filesystem::path &destination, std::uint64_t reserve,
-                             std::uint64_t peak_extra) {
-    (void)peak_extra;
+static Json scratch_prediction(const Json &profile, const std::filesystem::path &base,
+                               ScratchPlan &scratch) {
+    if (!original_navi_requested(profile)) {
+        return nullptr;
+    }
+
+    need(profile.contains("target") && qinggan11_startup_android(profile),
+         "resolved original Navi target required");
+    const auto &android = profile.at("android");
+    const auto receipt = verify_native_base_image(android, base);
+    const auto pin = native_base_pin(android, "images", "system.img");
+    need(receipt.at("files").at("system.img").at("sha256") == pin, "clean SDK image differs");
+    const auto image = base / "system.img";
+    const auto clean = native_clean_base(android);
+
+    for (const auto &[name, extent] : android_vbmeta_partitions(android)) {
+        const auto view = read_lp_partition(image, pin, name);
+        need(view.offset == extent.offset && view.bytes == extent.bytes &&
+                     view.metadata_sha256 == clean.metadata_sha256,
+             "clean SDK logical extent differs");
+    }
+
+    auto layout = expected_lp_scratch(image, pin, scratch);
+
+    if (scratch.placement == LpScratchPlacement::grow_arm64_sdk_terminal_super &&
+        layout.at("growth_bytes") == 0) {
+        scratch.placement = LpScratchPlacement::within_super;
+        scratch.growth_limit = 0;
+        layout["placement"] = static_cast<int>(scratch.placement);
+        layout["growth_limit"] = 0;
+    }
+
+    return layout;
+}
+
+static Json scratch_proof(Json layout, const InstallFootprint &footprint, const Json &candidate,
+                          const std::filesystem::path &raw) {
+    verify_native_install(footprint, candidate.at("installed"), candidate.at("checks"));
+    const auto &image = candidate.at("android").at("images").at("system.img");
+    const auto pin = image.at("sha256").get<std::string>();
+    need(image.at("bytes") == layout.at("raw_bytes"), "scratch RAW extent differs");
+    verify_lp_scratch(raw, pin, layout);
+    layout["raw_sha256"] = pin;
+    layout["payload_without_jni"] = footprint.payload - footprint.native_bytes;
+    layout["jni_bytes"] = footprint.native_bytes;
+    layout["staging_bytes"] = footprint.staging;
+    layout["jni_count"] = footprint.libraries.size();
+    layout["jni_sha256"] = sha256_bytes(footprint.libraries.dump());
+
+    return layout;
+}
+
+void validate_candidate_scratch(const std::filesystem::path &root, const Json &profile,
+                                const Json &candidate, const Json &artifacts,
+                                const std::filesystem::path &base,
+                                const std::filesystem::path &aapt2,
+                                const std::filesystem::path &raw) {
+    const auto descriptor = native_bridge_descriptor(root, profile);
+    NativeBridge bridge;
+
+    if (!descriptor.is_null()) {
+        bridge = {descriptor, root / ".local/profiles/common/native-bridge" /
+                                      descriptor.at("archive").at("sha256").get<std::string>() /
+                                      "files"};
+    }
+
+    const auto footprint =
+            install_footprint(root, profile, android_candidate_install_plan(profile, artifacts),
+                              artifacts, aapt2, bridge, Clock::now() + std::chrono::minutes(5));
+    auto plan = candidate_scratch_plan(profile, footprint.payload);
+    const auto layout = scratch_prediction(profile, base, plan);
+    need(candidate.at("scratch_proof") == scratch_proof(layout, footprint, candidate, raw),
+         "candidate scratch proof differs");
+}
+
+static Json build_candidate(const std::filesystem::path &root,
+                            const AndroidCandidateRequest &request,
+                            const std::filesystem::path &destination,
+                            std::optional<AndroidCandidateBudget> caller) {
     ordinary(root);
     ordinary(destination);
     ordinary(request.sdk);
@@ -922,6 +1010,10 @@ Json build_android_candidate(const std::filesystem::path &root,
 
     if (original_navi_requested(profile)) {
         original_navi_preflight(profile, android_candidate_api(profile));
+        const bool translated = android_guest_abi(profile) == "x86_64";
+        need(qinggan11_startup_android(profile) && translated == !request.native_bridge.empty() &&
+                     request.native_bridge_descriptor == native_bridge_descriptor(root, profile),
+             "original Navi SDK or bridge differs");
     }
 
     android_candidate_api(profile);
@@ -959,11 +1051,20 @@ Json build_android_candidate(const std::filesystem::path &root,
     validate_android_candidate_artifacts(root, request, result);
 
     if (original_navi_requested(profile)) {
+        const auto &original = profile.at("original").at("Navi");
+        const auto original_navi_sha = original.at("sha256").get<std::string>();
         const auto &source = artifacts.at("original:Navi");
-        need(source.at("sha256") == original_navi_sha && source.at("bytes") == 226402144,
+        need(source.at("sha256") == original_navi_sha && source.at("bytes") == original.at("bytes"),
              "exact original Navi source required");
         const std::filesystem::path apk = source.at("file").get<std::string>();
         check_file(apk, std::string(original_navi_sha), 512ULL << 20);
+        need(std::filesystem::file_size(apk) == original.at("bytes") &&
+                     std::ranges::count_if(plan.at("system"),
+                                           [](const Json &entry) {
+                                               return entry.value("artifact", "") ==
+                                                      "original:Navi";
+                                           }) == 1,
+             "original Navi system plan differs");
         need(sha256_bytes(pinned_apk_v2_certificate(apk, std::string(original_navi_sha))) ==
                      original_navi_cert,
              "original Navi signer differs");
@@ -1033,45 +1134,14 @@ Json build_android_candidate(const std::filesystem::path &root,
                                                : it.value().at("bytes").get<std::uint64_t>());
     }
 
-    std::uint64_t system_payload = 0;
-
-    for (const auto &entry : plan.at("system")) {
-        if (entry.at("type") == "directory") {
-            continue;
-        }
-
-        const auto &artifact = artifacts.at(entry.at("artifact").get<std::string>());
-
-        if (artifact.contains("file")) {
-            system_payload =
-                    checked_add(system_payload,
-                                std::filesystem::file_size(artifact.at("file").get<std::string>()));
-        } else {
-            for (auto item = artifact.at("files").begin(); item != artifact.at("files").end();
-                 ++item) {
-                system_payload = checked_add(
-                        system_payload,
-                        std::filesystem::file_size(
-                                std::filesystem::path(artifact.at("directory").get<std::string>()) /
-                                item.key()));
-            }
-        }
-    }
-
-    // The Native Bridge files live in the same system overlay.
-    if (!request.native_bridge.empty()) {
-        for (const auto &[path, pin] : request.native_bridge_descriptor.at("files").items()) {
-            (void)pin;
-            system_payload =
-                    checked_add(system_payload,
-                                std::filesystem::file_size(request.native_bridge / path.substr(1)));
-        }
-    }
-
-    const auto peak_extra_total = android_candidate_peak_extra_bytes(
-            profile, base_bytes_total, system_payload, request.profile);
-    need(peak_extra >= peak_extra_total,
-         "peak_extra below the measured remaining-write peak; callers may raise it, never lower");
+    const auto footprint = install_footprint(
+            root, profile, plan, artifacts, aapt2,
+            {request.native_bridge_descriptor, request.native_bridge}, candidate.deadline);
+    const auto system_payload = footprint.payload;
+    auto scratch_plan = candidate_scratch_plan(profile, system_payload);
+    const auto layout = scratch_prediction(profile, request.clean_base, scratch_plan);
+    const auto [reserve, peak_extra] = candidate_admission(
+            profile, request.profile, base_bytes_total, footprint, scratch_plan, caller);
     const auto development = portable_development_kernel(profile);
     const auto development_file = development.is_null()
                                           ? std::filesystem::path{}
@@ -1110,27 +1180,23 @@ Json build_android_candidate(const std::filesystem::path &root,
             destination / ".owner.json",
             {{"kind", "android-candidate"}, {"token", owner}, {"profile", request.profile}});
     Json checks = Json::array();
+    bool navi_launch = false;
     std::string verification_boot_id, home_persistence_boot_id;
     unsigned verification_boots = 0;
     try {
-        const auto scratch_bytes = android_candidate_overlay_scratch_bytes(profile, system_payload);
+        const auto scratch_bytes = scratch_plan.bytes;
 
         if (scratch_bytes) {
             const auto source_pin =
                     clean.at("files").at("system.img").at("sha256").get<std::string>();
             need(source_pin == native_base_pin(profile.at("android"), "images", "system.img"),
                  "exact API30 clean dynamic SDK image required");
-            const auto growth_limit = candidate_scratch_growth_limit(profile);
-            auto placement = growth_limit ? LpScratchPlacement::grow_terminal_super
-                                          : LpScratchPlacement::within_super;
-
-            if (scratch_bytes > lp_scratch_size_limit) {
-                placement = LpScratchPlacement::grow_x86_sdk_terminal_super;
-            }
-
-            auto scratch = seed_lp_overlay_scratch(candidate.machine / "base/system.img",
-                                                   source_pin, scratch_bytes, placement,
-                                                   growth_limit);
+            need(candidate.boots == 0 && !candidate.process.alive() &&
+                         !candidate.adb_server.alive(),
+                 "scratch requires an unbooted candidate");
+            auto scratch = seed_lp_overlay_scratch(
+                    candidate.machine / "base/system.img", source_pin, scratch_bytes,
+                    scratch_plan.placement, scratch_plan.growth_limit, layout);
 
             if (const auto system = android_candidate_api30_root_layout(profile)) {
                 // The x86 helper hashes the full image several times. Allow for the larger
@@ -1149,6 +1215,11 @@ Json build_android_candidate(const std::filesystem::path &root,
                 prepare_api30_root_layout(candidate, *system,
                                           scratch.at("image_sha256").get<std::string>(), label,
                                           reserve, timeout);
+            }
+
+            if (!layout.is_null()) {
+                const auto image = candidate.machine / "base/system.img";
+                verify_lp_scratch(image, sha256_file(image), layout);
             }
 
             scratch["system_install_payload_bytes"] = system_payload;
@@ -1187,14 +1258,14 @@ Json build_android_candidate(const std::filesystem::path &root,
             // The system image grows by the bytes of the system entries.
             std::optional<progress::Meter> building;
 
-            if (system_payload) {
+            if (footprint.system_progress) {
                 progress::block();
                 building.emplace("build_system", progress::Arguments{});
-                building->length(system_payload);
+                building->length(footprint.system_progress);
             }
 
             install_entries(candidate, plan.at("system"), artifacts, aapt2, installed,
-                            building ? &*building : nullptr);
+                            building ? &*building : nullptr, &footprint);
             install_sdk_elf_patch(candidate, profile, installed);
             install_vehicle_services(candidate, request.profile, profile, installed);
 
@@ -1418,7 +1489,8 @@ Json build_android_candidate(const std::filesystem::path &root,
         // The root shell installs data and packages, the wallpaper and the settings beyond the
         // su rules of the vehicle policy, so these steps run with the guest Permissive.
         android_candidate_permissive_root_steps(root_shell, [&] {
-            install_entries(candidate, plan.at("root"), artifacts, aapt2, installed);
+            install_entries(candidate, plan.at("root"), artifacts, aapt2, installed, nullptr,
+                            &footprint);
             install_entries(candidate, late_data, artifacts, aapt2, installed);
             install_entries(candidate, plan.at("apks"), artifacts, aapt2, installed);
             candidate.events.push_back(
@@ -1557,7 +1629,9 @@ Json build_android_candidate(const std::filesystem::path &root,
                               {"expected", "allow"},
                               {"actual", storage},
                               {"passed", true}});
-            verify_cold_original_navi(candidate, checks);
+            navi_launch = true;
+            verify_cold_original_navi(candidate, checks, home_persistence_boot_id);
+            navi_launch = false;
         }
 
         if (original_navi_requested(profile) &&
@@ -1652,10 +1726,11 @@ Json build_android_candidate(const std::filesystem::path &root,
         const auto owned_package = export_android_candidate_owned_package(
                 profile, artifacts, installed_json, destination, reserve);
         const bool original_navi = original_navi_requested(profile);
-        const auto camera_package = original_navi ? export_android_candidate_camera_package(
-                                                            profile, artifacts, installed_json,
-                                                            destination, reserve)
-                                                  : Json::object();
+        const bool deliver_camera = original_navi && qinggan11_package_delivery(profile);
+        const auto camera_package = deliver_camera ? export_android_candidate_camera_package(
+                                                             profile, artifacts, installed_json,
+                                                             destination, reserve)
+                                                   : Json::object();
         const auto prepared_packages = original_navi ? Json::array()
                                                      : export_android_candidate_prepared_packages(
                                                                profile, artifacts, installed_json,
@@ -1687,6 +1762,13 @@ Json build_android_candidate(const std::filesystem::path &root,
                 {"checks", checks},
                 {"events", candidate.events}};
 
+        if (original_navi) {
+            receipt["scratch_proof"] = scratch_proof(layout, footprint, receipt,
+                                                     destination / "android/system.img");
+        } else {
+            verify_native_install(footprint, installed_json, checks);
+        }
+
         if (!request.target.empty()) {
             receipt["target"] = profile_target_identity(profile);
         }
@@ -1715,14 +1797,24 @@ Json build_android_candidate(const std::filesystem::path &root,
         }
 
         if (original_navi) {
-            receipt["camera_package"] = camera_package;
-            receipt["original_navi_system"] = original_navi_marker();
+            if (deliver_camera) {
+                android_camera_package_descriptor(camera_package, true);
+                receipt["camera_package"] = camera_package;
+            }
+
+            receipt["original_navi_system"] = original_navi_marker(profile);
+            const auto &original = profile.at("original").at("Navi");
+            const auto original_navi_sha = original.at("sha256").get<std::string>();
             const auto &source = artifacts.at("original:Navi");
             const std::filesystem::path apk = source.at("file").get<std::string>();
             check_file(apk, std::string(original_navi_sha), 512ULL << 20);
             const auto cert =
                     sha256_bytes(pinned_apk_v2_certificate(apk, std::string(original_navi_sha)));
-            original_navi_candidate(profile, 30, receipt, artifacts, cert);
+            const auto *bridge = request.native_bridge.empty() ? nullptr
+                                                               : &request.native_bridge_descriptor;
+            original_navi_candidate(
+                    profile, 30, receipt, artifacts, cert,
+                    original_navi_libraries(source, android_guest_abi(profile), bridge), bridge);
         }
 
         if (!prepared_packages.empty()) {
@@ -1742,9 +1834,12 @@ Json build_android_candidate(const std::filesystem::path &root,
 
         return receipt;
     } catch (const std::exception &error) {
-        const auto diagnostic = capture_android_candidate_failure(
-                candidate.process, candidate.adb, candidate.stage, candidate.port, candidate.avd,
-                candidate.token, &candidate.adb_binding, &candidate.adb_server);
+        const auto diagnostic = navi_launch
+                                        ? Json{{"status", "private-navi"}}
+                                        : capture_android_candidate_failure(
+                                                  candidate.process, candidate.adb, candidate.stage,
+                                                  candidate.port, candidate.avd, candidate.token,
+                                                  &candidate.adb_binding, &candidate.adb_server);
         const auto guest_sync = sync_android_candidate_failure(
                 candidate.process, candidate.adb, candidate.stage, candidate.port, candidate.avd,
                 candidate.token, &candidate.adb_binding, &candidate.adb_server);
@@ -1789,5 +1884,18 @@ Json build_android_candidate(const std::filesystem::path &root,
         throw std::runtime_error(std::string(error.what()) +
                                  "; candidate diagnostics: " + destination.string());
     }
+}
+
+Json build_android_candidate(const std::filesystem::path &root,
+                             const AndroidCandidateRequest &request,
+                             const std::filesystem::path &destination, std::uint64_t reserve,
+                             std::uint64_t peak_extra) {
+    return build_candidate(root, request, destination, AndroidCandidateBudget{reserve, peak_extra});
+}
+
+Json build_measured_android_candidate(const std::filesystem::path &root,
+                                      const AndroidCandidateRequest &request,
+                                      const std::filesystem::path &destination) {
+    return build_candidate(root, request, destination, std::nullopt);
 }
 } // namespace voyemu

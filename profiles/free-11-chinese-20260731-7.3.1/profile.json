@@ -97,7 +97,8 @@
   "wheel": {
     "assets": "profiles/common/wheels/free-2024",
     "androidRoutes": "src/app/android-wheel-routes.json",
-    "provider": "com.voyemu.input.wheel"
+    "provider": "com.voyemu.input.wheel",
+    "custom": true
   },
   "fonts": {
     "primary": {
@@ -948,7 +949,9 @@
         "api30-launcher-power.json",
         "api30-aqy-provider.json",
         "api30-launcher-canbus.json",
-        "api30-launcher-dvr.json"
+        "api30-launcher-dvr.json",
+        "api30-widget-bt-music.json",
+        "api30-navigation-owner.json"
       ]
     },
     "Setting": {
@@ -1084,7 +1087,9 @@
     "UserCenter": {
       "type": "apk",
       "input": "original:UserCenter",
-      "steps": []
+      "steps": [
+        "api30-login-str-power.json"
+      ]
     },
     "Ivoka": {
       "type": "apk",
@@ -1128,14 +1133,14 @@
       "type": "jar",
       "input": "component:view-observation",
       "steps": [
-        "original-navi-egl.json"
+        "voyemu/profiles/common-qinggan-11/patches/original-navi-egl.json"
       ]
     },
     "original-navi-services": {
       "type": "jar",
       "input": "patched:api30-secondary-navigation",
       "steps": [
-        "original-navi-libraries.json",
+        "voyemu/profiles/common-qinggan-11/patches/original-navi-libraries.json",
         "usb-mount-visibility.json"
       ]
     },

@@ -771,12 +771,10 @@ public final class Api30SystemPolicyPowerGuardTest {
                         virtual));
     }
 
-    static void checkProfile(Path root, String pin) throws Exception {
+    static void checkProfile(String[] sources, Path root, String pin) throws Exception {
         Path apk =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, pin)
-                                + "/originals/SystemPolicy-release.apk");
+                OemSources.originals(sources, root, TestProfiles.pinning(root, pin))
+                        .resolve("SystemPolicy-release.apk");
         Map<String, Object> step = Map.of(StepConstants.PINS, List.of(pin));
 
         NativeCore.pinned(apk, pin);
@@ -876,19 +874,19 @@ public final class Api30SystemPolicyPowerGuardTest {
     }
 
     public static void main(String[] args) throws Exception {
-        check(args.length == 1 || args.length == 2, "ROOT [SYSTEMPOLICY_PIN]");
-        encodingNormalization();
-        Path root = Path.of(args[0]).toRealPath();
+        String[] plain = OemSources.positional(args);
 
-        for (String pin : args.length == 2 ? List.of(args[1]) : PINS) {
-            checkProfile(root, pin);
+        check(plain.length == 1 || plain.length == 2, "ROOT [SYSTEMPOLICY_PIN]");
+        encodingNormalization();
+        Path root = Path.of(plain[0]).toRealPath();
+
+        for (String pin : plain.length == 2 ? List.of(plain[1]) : PINS) {
+            checkProfile(args, root, pin);
         }
 
         Path apk =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, API28_PIN)
-                                + "/originals/SystemPolicy-release.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, API28_PIN))
+                        .resolve("SystemPolicy-release.apk");
         var before = SystemPolicyHardwareTest.classes(apk, 28);
         var after = SystemPolicyHardwareTest.classes(apk, 28);
         SystemPolicyHardwareGuard.apply(

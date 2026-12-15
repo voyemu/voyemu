@@ -321,13 +321,13 @@ public final class Api30NetworkNullGuardTest {
     }
 
     public static void main(String[] args) throws Exception {
-        check(args.length == 1 || args.length == 2, "ROOT [PREPARED_SYSTEM_SERVICE_APK]");
-        Path root = Path.of(args[0]).toRealPath(),
+        String[] plain = OemSources.positional(args);
+
+        check(plain.length == 1 || plain.length == 2, "ROOT [PREPARED_SYSTEM_SERVICE_APK]");
+        Path root = Path.of(plain[0]).toRealPath(),
                 original =
-                        root.resolve(
-                                ".local/profiles/"
-                                        + TestProfiles.pinning(root, PIN)
-                                        + "/originals/SystemService.apk");
+                        OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                                .resolve("SystemService.apk");
         check(
                 FilesSupport.hash(original).equals(PIN),
                 "exact original A11 SystemService owner pin");
@@ -357,17 +357,15 @@ public final class Api30NetworkNullGuardTest {
                 NetworkGuard.validate(
                         STEP,
                         30,
-                        root.resolve(
-                                ".local/profiles/"
-                                        + TestProfiles.pinning(root, PIN)
-                                        + "/originals/framework/QGAPI.jar"),
+                        OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                                .resolve("framework/QGAPI.jar"),
                         before));
 
-        if (args.length == 2) {
-            verify(method(original), method(Path.of(args[1]).toRealPath()));
+        if (plain.length == 2) {
+            verify(method(original), method(Path.of(plain[1]).toRealPath()));
             verifyReceiver(
                     receiver(DexOperations.dex(original, "classes.dex", 30)),
-                    receiver(DexOperations.dex(Path.of(args[1]).toRealPath(), "classes.dex", 30)));
+                    receiver(DexOperations.dex(Path.of(plain[1]).toRealPath(), "classes.dex", 30)));
         }
 
         check(FilesSupport.hash(original).equals(PIN), "original owner input unchanged");

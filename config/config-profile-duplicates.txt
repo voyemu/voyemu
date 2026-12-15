@@ -110,6 +110,7 @@ profiles/free-11-chinese-20250710-6.11.1/components/view-observation/ after task
 profiles/free-11-chinese-20250710-6.11.1/files/qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/api30-dvr-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-launcher-dvr/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
@@ -118,6 +119,8 @@ profiles/free-11-chinese-20250710-6.11.1/patches/api30-thirdscreen-rear/ profile
 profiles/free-11-chinese-20250710-6.11.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/usb-mount-visibility/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20250710-6.11.1/patches/usb-port-metadata/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
@@ -128,11 +131,11 @@ profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime-arm64/ profile-rel
 profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/api30-dvr-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-hiboard-routing/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-launcher-dvr/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-stock-statusbar.json profile-relative: recipe steps resolve only inside the profile patches directory
@@ -141,6 +144,8 @@ profiles/free-11-chinese-20260731-7.3.1/patches/api30-thirdscreen-rear/ profile-
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-usb-player/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/public-qg-runtime-api30.json profile-relative: recipe steps resolve only inside the profile patches directory
 profiles/free-11-chinese-20260731-7.3.1/patches/systemui-routing/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/usb-mount-visibility/ profile-relative: patch sources compile only from the profile patches directory
+profiles/free-11-chinese-20260731-7.3.1/patches/usb-port-metadata/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-russian-20250510-rc7.1/components/bluetooth/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-russian-20250510-rc7.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory

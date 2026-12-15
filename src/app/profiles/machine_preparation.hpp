@@ -225,4 +225,12 @@ Json build_android_candidate(const std::filesystem::path &root, const AndroidCan
                              const std::filesystem::path &destination,
                              std::uint64_t reserve_bytes = 20ULL << 30,
                              std::uint64_t peak_extra_bytes = 12ULL << 30);
+Json build_measured_android_candidate(const std::filesystem::path &root,
+                                      const AndroidCandidateRequest &request,
+                                      const std::filesystem::path &destination);
+void validate_candidate_scratch(const std::filesystem::path &root, const Json &profile,
+                                const Json &candidate, const Json &artifacts,
+                                const std::filesystem::path &base,
+                                const std::filesystem::path &aapt2,
+                                const std::filesystem::path &raw);
 } // namespace voyemu

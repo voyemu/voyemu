@@ -8,8 +8,9 @@ import java.util.Map;
 /** Restores the same QG DEX using only the declared minimal OEM input tree. */
 public final class MinimalFrameworkTest {
     public static void main(String[] args) throws Exception {
-        if (args.length != 3) {
-            throw new IllegalArgumentException("ROOT PREVIOUS_ARTIFACT_RESULT FRESH_OUTPUT");
+        if (args.length != 3 && args.length != 4) {
+            throw new IllegalArgumentException(
+                    "ROOT PREVIOUS_ARTIFACT_RESULT FRESH_OUTPUT [FRAMEWORK_INPUTS]");
         }
 
         Path root = Path.of(args[0]).toRealPath();
@@ -29,12 +30,10 @@ public final class MinimalFrameworkTest {
         }
 
         Path inputs =
-                root.resolve(".local/profiles/free-09-chinese-20260106-6.0.3/originals/framework");
-        Map<String, Path> files = FilesSupport.tree(inputs);
-
-        if (!files.keySet().equals(pins.keySet())) {
-            throw new AssertionError("minimal input inventory differs");
-        }
+                args.length == 4
+                        ? Path.of(args[3])
+                        : root.resolve(
+                                ".local/profiles/free-09-chinese-20260106-6.0.3/originals/framework");
 
         Path output = Path.of(args[2]).toAbsolutePath();
 
@@ -43,14 +42,14 @@ public final class MinimalFrameworkTest {
         }
 
         Files.createDirectories(output);
-        Path classpath = Files.createDirectory(output.resolve("classpath"));
-        stageClasspath(files, pins, classpath);
+        verify(inputs, pins);
+        verifyProviders(new BootClasspath(inputs, pins));
         Map<String, Object> previous =
                 Json.obj(Json.object(Json.parse(Files.readString(Path.of(args[1])))), "artifacts");
 
         for (String name : List.of("QGAPI", "QGMOD", "QGVehicle")) {
             Path restored = Files.createDirectory(output.resolve(name));
-            NativeCore.framework(classpath, inputs.resolve(name + ".jar"), name, restored);
+            Path actual = Artifacts.restoreFramework(inputs, pins, name + ".jar", restored);
             String component =
                     Map.of(
                                     "QGAPI",
@@ -60,33 +59,94 @@ public final class MinimalFrameworkTest {
                                     "QGVehicle",
                                     "framework-qgvehicle")
                             .get(name);
-            String expected = Json.str(Json.obj(previous, "component:" + component), "sha256");
+            var reference = Json.obj(previous, "component:" + component);
+            Path jar = Path.of(Json.str(reference, "file"));
+            Path dex = jar.resolveSibling(name + ".dex");
 
-            if (!FilesSupport.hash(restored.resolve(name + ".jar")).equals(expected)) {
-                throw new AssertionError("restored JAR differs: " + name);
+            if (!FilesSupport.hash(jar).equals(Json.str(reference, "sha256"))
+                    || Files.mismatch(jar, actual) != -1
+                    || Files.mismatch(dex, restored.resolve(name + ".dex")) != -1
+                    || !java.util.Arrays.equals(
+                            NativeCore.entries(jar).get("classes.dex"), Files.readAllBytes(dex))) {
+                throw new AssertionError("restored DEX/JAR differs: " + name);
+            }
+
+            var outputDex =
+                    new org.jf.dexlib2.dexbacked.DexBackedDexFile(
+                            org.jf.dexlib2.Opcodes.forApi(28),
+                            Files.readAllBytes(restored.resolve(name + ".dex")));
+            System.out.println(
+                    name
+                            + ": "
+                            + NativeCore.classes(outputDex).size()
+                            + " classes, JAR "
+                            + FilesSupport.hash(actual));
+        }
+
+        verify(inputs, pins);
+
+        if (!FilesSupport.tree(output)
+                .keySet()
+                .equals(
+                        java.util.Set.of(
+                                "QGAPI/QGAPI.dex",
+                                "QGAPI/QGAPI.jar",
+                                "QGMOD/QGMOD.dex",
+                                "QGMOD/QGMOD.jar",
+                                "QGVehicle/QGVehicle.dex",
+                                "QGVehicle/QGVehicle.jar"))) {
+            throw new AssertionError("unexpected staged input or output");
+        }
+
+        System.out.println(
+                "51 unchanged OEM inputs, three identical DEX/JAR pairs, no staged files");
+    }
+
+    private static void verifyProviders(BootClasspath classpath) throws Exception {
+        var boot = classpath.open("boot.oat");
+        var order = BootClasspath.order(boot.getBootClassPath());
+
+        if (order.size() != 24) {
+            throw new AssertionError(order);
+        }
+
+        var providers = classpath.providers("boot.oat", boot);
+        int entries = 0;
+        int classes = 0;
+
+        for (String file : order) {
+            var oat = classpath.open(file);
+
+            for (var dex : oat.getDexFiles()) {
+                var provider = providers.get(entries++);
+
+                for (String type : NativeCore.classes(dex)) {
+                    if (provider.getClassDef(type) == null) {
+                        throw new AssertionError("provider order differs: " + file);
+                    }
+
+                    classes++;
+                }
             }
         }
 
-        System.out.println("51 OEM inputs reproduce all three previous QG JAR SHA256 values");
+        if (providers.size() != entries + boot.getDexFiles().size()) {
+            throw new AssertionError("current container missing");
+        }
+
+        System.out.println(order.size() + " pairs, " + entries + " dex, " + classes + " classes");
     }
 
-    static void stageClasspath(Map<String, Path> files, Map<String, Object> pins, Path classpath)
-            throws Exception {
+    private static void verify(Path inputs, Map<String, Object> pins) throws Exception {
+        var files = FilesSupport.tree(inputs);
+
+        if (!files.keySet().equals(pins.keySet())) {
+            throw new AssertionError("inventory changed");
+        }
+
         for (var entry : files.entrySet()) {
             if (!FilesSupport.hash(entry.getValue()).equals(pins.get(entry.getKey()))) {
                 throw new AssertionError("input SHA differs");
-            }
-
-            String file = entry.getValue().getFileName().toString();
-
-            if (entry.getKey().startsWith("arm64/") && file.endsWith(".oat")) {
-                Files.copy(entry.getValue(), classpath.resolve(file));
-            }
-
-            if (!entry.getKey().contains("/") && file.endsWith(".vdex")) {
-                Files.write(
-                        classpath.resolve(file),
-                        BootVdex.decode(Files.readAllBytes(entry.getValue())));
             }
         }
     }

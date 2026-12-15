@@ -12,11 +12,13 @@ import org.jf.dexlib2.Opcodes;
 import org.jf.dexlib2.analysis.AnalyzedInstruction;
 import org.jf.dexlib2.analysis.ClassPath;
 import org.jf.dexlib2.analysis.ClassPathResolver;
+import org.jf.dexlib2.analysis.ClassProvider;
 import org.jf.dexlib2.analysis.MethodAnalyzer;
 import org.jf.dexlib2.dexbacked.OatFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.DexFile;
 import org.jf.dexlib2.iface.Method;
+import org.jf.dexlib2.iface.MultiDexContainer;
 import org.jf.dexlib2.iface.instruction.Instruction;
 import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.immutable.ImmutableDexFile;
@@ -210,24 +212,56 @@ public final class NativeCore {
      * Restores the DEX code of a boot class path library from its OAT entry: type analysis against
      * the boot class path replaces every quickened instruction with its original form.
      */
-    static Map<String, Object> framework(Path classpath, Path originalJar, String name, Path output)
-            throws Exception {
+    static Map<String, Object> framework(
+            BootClasspath classpath, Path originalJar, String name, Path output) throws Exception {
+        String target = "boot-" + name + ".oat";
+        var container = classpath.open(target);
+
+        return restore(
+                container, classpath.providers(target, container), originalJar, name, output);
+    }
+
+    // The standalone compatibility probe supplies an already decoded, flat directory.
+    private static Map<String, Object> framework(
+            Path classpath, Path originalJar, String name, Path output) throws Exception {
         Path oat = classpath.resolve("boot-" + name + ".oat");
         var container = DexFileFactory.loadDexContainer(oat.toFile(), Opcodes.forApi(API));
 
         check(container instanceof OatFile, "FRAMEWORK_NOT_OAT");
-        int oatVersion = ((OatFile) container).getOatVersion();
+        var entries = container.getDexEntryNames();
+        check(!entries.isEmpty(), "FRAMEWORK_EMPTY");
+        var resolver =
+                new ClassPathResolver(
+                        List.of(classpath.toString()),
+                        List.of("boot.oat"),
+                        List.of(),
+                        container.getEntry(entries.get(0)));
+
+        return restore(
+                (OatFile) container,
+                resolver.getResolvedClassProviders(),
+                originalJar,
+                name,
+                output);
+    }
+
+    private static Map<String, Object> restore(
+            OatFile container,
+            List<ClassProvider> providers,
+            Path originalJar,
+            String name,
+            Path output)
+            throws Exception {
+        int oatVersion = container.getOatVersion();
         Set<String> expected = new TreeSet<>();
         List<ClassDef> restoredClasses = new ArrayList<>();
         List<String> names = container.getDexEntryNames();
+
         check(!names.isEmpty(), "FRAMEWORK_EMPTY");
 
         for (String entryName : names) {
-            var entry = container.getEntry(entryName);
-            ClassPathResolver resolver =
-                    new ClassPathResolver(
-                            List.of(classpath.toString()), List.of("boot.oat"), List.of(), entry);
-            ClassPath path = new ClassPath(resolver.getResolvedClassProviders(), false, oatVersion);
+            MultiDexContainer.DexEntry<?> entry = container.getEntry(entryName);
+            ClassPath path = new ClassPath(providers, false, oatVersion);
 
             for (ClassDef type : entry.getDexFile().getClasses()) {
                 check(expected.add(type.getType()), "FRAMEWORK_DUPLICATE_CLASS");

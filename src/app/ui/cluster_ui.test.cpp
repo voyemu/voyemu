@@ -1,4 +1,5 @@
 #include "cluster_ui.hpp"
+#include "adas_ecu.hpp"
 #include "cluster_font.hpp"
 #include "control_drawing.hpp"
 #include "imgui.h"
@@ -1085,7 +1086,7 @@ void inspection_lifetime(const std::filesystem::path &assets) {
 void qinggan11_adversarial_wheel_acceptance(const std::filesystem::path &assets,
                                             const std::filesystem::path &qinggan11_assets) {
     // Real A11 free-2024 fixture: 15 enabled physical faces and 1 right roller.
-    // Eight verified OEM routes dispatch; seven unverified faces remain visual controls.
+    // This partial fixture has no local ECU route: only verified Android routes dispatch.
     check(qinggan11_assets != assets,
           "A11 acceptance requires the distinct actual A11 fixture path");
     const WheelGeometry geometry = read_wheel_geometry(qinggan11_assets / "wheel-hotspots.json");
@@ -1130,7 +1131,7 @@ void qinggan11_adversarial_wheel_acceptance(const std::filesystem::path &assets,
                 (void)route;
             }
 
-            const auto adapter = qinggan11_wheel_adapter();
+            const auto adapter = qinggan11_wheel_adapter("free-11-chinese-20260731-7.3.1");
 
             for (const auto &[id, code] : adapter.at("routes").items()) {
                 response["wheel_routes"][id]["android"] = {{"key_code", code}};
@@ -1361,14 +1362,14 @@ void qinggan11_adversarial_wheel_acceptance(const std::filesystem::path &assets,
         // Non-face neutral point inside the wheel photos that no enabled face contains (the
         // A9-approved left gap area).
         const ImVec2 gap((left.Min.x + right.Max.x) / 2.f, right.Min.y - 2.f);
-        const std::set<std::string> supported{"volume_up", "volume_down", "next",  "previous",
-                                              "ok",        "photo",       "voice", "phone"};
+        const std::set<std::string> supported{"volume_up", "volume_down", "next",  "previous", "ok",
+                                              "photo",     "voice",       "phone", "custom"};
 
         for (const auto &region : geometry.regions) {
             const std::string id = region.id;
             const bool available = supported.count(id) > 0;
             check(wheel_action_available(window.client().state(), id) == available,
-                  "partial A11 view enables exactly the eight verified OEM routes");
+                  "partial A11 view enables exactly the nine verified OEM routes");
             const auto mouse = position(region.photo, interior(region.id));
             const auto downs = phases(id, "down"), ups = phases(id, "up");
             frame(mouse);
@@ -2553,7 +2554,7 @@ void wheel_hover_without_tooltips(const std::filesystem::path &assets) {
         if (partial) {
             response["wheel_capability"] =
                     qinggan11_partial_wheel_capability("free-11-chinese-20260731-7.3.1");
-            const auto adapter = qinggan11_wheel_adapter();
+            const auto adapter = qinggan11_wheel_adapter("free-11-chinese-20260731-7.3.1");
 
             for (const auto &[id, code] : adapter.at("routes").items()) {
                 response["wheel_routes"][id]["android"] = {{"key_code", code}};
@@ -2997,9 +2998,9 @@ void wheel_hover_without_tooltips(const std::filesystem::path &assets) {
             const auto id = fixture.at("id").get<std::string>();
             const bool available = id == "volume_up" || id == "volume_down" || id == "next" ||
                                    id == "previous" || id == "ok" || id == "photo" ||
-                                   id == "voice" || id == "phone";
+                                   id == "voice" || id == "phone" || id == "custom";
             check(wheel_action_available(window.client().state(), id) == available,
-                  "partial view enables exactly eight verified OEM routes");
+                  "partial view enables exactly nine verified OEM routes");
             const auto mouse =
                     position(fixture.at("photo").get<std::string>(),
                              fixture.at("interior_point_normalized").get<std::array<double, 2>>());
@@ -3071,6 +3072,30 @@ void wheel_hover_without_tooltips(const std::filesystem::path &assets) {
         historical.wheel_capability = nullptr;
         check(wheel_action_available(historical, "menu"),
               "A9 explicit null capability keeps existing wheel behavior");
+
+        for (const auto *profile :
+             {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
+            auto local = window.client().state();
+            local.wheel_capability = qinggan11_partial_wheel_capability(profile);
+
+            for (bool qnx : {false, true}) {
+                local.deliveries["qnx"] = {{"lifecycle_supported", qnx},
+                                           {"status", qnx ? "graphics_running" : "not_started"}};
+
+                for (const auto *id :
+                     {"acc", "ica", "distance", "cancel", "cruise_up", "cruise_down"}) {
+                    local.routes[id] = {{"android", "unsupported"}, {"qnx_index", nullptr}};
+                    check(!wheel_action_available(local, id), "missing ECU route stays disabled");
+                    local.routes[id]["ecu"] = AdasEcu::policy();
+                    check(wheel_action_available(local, id), "local ADAS does not require a guest");
+                }
+
+                local.routes["menu"] = {{"qnx_index", 323}, {"ecu", AdasEcu::policy()}};
+                check(wheel_action_available(local, "menu") == qnx, "menu requires QNX, not ADAS");
+                check(wheel_action_available(local, "custom"), "custom remains an Android route");
+            }
+        }
+
         auto view = window.client().state();
         view.routes["menu"]["qnx_index"] = 4;
         view.deliveries["qnx"] = {{"lifecycle_supported", true}, {"status", "graphics_running"}};

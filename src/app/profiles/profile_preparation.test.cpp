@@ -2,14 +2,17 @@
 #include "java_toolchain.hpp"
 #include "machine_preparation.hpp"
 #include "os/fs.hpp"
+#include "os/process.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
+#include "profile_originals.hpp"
 #include "quickboot.hpp"
 #include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <set>
 #include <utility>
 using namespace voyemu;
@@ -312,6 +315,111 @@ static void native_executable_reserve_checks(const std::filesystem::path &root) 
     }
 }
 
+static void external_originals_checks() {
+    const auto scratch = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                         ("voyemu-external-originals-" + random_token());
+
+    ensure_private_directory(scratch);
+    struct Cleanup {
+        std::filesystem::path path;
+
+        ~Cleanup() {
+            std::error_code ignored;
+            std::filesystem::remove_all(path, ignored);
+        }
+    } cleanup{scratch};
+    const auto root = scratch / "root";
+    ensure_private_directory(root / "profiles");
+    const auto fail = [](const std::string &text) {
+        throw std::runtime_error(text);
+    };
+    const auto rejected = [&](const std::filesystem::path &configured, std::string_view profile,
+                              std::string_view expected) {
+        if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", configured.string())) {
+            fail("cannot set originals environment");
+        }
+
+        try {
+            (void)profile_originals_directory(root, profile);
+        } catch (const VoyemuError &error) {
+            if (error.code() != expected) {
+                fail("expected " + std::string(expected) + ", got " + std::string(error.code()));
+            }
+
+            return;
+        }
+
+        fail("expected rejection " + std::string(expected));
+    };
+    const auto fixture = [&](std::string_view id, std::string_view sha,
+                             std::optional<std::string_view> fetch_sha,
+                             std::optional<std::filesystem::path> symlink_target) {
+        const std::string name(id);
+        const auto profile_root = scratch / name;
+        const auto external = profile_root / "payload" / "originals";
+        ensure_private_directory(external);
+
+        if (symlink_target) {
+            std::filesystem::create_symlink(*symlink_target, external / "Navi.bin");
+        } else {
+            std::ofstream(external / "Navi.bin") << "navi-original";
+        }
+
+        constexpr std::uint64_t bytes = 13;
+        Json original = Json::object();
+        original["Navi"] = {{"file", "Navi.bin"}, {"sha256", std::string(sha)}, {"bytes", bytes}};
+        Json definition = {{"schema", 1}, {"original", original}};
+        ensure_private_directory(root / "profiles" / name);
+        write_private_json(root / "profiles" / name / "profile.json", definition);
+
+        if (fetch_sha) {
+            Json files = Json::array({{{"path", "originals/Navi.bin"},
+                                       {"role", "android-original"},
+                                       {"sha256", std::string(*fetch_sha)},
+                                       {"bytes", bytes}}});
+            write_private_json(profile_root / "fetch.json", {{"schema", 1},
+                                                             {"profile", name},
+                                                             {"format", "voyemu-prepared-profile"},
+                                                             {"files", files}});
+        }
+
+        return external;
+    };
+    const auto hash = sha256_bytes("navi-original");
+    const auto ext = fixture("fixture", hash, hash, {});
+
+    if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", ext.string())) {
+        fail("cannot set originals environment");
+    }
+
+    if (profile_originals_directory(root, "fixture") != ext) {
+        fail("valid external originals path differs");
+    }
+
+    rejected(ext, "other", "PROFILE_ORIGINALS_PATH");
+    rejected(scratch / "fixture" / "payload" / "originals" / ".." / "originals", "fixture",
+             "PROFILE_ORIGINALS_ARGUMENT");
+
+    const auto bad_pin = fixture("badpin", hash, std::string(64, '0'), {});
+    rejected(bad_pin, "badpin", "PROFILE_ORIGINALS_MANIFEST");
+
+    const auto no_fetch = fixture("nofetch", hash, std::nullopt, {});
+    rejected(no_fetch, "nofetch", "PROFILE_ORIGINALS_MISSING");
+
+    const auto linked = fixture("linked", hash, hash, {});
+    const auto linked_real = scratch / "linked-real";
+    std::filesystem::rename(linked, linked_real);
+    std::filesystem::create_symlink(linked_real, linked);
+    rejected(linked, "linked", "PROFILE_ORIGINALS_LINK");
+
+    const auto link_file = fixture("linkfile", hash, hash, ext / "Navi.bin");
+    rejected(link_file, "linkfile", "PROFILE_ORIGINALS_LINK");
+
+    if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", "")) {
+        fail("cannot clear originals environment");
+    }
+}
+
 int main(int argc, char **argv) {
     try {
         if (argc == 2 && std::string_view(argv[1]) == "--native-executable-reserve-only") {
@@ -363,9 +471,9 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        if (argc == 4 && std::string_view(argv[1]) == "--prepare-artifacts") {
-            const auto prepared = prepare_profile_artifacts(std::filesystem::canonical(argv[2]),
-                                                            argv[3], true);
+        if ((argc == 4 || argc == 5) && std::string_view(argv[1]) == "--prepare-artifacts") {
+            const auto prepared = prepare_profile_artifacts(
+                    std::filesystem::canonical(argv[2]), argv[3], true, argc == 5 ? argv[4] : "");
             std::cout << Json{{"result", prepared.result},
                               {"receipt", prepared.receipt},
                               {"work", prepared.work.string()},
@@ -373,6 +481,13 @@ int main(int argc, char **argv) {
                               {"guest_started", false}}
                                  .dump(2)
                       << '\n';
+
+            return 0;
+        }
+
+        if (argc == 2 && std::string_view(argv[1]) == "--external-originals-check") {
+            external_originals_checks();
+            std::cout << "external originals checks passed\n";
 
             return 0;
         }
@@ -655,6 +770,24 @@ int main(int argc, char **argv) {
         api30["components"] = Json::object();
         write_private_json(fixture / "profiles/api30-fixture/profile.json", api30);
 
+        if (embedded_toolchain_manifest().at("javaHelper").value("originalNavi", Json{}) != true ||
+            embedded_toolchain_manifest().at("androidJava").value("originalNavi", Json{}) != true) {
+            bool refused = false;
+            try {
+                (void)prepare_profile_artifacts(fixture, "api30-fixture", true);
+            } catch (const std::exception &error) {
+                refused = std::string_view(error.what()).starts_with("JAVA_HELPER_ASSET_MISSING:");
+            }
+
+            if (!refused) {
+                throw std::runtime_error(
+                        "Java assets without the original Navi capability were accepted");
+            }
+        }
+
+        api30["features"].erase("original_navi");
+        write_private_json(fixture / "profiles/api30-fixture/profile.json", api30);
+
         if (native_profile_android_inputs(fixture, "api30-fixture") !=
             std::vector<std::string>{"/system/framework/framework-res.apk"}) {
             throw std::runtime_error("minimal API30 profile acquired guessed Android inputs");
@@ -847,11 +980,11 @@ int main(int argc, char **argv) {
             throw std::runtime_error("Passion clean policy recipe source and operation must match");
         }
 
-        const auto qinggan11_metadata = profile_patch_metadata(root,
-                                                               "free-11-chinese-20260731-7.3.1");
+        const std::string qinggan11_id = "free-11-chinese-20260731-7.3.1";
+        const auto qinggan11_metadata = profile_patch_metadata(root, qinggan11_id);
         const std::set<std::string> qinggan11_recipe_names = {
-                "original-navi-egl.json",
-                "original-navi-libraries.json",
+                "voyemu/profiles/common-qinggan-11/patches/original-navi-egl.json",
+                "voyemu/profiles/common-qinggan-11/patches/original-navi-libraries.json",
                 "original-navi-vehicle.json",
                 "original-navi-vin.json",
                 "usb-mount-visibility.json",
@@ -878,6 +1011,7 @@ int main(int argc, char **argv) {
                 "api30-launcher-canbus.json",
                 "api30-launcher-dvr.json",
                 "api30-navigation-camera-libraries.json",
+                "api30-navigation-owner.json",
                 "api30-camera-virtual.json",
                 "api30-media-cloud-availability.json",
                 "api30-media-runtime.json",
@@ -885,6 +1019,7 @@ int main(int argc, char **argv) {
                 "api30-music-page.json",
                 "api30-network.json",
                 "api30-secondary-navigation.json",
+                "api30-login-str-power.json",
                 "api30-str-power.json",
                 "api30-settings-voice-clone.json",
                 "api30-systempolicy-hardware.json",
@@ -895,6 +1030,7 @@ int main(int argc, char **argv) {
                 "api30-vehicle-air-translated-runtime.json",
                 "api30-vehicle-libraries.json",
                 "api30-video-translated-runtime.json",
+                "api30-widget-bt-music.json",
                 "music-optional-arm32.json",
                 "public-qg-runtime-api30.json"};
         std::set<std::string> actual_qinggan11_recipes;
@@ -903,13 +1039,51 @@ int main(int argc, char **argv) {
             actual_qinggan11_recipes.insert(it.key());
 
             if (it.value().at("sourceSha256") !=
-                sha256_file(root / "profiles/free-11-chinese-20260731-7.3.1/patches" / it.key())) {
+                sha256_file(profile_path(root, qinggan11_id, ProfileSection::patches, it.key()))) {
                 throw std::runtime_error("Free A11 recipe metadata not bound to actual source");
             }
         }
 
         if (actual_qinggan11_recipes != qinggan11_recipe_names) {
             throw std::runtime_error("Free A11 named recipe coverage differs");
+        }
+
+        {
+            const std::string free611_id = "free-11-chinese-20250710-6.11.1";
+            const auto free611_profile =
+                    read_private_json(root / "profiles" / free611_id / "profile.json", 4 << 20);
+            const auto free611_metadata = profile_patch_metadata(root, free611_id);
+            std::set<std::string> expected611, actual611;
+
+            for (const auto &node : free611_profile.at("patches")) {
+                for (const auto &item : node.at("steps")) {
+                    expected611.insert(item.get<std::string>());
+                }
+            }
+
+            for (auto it = free611_metadata.begin(); it != free611_metadata.end(); ++it) {
+                actual611.insert(it.key());
+
+                if (it.value().at("sourceSha256") !=
+                    sha256_file(
+                            profile_path(root, free611_id, ProfileSection::patches, it.key()))) {
+                    throw std::runtime_error(
+                            "Free 6.11.1 recipe metadata not bound to actual source");
+                }
+            }
+
+            if (actual611 != expected611) {
+                throw std::runtime_error("Free 6.11.1 recipe coverage differs");
+            }
+
+            for (const auto *step :
+                 {"voyemu/profiles/common-qinggan-11/patches/original-navi-egl.json",
+                  "voyemu/profiles/common-qinggan-11/patches/original-navi-sdk-libraries.json",
+                  "original-navi-vin.json"}) {
+                if (!actual611.contains(step)) {
+                    throw std::runtime_error("Free 6.11.1 original Navi recipe inventory missing");
+                }
+            }
         }
 
         if (qinggan11_metadata.at("api30-key-ingress.json").at("calls") !=
@@ -931,6 +1105,9 @@ int main(int argc, char **argv) {
             qinggan11_metadata.at("api30-launcher-power.json").at("calls") !=
                     Json::array(
                             {Json{{"operation", "guardLauncherPower"}, {"args", Json::array()}}}) ||
+            qinggan11_metadata.at("api30-login-str-power.json").at("calls") !=
+                    Json::array(
+                            {Json{{"operation", "guardLoginStrPower"}, {"args", Json::array()}}}) ||
             qinggan11_metadata.at("api30-str-power.json").at("calls") !=
                     Json::array({Json{{"operation", "guardStrPower"}, {"args", Json::array()}}}) ||
             qinggan11_metadata.at("framework-libraries.json").at("api") != 30 ||

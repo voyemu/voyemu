@@ -3,10 +3,13 @@
 #include "android_engine.hpp"
 #include "api30_framework_boot.hpp"
 #include "machine_preparation_internal.hpp"
+#include "original_navi_launch.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
+#include "profile_originals.hpp"
 #include "session.hpp"
 #include "system_base.hpp"
+#include "toolchain_manifest.hpp"
 #include "vehicle_services.hpp"
 #include <algorithm>
 #include <csignal>
@@ -15,6 +18,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <miniz.h>
 #include <regex>
 #include <set>
 #include <source_location>
@@ -75,6 +79,31 @@ void verify_failed_cold_check_retains_observation() {
 }
 
 int candidate_fixture_aapt2(int argc, char **argv) {
+    if (argc == 6 && std::string_view(argv[2]) == "xmltree") {
+        const auto marker = std::filesystem::current_path() / "dumped";
+
+        if (std::filesystem::exists(marker)) {
+            return 73;
+        }
+
+        std::ofstream(marker).close();
+        const auto name = std::filesystem::path(argv[5]).stem().string();
+
+        if (name == "incomplete") {
+            std::cout << "E: manifest\n";
+
+            return 0;
+        }
+
+        std::cout << "E: manifest\n E: application\n";
+
+        if (name == "oversize") {
+            std::cout << std::string(1U << 20, 'x');
+        }
+
+        return 0;
+    }
+
     if (argc != 4 || std::string_view(argv[2]) != "packagename") {
         return 73;
     }
@@ -101,6 +130,95 @@ int candidate_fixture_aapt2(int argc, char **argv) {
     }
 
     return 0;
+}
+
+void verify_install_footprint(const std::filesystem::path &self, const Json &profile) {
+    using namespace machine_preparation_detail;
+    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                      ("jni-plan-" + random_token());
+    ensure_private_directory(root);
+    const auto apk = root / "test.apk";
+    std::string elf(64, 0);
+    elf.replace(0, 4,
+                "\x7f"
+                "ELF");
+    elf[4] = 2;
+    elf[5] = 1;
+    elf[18] = static_cast<char>(183);
+    mz_zip_archive zip{};
+    check(mz_zip_writer_init_file(&zip, apk.string().c_str(), 0));
+    check(mz_zip_writer_add_mem(&zip, "lib/arm64-v8a/libtest.so", elf.data(), elf.size(), 0));
+    check(mz_zip_writer_finalize_archive(&zip));
+    check(mz_zip_writer_end(&zip));
+    const auto n = std::filesystem::file_size(apk);
+    Json artifacts = {
+            {"apk", {{"file", apk.string()}, {"sha256", sha256_file(apk)}}},
+            {"tree", {{"directory", root.string()}, {"files", {{"test.apk", Json::object()}}}}}};
+    const Json first = {
+            {"artifact", "apk"}, {"type", "apk"}, {"target", "/system/priv-app/One/One.apk"}};
+    const Json second = {
+            {"artifact", "apk"}, {"type", "file"}, {"target", "/system/app/Two/Two.apk"}};
+    const Json tree = {{"artifact", "tree"}, {"type", "tree"}, {"target", "/vendor/etc/fixture"}};
+    const Json file = {{"artifact", "apk"}, {"type", "file"}, {"target", "/sbin/test"}};
+    Json plan = {{"system", Json::array({first, second, tree})},
+                 {"root", Json::array({file})},
+                 {"data", Json::array({first})},
+                 {"contained", Json::array({second})}};
+    auto measure = [&] {
+        return install_footprint(root, profile, plan, artifacts, self, {},
+                                 Clock::now() + std::chrono::seconds(10));
+    };
+    const auto footprint = measure();
+    check(footprint.native_bytes == 128 && footprint.staging == 64 &&
+          footprint.libraries.size() == 2 && footprint.payload == 4 * n + 128 &&
+          footprint.system_progress == 3 * n);
+    Json installed = Json::array(), checks = Json::array();
+
+    for (const auto &row : footprint.libraries) {
+        installed.push_back({{"artifact", "native:apk"},
+                             {"target", row.at("target")},
+                             {"sha256", row.at("sha256")},
+                             {"mode", "0644"},
+                             {"mutable", false},
+                             {"package", ""}});
+        checks.push_back({{"id", "artifact:native:apk:" + row.at("target").get<std::string>()},
+                          {"passed", true},
+                          {"actual", row.at("sha256")},
+                          {"expected", row.at("sha256")}});
+    }
+
+    verify_native_install(footprint, installed, checks);
+    auto rejects = [](auto action) {
+        try {
+            action();
+        } catch (const VoyemuError &) {
+            return;
+        }
+
+        check(false);
+    };
+    rejects([&] {
+        verify_native_install(footprint, installed, Json::array());
+    });
+    installed[0]["sha256"] = std::string(64, '0');
+    rejects([&] {
+        verify_native_install(footprint, installed, checks);
+    });
+    plan["root"][0]["target"] = "/system/app/two/lib/arm64/libTEST.so";
+    rejects(measure);
+    plan["root"][0] = file;
+
+    for (const auto *name : {"incomplete.apk", "oversize.apk"}) {
+        const auto invalid = root / name;
+        std::filesystem::copy_file(apk, invalid);
+        artifacts["apk"]["file"] = invalid.string();
+        rejects(measure);
+    }
+
+    artifacts["apk"]["file"] = apk.string();
+    std::ofstream(apk, std::ios::app | std::ios::binary) << 'x';
+    rejects(measure);
+    std::filesystem::remove_all(root);
 }
 
 void verify_candidate_apk_package_probe(const std::filesystem::path &self) {
@@ -3024,6 +3142,14 @@ static void owned_package_export_fixture() {
     check(result.at("file") == "android/packages/" + sha + ".apk" &&
           sha256_file(root / "candidate" / result.at("file").get<std::string>()) == sha &&
           std::filesystem::hard_link_count(apk) == 1);
+
+    for (const auto *id : {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
+        const auto exported = export_android_candidate_owned_package(
+                embedded_profile(id).at("definition"), artifacts, installed, root / id, 0);
+        check(exported == result &&
+              sha256_file(root / id / exported.at("file").get<std::string>()) == sha);
+    }
+
     auto other = profile;
     other["platform"] = "passion";
     check(export_android_candidate_owned_package(other, Json::object(), Json::array(),
@@ -3540,6 +3666,217 @@ int main(int argc, char **argv) {
               android_candidate_cold_command_timeout({}) == 10000);
 
         if (argc == 2 && std::string_view(argv[1]) == "--cold-check-failure") {
+            using namespace machine_preparation_detail;
+            const std::string ok =
+                    "1734210000.001 0\nStatus: ok\nActivity: com.baidu.naviauto/.NaviAutoActivity\nTotalTime: 421\nWaitTime: 430\nComplete\n";
+            const std::string ps =
+                    "123\nLABEL PID NAME\nu:r:platform_app:s0 123 com.baidu.naviauto\n";
+            const std::string active =
+                    "123\n * Hist #0: ActivityRecord{aaa u0 com.baidu.naviauto/.NaviAutoActivity t12}\n"
+                    "   app=ProcessRecord{bbb 123:com.baidu.naviauto/u0a123}\n"
+                    " mResumedActivity: ActivityRecord{aaa u0 com.baidu.naviauto/.NaviAutoActivity t12}\n"
+                    "PS\n" +
+                    ps.substr(4);
+            auto attempt = [&](ProcessResult result, const std::string &process, bool expected,
+                               int transport = 0) {
+                int launches = 0;
+                Json report = {{"transport_rc", transport}}, checks = Json::array();
+                NaviAttempt window;
+                try {
+                    navi_launch_once(
+                            [&](const std::string &cmd, bool mutation) {
+                                if (mutation) {
+                                    ++launches;
+                                    check(cmd.ends_with("am start -W -n " +
+                                                        std::string(navi_component)));
+
+                                    return result;
+                                }
+
+                                check(cmd.find("am start") == std::string::npos);
+
+                                return ProcessResult{0, process};
+                            },
+                            checks, report, window);
+                } catch (const VoyemuError &) {
+                    check(!expected);
+                }
+
+                check(launches == 1 && (checks.size() == 1) == expected);
+                check(report.dump().find("private-token") == std::string::npos);
+
+                if (expected) {
+                    check(report.at("wait_ms") == 430 && report.at("total_ms") == 421 &&
+                          report.at("component") == "match");
+                    check(window.since == "1734210000.001" && checks[0].at("transport_rc") == 0 &&
+                          checks[0].at("guest_rc") == 0 && checks[0].at("resumed") == true &&
+                          checks[0].at("component") == navi_short_component);
+                }
+            };
+            const std::string frame(32, 'a'), nonce(32, 'b'),
+                    marker = "VOYEMU_STARTUP_" + frame,
+                    boot = "12345678-1234-1234-1234-123456789abc";
+            const auto message = marker + ":b1:" + boot + "\n" + marker + ":n1:" + nonce + "\n" +
+                                 marker + ":body\n" + ok + "\n" + marker + ":exit:2\n" + marker +
+                                 ":n2:" + nonce + "\n" + marker + ":b2:" + boot + "\n" + marker +
+                                 ":utc:1734210000\n";
+            check(navi_frame({0, message}, frame, nonce, boot).exit_code == 2);
+            auto changed = message, foreign = message;
+            changed[changed.rfind(boot)] = '9';
+            foreign[foreign.rfind(nonce)] = '9';
+
+            for (const auto &response : {ProcessResult{1, message}, ProcessResult{0, message, true},
+                                         ProcessResult{0, changed}, ProcessResult{0, foreign},
+                                         ProcessResult{0, message.substr(0, message.size() - 2)},
+                                         ProcessResult{0, std::string(513 * 1024, 'x')}}) {
+                bool refused = false;
+                try {
+                    navi_frame(response, frame, nonce, boot);
+                } catch (const VoyemuError &) {
+                    refused = true;
+                }
+
+                check(refused);
+            }
+
+            auto foreign_activity = ok;
+            foreign_activity.replace(ok.find(navi_short_component), navi_short_component.size(),
+                                     "other/.Activity");
+            attempt({0, foreign_activity}, ps, false);
+            attempt({0, ok}, ps, false);
+            attempt({0, foreign_activity}, active, false);
+            attempt({0, ok}, active, true);
+            auto hot = ok;
+            hot.replace(hot.find(navi_short_component), navi_short_component.size(),
+                        navi_component);
+            hot.replace(hot.find(" 0\n"), 3, " 123\n");
+            hot.insert(
+                    hot.find("Status:"),
+                    "Warning: Activity not started, intent has been delivered to currently running top-most instance.\nLaunchState: HOT\n");
+            auto running = active;
+            running.replace(running.find("u0a123"), 6, "1000");
+            running.erase(running.find("mResumedActivity:"), 1);
+            running.replace(running.find(navi_short_component), navi_short_component.size(),
+                            navi_component);
+            attempt({0, hot}, running, true);
+            attempt({0, hot}, "123 456\n" + active, false);
+            attempt({0, hot}, active, false, 1);
+            attempt({1, ok}, active, false);
+            attempt({0, ok, true}, active, false);
+            attempt({0, ok.substr(0, ok.size() - 2)}, active, false);
+
+            for (const auto *line :
+                 {"Activity: other/.Activity", "Activity: com.baidu.naviauto/.NaviAutoActivity",
+                  "Error: private-token", "Status: ok", "Status: okay"}) {
+                auto duplicate = ok;
+                duplicate.insert(duplicate.find("Status:"), std::string(line) + "\n");
+                attempt({0, duplicate}, active, false);
+            }
+
+            attempt({0, "1734210000.001 0\nStatus: ok\nComplete\n"}, active, false);
+
+            for (const auto *field :
+                 {"123:", "platform_app", "mResumedActivity:", "aaa u0", "u0 com.",
+                  "NaviAutoActivity", "123\n * Hist", "123 com.baidu.naviauto"}) {
+                auto stale = active;
+                stale.replace(stale.find(field), 1, "9");
+                attempt({0, ok}, stale, false);
+            }
+
+            const auto partial = message.substr(0, message.find("Status:"));
+            const auto window = navi_timeout_attempt({137, partial, true}, frame, nonce, boot);
+            check(window.since == "1734210000.001" && window.prior_pid.empty());
+            check(navi_timeout_attempt({137, partial, true}, frame, std::string(32, 'c'), boot)
+                          .since.empty());
+            check(navi_timeout_attempt({137, partial, true}, frame, nonce, "other").since.empty());
+            check(navi_attempt("1734210000.001;private-token 0\n").since.empty());
+            const std::string logs =
+                    "1734210001.000000\n"
+                    "1734210000.000001 111 112 I am_proc_start: [0,123,10001,com.baidu.naviauto,activity]\n"
+                    "1734210000.001010 123 123 E EGL: stale\n"
+                    "1734210000.001020 111 112 I am_proc_start: [0,123,10001,com.baidu.naviauto,activity]\n"
+                    "1734210000.001030 123 456 E linker  : dlopen failed: private-token\n"
+                    "1734210000.001040 111 112 I am_crash: [0,123,com.baidu.naviauto,0,private-token]\n"
+                    "1734210000.001050 111 112 I am_proc_died: [0,123,com.baidu.naviauto,0,2]\n"
+                    "1734210000.001060 123 123 E EGL: after death\n"
+                    "1734210000.001070 111 112 I am_proc_start: [0,123,10002,com.baidu.naviauto.other,activity]\n"
+                    "1734210000.001080 123 123 W JNI: reused\n"
+                    "1734210000.001090 789 123 E JNI: com.baidu.naviauto.other\n"
+                    "1734210000.001100 124 123 E UnsatisfiedLinkError: private-token\n"
+                    "1734210000.001120 111 112 I am_crash: [0,124,com.baidu.naviauto,0,private-token]\n"
+                    "1734210001.000001 124 124 E JNI: late\n";
+            const auto signals = navi_log_signals(logs, window);
+            check(signals == Json{{"linker", true},
+                                  {"dlopen failed", true},
+                                  {"am_crash", true},
+                                  {"UnsatisfiedLinkError", true}});
+            const auto runtime = navi_log_signals(
+                    "1734210001.000000\n"
+                    "1734210000.010000 121 122 E linker: private-token\n"
+                    "1734210000.011000 121 122 E AndroidRuntime: Process: com.baidu.naviauto, PID: 121\n"
+                    "1734210000.012000 121 122 E JNI: private-token\n"
+                    "1734210000.013000 111 111 I ActivityManager: Start proc 121:other/u0a104 for activity\n"
+                    "1734210000.014000 121 122 E EGL: private-token\n",
+                    window);
+            check(runtime == Json{{"linker", true}, {"JNI", true}});
+            const auto prior = navi_attempt("1734210000.001 123\n");
+            check(navi_log_signals(logs, prior).contains("EGL"));
+            Json report = {{"guest_rc", nullptr}, {"timeout", true}};
+            int probes = 0;
+            navi_observe(
+                    [&](const std::string &command, bool mutation) -> ProcessResult {
+                        check(!mutation && command.find("am start") == std::string::npos);
+                        check(!android_shell_quote(command).empty());
+
+                        if (++probes == 1) {
+                            check(command.find("logcat -d -T " + window.since) !=
+                                  std::string::npos);
+
+                            return {0, logs};
+                        }
+
+                        if (probes == 2) {
+                            return {0,
+                                    "sys.voyemu.early.ready=db\ninit.svc.can-simulator=private-token\nprocess=other\n"};
+                        }
+
+                        if (probes == 3) {
+                            return {137, "path_rc=0\n", true};
+                        }
+
+                        throw VoyemuError("MACHINE_PREPARATION", "private-token");
+                    },
+                    report, window);
+
+            for (const bool hang : {false, true}) {
+                Json observed = {{"timeout", false}};
+                navi_observe(
+                        [&](const std::string &cmd, bool mutation) -> ProcessResult {
+                            check(!mutation);
+
+                            if (cmd.find("logcat") != std::string::npos) {
+                                return {0, logs};
+                            }
+
+                            if (hang && cmd.find("dumpsys activity") != std::string::npos) {
+                                throw VoyemuError("MACHINE_PREPARATION", "private-token");
+                            }
+
+                            return {0, "primaryCpuAbi=arm64-v8a\npath_rc=0\n"};
+                        },
+                        observed, window);
+                check(observed.at("partial") == hang &&
+                      observed.at("snapshot").at("signals") == signals &&
+                      observed.at("snapshot").at("primaryCpuAbi") == "arm64-v8a");
+            }
+
+            const auto &snapshot = report.at("snapshot");
+            check(report.at("partial") == true && report.at("guest_rc").is_null() &&
+                  snapshot.at("sys.voyemu.early.ready") == "db" && !snapshot.contains("path_rc") &&
+                  snapshot.at("single_process") == false && snapshot.at("signals") == signals &&
+                  report.dump().size() < 8192 &&
+                  report.dump().find("private-token") == std::string::npos);
+
             return 0;
         }
 
@@ -3675,6 +4012,94 @@ int main(int argc, char **argv) {
             return 0;
         }
 
+        if (argc == 2 && (std::string_view(argv[1]) == "--original-navi-inputs" ||
+                          std::string_view(argv[1]) == "--original-navi-kit")) {
+            const auto root = std::filesystem::path(__FILE__)
+                                      .parent_path()
+                                      .parent_path()
+                                      .parent_path()
+                                      .parent_path();
+            check(embedded_toolchain_manifest() ==
+                  read_private_json(root / "src/app/toolchain.json", 1 << 20));
+            const bool kit = std::string_view(argv[1]) == "--original-navi-kit";
+            const auto *fetch = kit ? nullptr : std::getenv("VOYEMU_FETCH_ROOT");
+            const auto *exact = std::getenv("VOYEMU_ORIGINALS_DIR");
+            const std::filesystem::path selected(exact ? exact : "");
+            check(!kit || !selected.empty());
+            bool matched = false, missing = false;
+
+            for (const auto *name :
+                 {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
+                if (selected.parent_path().parent_path().filename() != name) {
+                    if (fetch && *fetch) {
+                        // Resolve each kit through the same single-profile validator as
+                        // preparation.
+                        ProcessSpec child;
+                        child.executable = std::filesystem::canonical(argv[0]);
+                        child.arguments = {"--original-navi-kit"};
+                        child.directory = root;
+                        const auto path = std::filesystem::path(fetch) / name / "payload/originals";
+                        child.environment = {{"VOYEMU_ORIGINALS_DIR", path.string()}};
+                        const auto result = execute(child, 140000, 16384);
+                        std::cout << result.output;
+                        check(!result.timed_out &&
+                              (result.exit_code == 0 || result.exit_code == 77));
+                        missing |= result.exit_code == 77;
+                        continue;
+                    }
+
+                    if (!selected.empty()) {
+                        continue;
+                    }
+                }
+
+                matched = true;
+                const auto profile = authoring_profile(root, name, "x86");
+                const auto apk = profile_originals_directory(root, name) /
+                                 profile.at("original").at("Navi").at("file").get<std::string>();
+                profile_originals_ordinary(apk);
+                const auto bridge = native_bridge_descriptor(root, profile);
+                const auto donor = root / ".local/profiles/common/native-bridge" /
+                                   bridge.at("archive").at("sha256").get<std::string>() / "files";
+
+                if (!std::filesystem::exists(apk) || !std::filesystem::exists(donor)) {
+                    missing = true;
+                    continue;
+                }
+
+                original_navi_preflight(profile, 30);
+                verify_native_bridge({bridge, donor});
+                auto artifact = profile.at("original").at("Navi");
+                artifact["file"] = apk.string();
+                const auto pin = artifact.at("sha256").get<std::string>();
+                check(std::filesystem::file_size(apk) == artifact.at("bytes") &&
+                      sha256_bytes(pinned_apk_v2_certificate(apk, pin)) == original_navi_cert);
+                const auto libraries = original_navi_libraries(artifact, "x86_64", &bridge);
+                check(libraries.size() == 39 &&
+                      libraries == original_navi_libraries(artifact, "arm64-v8a", nullptr));
+                std::cout << name << " JNI=" << libraries.size()
+                          << " inventory=" << sha256_bytes(Json(libraries).dump()) << '\n';
+                artifact["sha256"] = std::string(64, '0');
+                bool rejected = false;
+                try {
+                    original_navi_libraries(artifact, "x86_64", &bridge);
+                } catch (const std::exception &) {
+                    rejected = true;
+                }
+
+                check(rejected);
+            }
+
+            if (!selected.empty() && !matched) {
+                // A different profile may be selected alongside the shared root.
+                check(fetch && *fetch);
+                external_profile_originals_directory(
+                        root, selected.parent_path().parent_path().filename().string());
+            }
+
+            return missing ? 77 : 0;
+        }
+
         if (argc == 2 && std::string_view(argv[1]) == "--system-native-libraries") {
             const auto source_root = std::filesystem::path(__FILE__)
                                              .parent_path()
@@ -3718,6 +4143,69 @@ int main(int argc, char **argv) {
             check(android_candidate_peak_extra_bytes(x86, 3ULL << 30, x86_payload) ==
                   (2ULL << 30) + (3ULL << 30) + x86_payload + (2ULL << 30) + (1ULL << 30));
             constexpr auto mib = 1ULL << 20;
+            const auto arm = authoring_profile(source_root, older.at("id").get<std::string>(),
+                                               "arm");
+            verify_install_footprint(std::filesystem::canonical(argv[0]), arm);
+
+            for (const auto &resolved :
+                 {arm, authoring_profile(source_root, original_profile.at("id").get<std::string>(),
+                                         "arm")}) {
+                check(android_candidate_overlay_scratch_bytes(resolved, 1388644839) == 2144 * mib);
+                check(android_candidate_overlay_scratch_bytes(resolved, 1287111367) == 2048 * mib);
+                check(android_candidate_overlay_scratch_bytes(resolved, 800 * mib) == 1536 * mib);
+                check(android_candidate_overlay_scratch_bytes(resolved, 1315333734) == 2048 * mib);
+                check(android_candidate_overlay_scratch_bytes(resolved, 1315333735) == 2064 * mib);
+                check(android_candidate_overlay_scratch_bytes(resolved, 1395864371) == 2144 * mib);
+                const auto reject = [](const Json &p, std::uint64_t bytes) {
+                    try {
+                        (void)android_candidate_overlay_scratch_bytes(p, bytes);
+                    } catch (const VoyemuError &) {
+                        return;
+                    }
+
+                    check(false);
+                };
+                reject(resolved, 1395864372);
+                reject(resolved, UINT64_MAX);
+
+                for (const auto *field : {"revision", "sha256", "native_bridge"}) {
+                    auto bad = resolved;
+                    bad["android"][field] = "wrong";
+                    reject(bad, 1388644839);
+                }
+
+                auto bad = resolved;
+                bad.erase("target");
+                reject(bad, 1388644839);
+            }
+
+            const auto admission = [&](std::optional<AndroidCandidateBudget> caller) {
+                const machine_preparation_detail::InstallFootprint footprint{1388644839, 1287111367,
+                                                                             101533472, 101533472};
+                const auto scratch =
+                        machine_preparation_detail::candidate_scratch_plan(arm, footprint.payload);
+
+                return machine_preparation_detail::candidate_admission(
+                        arm, older.at("id").get<std::string>(), 3319282842ULL, footprint, scratch,
+                        caller);
+            };
+            const auto measured = admission(std::nullopt);
+            check(measured.reserve_bytes + measured.peak_extra_bytes == 18331897249ULL);
+            check(admission(measured).peak_extra_bytes == measured.peak_extra_bytes);
+
+            for (const bool lower_peak : {true, false}) {
+                auto low = measured;
+                --(lower_peak ? low.peak_extra_bytes : low.reserve_bytes);
+                bool rejected = false;
+                try {
+                    admission(low);
+                } catch (const VoyemuError &) {
+                    rejected = true;
+                }
+
+                check(rejected);
+            }
+
             constexpr auto audio_payload = 1269700050ULL + 18292953 + 36400085;
             constexpr auto audio_scratch = 2064 * mib;
             constexpr auto budget_limit_payload = (2112 * mib) * 4 / 5 - 384 * mib;
@@ -3894,6 +4382,60 @@ int main(int argc, char **argv) {
                                                                           "x86_64");
             check(x86_64.size() == 1 && x86_64[0].name == "lib/x86_64/libmain.so" &&
                   android_candidate_system_native_libraries(system, mixed, "", "x86").size() == 1);
+            using namespace machine_preparation_detail;
+            const auto bridge = native_bridge_descriptor(source_root, x86);
+            const std::vector<ZipEntry> single{inventory[1]};
+            check(android_candidate_system_native_libraries(system, single, "", "x86_64").empty());
+            check(original_navi_abi(single, "x86_64", &bridge) == "arm64-v8a");
+            check(original_navi_abi(single, "arm64-v8a", nullptr) == "arm64-v8a");
+            check(original_navi_abi({mixed[1]}, "x86_64", &bridge) == "x86_64");
+            auto must_fail = [](auto probe) {
+                bool failed = false;
+                try {
+                    probe();
+                } catch (const std::exception &) {
+                    failed = true;
+                }
+
+                check(failed);
+            };
+            must_fail([&] {
+                original_navi_abi(single, "x86_64", nullptr);
+            });
+            must_fail([&] {
+                original_navi_abi({}, "x86_64", &bridge);
+            });
+            must_fail([&] {
+                original_navi_abi(mixed, "x86_64", &bridge);
+            });
+            must_fail([&] {
+                original_navi_abi({inventory[2]}, "x86_64", &bridge);
+            });
+            must_fail([&] {
+                original_navi_abi({{"lib/unknown/libtest.so", 64, false}}, "x86_64", &bridge);
+            });
+            auto broken = bridge;
+            broken["propertyFiles"]["/vendor/default.prop"]["values"]
+                  ["ro.dalvik.vm.native.bridge"] = "0";
+            must_fail([&] {
+                original_navi_abi(single, "x86_64", &broken);
+            });
+            std::string elf(64, 0);
+            elf.replace(0, 7,
+                        "\x7f"
+                        "ELF\x02\x01\x01");
+            elf[16] = 3;
+            elf[18] = static_cast<char>(183);
+            require_apk_elf(elf, "arm64-v8a", true);
+
+            for (int index : {0, 4, 5, 6, 16, 17, 18, 19}) {
+                auto bad_elf = elf;
+                bad_elf[index] ^= 1;
+                must_fail([&] {
+                    require_apk_elf(bad_elf, "arm64-v8a", true);
+                });
+            }
+
             // A merged file keeps the guest bytes and adds only the lines it lacks.
             check(android_candidate_merged_lines("a b\nc d\n", "c d\nusb rule\n") ==
                           "a b\nc d\nusb rule\n" &&
@@ -3926,7 +4468,19 @@ int main(int argc, char **argv) {
             files[1].bytes = 0;
             rejects(system, files, "");
             files = inventory;
-            files[1].bytes = 65ULL << 20;
+            files[1].bytes = (64ULL << 20) + 1;
+
+            for (auto count : {9, 513}) {
+                std::vector<ZipEntry> excessive;
+
+                for (int i = 0; i < count; ++i) {
+                    excessive.push_back({"lib/arm64-v8a/lib" + std::to_string(i) + ".so",
+                                         count == 9 ? 64ULL << 20 : 1ULL, false});
+                }
+
+                rejects(system, excessive, "");
+            }
+
             rejects(system, files, "");
             files = inventory;
             files.push_back(files[1]);

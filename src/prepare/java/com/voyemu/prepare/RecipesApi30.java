@@ -46,6 +46,32 @@ final class RecipesApi30 {
 
     static void requireExactFrameworkAndKeyRecipes(
             String name, Recipes.Target target, List<Object> pins, List<Object> calls) {
+        if (name.equals("api30-login-str-power.json")) {
+            require(
+                    pins.equals(List.of(target.originalPin("original:UserCenter")))
+                            && calls.equals(
+                                    List.of(
+                                            Map.of(
+                                                    "operation",
+                                                    "guardLoginStrPower",
+                                                    "args",
+                                                    List.of()))),
+                    "Exact UserCenter STR power operation required");
+        }
+
+        if (name.equals("api30-ivoka-boot.json")) {
+            require(
+                    pins.equals(List.of(target.originalPin("original:Ivoka")))
+                            && calls.equals(
+                                    List.of(
+                                            Map.of(
+                                                    "operation",
+                                                    "guardIvokaBoot",
+                                                    "args",
+                                                    List.of()))),
+                    "Exact Ivoka boot operation required");
+        }
+
         if (name.equals("api30-framework-libraries.json")) {
             require(
                     calls.equals(
@@ -380,6 +406,10 @@ final class RecipesApi30 {
                                 && calls.size() == 1,
                         "Exact USB player operation required");
                 target.guardUsbPlayer(false);
+            }
+            case "guardIvokaBoot" -> {
+                require(name.equals("api30-ivoka-boot.json"), "Ivoka boot recipe required");
+                target.guardIvokaBoot(false);
             }
             case "guardMediaNotification" -> {
                 require(
@@ -788,9 +818,8 @@ final class RecipesApi30 {
             case "guardOriginalNaviVin" -> {
                 require(
                         name.equals("original-navi-vin.json")
-                                && pins.equals(
-                                        List.of(
-                                                "c178682be164be4872697dbb5accdc6ea28446941b6d681ddb736f2fdb627c07"))
+                                && pins.equals(List.of(target.originalPin()))
+                                && target.abi().equals("arm64-v8a")
                                 && args.isEmpty()
                                 && calls.size() == 1
                                 && "api30-original-navi-identity/vin-src/com/voyemu/qgapi/BrokerVin.java"
@@ -834,14 +863,16 @@ final class RecipesApi30 {
                         };
                 List<String> expectedPins =
                         switch (layout) {
-                            case SERVICES -> List.of();
-                            case QGAPI -> List.of(Free731UsbGuard.QGAPI_PIN);
-                            case VIDEO -> List.of(Free731UsbGuard.VIDEO_PIN);
-                            case GALLERY -> List.of(Free731UsbGuard.GALLERY_PIN);
+                            case SERVICES ->
+                                    target.derivedInput()
+                                            ? List.of()
+                                            : List.of(target.originalSha256());
+                            case QGAPI, VIDEO, GALLERY -> List.of(target.originalPin());
                         };
                 require(
                         name.equals(recipe)
-                                && target.abi().equals("arm64-v8a")
+                                && (layout == Free731UsbGuard.Layout.SERVICES
+                                        || target.abi().equals("arm64-v8a"))
                                 && pins.equals(expectedPins)
                                 && args.isEmpty()
                                 && calls.size() == 1,
@@ -850,8 +881,10 @@ final class RecipesApi30 {
             }
             case "guardOriginalNaviLibraries" -> {
                 require(
-                        name.equals("original-navi-libraries.json")
-                                && pins.isEmpty()
+                        ((name.equals("original-navi-libraries.json") && pins.isEmpty())
+                                        || (name.equals("original-navi-sdk-libraries.json")
+                                                && pins.size() == 1
+                                                && pins.get(0).equals(target.originalSha256())))
                                 && args.isEmpty()
                                 && calls.size() == 1,
                         "Exact original Navi libraries operation required");
@@ -918,6 +951,25 @@ final class RecipesApi30 {
                         "Exact Launcher CAN startup operation required");
                 target.guardLauncherCanbus(false);
             }
+            case "guardNavigationOwner" -> {
+                require(
+                        name.equals(NavigationOwnerGuard.NAME + ".json")
+                                && pins.equals(List.of(target.originalPin("original:Launcher")))
+                                && target.abi().equals("arm64-v8a")
+                                && args.isEmpty()
+                                && calls.size() == 1
+                                && NavigationOwnerGuard.HELPER_PATH.equals(metadata.get("helper")),
+                        "Exact Launcher navigation owner operation required");
+                target.guardNavigationOwner(false);
+            }
+            case "guardWidgetBtMusic" -> {
+                require(
+                        name.equals(WidgetBtMusicGuard.NAME + ".json")
+                                && args.isEmpty()
+                                && calls.size() == 1,
+                        "Exact media widget Bluetooth operation required");
+                target.guardWidgetBtMusic(false);
+            }
             default -> {
                 return false;
             }
@@ -954,6 +1006,12 @@ final class RecipesApi30 {
                                 && calls.size() == 1,
                         "Exact Settings voice mute operation required");
                 target.guardSettingsVoiceMute(false);
+            }
+            case "guardLoginStrPower" -> {
+                require(
+                        name.equals("api30-login-str-power.json"),
+                        "UserCenter STR recipe required");
+                target.guardLoginStrPower(false);
             }
             case "guardStrPower" -> {
                 require(
@@ -1130,6 +1188,7 @@ final class RecipesApi30 {
                 case "guardAudioPolicy" -> target.guardAudioPolicy(true);
                 case "guardAudioConsumer" -> target.guardAudioConsumer(true);
                 case "guardUsbPlayer" -> target.guardUsbPlayer(true);
+                case "guardIvokaBoot" -> target.guardIvokaBoot(true);
                 case "guardMediaNotification" -> target.guardMediaNotification(true);
                 case "guardPassionMcuProperty" -> target.guardPassionMcuProperty(true);
                 case "guardPassionNavigationReady" -> target.guardPassionNavigationReady(true);
@@ -1183,9 +1242,12 @@ final class RecipesApi30 {
                 case "guardAqyProvider" -> target.guardAqyProvider(true);
                 case "guardLauncherDvr" -> target.guardLauncherDvr(true);
                 case "guardLauncherCanbus" -> target.guardLauncherCanbus(true);
+                case "guardNavigationOwner" -> target.guardNavigationOwner(true);
+                case "guardWidgetBtMusic" -> target.guardWidgetBtMusic(true);
                 case "guardLauncherPower" -> target.guardLauncherPower(true);
                 case "guardSettingsVoiceClone" -> target.guardSettingsVoiceClone(true);
                 case "guardSettingsVoiceMute" -> target.guardSettingsVoiceMute(true);
+                case "guardLoginStrPower" -> target.guardLoginStrPower(true);
                 case "guardStrPower" -> target.guardStrPower(true);
                 default -> target.removePinnedEntry((String) args.get(0), (String) args.get(1));
             }

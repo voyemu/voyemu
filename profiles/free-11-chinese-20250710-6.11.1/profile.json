@@ -25,7 +25,9 @@
     "measured_disk_reserve": true,
     "system_upgrade": true,
     "ui_observer_required": true,
-    "ui_observer_root_accessibility": true
+    "ui_observer_root_accessibility": true,
+    "original_navi": true,
+    "usb_test_volume_visibility": true
   },
   "referenceProfile": "free-09-chinese-20260106-6.0.3",
   "android": {
@@ -91,7 +93,9 @@
   },
   "wheel": {
     "assets": "profiles/common/wheels/free-2024",
-    "androidRoutes": "src/app/android-wheel-routes.json"
+    "androidRoutes": "src/app/android-wheel-routes.json",
+    "provider": "com.voyemu.input.wheel",
+    "custom": true
   },
   "fonts": {
     "primary": {
@@ -1005,10 +1009,22 @@
       "mode": "0644"
     },
     {
-      "artifact": "component:view-observation",
+      "artifact": "patched:original-navi-framework",
       "type": "file",
       "target": "/system/framework/framework.jar",
       "mode": "0644"
+    },
+    {
+      "artifact": "patched:original-navi-services",
+      "type": "file",
+      "target": "/system/framework/services.jar",
+      "mode": "0644"
+    },
+    {
+      "artifact": "original:Navi",
+      "type": "apk",
+      "target": "/system/priv-app/dueros/Dueros-h97c-signed.apk",
+      "package": "com.baidu.naviauto"
     },
     {
       "artifact": "patched:QGAPI",
@@ -1394,7 +1410,9 @@
         "api30-launcher-power.json",
         "api30-aqy-provider.json",
         "api30-launcher-dvr.json",
-        "api30-launcher-canbus.json"
+        "api30-launcher-canbus.json",
+        "api30-widget-bt-music.json",
+        "api30-navigation-owner.json"
       ]
     },
     "Setting": {
@@ -1492,7 +1510,8 @@
         "component:gallery-arm64-libraries"
       ],
       "steps": [
-        "api30-gallery-arm64.json"
+        "api30-gallery-arm64.json",
+        "usb-gallery-port-metadata.json"
       ]
     },
     "Video": {
@@ -1504,6 +1523,7 @@
       ],
       "steps": [
         "api30-gallery-arm64.json",
+        "usb-video-port-metadata.json",
         "api30-video-translated-runtime.json"
       ]
     },
@@ -1514,19 +1534,24 @@
         "component:dvr-arm64-libraries"
       ],
       "steps": [
-        "api30-dvr-arm64.json"
+        "api30-dvr-arm64.json",
+        "api30-framework-libraries.json",
+        "api30-dvr-camera-virtual.json"
       ]
     },
     "UserCenter": {
       "type": "apk",
       "input": "original:UserCenter",
-      "steps": []
+      "steps": [
+        "api30-login-str-power.json"
+      ]
     },
     "Ivoka": {
       "type": "apk",
       "input": "original:Ivoka",
       "steps": [
-        "api30-framework-libraries.json"
+        "api30-framework-libraries.json",
+        "api30-ivoka-boot.json"
       ]
     },
     "Hiboard": {
@@ -1549,7 +1574,9 @@
       "input": "original:QGAPI",
       "type": "jar",
       "steps": [
-        "api30-audio-consumer.json"
+        "api30-audio-consumer.json",
+        "original-navi-vin.json",
+        "usb-port-metadata.json"
       ]
     },
     "AudioPolicy": {
@@ -1587,6 +1614,21 @@
       "type": "apk",
       "input": "original:Bill",
       "steps": []
+    },
+    "original-navi-framework": {
+      "type": "jar",
+      "input": "component:view-observation",
+      "steps": [
+        "voyemu/profiles/common-qinggan-11/patches/original-navi-egl.json"
+      ]
+    },
+    "original-navi-services": {
+      "type": "jar",
+      "input": "android:/system/framework/services.jar",
+      "steps": [
+        "voyemu/profiles/common-qinggan-11/patches/original-navi-sdk-libraries.json",
+        "usb-mount-visibility.json"
+      ]
     }
   },
   "components": {
@@ -1625,7 +1667,7 @@
       "file": "voyemu-privapp.xml"
     },
     "nvram": {
-      "file": "nvram.txt"
+      "file": "nvram-active.txt"
     },
     "hybrid-nvram": {
       "file": "hybrid-fixture.img"
@@ -1711,5 +1753,18 @@
         "display": 1
       }
     ]
+  },
+  "compatibility": {
+    "privapp_whitelist": {
+      "file": "files/voyemu-privapp.xml",
+      "packages": {
+        "com.baidu.naviauto": [
+          "android.permission.READ_LOGS",
+          "android.permission.MOUNT_UNMOUNT_FILESYSTEMS",
+          "android.permission.INTERACT_ACROSS_USERS",
+          "android.permission.WRITE_MEDIA_STORAGE"
+        ]
+      }
+    }
   }
 }

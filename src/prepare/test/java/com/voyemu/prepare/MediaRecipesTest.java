@@ -12,8 +12,6 @@ import java.util.zip.ZipFile;
 public final class MediaRecipesTest {
     static final String PROFILE_ID = "free-11-chinese-20250710-6.11.1";
     static final Path PROFILE = Path.of("profiles/" + PROFILE_ID + "/patches");
-    static final Path ORIGINAL =
-            Path.of(".local/profiles/free-11-chinese-20250710-6.11.1/originals");
 
     static final class Target implements Recipes.Target {
         final Map<String, byte[]> entries = new HashMap<>();
@@ -112,13 +110,15 @@ public final class MediaRecipesTest {
         }
     }
 
-    static void test(String name, String apk) throws Exception {
+    static void test(String[] sources, String name, String apk) throws Exception {
         var metadata =
                 new HashMap<String, Object>(
                         Json.object(Json.parse(Files.readString(PROFILE.resolve(name)))));
 
         metadata.put("sourceSha256", FilesSupport.hash(PROFILE.resolve(name)));
-        Path path = ORIGINAL.resolve(apk);
+        Path originals = OemSources.originals(sources, Path.of(".").toRealPath(), PROFILE_ID);
+
+        Path path = originals.resolve(apk);
         var good = target(path);
         int initial = good.entries.size();
         var calls = Json.list(metadata.get("calls"));
@@ -157,7 +157,7 @@ public final class MediaRecipesTest {
     }
 
     public static void main(String[] args) throws Exception {
-        test("music-optional-arm32.json", "MusicConcate.apk");
-        test("api30-media-runtime.json", "QGMedia.apk");
+        test(args, "music-optional-arm32.json", "MusicConcate.apk");
+        test(args, "api30-media-runtime.json", "QGMedia.apk");
     }
 }

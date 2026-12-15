@@ -128,6 +128,27 @@ public final class Api30RecipesTest {
         }
 
         @Override
+        public String originalPin(String reference) {
+            if (!reference.equals("original:Launcher")
+                    && !reference.equals("original:UserCenter")) {
+                throw new AssertionError(reference);
+            }
+
+            return APK;
+        }
+
+        int navigationValidations;
+
+        @Override
+        public void guardNavigationOwner(boolean apply) {
+            if (apply) {
+                mutations++;
+            } else {
+                navigationValidations++;
+            }
+        }
+
+        @Override
         public void guardLauncherDvr(boolean apply) {
             if (apply) {
                 mutations++;
@@ -226,6 +247,17 @@ public final class Api30RecipesTest {
             }
         }
 
+        int loginValidations;
+
+        @Override
+        public void guardLoginStrPower(boolean apply) {
+            if (apply) {
+                mutations++;
+            } else {
+                loginValidations++;
+            }
+        }
+
         @Override
         public void guardStrPower(boolean apply) {
             if (apply) {
@@ -318,6 +350,7 @@ public final class Api30RecipesTest {
         checkMusicPage();
         checkCloudAvailability();
         checkNetwork(libraries);
+        checkLoginStrPower(libraries);
         checkStrPower(libraries);
         checkLauncherPower(libraries);
         checkAqyProvider(libraries);
@@ -585,6 +618,36 @@ public final class Api30RecipesTest {
     }
 
     private static void checkHelperPinnedGuards() throws Exception {
+        String owner = NavigationOwnerGuard.NAME + ".json";
+        var navigation = new Target();
+        var call = call("guardNavigationOwner");
+        var step = new HashMap<String, Object>(recipe(List.of(APK), List.of(call)));
+
+        step.put("helper", NavigationOwnerGuard.HELPER_PATH);
+        Recipes.apply(owner, step, navigation);
+
+        if (navigation.navigationValidations != 1 || navigation.mutations != 1) {
+            throw new AssertionError("Navigation owner plan/apply mismatch");
+        }
+
+        rejectHelperPath(owner, APK, step, "Wrong navigation helper accepted");
+
+        for (String pin : List.of(APK, "b".repeat(64))) {
+            var foreign = new Target();
+            foreign.original = "b".repeat(64);
+            var bad = new HashMap<String, Object>(recipe(List.of(pin), List.of(call)));
+            bad.put("helper", NavigationOwnerGuard.HELPER_PATH);
+
+            try {
+                Recipes.apply(owner, bad, foreign);
+                throw new AssertionError("Foreign Launcher pin accepted");
+            } catch (Failure expected) {
+                if (foreign.mutations != 0 || foreign.navigationValidations != 0) {
+                    throw new AssertionError("Late navigation pin check");
+                }
+            }
+        }
+
         var dvr = new Target();
 
         dvr.original = APK;
@@ -741,6 +804,30 @@ public final class Api30RecipesTest {
         }
 
         rejectOwnerPin("other-api30.json", guard, "Network operation requires its exact recipe");
+    }
+
+    private static void checkLoginStrPower(Object libraries) throws Exception {
+        String name = "api30-login-str-power.json";
+        var guard = call("guardLoginStrPower");
+        var target = new Target();
+
+        Recipes.apply(name, recipe(List.of(APK), List.of(guard)), target);
+
+        if (target.mutations != 1 || target.loginValidations != 1) {
+            throw new AssertionError("Validate the receiver before applying its guard once");
+        }
+
+        for (var calls :
+                List.of(
+                        List.of(guard, guard),
+                        List.of(libraries),
+                        List.of(guard, libraries),
+                        List.of(call("guardLoginStrPower", "extra")))) {
+            rejectCalls(name, APK, calls, "Invalid UserCenter STR operation mutated APK");
+        }
+
+        rejectCalls(name, "f".repeat(64), List.of(guard), "Foreign UserCenter profile pin");
+        rejectOwnerPin("other-api30.json", guard, "Renamed UserCenter recipe");
     }
 
     private static void checkStrPower(Object libraries) throws Exception {

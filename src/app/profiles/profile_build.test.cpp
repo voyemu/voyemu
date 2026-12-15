@@ -2,11 +2,13 @@
 #include "api30_framework_boot.hpp"
 #include "base_image.hpp"
 #include "cli_arguments.hpp"
+#include "java_preparation.hpp"
 #include "java_toolchain.hpp"
 #include "machine_preparation.hpp"
 #include "model.hpp"
 #include "native_component.hpp"
 #include "os/fs.hpp"
+#include "os/process.hpp"
 #include "portable_resources.hpp"
 #include "portable_runtime.hpp"
 #include "process.hpp"
@@ -225,6 +227,268 @@ static void checked_qinggan09_phone_source_file(const std::filesystem::path &roo
     require(sha256_file(file) == pin && identity() == before);
 }
 
+// Re-pin the entire transport on each mutation. A valid receipt alone cannot authorize an input.
+static void external_artifact_checks(const std::filesystem::path &root, Json request, Json result,
+                                     const Json &receipt, const auto &publish, const auto &refuse) {
+    const auto profile = request.at("profile").get<std::string>();
+    const auto definition = root / "profiles" / profile / "profile.json";
+    const auto library = root / "fetch" / profile, originals = library / "payload/originals";
+    const auto file = originals / "Navi.apk", tree = originals / "policy", member = tree / "a";
+    const auto fetch = library / "fetch.json";
+    const auto top = std::filesystem::path(receipt.at("transport").get<std::string>()) /
+                     "profile-artifacts.json";
+
+    ensure_private_directory(tree);
+    std::ofstream(file) << "apk";
+    std::ofstream(member) << "rule";
+    const auto apk = sha256_file(file), policy = sha256_file(member);
+    Json source = {
+            {"schema", 1},
+            {"id", profile},
+            {"components", Json::object()},
+            {"patches", Json::object()},
+            {"install", Json::array({{{"type", "apk"}, {"artifact", "original:Navi"}},
+                                     {{"type", "tree"}, {"artifact", "original:Policy"}}})},
+            {"original",
+             {{"Navi", {{"file", "Navi.apk"}, {"sha256", apk}, {"bytes", 3}}},
+              {"Policy", {{"file", "policy"}, {"type", "tree"}, {"sha256", {{"a", policy}}}}}}}};
+    Json manifest = {{"schema", 1},
+                     {"profile", profile},
+                     {"format", "voyemu-prepared-profile"},
+                     {"files", Json::array({{{"path", "originals/Navi.apk"},
+                                             {"role", "android-original"},
+                                             {"sha256", apk},
+                                             {"bytes", 3}},
+                                            {{"path", "originals/policy/a"},
+                                             {"role", "android-original"},
+                                             {"sha256", policy},
+                                             {"bytes", 4}}})}};
+    result["components"] = result["patch_nodes"] = Json::array();
+    auto &artifacts = result["artifacts"];
+    const Json navi = {{"file", file.string()}, {"sha256", apk}, {"bytes", 3}};
+    const Json rules = {{"directory", tree.string()},
+                        {"files", {{"a", {{"sha256", policy}, {"bytes", 4}}}}}};
+    artifacts["original:Navi"] = navi;
+    artifacts["original:Policy"] = rules;
+    const auto select = [](const std::string &path) {
+        if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", path)) {
+            throw std::runtime_error("cannot select originals fixture");
+        }
+    };
+    const auto guest_sha = sha256_bytes("guest fixture");
+    const auto archive = root / ".local/toolchains/android-java" / guest_sha / "android-java.zip";
+    ensure_private_directory(archive.parent_path());
+    std::ofstream(archive) << "guest fixture";
+    const Json guest_pin = {{"sha256", guest_sha}};
+    const Json toolchain = {{"javaHelper", embedded_toolchain_manifest().at("javaHelper")},
+                            {"androidJava", guest_pin}};
+    const auto config = root / "src/app/toolchain.json";
+    write_private_json(config, toolchain);
+    request["tools"]["manifest"] = toolchain.dump();
+    request["tools"]["manifest_sha256"] = sha256_bytes(toolchain.dump());
+    request["tools"]["guest_java"] = {{"file", archive.string()}, {"sha256", guest_sha}};
+    const auto resume = [&](const std::string &pin) {
+        profile_build_detail::validate_artifact_epoch(root, profile, top, pin, {}, guest_pin);
+    };
+    const auto check = [&](bool expected) {
+        write_private_json(definition, source);
+        write_private_json(fetch, manifest);
+        request["resolved_profile"] = authoring_profile_bytes(root, profile);
+        request["profile_sha256"] = sha256_file(definition);
+        AndroidCandidateRequest candidate;
+        candidate.profile = profile;
+        candidate.profile_sha256 = request.at("profile_sha256").get<std::string>();
+        const auto pin = publish(request, result, receipt);
+        JavaPreparationRequest producer;
+        producer.profile = profile;
+        producer.profile_sha256 = candidate.profile_sha256;
+        producer.operation = JavaPreparationOperation::build_artifacts;
+        producer.build.emplace().originals = originals;
+        const auto verify = [&](const char *stage, auto run) {
+            try {
+                run();
+            } catch (const VoyemuError &) {
+                if (expected) {
+                    throw;
+                }
+
+                return;
+            }
+
+            if (!expected) {
+                throw std::runtime_error(std::string(stage) + " accepted a substituted original");
+            }
+        };
+        verify("producer", [&] {
+            validate_java_preparation_response(root, producer, result);
+        });
+        verify("candidate", [&] {
+            validate_android_candidate_artifacts(root, candidate, result);
+        });
+        verify("resume", [&] {
+            resume(pin);
+        });
+    };
+    request["originals"] = originals.string();
+    select("");
+    check(false);
+    select(originals.string());
+    check(true);
+    manifest["profile"] = "other";
+    check(false);
+    manifest["profile"] = profile;
+    source["id"] = "other";
+    check(false);
+    source["id"] = profile;
+    manifest["files"][1]["sha256"] = apk;
+    check(false);
+    manifest["files"][1]["sha256"] = policy;
+    manifest["files"][1]["bytes"] = 3;
+    check(false);
+    manifest["files"][1]["bytes"] = 4;
+    artifacts["original:Policy"]["directory"] = (originals / "other").string();
+    check(false);
+    artifacts["original:Policy"] = rules;
+    artifacts["original:Navi"]["bytes"] = 4;
+    check(false);
+    artifacts["original:Navi"] = navi;
+
+    for (const auto *key : {"original:Other", "patched:Navi", "component:copy"}) {
+        artifacts[key] = navi;
+        check(false);
+        artifacts.erase(key);
+    }
+
+    artifacts["patched:policy"] = rules;
+    check(false);
+    artifacts.erase("patched:policy");
+    artifacts["original:Navi"] = artifacts.at("component:fixture");
+    check(false);
+    std::ofstream(originals / "other.apk") << "apk";
+    artifacts["original:Navi"] = navi;
+    artifacts["original:Navi"]["file"] = (originals / "other.apk").string();
+    check(false);
+    artifacts["original:Navi"] = navi;
+    std::ofstream(file) << "bad";
+    artifacts["original:Navi"]["sha256"] = sha256_file(file);
+    check(false);
+    artifacts["original:Navi"] = navi;
+    check(false);
+    std::ofstream(file) << "apk";
+    std::ofstream(member) << "fake";
+    artifacts["original:Policy"]["files"]["a"]["sha256"] = sha256_file(member);
+    check(false);
+    artifacts["original:Policy"] = rules;
+    std::ofstream(member) << "rule";
+    std::ofstream(tree / "extra") << "rule";
+    check(false);
+    std::filesystem::remove(tree / "extra");
+    std::filesystem::rename(member, originals / "saved");
+    std::filesystem::create_symlink(originals / "saved", member);
+    check(false);
+    std::filesystem::remove(member);
+    std::filesystem::rename(originals / "saved", member);
+    std::filesystem::remove(file);
+    std::filesystem::create_symlink(originals / "other.apk", file);
+    check(false);
+    std::filesystem::remove(file);
+    std::filesystem::rename(originals / "other.apk", file);
+    check(true);
+    // The public entry point cannot take its pin from the synthetic project or request.
+    refuse(publish(request, result, receipt));
+    const auto reject_epoch = [&](const Json &input, const Json &top_receipt,
+                                  std::string_view reason = "prepared guest Java") {
+        const auto pin = publish(input, result, top_receipt);
+        try {
+            resume(pin);
+        } catch (const VoyemuError &error) {
+            if (std::string_view(error.what()).find(reason) == std::string_view::npos) {
+                throw;
+            }
+
+            return;
+        }
+
+        throw std::runtime_error("substituted preparation epoch accepted");
+    };
+    auto changed = request;
+    changed["originals"] = (root / "other").string();
+    reject_epoch(changed, receipt, "prepared originals source");
+    changed.erase("originals");
+    reject_epoch(changed, receipt, "prepared originals source");
+    changed = request;
+    changed["tools"].erase("guest_java");
+    reject_epoch(changed, receipt);
+    changed = request;
+    changed["tools"]["guest_java"]["sha256"] = apk;
+    reject_epoch(changed, receipt);
+    changed = request;
+    std::ofstream(archive.parent_path() / "other.zip") << "guest fixture";
+    changed["tools"]["guest_java"]["file"] = (archive.parent_path() / "other.zip").string();
+    reject_epoch(changed, receipt);
+    std::ofstream(archive) << "stale fixture";
+    reject_epoch(request, receipt);
+    std::ofstream(archive) << "guest fixture";
+
+    // A consistent receipt, owner and directory name from an earlier launcher are not enough.
+    auto stale = receipt;
+    auto &tools = stale["java_tools"];
+    const std::filesystem::path helper = tools.at("helper").get<std::string>();
+    const auto old = helper.parent_path().parent_path() / apk;
+    std::filesystem::copy(helper.parent_path(), old, std::filesystem::copy_options::recursive);
+    auto owner = read_private_json(old / "toolchain-receipt.json");
+    owner["fingerprint"] = tools["fingerprint"] = apk;
+    tools["helper"] = (old / helper.filename()).string();
+    write_private_json(old / "toolchain-receipt.json", owner);
+    reject_epoch(request, stale, "prepared helper cache");
+    check(true);
+
+    // Install roots, not the complete input inventory or the producer's list, select originals.
+    source["install"] = Json::array({{{"type", "apk"}, {"artifact", "patched:app"}},
+                                     {{"type", "directory"}, {"target", "/system/app"}}});
+    source["patches"] = {{"app", {{"input", "patched:base"}, {"uses", {"original:Policy"}}}},
+                         {"base", {{"input", "original:Navi"}}},
+                         {"unused", {{"input", "original:Other"}}}};
+    result["patch_nodes"] = {"app", "base", "unused"};
+    artifacts["patched:app"] = artifacts["patched:base"] = artifacts.at("component:fixture");
+    std::ofstream(originals / "other.apk") << "apk";
+    source["original"]["Other"] = {{"file", "other.apk"}, {"sha256", apk}};
+    auto other = manifest.at("files").at(0);
+    other["path"] = "originals/other.apk";
+    manifest["files"].push_back(other);
+    check(true);
+    artifacts.erase("original:Navi");
+    check(false);
+    artifacts["original:Navi"] = navi;
+    artifacts.erase("original:Policy");
+    check(false);
+    artifacts["original:Policy"] = rules;
+    source["patches"]["base"]["input"] = "component:fixture";
+    source["components"]["fixture"] = "components/fixture";
+    result["components"] = Json::array({"fixture"});
+    const auto component = definition.parent_path() / "components/fixture/component.json";
+    Json donor = {{"type", "apk"}, {"donorDex", {{"original", "Navi"}}}};
+    write_private_json(component, donor);
+    check(true);
+    artifacts.erase("original:Navi");
+    check(false);
+    artifacts["original:Navi"] = navi;
+    donor["secondDonorDex"] = {{"original", "Other"}};
+    write_private_json(component, donor);
+    check(false);
+    donor["type"] = "jar"; // Only APKs resolve a second donor.
+    write_private_json(component, donor);
+    check(true);
+    std::ofstream(library / "payload/escape") << "apk";
+    source["original"]["Escape"] = {{"file", "../escape"}, {"sha256", apk}};
+    auto escaped = manifest.at("files").at(0);
+    escaped["path"] = "originals/../escape";
+    manifest["files"].push_back(escaped);
+    check(false);
+    select("");
+    std::ofstream(config) << "{}";
+}
+
 static void artifact_resume_checks(const std::filesystem::path &root, bool equipment = false) {
     const auto put = [](const std::filesystem::path &file, const std::string &bytes) {
         ensure_private_directory(file.parent_path());
@@ -293,7 +557,7 @@ static void artifact_resume_checks(const std::filesystem::path &root, bool equip
                          {{"d8", {{"sha256", dependency_sha}}},
                           {"apksigner", {{"sha256", dependency_sha}}}}}});
 
-    const auto fingerprint = sha256_bytes("artifact-resume-helper-generation");
+    const auto fingerprint = sha256_bytes(java_helper_source_inputs(root).dump());
     const auto helper = root / ".local/toolchains/java-helper" / fingerprint /
                         "voyemu-java-helper.jar";
     put(helper, "helper");
@@ -716,6 +980,7 @@ static void artifact_resume_checks(const std::filesystem::path &root, bool equip
         altered["resolved_profile"] = authoring_profile_bytes(root, profile, "arm");
         reject_selected(publish(altered, selected_result, selected_receipt),
                         "prepared request target or pinned Android base differs");
+        external_artifact_checks(root, request, result, receipt, publish, refuse);
 
         put(definition, original_definition);
         write_private_json(transport / "request.json", request);
@@ -2532,6 +2797,52 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
     qnx_acceptance["profile_sha256"] = sha256_file(definition);
     write_private_json(qnx_receipt, qnx_acceptance);
     resource_source_fixture(root, read_private_json(definition));
+    // Both fresh paths must stop before staging disks, even with a matching profile snapshot.
+    auto navigation = with_wheel;
+    navigation["features"]["original_navi"] = true;
+    write_private_json(definition, navigation);
+    write_private_json(candidate / "profile.json", navigation);
+    auto missing = accepted_android;
+    missing["profile_sha256"] = sha256_file(definition);
+
+    for (const std::string field : {"marker", "scratch proof", "resolved target"}) {
+        if (field != "marker") {
+            missing["original_navi_system"] = Json::object();
+        }
+
+        if (field == "resolved target") {
+            missing["scratch_proof"] = Json::object();
+        }
+
+        write_private_json(receipt, missing);
+
+        for (const bool full_build : {false, true}) {
+            const auto machine = machine_identity(id, "missing-navigation");
+            try {
+                if (full_build) {
+                    finalize_profile_build(root, id, machine, candidate, qnx_receipt,
+                                           sha256_file(qnx_receipt));
+                } else {
+                    finalize_android_profile_build(root, id, machine, candidate,
+                                                   sha256_file(receipt));
+                }
+            } catch (const VoyemuError &error) {
+                if (std::string_view(error.what()).find("original Navi " + field) !=
+                            std::string_view::npos &&
+                    !std::filesystem::exists(root / "machines" / machine.name)) {
+                    continue;
+                }
+
+                throw;
+            }
+
+            throw std::runtime_error("missing original Navi " + field + " accepted");
+        }
+    }
+
+    write_private_json(definition, with_wheel);
+    write_private_json(candidate / "profile.json", with_wheel);
+    write_private_json(receipt, accepted_android);
     const auto combined = finalize_profile_build(root, id,
                                                  machine_identity(id, "api30-combined-fixture"),
                                                  candidate, qnx_receipt, sha256_file(qnx_receipt));
@@ -3199,9 +3510,7 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
 
     // Without an OEM APK, distinguish a matching Navi target by reaching the next pin check.
     {
-        auto source = definition;
-        source["emulator"] = Json::object();
-        source["targets"]["arm"] = {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}};
+        const auto source = embedded_profile(profile).at("definition");
         write_private_json(definition_file, source);
         const auto arm = authoring_profile(root, profile, "arm");
         write_private_json(candidate / "profile.json", arm);
@@ -3209,6 +3518,20 @@ static void system_upgrade_candidate_checks(const std::filesystem::path &stage) 
         cold["profile_sha256"] = sha256_file(candidate / "profile.json");
         cold["target"] = profile_target_identity(arm);
         cold["original_navi_system"] = Json::object();
+        cold["scratch_proof"] = Json::object();
+        cold["clean_base_archive_sha256"] = arm.at("android").at("sha256");
+        const auto kernel = portable_development_kernel(arm);
+
+        if (!kernel.is_null()) {
+            cold["development_kernel"] = kernel;
+        }
+
+        const auto observer = android_candidate_vehicle_observer_policy(arm);
+
+        if (!observer.at("supported").get<bool>()) {
+            cold["checks"].push_back(observer);
+        }
+
         write_private_json(file, cold);
         const auto pin = sha256_file(file);
         const auto sdk = root / ".local/toolchains/native-sdk";

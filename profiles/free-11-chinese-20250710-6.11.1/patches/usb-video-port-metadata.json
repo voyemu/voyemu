@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "ecc612fe82a008a91382ccdf993cd72c44840e186d0a00af9f0dbf9f2fbf2ae3"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardFree731UsbVideoPort",
+      "args": []
+    }
+  ]
+}

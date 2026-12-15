@@ -400,8 +400,13 @@ Json Session::handle(const Json &operation) {
                                             .value("routes", Json::object())
                                             .contains(button);
 
+            const bool local_adas = android_spec_.contains("wheel_capability") && !unsupported &&
+                                    qinggan11_presentation(android_spec_) &&
+                                    AdasEcu::handles(button);
+
             if ((button == "passenger_home" && !monza_wheel) ||
-                (android_spec_.contains("wheel_capability") && !free_route && !monza_wheel &&
+                (android_spec_.contains("wheel_capability") && !free_route && !local_adas &&
+                 !monza_wheel &&
                  !(cluster_requested_ &&
                    (passion_presentation(android_spec_) ? passion_qnx_wheel_index(button)
                                                         : route_index(button))))) {

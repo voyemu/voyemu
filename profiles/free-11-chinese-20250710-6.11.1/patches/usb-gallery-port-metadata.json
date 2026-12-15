@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "api": 30,
+  "constants": {
+    "original_sha256_allowlist": [
+      "f716384510601971d1dc80a45304aac09e03530e5073c1497255b2cb810aae30"
+    ]
+  },
+  "calls": [
+    {
+      "operation": "guardFree731UsbGalleryPort",
+      "args": []
+    }
+  ]
+}

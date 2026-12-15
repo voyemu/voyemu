@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
+#include "os/process.hpp"
 #include "process.hpp"
 #include "quickboot.hpp"
 #include <algorithm>
@@ -223,10 +224,9 @@ void write_metadata(std::fstream &file, std::uint64_t offset, std::string_view m
     need(bool(file), "scratch metadata write failed");
 }
 
-void expand_super(std::fstream &file, GptSuper disk, GptBackup backup, std::uint64_t bytes) {
+void expand_super(GptSuper &disk, GptBackup &backup, std::uint64_t bytes) {
     const auto sectors = bytes / 512;
     const auto entries_lba = backup.entries_lba + sectors, header_lba = backup.header_lba + sectors;
-    const auto primary_entries = number(disk.primary, 72, 8);
 
     put(backup.protective_mbr, 458, header_lba, 4);
     put(disk.entries, disk.entry + 40, number(disk.entries, disk.entry + 40, 8) + sectors, 8);
@@ -245,8 +245,18 @@ void expand_super(std::fstream &file, GptSuper disk, GptBackup backup, std::uint
         put(*header, 16, 0, 4);
         put(*header, 16, crc(std::string_view(*header).substr(0, number(*header, 12, 4))), 4);
     }
+}
 
+std::string gpt_digest(const GptSuper &disk, const GptBackup &backup) {
+    return sha256_bytes(backup.protective_mbr + disk.primary + disk.entries + backup.header);
+}
+
+void write_expanded_super(std::fstream &file, const GptSuper &disk, const GptBackup &backup) {
+    const auto primary_entries = number(disk.primary, 72, 8);
+    const auto entries_lba = number(backup.header, 72, 8),
+               header_lba = number(backup.header, 24, 8);
     const auto old_backup_bytes = (backup.header_lba - backup.entries_lba + 1) * 512;
+
     write_metadata(file, backup.entries_lba * 512, std::string(old_backup_bytes, 0));
     write_metadata(file, 0, backup.protective_mbr);
     write_metadata(file, 512, disk.primary);
@@ -436,16 +446,42 @@ std::uint64_t lp_scratch_growth_bytes(std::uint64_t deficit, std::uint64_t align
     return growth;
 }
 
-Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::string &pin,
-                             std::uint64_t bytes, LpScratchPlacement placement,
-                             std::uint64_t growth_limit) {
-    const bool extended = placement == LpScratchPlacement::grow_x86_sdk_terminal_super;
+void verify_lp_scratch(const std::filesystem::path &image, const std::string &pin,
+                       const Json &expected) {
+    const auto view = read_lp_partition(image, pin, "scratch");
+    Reader r(image);
+    const auto disk = super_partition(r);
+    const auto backup = read_gpt_backup(r, disk);
 
+    need(disk.terminal && r.bytes == expected.at("raw_bytes") && r.bytes <= (4ULL << 30) &&
+                 gpt_digest(disk, backup) == expected.at("gpt_sha256").get<std::string>() &&
+                 view.metadata_sha256 == expected.at("metadata_sha256").get<std::string>() &&
+                 sha256_bytes(r.read(disk.offset + 4096, 8192)) ==
+                         expected.at("geometry_sha256").get<std::string>() &&
+                 view.bytes == expected.at("scratch_bytes") &&
+                 view.offset == expected.at("scratch_offset"),
+         "derived GPT/LP scratch layout differs");
+}
+
+static Json scratch_layout(const std::filesystem::path &image, const std::string &pin,
+                           const ScratchPlan &plan, bool write_image, const Json &expected) {
+    const auto [bytes, placement, growth_limit] = plan;
+    const bool extended = placement == LpScratchPlacement::grow_x86_sdk_terminal_super;
+    const bool arm = placement == LpScratchPlacement::grow_arm64_sdk_terminal_super;
+    const bool strict = arm || !write_image || !expected.is_null();
     need(!extended || growth_limit == lp_scratch_max_growth,
          "extended x86 SDK scratch requires the 512 MiB super growth limit");
-    const auto size_limit = extended ? lp_scratch_x86_sdk_size_limit : lp_scratch_size_limit;
+    const auto size_limit = extended ? lp_scratch_x86_sdk_size_limit
+                            : arm    ? lp_scratch_arm_sdk_size_limit
+                                     : lp_scratch_size_limit;
     need(bytes && bytes <= size_limit && bytes % 4096 == 0,
          "bounded aligned scratch size required");
+    need(extended ||
+                 ((arm || placement == LpScratchPlacement::grow_terminal_super) &&
+                  growth_limit == lp_scratch_growth_limit) ||
+                 (placement == LpScratchPlacement::within_super && growth_limit == 0),
+         "scratch mode and growth limit differ");
+    need(!arm || !write_image || !expected.is_null(), "ARM scratch prediction required");
     const auto system = read_lp_partition(image, pin, "system");
     const auto epoch = cache_file_identity(image);
     Reader r(image);
@@ -492,7 +528,7 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
     }
 
     const auto device_alignment = number(tables[3], 8, 4),
-               alignment = device_alignment ? device_alignment : 4096;
+               alignment = strict || device_alignment ? device_alignment : 4096;
     need(alignment >= 4096 && alignment <= 1ULL << 20 && (alignment & (alignment - 1)) == 0 &&
                  number(tables[3], 12, 4) == 0,
          "scratch device alignment unsupported");
@@ -502,10 +538,12 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
     GptSuper disk;
     GptBackup backup;
 
-    if (end + bytes > length) {
-        need(placement == LpScratchPlacement::grow_terminal_super || extended,
-             "contiguous scratch would exceed super");
-        growth = lp_scratch_growth_bytes(end + bytes - length, alignment, r.bytes, growth_limit);
+    const auto deficit = end + bytes > length ? end + bytes - length : 0;
+    need(!deficit || placement != LpScratchPlacement::within_super,
+         "contiguous scratch would exceed super");
+    growth = lp_scratch_growth_bytes(deficit, alignment, r.bytes, growth_limit);
+
+    if (growth || strict) {
         disk = super_partition(r);
         need(disk.terminal, "scratch growth requires terminal super");
         backup = read_gpt_backup(r, disk);
@@ -558,9 +596,44 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
     metadata.replace(12, 32, digest(std::string_view(metadata).substr(0, 128)));
     const auto metadata_sha = sha256_bytes(metadata);
     metadata.resize(maximum, 0);
+
+    if (growth) {
+        expand_super(disk, backup, growth);
+    }
+
+    Json proof;
+
+    if (strict) {
+        proof = {{"source_sha256", pin},
+                 {"source_bytes", r.bytes},
+                 {"raw_bytes", r.bytes + growth},
+                 {"scratch_bytes", bytes},
+                 {"scratch_offset", base + end},
+                 {"growth_bytes", growth},
+                 {"growth_limit", growth_limit},
+                 {"placement", static_cast<int>(placement)},
+                 {"metadata_sha256", metadata_sha},
+                 {"geometry_sha256", sha256_bytes(r.read(base + 4096, 8192))},
+                 {"gpt_sha256", gpt_digest(disk, backup)}};
+        need(expected.is_null() || expected == proof, "scratch prediction differs");
+    }
+
     need(cache_file_identity(image) == epoch && sha256_file(image) == pin,
          "scratch source changed before write");
     r.file.close();
+
+    if (!write_image) {
+        return proof;
+    }
+
+    if (strict) {
+        need(image.filename() == "system.img" && image.parent_path().filename() == "base" &&
+                     image.parent_path().parent_path().filename() == "machine" &&
+                     image.lexically_normal() == image,
+             "private candidate system image required");
+        need(os::file_use(image) == os::FileUse::unused && cache_file_identity(image) == epoch,
+             "scratch image busy or changed");
+    }
 
     if (growth) {
         std::filesystem::resize_file(image, r.bytes + growth);
@@ -570,7 +643,7 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
     need(bool(output), "owned scratch image open failed");
 
     if (growth) {
-        expand_super(output, std::move(disk), std::move(backup), growth);
+        write_expanded_super(output, disk, backup);
     }
 
     for (std::uint64_t i = 0; i < slots * 2; i++) {
@@ -586,11 +659,14 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
                  scratch.bytes == bytes,
          "scratch view differs after validation");
 
-    if (growth) {
+    if (strict) {
+        verify_lp_scratch(image, after, proof);
+    }
+
+    if (growth || strict) {
         Reader expanded(image);
         read_gpt_backup(expanded, super_partition(expanded));
-        const auto new_scratch = std::max(base + length, scratch.offset);
-        require_zero(expanded, new_scratch, scratch.offset + scratch.bytes - new_scratch);
+        require_zero(expanded, scratch.offset, scratch.bytes);
         need(sha256_file_range(image, preceding_offset, preceding_bytes) == preceding_sha,
              "preceding GPT partition payload changed");
     }
@@ -615,5 +691,16 @@ Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::stri
             {"scratch_formatted", false},
             {"image_grown", growth != 0},
             {"super_growth_bytes", growth}};
+}
+
+Json expected_lp_scratch(const std::filesystem::path &image, const std::string &pin,
+                         const ScratchPlan &plan) {
+    return scratch_layout(image, pin, plan, false, nullptr);
+}
+
+Json seed_lp_overlay_scratch(const std::filesystem::path &image, const std::string &pin,
+                             std::uint64_t bytes, LpScratchPlacement placement,
+                             std::uint64_t growth_limit, const Json &expected) {
+    return scratch_layout(image, pin, {bytes, placement, growth_limit}, true, expected);
 }
 } // namespace voyemu

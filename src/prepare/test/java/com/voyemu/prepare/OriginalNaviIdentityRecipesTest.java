@@ -8,10 +8,18 @@ import java.util.Map;
 
 public final class OriginalNaviIdentityRecipesTest {
     static final class Target implements Recipes.Target {
+        final String expected;
+
+        @Override
+        public String originalPin() {
+            return expected;
+        }
+
         String pin;
         int validate, apply;
 
         Target(String p) {
+            expected = p;
             pin = p;
         }
 
@@ -105,25 +113,31 @@ public final class OriginalNaviIdentityRecipesTest {
     }
 
     public static void main(String[] args) throws Exception {
-        for (String name : List.of("original-navi-vin.json", "original-navi-vehicle.json")) {
-            Path p = Path.of("profiles/free-11-chinese-20260731-7.3.1/patches", name);
-            Map<String, Object> m = new HashMap<>(Json.object(Json.parse(Files.readString(p))));
-            m.put("sourceSha256", "a".repeat(64));
-            String pin =
-                    (String)
-                            Json.list(Json.obj(m, "constants").get("original_sha256_allowlist"))
-                                    .get(0);
-            Target t = new Target(pin);
-            Recipes.validateApi30(name, m, t);
-            check(t.validate == 1 && t.apply == 0);
-            Recipes.apply(name, m, t);
-            check(t.validate == 2 && t.apply == 1);
-            t.pin = "0".repeat(64);
-            reject(name, m, t);
-            t.pin = pin;
-            Map<String, Object> bad = new HashMap<>(m);
-            bad.put("helper", "other");
-            reject(name, bad, t);
+        for (String profile :
+                List.of("free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1")) {
+            for (String name :
+                    profile.equals("free-11-chinese-20250710-6.11.1")
+                            ? List.of("original-navi-vin.json")
+                            : List.of("original-navi-vin.json", "original-navi-vehicle.json")) {
+                Path p = Path.of("profiles", profile, "patches", name);
+                Map<String, Object> m = new HashMap<>(Json.object(Json.parse(Files.readString(p))));
+                m.put("sourceSha256", "a".repeat(64));
+                String pin =
+                        (String)
+                                Json.list(Json.obj(m, "constants").get("original_sha256_allowlist"))
+                                        .get(0);
+                Target t = new Target(pin);
+                Recipes.validateApi30(name, m, t);
+                check(t.validate == 1 && t.apply == 0);
+                Recipes.apply(name, m, t);
+                check(t.validate == 2 && t.apply == 1);
+                t.pin = "0".repeat(64);
+                reject(name, m, t);
+                t.pin = pin;
+                Map<String, Object> bad = new HashMap<>(m);
+                bad.put("helper", "other");
+                reject(name, bad, t);
+            }
         }
 
         System.out.println("PASS inactive identity recipe dispatch and helper/pin negatives");

@@ -9,10 +9,6 @@ import org.jf.dexlib2.builder.instruction.BuilderInstruction35c;
 import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.iface.ClassDef;
 import org.jf.dexlib2.iface.Method;
-import org.jf.dexlib2.iface.MethodImplementation;
-import org.jf.dexlib2.iface.debug.DebugItem;
-import org.jf.dexlib2.iface.debug.EndLocal;
-import org.jf.dexlib2.iface.debug.RestartLocal;
 import org.jf.dexlib2.iface.instruction.OffsetInstruction;
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction;
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction;
@@ -23,8 +19,6 @@ import org.jf.dexlib2.immutable.ImmutableClassDef;
 import org.jf.dexlib2.immutable.ImmutableDexFile;
 import org.jf.dexlib2.immutable.ImmutableMethod;
 import org.jf.dexlib2.immutable.ImmutableMethodImplementation;
-import org.jf.dexlib2.immutable.debug.ImmutableEndLocal;
-import org.jf.dexlib2.immutable.debug.ImmutableRestartLocal;
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference;
 
 import java.util.ArrayList;
@@ -286,7 +280,8 @@ final class Free731UsbGuard {
                                 code.getRegisterCount(),
                                 code.getInstructions(),
                                 code.getTryBlocks(),
-                                preserveDebugItems(method.getImplementation(), code)));
+                                DexDebugItems.preserve(
+                                        method.getImplementation(), code, "FREE731_USB")));
         ClassDef owner = anchor.owner();
         var direct = new ArrayList<Method>();
 
@@ -334,43 +329,6 @@ final class Free731UsbGuard {
                             .equals(FrameworkDexMaterializer.semantic(actual.get(pair.getKey()))),
                     "framework DEX drift in " + pair.getKey());
         }
-
-        return result;
-    }
-
-    static List<DebugItem> preserveDebugItems(
-            MethodImplementation origin, MutableMethodImplementation changed) {
-        var old = origin.getDebugItems().iterator();
-        var result = new ArrayList<DebugItem>();
-
-        for (DebugItem item : changed.getDebugItems()) {
-            check(old.hasNext(), "extra debug item");
-            DebugItem before = old.next();
-            check(item.getDebugItemType() == before.getDebugItemType(), "debug item order");
-
-            if (item instanceof EndLocal local && before instanceof EndLocal previous) {
-                result.add(
-                        new ImmutableEndLocal(
-                                item.getCodeAddress(),
-                                local.getRegister(),
-                                previous.getName(),
-                                previous.getType(),
-                                previous.getSignature()));
-            } else if (item instanceof RestartLocal local
-                    && before instanceof RestartLocal previous) {
-                result.add(
-                        new ImmutableRestartLocal(
-                                item.getCodeAddress(),
-                                local.getRegister(),
-                                previous.getName(),
-                                previous.getType(),
-                                previous.getSignature()));
-            } else {
-                result.add(item);
-            }
-        }
-
-        check(!old.hasNext(), "missing debug item");
 
         return result;
     }

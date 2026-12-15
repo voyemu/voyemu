@@ -33,13 +33,24 @@ public final class Api30DvrFrameworkTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]).toRealPath();
-        String id = "free-11-chinese-20260731-7.3.1";
-        Path work = Path.of(args[1]);
+        String[] plain = OemSources.positional(args);
+        Path root = Path.of(plain[0]).toRealPath();
+        Path work = Path.of(plain[1]);
+        Path metadata;
+
+        if (plain.length >= 3) {
+            Path override = Path.of(plain[2]);
+            metadata =
+                    java.nio.file.Files.isDirectory(override)
+                            ? override
+                            : root.resolve("profiles/" + plain[2]);
+        } else {
+            metadata = root.resolve("profiles/free-11-chinese-20260731-7.3.1");
+        }
 
         Files.createDirectories(work);
-        Path metadata = args.length == 3 ? Path.of(args[2]) : root.resolve("profiles/" + id);
         var profile = Json.object(Json.parse(Files.readString(metadata.resolve("profile.json"))));
+        String id = Json.str(profile, "id");
         var patch = Json.obj(Json.obj(profile, "patches"), "Dvr");
         check(
                 Json.list(patch.get("steps"))
@@ -52,7 +63,8 @@ public final class Api30DvrFrameworkTest {
         check(
                 Json.list(patch.get("uses")).equals(List.of("component:dvr-arm64-libraries")),
                 "Preserve native component");
-        Path originals = root.resolve(".local/profiles/" + id + "/originals");
+        Path direct = OemSources.override(args, 3);
+        Path originals = direct != null ? direct : OemSources.originals(args, root, id);
         Path apk = originals.resolve("Dvr.apk");
         checkCameraRecipe(metadata, apk);
         var owners = frameworkOwners(profile, originals, apk);
@@ -160,8 +172,19 @@ public final class Api30DvrFrameworkTest {
         var definitions = new HashMap<String, TreeSet<String>>();
         var references = new TreeSet<String>();
         boolean application = false;
+        var frameworks = new ArrayList<String>();
 
-        for (String name : List.of("Dvr", "QGAPI", "QGMOD", "QGVehicle")) {
+        for (String name : List.of("QGAPI", "QGMOD", "QGVehicle")) {
+            if (Files.exists(originals.resolve("framework/" + name + ".jar"))
+                    || name.equals("QGAPI")) {
+                frameworks.add(name);
+            }
+        }
+
+        var names = new ArrayList<String>(List.of("Dvr"));
+        names.addAll(frameworks);
+
+        for (String name : names) {
             Path input = name.equals("Dvr") ? apk : originals.resolve("framework/" + name + ".jar");
             var source = Json.obj(Json.obj(profile, "original"), name);
             check(
@@ -201,7 +224,7 @@ public final class Api30DvrFrameworkTest {
         references.removeAll(definitions.get("Dvr"));
         var owners = new ArrayList<String>();
 
-        for (String name : List.of("QGAPI", "QGMOD", "QGVehicle")) {
+        for (String name : frameworks) {
             var used = new TreeSet<>(references);
             used.retainAll(definitions.get(name));
 

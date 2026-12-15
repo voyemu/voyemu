@@ -24,14 +24,16 @@ public final class Api30FrameworkLibrariesTest {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length < 1 || args.length > 2) {
+        String[] plain = OemSources.positional(args);
+
+        if (plain.length < 1 || plain.length > 2) {
             throw new IllegalArgumentException("ROOT [PROFILE_METADATA_DIRECTORY]");
         }
 
-        Path root = Path.of(args[0]).toRealPath();
+        Path root = Path.of(plain[0]).toRealPath();
         String id = "free-11-chinese-20260731-7.3.1";
         Path metadata =
-                args.length == 2 ? Path.of(args[1]).toRealPath() : root.resolve("profiles/" + id);
+                plain.length == 2 ? Path.of(plain[1]).toRealPath() : root.resolve("profiles/" + id);
         var profile = Json.object(Json.parse(Files.readString(metadata.resolve("profile.json"))));
         check(Json.str(profile, "id").equals(id), "exact Free API30 owner profile");
         var original = Json.obj(profile, "original");
@@ -40,9 +42,7 @@ public final class Api30FrameworkLibrariesTest {
 
         for (String name : names) {
             var input = Json.obj(original, name);
-            Path file =
-                    root.resolve(".local/profiles/" + id + "/originals")
-                            .resolve(Json.str(input, "file"));
+            Path file = OemSources.originals(args, root, id).resolve(Json.str(input, "file"));
             check(
                     FilesSupport.hash(file).equals(Json.str(input, "sha256")),
                     "exact owner JAR pin: " + name);

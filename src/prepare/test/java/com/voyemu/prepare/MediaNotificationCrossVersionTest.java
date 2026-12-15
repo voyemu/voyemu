@@ -209,8 +209,8 @@ public final class MediaNotificationCrossVersionTest {
         Path root = Path.of(args[0]);
         var steps = TestSteps.declared(root, MediaNotificationGuard.NAME);
         Map<String, Object> p = steps.get(0), other = steps.get(1);
-        Path apk = TestSteps.original(root, p, "QGMedia.apk"),
-                foreign = TestSteps.original(root, other, "QGMedia.apk");
+        Path apk = TestSteps.original(root, p, "QGMedia.apk", args),
+                foreign = TestSteps.original(root, other, "QGMedia.apk", args);
         String abi = "arm64-v8a";
         byte[] raw = NativeCore.entries(apk).get("classes2.dex");
         byte[] fixed = MediaNotificationGuard.apply(p, 30, abi, apk, raw);

@@ -104,6 +104,51 @@ static unsigned reserve_loopback_port() {
 
 namespace voyemu {
 struct SessionPersistenceFixture {
+    static void partial_wheel_routes(Session &session) {
+        const auto routes = session.handle({{"op", "status"}}).at("wheel_routes");
+        const auto pending = session.android_events_.size();
+        const auto press = [&](const char *id, const char *phase) {
+            return session.handle(
+                    {{"op", "wheel"}, {"id", id}, {"phase", phase}, {"owner", "test"}});
+        };
+
+        for (bool qnx : {false, true}) {
+            session.cluster_requested_ = qnx;
+
+            for (const auto *id :
+                 {"acc", "ica", "distance", "cancel", "cruise_up", "cruise_down"}) {
+                assert(routes.at(id).at("ecu") == AdasEcu::policy());
+                assert(routes.at(id).at("android") == "unsupported");
+                assert(!android_wheel_input_mapped(session.android_spec_, id));
+
+                for (const auto *phase : {"down", "up"}) {
+                    const auto reply = press(id, phase);
+                    assert(reply.at("ok") == true && reply.at("accepted") == true);
+                    const auto &delivery = reply.at("deliveries");
+                    assert(delivery.at("adas_ecu") == "queued" &&
+                           delivery.at("android") == "unmapped" &&
+                           delivery.at("qnx") == "unmapped");
+                    assert(session.deliveries_.at("adas_ecu").at("event_sequence") ==
+                           reply.at("event_sequence"));
+                }
+            }
+
+            assert(session.handle({{"op", "status"}}).at("held_buttons") == 0);
+            assert(session.android_events_.size() == pending && session.qnx_events_.empty());
+        }
+
+        for (const auto *phase : {"down", "up"}) {
+            const auto reply = press("menu", phase);
+            assert(reply.at("deliveries").at("qnx") == "queued" &&
+                   reply.at("deliveries").at("android") == "unmapped");
+        }
+
+        assert(session.issued_ && session.issued_->qnx_index == 323);
+        session.cluster_requested_ = false;
+        session.issued_.reset();
+        session.qnx_events_.clear();
+    }
+
     static void screen_stream_handoff(const std::filesystem::path &executable) {
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                           ("voyemu-screen-stream-" + random_token());
@@ -3082,7 +3127,9 @@ static void android_avd_config_guards() {
                sha256_file(free_dir / "vehicle-state.json") == state_sha);
         free.stop();
     }
-    {
+
+    for (const auto *profile :
+         {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
         const auto partial_id = random_token();
         const auto partial_dir = root / ".local/machines/free-partial-test/sessions" / partial_id;
         ensure_private_directory(partial_dir);
@@ -3094,10 +3141,9 @@ static void android_avd_config_guards() {
                 {"component",
                  "com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity"}};
         prepared["vehicle_adapter"] = {{"authority", "com.voyemu.output.vehicle"}};
-        prepared["reference_profile"] = "free-11-chinese-20260731-7.3.1";
-        prepared["wheel_adapter"] = qinggan11_wheel_adapter();
-        prepared["wheel_capability"] =
-                qinggan11_partial_wheel_capability("free-11-chinese-20260731-7.3.1");
+        prepared["reference_profile"] = profile;
+        prepared["wheel_adapter"] = qinggan11_wheel_adapter(profile);
+        prepared["wheel_capability"] = qinggan11_partial_wheel_capability(profile);
         prepared["gpuMode"] = "invalid-before-child";
         bool before_child = false;
         try {
@@ -3113,7 +3159,7 @@ static void android_avd_config_guards() {
         for (const auto &[button, route] : before.at("wheel_routes").items()) {
             const Json supported = {{"volume_up", 2}, {"volume_down", 1}, {"next", 3},
                                     {"previous", 4},  {"ok", 6},          {"photo", 173},
-                                    {"voice", 130},   {"phone", 128}};
+                                    {"voice", 130},   {"phone", 128},     {"custom", 3090}};
 
             if (supported.contains(button)) {
                 assert(route.at("android").at("key_code") == supported.at(button));
@@ -3121,6 +3167,11 @@ static void android_avd_config_guards() {
             }
 
             assert(route.at("android") == "unsupported");
+
+            if (AdasEcu::handles(button)) {
+                continue;
+            }
+
             const auto rejected = partial.handle(
                     {{"op", "wheel"}, {"id", button}, {"phase", "down"}, {"owner", "test"}});
             assert(!rejected.at("ok").get<bool>());
@@ -3129,8 +3180,8 @@ static void android_avd_config_guards() {
                    sha256_file(partial_dir / "vehicle-state.json") == state_sha);
         }
 
-        for (const char *button :
-             {"volume_up", "volume_down", "next", "previous", "ok", "photo", "voice", "phone"}) {
+        for (const char *button : {"volume_up", "volume_down", "next", "previous", "ok", "photo",
+                                   "voice", "phone", "custom"}) {
             assert(partial.handle({{"op", "wheel"},
                                    {"id", button},
                                    {"phase", "down"},
@@ -3148,7 +3199,15 @@ static void android_avd_config_guards() {
                            .at("accepted"));
         }
 
-        for (const char *button : {"next", "previous", "ok", "photo", "voice", "phone"}) {
+        for (const auto *phase : {"down", "up"}) {
+            const auto result = partial.handle(
+                    {{"op", "wheel"}, {"id", "custom"}, {"phase", phase}, {"owner", "test"}});
+            assert(result.at("accepted") == true);
+        }
+
+        assert(partial.handle({{"op", "status"}}).at("held_buttons") == 0);
+
+        for (const char *button : {"next", "previous", "ok", "photo", "voice", "phone", "custom"}) {
             const auto rejected = partial.handle(
                     {{"op", "wheel_pair"}, {"id", button}, {"owner", "test"}, {"hold_ms", 100}});
             assert(!rejected.at("ok").get<bool>() &&
@@ -3177,8 +3236,10 @@ static void android_avd_config_guards() {
                    partial.handle({{"op", "status"}}).at("held_buttons") == 0);
         }
 
+        SessionPersistenceFixture::partial_wheel_routes(partial);
         partial.stop();
     }
+
     {
         const auto external_id = random_token();
         const auto external_dir = root / ".local/machines/external-network-test/sessions" /
@@ -6063,6 +6124,27 @@ int main(int argc, char **argv) try {
             Json{{"wheel_adapter",
                   {{"authority",
                     "com.voyemu.input.wheel"}}}})); // A9 remains mandatory protected bootstrap.
+
+    for (const auto *id : {"free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1"}) {
+        auto launch = free_android;
+        launch["reference_profile"] = id;
+        launch["wheel_adapter"] = qinggan11_wheel_adapter(id);
+        launch["wheel_capability"] =
+                qinggan11_wheel_capability(embedded_profile(id).at("definition"));
+        assert(android_wheel_input_mapped(launch, "custom") &&
+               session_detail::route_index("custom") == 0);
+        assert(!android_wheel_input_mapped(launch, "menu") &&
+               session_detail::route_index("menu") == 323);
+        launch["wheel_adapter"]["routes"]["menu"] = 3074;
+        rejects([&] {
+            android_wheel_input_mapped(launch, "menu");
+        });
+        launch.erase("wheel_capability");
+        assert(!android_wheel_input_mapped(launch, "menu"));
+        rejects([&] {
+            qinggan11_wheel_unsupported(launch);
+        });
+    }
 
     for (const char *field : {"components", "install", "configure", "android"}) {
         auto bad = free_graph;

@@ -122,14 +122,34 @@ int main(int argc, char **argv) {
             return 0;
         }
 
+        if (argc == 6 && std::string_view(argv[1]) == "--verify-arm-scratch") {
+            const auto expected = expected_lp_scratch(
+                    std::filesystem::absolute(argv[2]), argv[3],
+                    {std::stoull(argv[5]), LpScratchPlacement::grow_arm64_sdk_terminal_super,
+                     lp_scratch_growth_limit});
+            const auto raw = std::filesystem::absolute(argv[4]);
+            verify_lp_scratch(raw, sha256_file(raw), expected);
+            std::cout << expected.dump(2) << '\n';
+
+            return 0;
+        }
+
         if ((argc == 6 || argc == 7) && std::string(argv[1]) == "--copy-seed") {
-            const auto placement = argc == 7 ? LpScratchPlacement::grow_terminal_super
-                                             : LpScratchPlacement::within_super;
-            check(argc == 6 || std::string_view(argv[6]) == "--grow-terminal-super");
+            const bool arm = argc == 7 && std::string_view(argv[6]) == "--grow-arm-sdk";
+            const auto placement = arm         ? LpScratchPlacement::grow_arm64_sdk_terminal_super
+                                   : argc == 7 ? LpScratchPlacement::grow_terminal_super
+                                               : LpScratchPlacement::within_super;
+            check(arm || argc == 6 || std::string_view(argv[6]) == "--grow-terminal-super");
             const auto target = std::filesystem::absolute(argv[4]);
             const std::uint64_t reserve = argc == 7 ? 8ULL << 30 : 20ULL << 30;
             copy_portable_image(std::filesystem::absolute(argv[2]), argv[3], target, reserve);
-            std::cout << seed_lp_overlay_scratch(target, argv[3], std::stoull(argv[5]), placement)
+            const ScratchPlan plan{std::stoull(argv[5]), placement,
+                                   argc == 7 ? lp_scratch_growth_limit : 0};
+            const auto expected = arm ? expected_lp_scratch(std::filesystem::absolute(argv[2]),
+                                                            argv[3], plan)
+                                      : Json{};
+            std::cout << seed_lp_overlay_scratch(target, argv[3], plan.bytes, placement,
+                                                 plan.growth_limit, expected)
                                  .dump(2)
                       << '\n';
 
@@ -418,6 +438,14 @@ int main(int argc, char **argv) {
         check(lp_scratch_growth_bytes((2064ULL - 1630) * mib, mib, 3083 * mib,
                                       lp_scratch_max_growth) == 434 * mib);
 
+        check(lp_scratch_growth_bytes(0, mib, 4096 * mib, 0) == 0);
+        check(lp_scratch_growth_bytes(1, mib, 3083 * mib, 256 * mib) == mib);
+        check(lp_scratch_growth_bytes(256 * mib, mib, 3840 * mib, 256 * mib) == 256 * mib);
+        check(lp_scratch_growth_bytes((2112 - 1630) * mib, mib, 3083 * mib, 512 * mib) ==
+              482 * mib);
+        check(lp_scratch_growth_bytes((2144 - 1948) * mib, mib, 3083 * mib, 256 * mib) ==
+              196 * mib);
+        const auto arm_mode = LpScratchPlacement::grow_arm64_sdk_terminal_super;
         const auto gpt_pin = sha256_bytes(gpt);
         constexpr auto size_error = "bounded aligned scratch size required";
         constexpr auto growth_error = "bounded scratch super growth required";
@@ -429,6 +457,11 @@ int main(int argc, char **argv) {
         };
 
         for (const auto &test : {
+                     ScratchBoundCase{2144 * mib + 4096, 256 * mib, arm_mode, size_error},
+                     ScratchBoundCase{8192, 512 * mib, arm_mode,
+                                      "scratch mode and growth limit differ"},
+                     ScratchBoundCase{8192, 512 * mib, growth_mode,
+                                      "scratch mode and growth limit differ"},
                      ScratchBoundCase{2064 * mib, lp_scratch_max_growth,
                                       LpScratchPlacement::within_super, size_error},
                      ScratchBoundCase{2064 * mib, lp_scratch_growth_limit, growth_mode, size_error},
@@ -454,6 +487,8 @@ int main(int argc, char **argv) {
         }
 
         for (const auto [deficit, disk, limit] : std::vector<std::array<std::uint64_t, 3>>{
+                     {256 * mib + 1, 3083 * mib, 256 * mib},
+                     {0, 4096 * mib + 1, 0},
                      {418 * mib, 3083 * mib, lp_scratch_growth_limit},
                      {lp_scratch_max_growth + 1, 3083 * mib, lp_scratch_max_growth},
                      {418 * mib, 3800 * mib, lp_scratch_max_growth}}) {
@@ -490,6 +525,60 @@ int main(int argc, char **argv) {
             check(actual.offset == part.offset && actual.bytes == part.bytes &&
                   sha256_file_range(file, actual.offset, actual.bytes) ==
                           sha256_bytes(std::string_view(gpt).substr(part.offset, part.bytes)));
+        }
+
+        const auto private_image = dir / "machine/base/system.img";
+        std::filesystem::create_directories(private_image.parent_path());
+        auto clean = gpt;
+        metadata(clean, [](auto &m) {
+            field(m, 336, 4096, 4);
+        });
+        const auto clean_pin = sha256_bytes(clean);
+
+        for (const std::uint64_t size : {8192ULL, 131072ULL}) {
+            save(file, clean);
+            save(private_image, clean);
+            const ScratchPlan plan{size, arm_mode, lp_scratch_growth_limit};
+            const auto expected = expected_lp_scratch(file, clean_pin, plan);
+            auto seed = [&] {
+                return seed_lp_overlay_scratch(private_image, clean_pin, size, arm_mode,
+                                               lp_scratch_growth_limit, expected);
+            };
+            auto rejects = [](auto action) {
+                try {
+                    action();
+                } catch (const std::runtime_error &) {
+                    return;
+                }
+
+                check(false);
+            };
+            std::ifstream holder(private_image, std::ios::binary);
+            rejects(seed);
+            holder.close();
+            check(sha256_file(private_image) == clean_pin);
+            const auto result = seed();
+            check(sha256_file(file) == clean_pin);
+            verify_lp_scratch(private_image, sha256_file(private_image), expected);
+            check(result.at("super_growth_bytes") == expected.at("growth_bytes"));
+            std::ifstream stream(private_image, std::ios::binary);
+            const std::string raw((std::istreambuf_iterator<char>(stream)), {});
+            stream.close();
+
+            for (const auto offset :
+                 {std::size_t{450}, raw.size() - 512, std::size_t{65536 + 12288}}) {
+                auto corrupt = raw;
+                corrupt.at(offset) ^= 1;
+                save(private_image, corrupt);
+                rejects([&] {
+                    verify_lp_scratch(private_image, sha256_file(private_image), expected);
+                });
+            }
+
+            save(private_image, raw + "x");
+            rejects([&] {
+                verify_lp_scratch(private_image, sha256_file(private_image), expected);
+            });
         }
 
         constexpr std::string_view growth_errors[] = {"scratch growth requires terminal super",

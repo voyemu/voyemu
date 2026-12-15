@@ -160,13 +160,13 @@ public final class StrPowerGuardTest {
     }
 
     public static void main(String[] args) throws Exception {
-        check(args.length == 1 || args.length == 2, "ROOT [--original|PREPARED_SETTING_APK]");
-        Path root = Path.of(args[0]).toRealPath();
+        String[] plain = OemSources.positional(args);
+
+        check(plain.length == 1 || plain.length == 2, "ROOT [--original|PREPARED_SETTING_APK]");
+        Path root = Path.of(plain[0]).toRealPath();
         Path original =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, PIN)
-                                + "/originals/Setting.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                        .resolve("Setting.apk");
         check(FilesSupport.hash(original).equals(PIN), "exact Setting owner pin");
         byte[] before;
 
@@ -174,7 +174,7 @@ public final class StrPowerGuardTest {
             before = zip.getInputStream(zip.getEntry("classes2.dex")).readAllBytes();
         }
 
-        if (args.length == 2 && args[1].equals("--original")) {
+        if (plain.length == 2 && plain[1].equals("--original")) {
             verify(
                     method(new DexBackedDexFile(Opcodes.forApi(30), before)),
                     method(new DexBackedDexFile(Opcodes.forApi(30), before)));
@@ -193,16 +193,12 @@ public final class StrPowerGuardTest {
                 StrPowerGuard.validate(
                         STEP,
                         30,
-                        root.resolve(
-                                ".local/profiles/"
-                                        + TestProfiles.pinning(root, PIN)
-                                        + "/originals/SystemService.apk"),
+                        OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                                .resolve("SystemService.apk"),
                         before));
         Path other =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, OTHER_PIN)
-                                + "/originals/Setting.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, OTHER_PIN))
+                        .resolve("Setting.apk");
         byte[] otherDex;
 
         try (var zip = new java.util.zip.ZipFile(other.toFile())) {
@@ -214,10 +210,10 @@ public final class StrPowerGuardTest {
                 StrPowerGuard.validate(
                         Map.of(StepConstants.PINS, List.of(OTHER_PIN)), 30, original, before));
 
-        if (args.length == 2) {
+        if (plain.length == 2) {
             verify(
                     method(new DexBackedDexFile(Opcodes.forApi(30), before)),
-                    method(DexOperations.dex(Path.of(args[1]), "classes2.dex", 30)));
+                    method(DexOperations.dex(Path.of(plain[1]), "classes2.dex", 30)));
         }
 
         check(FilesSupport.hash(original).equals(PIN), "original unchanged");

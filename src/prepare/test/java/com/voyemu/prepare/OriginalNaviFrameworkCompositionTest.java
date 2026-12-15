@@ -55,7 +55,7 @@ public final class OriginalNaviFrameworkCompositionTest {
         require(
                 Arrays.equals(egl, OriginalNaviEglGuard.apply(id, 30, before.get("classes4.dex"))),
                 "Bridge composition changed the EGL transform output");
-        Path recipe = root.resolve("profiles/" + id + "/patches/original-navi-egl.json");
+        Path recipe = root.resolve("profiles/common-qinggan-11/patches/original-navi-egl.json");
         Map<String, Object> metadata =
                 new LinkedHashMap<>(Json.object(Json.parse(Files.readString(recipe))));
         metadata.put("sourceSha256", FilesSupport.hash(recipe));

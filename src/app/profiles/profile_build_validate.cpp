@@ -1,6 +1,11 @@
+#include "deps.hpp"
+#include "native_bridge.hpp"
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
+#include "profile_originals.hpp"
 #include "project_files.hpp"
+#include "qinggan11_startup.hpp"
+#include "toolchain_manifest.hpp"
 
 // Validates built Android candidates and the artifacts that a resumed build reuses.
 namespace voyemu {
@@ -19,6 +24,17 @@ void validate_accepted_android_profile(const std::filesystem::path &android, con
          "accepted profile output checksum differs");
     need(portable_profile_json(bytes) == definition,
          "authoring configuration differs from cold accepted profile");
+    const bool original = original_navi_requested(definition);
+    need(candidate.contains("original_navi_system") == original,
+         "original Navi marker differs from profile");
+
+    if (original) {
+        need(candidate.contains("scratch_proof") && candidate.at("scratch_proof").is_object(),
+             "original Navi scratch proof required");
+        need(definition.contains("target") && candidate.contains("target") &&
+                     candidate.at("target") == profile_target_identity(definition),
+             "original Navi resolved target required");
+    }
 }
 
 void require_android_system_upgrade_base(const Json &definition) {
@@ -83,8 +99,7 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
     }
 
     validate_android_candidate_checks(definition, candidate.value("checks", Json()));
-    const bool original_navi = original_navi_requested(definition) ||
-                               candidate.contains("original_navi_system");
+    const bool original_navi = original_navi_requested(definition);
     std::set<std::string> compiled;
     unsigned bridge = 0;
 
@@ -148,18 +163,45 @@ static Json validate_plain_android_system_candidate(const std::filesystem::path 
                 target);
         need(verified.at("result_sha256") == candidate.at("artifact_result_sha256"),
              "original Navi artifact epoch differs");
-        const auto result = read_private_json(
+        const auto bytes = read_private_json_bytes(
                 std::filesystem::path(verified.at("transport").get<std::string>()) / "result.json",
                 16 << 20);
+        need(sha256_bytes(bytes) == verified.at("result_sha256").get<std::string>(),
+             "artifact result changed");
+        const auto result = Json::parse(bytes);
         const auto &artifact = result.at("artifacts").at("original:Navi");
         const std::filesystem::path file = artifact.at("file").get<std::string>();
+        const auto &original = definition.at("original").at("Navi");
+        const auto original_navi_sha = original.at("sha256").get<std::string>();
         need(hash(file, 512ULL << 20) == original_navi_sha &&
-                     std::filesystem::file_size(file) == 226402144,
+                     std::filesystem::file_size(file) == original.at("bytes"),
              "original Navi APK bytes differ");
         const auto certificate =
                 sha256_bytes(pinned_apk_v2_certificate(file, std::string(original_navi_sha)));
-        original_navi_candidate(definition, native_base_api(definition.at("android")), candidate,
-                                result.at("artifacts"), certificate);
+        need(qinggan11_startup_android(definition), "original Navi SDK differs");
+        const auto bridge = native_bridge_descriptor(root, definition);
+        const auto *descriptor = bridge.is_null() ? nullptr : &bridge;
+        original_navi_candidate(
+                definition, native_base_api(definition.at("android")), candidate,
+                result.at("artifacts"), certificate,
+                original_navi_libraries(artifact, android_guest_abi(definition), descriptor),
+                descriptor);
+        need(verified.contains("android_inputs"), "scratch preparation inputs required");
+        const std::filesystem::path sdk = verified.at("sdk").get<std::string>();
+        const auto tools = verified_native_sdk_files(sdk);
+        const auto relative = "build-tools/36.1.0/aapt2" + exe();
+        const auto aapt2 = sdk / relative;
+        const auto tool_pin = hash(aapt2, 512ULL << 20);
+        need(tools.is_array() && std::ranges::any_of(tools,
+                                                     [&](const Json &item) {
+                                                         return item.at("path") == relative &&
+                                                                item.at("sha256") == tool_pin;
+                                                     }),
+             "verified SDK aapt2 required");
+        validate_candidate_scratch(root, definition, candidate, result.at("artifacts"),
+                                   verified.at("base").get<std::string>(), aapt2,
+                                   android / "android/system.img");
+        need(hash(aapt2, 512ULL << 20) == tool_pin, "aapt2 changed while reconstructing scratch");
     }
 
     if (qinggan11_camera_delivery_required(definition)) {
@@ -386,9 +428,143 @@ static void validate_qinggan09_equipment_artifact(const std::filesystem::path &r
          "derived equipment output differs from exact simulation seed/layout");
 }
 
+void validate_external_original_coverage(const std::filesystem::path &root, const Json &profile,
+                                         const Json &artifacts) {
+    // Follow Artifacts.build/resolve, not every original declared for acquisition or UI resources.
+    std::vector<std::string> pending;
+    std::set<std::string> reached;
+
+    for (const auto &entry : profile.at("install")) {
+        if (entry.at("type") != "directory") {
+            pending.push_back(entry.at("artifact").get<std::string>());
+        }
+    }
+
+    while (!pending.empty()) {
+        const auto ref = std::move(pending.back());
+        pending.pop_back();
+
+        if (!reached.insert(ref).second) {
+            continue;
+        }
+
+        if (ref.starts_with("original:")) {
+            need(artifacts.contains(ref), "missing prepared fetch input: " + ref);
+        } else if (ref.starts_with("patched:")) {
+            const auto &patch = profile.at("patches").at(ref.substr(8));
+            pending.push_back(patch.at("input").get<std::string>());
+
+            for (const auto &use : patch.value("uses", Json::array())) {
+                pending.push_back(use.get<std::string>());
+            }
+        } else if (ref.starts_with("component:")) {
+            const auto &directory = profile.at("components").at(ref.substr(10));
+            const auto file = profile_path(root, profile.at("id").get<std::string>(),
+                                           ProfileSection::components,
+                                           directory.get<std::string>()) /
+                              "component.json";
+            ordinary(file);
+            const auto component = read_private_json(file, 512 * 1024);
+
+            if (component.contains("api30ViewObservation")) {
+                continue;
+            }
+
+            if (component.contains("frameworkBase")) {
+                const auto &base = component.at("frameworkBase");
+
+                if (base.contains("bridge")) {
+                    pending.push_back(base.at("bridge").get<std::string>());
+                }
+            } else if (component.contains("frameworkOriginal")) {
+                pending.push_back("original:" +
+                                  component.at("frameworkOriginal").get<std::string>());
+            } else if (component.at("type") == "jar" && component.contains("qinggan11PhonePeer")) {
+                pending.emplace_back("original:QGAPI");
+                pending.emplace_back("original:BluetoothPhone");
+            } else if (component.at("type") == "apk" || component.at("type") == "jar") {
+                const auto donor = [&](const char *key) {
+                    if (component.contains(key)) {
+                        pending.push_back("original:" +
+                                          component.at(key).at("original").get<std::string>());
+                    }
+                };
+                donor("donorDex");
+
+                if (component.at("type") == "apk") {
+                    donor("secondDonorDex");
+                }
+            }
+        }
+    }
+}
+
+void validate_external_original_artifact(const std::filesystem::path &originals,
+                                         const Json &profile, const std::string &reference,
+                                         const Json &artifact) {
+    const auto &declared = profile.at("original");
+
+    need(!originals.empty() && reference.starts_with("original:") && reference.size() > 9 &&
+                 declared.contains(reference.substr(9)),
+         "declared fetch original required");
+    const auto &item = declared.at(reference.substr(9));
+    const auto source = (originals / item.at("file").get<std::string>()).make_preferred();
+    const auto &pins = item.at("sha256");
+
+    const auto verify = [](const std::filesystem::path &file, const Json &pin, const Json &entry) {
+        need(entry.contains("sha256") && entry.at("sha256") == pin && entry.contains("bytes") &&
+                     entry.at("bytes").is_number_integer() &&
+                     hash(file, 4ULL << 30) == pin.get<std::string>() &&
+                     entry.at("bytes") == std::filesystem::file_size(file),
+             "prepared fetch original bytes differ");
+    };
+
+    if (item.value("type", std::string("file")) == "file") {
+        need(artifact.size() == 3 && artifact.value("file", std::string{}) == source.string(),
+             "prepared fetch original differs");
+        verify(source, pins, artifact);
+
+        return;
+    }
+
+    need(item.at("type") == "tree" && artifact.size() == 2 &&
+                 artifact.value("directory", std::string{}) == source.string() &&
+                 artifact.at("files").is_object() && artifact.at("files").size() == pins.size(),
+         "prepared fetch original tree differs");
+    ordinary(source);
+    std::size_t count = 0;
+
+    for (const auto &entry : std::filesystem::recursive_directory_iterator(source)) {
+        ordinary(entry.path());
+
+        if (entry.is_directory()) {
+            continue;
+        }
+
+        const auto name = entry.path().lexically_relative(source).generic_string();
+        need(pins.contains(name) && artifact.at("files").contains(name),
+             "unexpected fetch original tree member");
+        const auto &member = artifact.at("files").at(name);
+        need(member.size() == 2, "exact fetch original tree member required");
+        verify(entry.path(), pins.at(name), member);
+        ++count;
+    }
+
+    need(count == pins.size(), "incomplete fetch original tree");
+}
+
 Json validate_profile_artifact_resume(const std::filesystem::path &root, std::string_view profile,
                                       const std::filesystem::path &file, const std::string &pin,
                                       std::string_view target) {
+    return validate_artifact_epoch(root, profile, file, pin, target,
+                                   embedded_toolchain_manifest().at("androidJava"));
+}
+
+Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &root,
+                                                   std::string_view profile,
+                                                   const std::filesystem::path &file,
+                                                   const std::string &pin, std::string_view target,
+                                                   const Json &android_java) {
     root_profile(root, profile);
     const auto definition = authoring_profile(root, profile, target);
     const auto identity = profile_target_identity(definition);
@@ -436,6 +612,16 @@ Json validate_profile_artifact_resume(const std::filesystem::path &root, std::st
              "prepared base does not match selected target");
     }
 
+    const auto originals = external_profile_originals_directory(root, profile, &definition);
+    const bool current_java = !originals.empty() || original_navi_requested(definition);
+    need(!current_java ||
+                 (receipt.contains("android_inputs") && receipt.contains("request_sha256")),
+         "pinned preparation invocation required");
+
+    if (!originals.empty()) {
+        validate_external_original_coverage(root, definition, result.at("artifacts"));
+    }
+
     if (receipt.contains("android_inputs")) {
         need(receipt.contains("invocation_sha256") == receipt.contains("request_sha256"),
              "incomplete invocation pins");
@@ -469,7 +655,11 @@ Json validate_profile_artifact_resume(const std::filesystem::path &root, std::st
                      receipt.at("android_inputs").is_array(),
              "prepared request identity differs");
 
-        if (!target.empty()) {
+        need(originals.empty() ? !request.contains("originals")
+                               : request.value("originals", std::string{}) == originals.string(),
+             "prepared originals source differs");
+
+        if (!target.empty() || current_java) {
             const auto bytes = authoring_profile_bytes(root, profile, target);
             need(request.at("resolved_profile") == bytes &&
                          request.at("profile_sha256") == sha256_bytes(bytes),
@@ -490,11 +680,29 @@ Json validate_profile_artifact_resume(const std::filesystem::path &root, std::st
              "patch metadata changed");
         const auto &selected_tools = request.at("tools");
         const auto manifest = selected_tools.at("manifest").get<std::string>();
+        const auto toolchain = project_file_json(root, "src/app/toolchain.json", 1 << 20);
         need(selected_tools.at("sdk") == sdk.string() &&
                      selected_tools.at("manifest_sha256") == sha256_bytes(manifest) &&
-                     Json::parse(manifest) ==
-                             project_file_json(root, "src/app/toolchain.json", 1 << 20),
+                     Json::parse(manifest) == toolchain,
              "prepared SDK manifest differs");
+
+        if (current_java) {
+            const auto &helper = embedded_toolchain_manifest().at("javaHelper");
+            need(toolchain.value("javaHelper", Json{}) == helper &&
+                         toolchain.value("androidJava", Json{}) == android_java,
+                 "prepared Java pins differ from launcher");
+            need(!original_navi_requested(definition) ||
+                         (helper.value("originalNavi", Json{}) == true &&
+                          android_java.value("originalNavi", Json{}) == true),
+                 "original Navi requires compatible Java assets");
+            const auto sha = android_java.at("sha256").get<std::string>();
+            const auto archive = root / ".local/toolchains/android-java" / sha / "android-java.zip";
+            need(selected_tools.value("guest_java", Json{}) ==
+                                 Json{{"file", archive.string()}, {"sha256", sha}} &&
+                         hash(archive, 256ULL << 20) == sha,
+                 "prepared guest Java differs from launcher");
+        }
+
         const auto &signing = selected_tools.at("signing");
 
         for (const auto &[field, pin_field] : std::array<std::pair<std::string, std::string>, 2>{
@@ -595,7 +803,9 @@ Json validate_profile_artifact_resume(const std::filesystem::path &root, std::st
     for (auto at = result.at("artifacts").begin(); at != result.at("artifacts").end(); ++at) {
         const auto &artifact = at.value();
 
-        if (artifact.contains("file") && at.key().starts_with("files:")) {
+        if (!originals.empty() && at.key().starts_with("original:")) {
+            validate_external_original_artifact(originals, definition, at.key(), artifact);
+        } else if (artifact.contains("file") && at.key().starts_with("files:")) {
             if (at.key() == "files:hybrid-nvram" && definition.contains("files") &&
                 definition.at("files").contains("hybrid-nvram") &&
                 definition.at("files").at("hybrid-nvram").contains("simulation")) {
@@ -641,7 +851,16 @@ Json validate_profile_artifact_resume(const std::filesystem::path &root, std::st
     need(producer.at("dependencies").is_array() && producer.at("dependencies").size() <= 64 &&
                  !producer.at("dependencies").empty(),
          "prepared producer dependencies required");
-    const auto expected_dependencies = java_helper_source_inputs(root).at("dependencies");
+    const auto inputs = java_helper_source_inputs(root);
+
+    if (current_java) {
+        need(fingerprint == sha256_bytes(inputs.dump()) &&
+                     helper == root / ".local/toolchains/java-helper" / fingerprint /
+                                       "voyemu-java-helper.jar",
+             "prepared helper cache differs from launcher");
+    }
+
+    const auto &expected_dependencies = inputs.at("dependencies");
     std::set<std::string> dependencies;
 
     for (const auto &dependency : producer.at("dependencies")) {

@@ -19,10 +19,11 @@ public class OriginalNaviVinGuardTest {
     }
 
     public static void main(String[] a) throws Exception {
+        String pin = FilesSupport.hash(Path.of(a[2]));
+
+        TestProfiles.constants(Path.of("").toAbsolutePath(), "api30-audio-consumer", pin);
         byte[] raw = Files.readAllBytes(Path.of(a[0])),
-                patched =
-                        OriginalNaviVinGuard.apply(
-                                TestProfiles.SYNTHETIC, 30, "arm64-v8a", Path.of(a[2]), raw);
+                patched = OriginalNaviVinGuard.apply(pin, 30, "arm64-v8a", Path.of(a[2]), raw);
         Method
                 o =
                         OriginalNaviVinGuard.method(
@@ -77,8 +78,7 @@ public class OriginalNaviVinGuardTest {
         boolean rejected = false;
 
         try {
-            OriginalNaviVinGuard.apply(
-                    TestProfiles.SYNTHETIC, 30, "arm64-v8a", Path.of(a[2]), patched);
+            OriginalNaviVinGuard.apply(pin, 30, "arm64-v8a", Path.of(a[2]), patched);
         } catch (Failure e) {
             rejected = true;
         }
@@ -87,7 +87,7 @@ public class OriginalNaviVinGuardTest {
         rejected = false;
 
         try {
-            OriginalNaviVinGuard.apply(TestProfiles.SYNTHETIC, 30, "arm64-v8a", Path.of(a[0]), raw);
+            OriginalNaviVinGuard.apply(pin, 30, "arm64-v8a", Path.of(a[0]), raw);
         } catch (Failure e) {
             rejected = true;
         }

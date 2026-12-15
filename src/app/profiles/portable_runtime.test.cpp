@@ -5598,6 +5598,7 @@ int main(int argc, char **argv) {
                     {"android", descriptor30},
                     {"wheel",
                      {{"assets", "profiles/common/wheels/test"},
+                      {"custom", true},
                       {"provider", "com.voyemu.input.wheel"}}},
                     {"emulator",
                      {{"port", preferred_port30},
@@ -5946,6 +5947,7 @@ int main(int argc, char **argv) {
                                      {"ok", 6},
                                      {"photo", 173},
                                      {"voice", 130},
+                                     {"custom", 3090},
                                      {"phone", 128}}}};
                 check(partial.at("wheel_adapter") == adapter &&
                               partial.at("wheel_capability") ==
@@ -5960,7 +5962,7 @@ int main(int argc, char **argv) {
                               partial.at("vehicle_adapter") == launch30.at("vehicle_adapter"),
                       "partial Free wheel damaged genuine vehicle output");
 
-                for (int mode = 0; mode < 5; ++mode) {
+                for (int mode = 0; mode < 6; ++mode) {
                     auto stale = partial;
 
                     if (mode == 0) {
@@ -5980,7 +5982,12 @@ int main(int argc, char **argv) {
                     }
 
                     if (mode == 4) {
-                        stale["wheel_capability"]["routes"]["custom"] = 3090;
+                        stale["wheel_capability"]["routes"]["custom"] = 3074;
+                    }
+
+                    if (mode == 5) {
+                        stale["wheel_capability"]["routes"].erase("custom");
+                        stale["wheel_adapter"]["routes"].erase("custom");
                     }
 
                     bool denied = false;

@@ -305,7 +305,8 @@
     },
     "androidJava": {
         "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-203ec1f0/android-java.zip",
-        "sha256": "b49385eedf8e0e97c13885540c0be0235714020c93bc6525a4e9983ff9e98ed2"
+        "sha256": "b49385eedf8e0e97c13885540c0be0235714020c93bc6525a4e9983ff9e98ed2",
+        "originalNavi": true
     },
     "androidNativeComponents": {
         "free-09-chinese-20221230-nxp-rc45/qg-runtime": {
@@ -563,7 +564,8 @@
         "profileTargetSchema": 1,
         "signingIdentitySchema": 1,
         "legacyActivityResume": true,
-        "sdkCompanionInputs": true
+        "sdkCompanionInputs": true,
+        "originalNavi": true
     },
     "javaRuntime": {
         "version": "25.0.5+8",

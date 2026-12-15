@@ -3,6 +3,8 @@ package com.voyemu.prepare;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 /** Source profiles chosen by their declared data; tests never name a concrete profile ID. */
@@ -12,8 +14,10 @@ final class TestProfiles {
 
     private TestProfiles() {}
 
-    /** ID of the first source profile whose patches declare the step NAME.json. */
-    static String declaring(Path root, String name) throws IOException {
+    /** IDs of every source profile whose patches declare the step NAME.json, sorted. */
+    static List<String> declaringAll(Path root, String name) throws IOException {
+        List<String> profiles = new ArrayList<>();
+
         try (var entries = Files.list(root.resolve("profiles"))) {
             for (Path directory : entries.sorted().toList()) {
                 Path definition = directory.resolve("profile.json");
@@ -31,14 +35,28 @@ final class TestProfiles {
                 for (Object node : patches.values()) {
                     if (node instanceof java.util.Map<?, ?> artifact
                             && artifact.get("steps") instanceof java.util.List<?> steps
-                            && steps.contains(name + ".json")) {
-                        return directory.getFileName().toString();
+                            && (steps.contains(name + ".json")
+                                    || steps.contains(
+                                            "voyemu/profiles/common-qinggan-11/patches/"
+                                                    + name
+                                                    + ".json"))) {
+                        profiles.add(directory.getFileName().toString());
+                        break;
                     }
                 }
             }
         }
 
-        throw new AssertionError("No source profile declares " + name + ".json");
+        if (profiles.isEmpty()) {
+            throw new AssertionError("No source profile declares " + name + ".json");
+        }
+
+        return profiles;
+    }
+
+    /** ID of the first source profile whose patches declare the step NAME.json. */
+    static String declaring(Path root, String name) throws IOException {
+        return declaringAll(root, name).get(0);
     }
 
     /** ID of the first source profile whose definition pins the SHA-256 of an original. */

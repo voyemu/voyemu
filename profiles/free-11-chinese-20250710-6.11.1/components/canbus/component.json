@@ -153,7 +153,10 @@
     "src/compile-only/com/qinggan/canbus/WheelCount.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/WheelCount.java",
     "src/compile-only/com/qinggan/canbus/WheelSpeed.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/WheelSpeed.java",
     "src/compile-only/com/qinggan/canbus/WindowStatus.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/canbus/WindowStatus.java",
-    "src/compile-only/com/qinggan/ipksync/IIpkSyncService.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/ipksync/IIpkSyncService.java"
+    "src/compile-only/com/qinggan/ipksync/IIpkSyncService.java": "voyemu/profiles/common/components/canbus/src/compile-only/com/qinggan/ipksync/IIpkSyncService.java",
+    "AndroidManifest.xml": "voyemu/profiles/common-qinggan-11/components/canbus/AndroidManifest.xml",
+    "src/com/qinggan/canbus/service/VinIdentityPolicy.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/VinIdentityPolicy.java",
+    "src/com/qinggan/canbus/service/VinIdentityProvider.java": "voyemu/profiles/common/components/canbus/src/com/qinggan/canbus/service/VinIdentityProvider.java"
   },
   "sourceEdits": "source.edits.json"
 }

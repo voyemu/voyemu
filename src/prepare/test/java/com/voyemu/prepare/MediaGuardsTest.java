@@ -24,8 +24,8 @@ public final class MediaGuardsTest {
         Path root = Path.of(args[0]);
         var steps = TestSteps.declared(root, MediaCloudConfigGuard.NAME);
         Map<String, Object> p = steps.get(0), other = steps.get(1);
-        Path a611 = TestSteps.original(root, p, "QGMedia.apk"),
-                a731 = TestSteps.original(root, other, "QGMedia.apk");
+        Path a611 = TestSteps.original(root, p, "QGMedia.apk", args),
+                a731 = TestSteps.original(root, other, "QGMedia.apk", args);
         var entries = NativeCore.entries(a611);
         byte[] raw = entries.get("classes3.dex"), manifest = entries.get("AndroidManifest.xml");
         String abi = "arm64-v8a";

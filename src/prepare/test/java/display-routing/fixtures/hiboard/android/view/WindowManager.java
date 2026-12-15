@@ -1,5 +1,6 @@
 package android.view;
 
+import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
@@ -28,6 +29,8 @@ public class WindowManager implements ViewParent {
 
     public final int id;
     public final Map<View, ViewGroup.LayoutParams> attached = new IdentityHashMap<>();
+    public final ArrayList<View> addOrder = new ArrayList<>();
+    public View rejectOnce;
     public int adds, removes, updates, immediates;
 
     public static WindowManager create(int id) {
@@ -43,8 +46,15 @@ public class WindowManager implements ViewParent {
             throw new IllegalArgumentException("already attached");
         }
 
+        if (v == rejectOnce) {
+            rejectOnce = null;
+
+            throw new InvalidDisplayException();
+        }
+
         attached.put(v, p);
         v.parent = this;
+        addOrder.add(v);
         adds++;
     }
 

@@ -88,13 +88,15 @@ public final class FrameworkLibrariesTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]);
+        Path root = Path.of(OemSources.positional(args)[0]);
         Path recipe =
                 root.resolve("profiles/free-11-chinese-20250710-6.11.1/patches").resolve(NAME);
         var metadata = Json.object(Json.parse(Files.readString(recipe)));
 
         metadata.put("sourceSha256", FilesSupport.hash(recipe));
-        Path originals = root.resolve(".local/profiles/free-11-chinese-20250710-6.11.1/originals");
+        // The verified originals directory of the profile, passed by the OEM dispatcher;
+        // without it the imported originals of the plain library remain the only source.
+        Path originals = OemSources.originals(args, root, PROFILE);
 
         for (String name : List.of("QGSettingProvider", "SystemService", "SystemUI")) {
             var target = new Target();

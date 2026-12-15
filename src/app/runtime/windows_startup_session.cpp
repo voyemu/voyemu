@@ -1338,10 +1338,7 @@ void Session::advance_windows_android_transaction() {
 
                 const auto event = android_events_.front();
 
-                if (!android_spec_.contains("wheel_adapter") ||
-                    !android_spec_.at("wheel_adapter").contains("routes") ||
-                    !android_spec_.at("wheel_adapter").at("routes").contains(event.id) ||
-                    android_spec_.at("wheel_adapter").at("routes").at(event.id).is_null()) {
+                if (!android_wheel_input_mapped(android_spec_, event.id)) {
                     android["wheel"] = {{"event_sequence", event.sequence}, {"status", "unmapped"}};
                     android_events_.pop_front();
                     transaction.phase = Phase::ready;

@@ -20,6 +20,7 @@
 #include "profile_catalog.hpp"
 #include "profile_file_nodes.hpp"
 #include "profile_identity.hpp"
+#include "profile_originals.hpp"
 #include "progress.hpp"
 #include "project_files.hpp"
 #include "qnx_link_interface.hpp"
@@ -425,6 +426,14 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
                           "the pinned Java helper cannot derive SDK companion inputs");
     }
 
+    if (profile_feature(profile, "original_navi") &&
+        (helper_pin.value("originalNavi", Json{}) != true ||
+         embedded_toolchain_manifest().at("androidJava").value("originalNavi", Json{}) != true)) {
+        throw VoyemuError("JAVA_HELPER_ASSET_MISSING",
+                          "the pinned Java helper and guest Java cannot prepare the original Navi "
+                          "chain");
+    }
+
     const auto profile_pin = sha256_bytes(authoring_profile_bytes(root, name, target));
     const auto logical = native_profile_android_inputs(root, name, target);
 
@@ -468,6 +477,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
 
     const auto base = verify_base(output.base, profile.at("android"));
     JavaPreparationBuildInputs inputs;
+    inputs.originals = external_profile_originals_directory(root, name);
     inputs.sdk = tools.sdk;
     inputs.platform = tools.platform;
     inputs.platform_sha256 = tools.platform_sha256;

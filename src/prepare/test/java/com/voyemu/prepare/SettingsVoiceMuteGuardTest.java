@@ -123,15 +123,12 @@ public final class SettingsVoiceMuteGuardTest {
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]);
         Path apk =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, SettingsVoiceMuteGuard.APK)
-                                + "/originals/Setting.apk");
+                OemSources.originals(
+                                args, root, TestProfiles.pinning(root, SettingsVoiceMuteGuard.APK))
+                        .resolve("Setting.apk");
         Path other =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, OTHER_PIN)
-                                + "/originals/Setting.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, OTHER_PIN))
+                        .resolve("Setting.apk");
         byte[] raw = NativeCore.entries(apk).get("classes.dex");
         var step = TestProfiles.constants(root, SettingsVoiceMuteGuard.NAME, apk);
 

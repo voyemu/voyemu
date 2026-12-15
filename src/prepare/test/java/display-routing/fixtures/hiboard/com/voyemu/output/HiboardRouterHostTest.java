@@ -53,7 +53,21 @@ public class HiboardRouterHostTest {
         var wm9 = checkDisplayChanges(original, edge, body, dim, wm7, screen);
         checkTitleChanges(original, body, wm9);
         checkMemoryChange(c, original, wm9);
+        checkPanelIsolation(c, original, wm9);
         checkWorkerRemoval(original, edge, dim, wm9);
+        checkRestoreOrder(c, original, wm9);
+
+        for (boolean update : new boolean[] {false, true}) {
+            checkMixedRestore(c, original, wm9, 1, update);
+            checkMixedRestore(c, original, wm9, 2, update);
+        }
+
+        for (int memory : new int[] {1, 2}) {
+            for (Recovery recovery : Recovery.values()) {
+                checkPrefix(c, original, wm9, memory, recovery);
+            }
+        }
+
         checkPassthrough(c, original);
 
         check(
@@ -254,6 +268,270 @@ public class HiboardRouterHostTest {
         dm.changed(9);
         check(edge.parent == null, "removed routed view never resurrects");
         HiboardRouter.removeView(original, dim);
+    }
+
+    static void checkRestoreOrder(Context c, WindowManager original, WindowManager secondary) {
+        // Both edge and body use the same OEM title. Replay actual add order, not title order.
+        var dm = Context.DISPLAYS;
+        View edge = new View(c), body = new View(c), dim = new View(c);
+
+        for (var order :
+                java.util.List.of(
+                        java.util.List.of(edge, dim, body), java.util.List.of(body, dim, edge))) {
+            dm.add(new Display(10, "Emulator2D"));
+
+            for (View view : order) {
+                String title = view == dim ? "SecondDimView" : "SecondVehicleHiboardBar";
+                HiboardRouter.addView(original, view, params(title, 2));
+            }
+
+            HiboardRouter.updateViewLayout(
+                    original, order.getFirst(), params("SecondVehicleHiboardBar", 2));
+            secondary.addOrder.clear();
+            dm.remove(10);
+            check(secondary.addOrder.equals(order), "delayed 2106 attach must keep original order");
+            dm.add(new Display(10, "Emulator2D"));
+            secondary.addOrder.clear();
+            dm.remove(10);
+            check(secondary.addOrder.equals(order), "reattach must keep original order");
+
+            for (View view : order) {
+                HiboardRouter.removeViewImmediate(original, view);
+            }
+        }
+    }
+
+    static void checkMixedRestore(
+            Context c, WindowManager primary, WindowManager secondary, int memory, boolean update) {
+        var dm = Context.DISPLAYS;
+        var target = memory == 1 ? primary : secondary;
+        var other = memory == 1 ? secondary : primary;
+        var display = dm.getDisplay(target.id);
+        String bar = memory == 1 ? "VehicleHiBoardBarNewOTA" : "SecondVehicleHiboardBar";
+        View edge = new View(c), dim = new View(c), body = new View(c), cancelled = new View(c);
+        View peer = new View(c), rail = new View(c), foreign = new View(new Context("foreign", 0));
+        var nav = params(bar, memory);
+
+        nav.type = 2110;
+        HiboardRouter.addView(
+                primary, peer, params(memory == 1 ? "SecondDimView" : "DimView", 3 - memory));
+        HiboardRouter.addView(
+                primary, edge, params(memory == 1 ? "VehicleHiboardDelegate" : bar, memory));
+        HiboardRouter.addView(
+                primary, dim, params(memory == 1 ? "DimView" : "SecondDimView", memory));
+
+        if (update) {
+            HiboardRouter.addView(primary, body, params(bar, memory));
+        }
+
+        dm.remove(target.id);
+        HiboardRouter.addView(primary, cancelled, params(bar, memory));
+        dm.all.put(target.id, display); // Visible to resolve() before onDisplayAdded.
+        HiboardRouter.removeView(primary, cancelled);
+        HiboardRouter.addView(target, rail, nav);
+        HiboardRouter.addView(target, foreign, params(bar, memory));
+        target.addOrder.clear();
+        int removes = target.removes, updates = target.updates;
+        int peerOps = other.adds + other.updates + other.removes;
+        var layout = params(bar, memory);
+
+        if (update) {
+            HiboardRouter.updateViewLayout(primary, body, layout);
+        } else {
+            HiboardRouter.addView(primary, body, layout);
+        }
+
+        check(target.attached.get(body) == layout, "body operation must not wait for callback");
+        dm.add(display);
+        dm.changed(target.id);
+        check(
+                target.addOrder.equals(java.util.List.of(edge, dim, body)),
+                "mixed restore order: memory=" + memory + " update=" + update);
+        check(
+                target.removes == removes
+                        && target.updates == updates
+                        && cancelled.parent == null
+                        && rail.parent == target
+                        && foreign.parent == target
+                        && peer.parent == other
+                        && peerOps == other.adds + other.updates + other.removes,
+                "callbacks must leave attached windows alone");
+        var moved = params(bar, memory);
+        HiboardRouter.updateViewLayout(primary, body, moved);
+        check(target.attached.get(body) == moved && target.updates == updates + 1, "one update");
+        HiboardRouter.removeViewImmediate(primary, body);
+        dm.changed(target.id);
+        check(body.parent == null && target.removes == removes + 1, "one removal, no revival");
+        HiboardRouter.removeView(primary, edge);
+        HiboardRouter.removeView(primary, dim);
+        HiboardRouter.removeView(primary, peer);
+        HiboardRouter.removeView(target, rail);
+        HiboardRouter.removeView(target, foreign);
+    }
+
+    enum Recovery {
+        EDGE_FAILURE,
+        DIM_FAILURE,
+        GEOMETRY,
+        CORRECT_MEMORY,
+        REMOVE_PENDING
+    }
+
+    static WindowManager.LayoutParams roleParams(int memory, String primary, String secondary) {
+        return params(memory == 1 ? primary : secondary, memory);
+    }
+
+    static void checkPrefix(
+            Context c,
+            WindowManager primary,
+            WindowManager secondary,
+            int memory,
+            Recovery recovery) {
+        var dm = Context.DISPLAYS;
+        var target = memory == 1 ? primary : secondary;
+        var other = memory == 1 ? secondary : primary;
+        var display = dm.getDisplay(target.id);
+        View edge = new View(c), dim = new View(c), body = new View(c);
+        View peer = new View(c), rail = new View(c);
+        var edgeLayout = roleParams(memory, "VehicleHiboardDelegate", "SecondVehicleHiboardBar");
+        var dimLayout = roleParams(memory, "DimView", "SecondDimView");
+        var bodyLayout = roleParams(memory, "VehicleHiBoardBarNewOTA", "SecondVehicleHiboardBar");
+        var nav = params("SecondScreenNavigationBar", 2);
+
+        nav.type = 2110;
+        HiboardRouter.addView(target, rail, nav);
+        HiboardRouter.addView(primary, edge, edgeLayout);
+        HiboardRouter.addView(primary, peer, roleParams(3 - memory, "DimView", "SecondDimView"));
+        HiboardRouter.addView(primary, dim, dimLayout);
+        HiboardRouter.addView(primary, body, bodyLayout);
+        int peerOps = other.adds + other.removes + other.updates;
+        int expectedRemoves = target.removes + (recovery == Recovery.CORRECT_MEMORY ? 2 : 3);
+        int updates = target.updates;
+        target.addOrder.clear();
+        var order = java.util.List.of(edge, dim, body);
+        var expected =
+                switch (recovery) {
+                    case EDGE_FAILURE, DIM_FAILURE -> {
+                        dm.remove(target.id);
+                        target.rejectOnce = recovery == Recovery.EDGE_FAILURE ? edge : dim;
+                        dm.add(display);
+                        check(
+                                target.rejectOnce == null
+                                        && target.addOrder.equals(
+                                                recovery == Recovery.EDGE_FAILURE
+                                                        ? java.util.List.of()
+                                                        : java.util.List.of(edge)),
+                                "stop at the first failed add: " + recovery);
+                        yield order;
+                    }
+                    case GEOMETRY, REMOVE_PENDING -> {
+                        display.width = 1280;
+                        HiboardRouter.updateViewLayout(primary, edge, edgeLayout);
+                        check(
+                                edge.parent == null && dim.parent == null && body.parent == null,
+                                "invalid geometry before callback must detach the whole role");
+
+                        if (recovery == Recovery.REMOVE_PENDING) {
+                            HiboardRouter.removeView(primary, dim);
+                        }
+
+                        display.width = 1920;
+                        yield recovery == Recovery.REMOVE_PENDING
+                                ? java.util.List.of(edge, body)
+                                : order;
+                    }
+                    case CORRECT_MEMORY -> {
+                        dimLayout.memoryType = 3 - memory;
+                        HiboardRouter.updateViewLayout(primary, dim, dimLayout);
+                        check(
+                                dim.parent == null
+                                        && edge.parent == target
+                                        && body.parent == target,
+                                "invalid tuple");
+                        dimLayout.memoryType = memory;
+                        HiboardRouter.updateViewLayout(primary, dim, dimLayout);
+                        yield java.util.List.of(dim, body);
+                    }
+                };
+
+        dm.changed(target.id);
+        check(
+                target.addOrder.equals(expected)
+                        && target.attached.get(edge) == edgeLayout
+                        && target.attached.get(body) == bodyLayout
+                        && (recovery == Recovery.REMOVE_PENDING
+                                ? dim.parent == null
+                                : target.attached.get(dim) == dimLayout),
+                "ordered first retry: " + recovery);
+        dm.changed(target.id);
+        check(
+                target.addOrder.equals(expected)
+                        && target.removes == expectedRemoves
+                        && target.updates == updates
+                        && target.attached.get(rail) == nav
+                        && peer.parent == other
+                        && peerOps == other.adds + other.removes + other.updates,
+                "stable prefix, peer and rail: " + recovery);
+        HiboardRouter.removeView(primary, edge);
+
+        if (recovery != Recovery.REMOVE_PENDING) {
+            HiboardRouter.removeView(primary, dim);
+        }
+
+        HiboardRouter.removeView(primary, body);
+        HiboardRouter.removeView(primary, peer);
+        HiboardRouter.removeView(target, rail);
+    }
+
+    static void checkPanelIsolation(Context c, WindowManager primary, WindowManager secondary) {
+        // Launcher owns 2110. Its manager must not be selected by the Hiboard 2106 adapter.
+        var launcher = new Context("com.qinggan.app.launcher", 0);
+        View rail = new View(launcher);
+        var nav = params("SecondScreenNavigationBar", 2);
+
+        nav.type = 2110;
+        nav.width = 145;
+        HiboardRouter.addView(primary, rail, nav);
+        View[] edges = {new View(c), new View(c), new View(c), new View(c)};
+        String[] delegates = {
+            "HiboardDelegate",
+            "VehicleHiboardDelegate",
+            "SecondHiboardDelegate",
+            "SecondVehicleHiboardBar"
+        };
+        String[] bodies = {
+            "HiboardBar", "VehicleHiBoardBarNewOTA", "SecondHiboardBar", "SecondVehicleHiboardBar"
+        };
+
+        for (int i = 0; i < edges.length; i++) {
+            HiboardRouter.addView(primary, edges[i], params(delegates[i], 1 + i / 2));
+        }
+
+        for (int i = 0; i < edges.length; i++) {
+            var target = i < 2 ? primary : secondary;
+            View panel = new View(c);
+            var layout = params(bodies[i], 1 + i / 2);
+            HiboardRouter.addView(primary, panel, layout);
+            nav.x = -145;
+            HiboardRouter.updateViewLayout(primary, rail, nav);
+            check(panel.parent == target && target.attached.get(panel) == layout, bodies[i]);
+            HiboardRouter.removeView(primary, panel);
+            nav.x = 0;
+            HiboardRouter.updateViewLayout(primary, rail, nav);
+            check(
+                    panel.parent == null && primary.attached.get(rail) == nav,
+                    "separate rail lifecycle");
+
+            for (int j = 0; j < edges.length; j++) {
+                check(edges[j].parent == (j < 2 ? primary : secondary), delegates[j]);
+            }
+        }
+
+        for (View edge : edges) {
+            HiboardRouter.removeView(primary, edge);
+        }
+
+        HiboardRouter.removeView(primary, rail);
     }
 
     static void checkPassthrough(Context c, WindowManager original) {

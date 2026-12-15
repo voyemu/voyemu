@@ -692,7 +692,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             }
 
             if (capability.at("supported") == true) {
-                if (launch.value("wheel_adapter", Json{}) != qinggan11_wheel_adapter()) {
+                if (launch.value("wheel_adapter", Json{}) != qinggan11_wheel_adapter(family)) {
                     return false;
                 }
             } else if (launch.contains("wheel_adapter")) {

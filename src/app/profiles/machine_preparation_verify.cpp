@@ -1,4 +1,5 @@
 #include "machine_preparation_internal.hpp"
+#include "original_navi_launch.hpp"
 #include "profile_catalog.hpp"
 
 // Verifies a prepared candidate by a cold boot, captures its frames and exports its images.
@@ -183,28 +184,146 @@ void read_cold_artifact_file(
     }
 }
 
-void verify_cold_original_navi(Candidate &c, Json &checks) {
-    const auto start = c.shell(
-            {"am", "start", "-W", "-n", "com.baidu.naviauto/com.baidu.naviauto.NaviAutoActivity"},
-            60000);
+void verify_cold_original_navi(Candidate &c, Json &checks, const std::string &boot) {
+    Json report = {{"transport_rc", nullptr},
+                   {"guest_rc", nullptr},
+                   {"timeout", false},
+                   {"snapshot", "unavailable"}};
+    NaviAttempt attempt;
+    const auto emulator = c.process.pid(), server = c.adb_server.pid();
+    const auto binding = c.adb_binding;
+    const auto nonce = c.token, avd = c.avd;
+    auto deadline = c.deadline;
+    bool observing = false, dispatched = false, lost = false;
+    std::size_t remaining = 440 * 1024;
+    auto fence = [&](bool ok) {
+        lost = lost || !ok;
+        need(!lost, "Navi identity differs");
+    };
+    auto owner = [&] {
+        fence(emulator > 0 && server > 0 && c.process.pid() == emulator &&
+              c.adb_server.pid() == server && c.process.alive() && c.adb_server.alive() &&
+              binding.console == c.port && binding.owner == nonce &&
+              c.adb_binding.server == binding.server && c.adb_binding.owner == nonce &&
+              c.process.owns_tcp_listener(c.port) && c.process.owns_tcp_listener(c.port + 1) &&
+              c.adb_server.owns_tcp_listener(binding.server) && c.token == nonce && c.avd == avd);
+    };
+    auto quiet = [&](std::vector<std::string> args, int timeout, std::size_t limit, bool mutation) {
+        owner();
+        ProcessSpec spec;
+        spec.executable = c.adb;
+        spec.directory = c.stage;
+        spec.environment = android_owned_adb_sdk_environment(binding);
 
-    need(start.find("Error:") == std::string::npos && start.find("Status: ok") != std::string::npos,
-         "original Navi launch not confirmed");
-    const auto pid = c.shell({"pidof", "com.baidu.naviauto"});
-    need(std::regex_match(pid, std::regex("[1-9][0-9]{0,9}")), "one Navi process PID required");
+        for (const auto *key : {"TMPDIR", "TMP", "TEMP"}) {
+            spec.environment[key] = c.stage.string();
+        }
 
-    // Stock shell is the authorized process-label reader. NAME uses the process argv[0].
-    const auto ps = c.shell({"ps", "-p", pid, "-o", "LABEL,PID,NAME", "-w"});
-    write(c.stage / "cold-navi-process.txt", ps + "\n");
-    const auto context = original_navi_process_context(ps, pid);
-    need(!context.empty(), "actual Navi platform_app process missing");
-    checks.push_back({{"id", "original-navi-security"},
-                      {"passed", true},
-                      {"package", "com.baidu.naviauto"},
-                      {"policy_seinfo", "platform"},
-                      {"policy_seinfo_source", "pinned-mac-policy"},
-                      {"process_context", context},
-                      {"pid", pid}});
+        spec.arguments = android_owned_adb_prefix(binding, true);
+        spec.arguments.insert(spec.arguments.end(), {"-s", binding.serial()});
+        spec.arguments.insert(spec.arguments.end(), args.begin(), args.end());
+        const auto left =
+                std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now())
+                        .count();
+        need(left > 0, "Navi observation deadline exhausted");
+        const int budget = observing ? static_cast<int>(std::min<std::int64_t>(timeout, left))
+                                     : c.remaining(timeout);
+
+        if (mutation) {
+            need(!dispatched, "Navi already dispatched");
+            dispatched = true;
+        }
+
+        if (observing) {
+            limit = std::min(limit, remaining);
+            need(limit > 0, "Navi observation limit exhausted");
+            remaining -= limit;
+        }
+
+        const auto result = execute(spec, budget, limit);
+
+        if (observing) {
+            remaining += limit - result.output.size();
+        }
+
+        if (mutation) {
+            report["transport_rc"] = result.exit_code;
+            report["timeout"] = result.timed_out;
+        }
+
+        owner();
+        need(((mutation && result.timed_out) || (Clock::now() < deadline && !result.timed_out)) &&
+                     (args.front() == "shell" || result.exit_code == 0) &&
+                     result.output.size() < limit,
+             "Navi transport unavailable");
+
+        return result;
+    };
+    auto console = [&] {
+        const auto name = lines(quiet({"emu", "avd", "name"}, 1000, 4096, false).output);
+        fence(!name.empty() && name.front() == avd);
+    };
+    auto run = [&](const std::string &script, bool mutation) {
+        fence(android_boot_id_valid(boot));
+        console();
+        const auto frame = random_token();
+        const auto cmd = windows_startup_command({"sh", "-c", script}, frame, nonce, boot,
+                                                 mutation);
+        const auto result = quiet({"shell", cmd},
+                                  mutation    ? 60000
+                                  : observing ? 1500
+                                              : 10000,
+                                  observing ? 400 * 1024 : 16 * 1024, mutation);
+
+        if (mutation && result.timed_out) {
+            attempt = navi_timeout_attempt(result, frame, nonce, boot);
+        }
+
+        try {
+            const auto parsed = navi_frame(result, frame, nonce, boot);
+            console();
+
+            return parsed;
+        } catch (const VoyemuError &error) {
+            lost = lost || error.code() == "ANDROID_IDENTITY_MISMATCH";
+            throw;
+        }
+    };
+
+    try {
+        navi_launch_once(run, checks, report, attempt);
+    } catch (...) {
+        observing = true;
+        deadline = Clock::now() + std::chrono::seconds(5);
+        try {
+            navi_observe(run, report, attempt);
+        } catch (...) { /* Never replace the launch failure. */
+        }
+
+        try {
+            if (lost) {
+                report = {{"transport_rc", report.at("transport_rc")},
+                          {"guest_rc", nullptr},
+                          {"timeout", report.at("timeout")},
+                          {"reason", "identity_changed"},
+                          {"snapshot", "unavailable"}};
+            }
+
+            report["outcome"] = !dispatched                       ? "not_attempted"
+                                : report.at("guest_rc").is_null() ? "unknown"
+                                                                  : "unconfirmed";
+            write_private_json(c.stage / "failure-navi.json", report, 8192);
+        } catch (...) { /* Never replace the launch failure. */
+        }
+
+        if (!dispatched) {
+            throw VoyemuError("MACHINE_PREPARATION", "original Navi launch not attempted");
+        }
+
+        throw VoyemuError("MACHINE_PREPARATION", report.at("guest_rc").is_null()
+                                                         ? "original Navi launch outcome unknown"
+                                                         : "original Navi launch not confirmed");
+    }
 }
 
 void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed> &installed,
@@ -289,6 +408,31 @@ void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed>
             const auto target = entry.at("target").get<std::string>();
             equal("metadata:" + target, guest_file_metadata(c, target),
                   android_candidate_file_metadata(entry));
+        }
+    }
+
+    if (original_navi_requested(profile)) {
+        const std::string root(navi_lib_root);
+        std::set<std::string> expected{root};
+
+        for (const auto &item : installed) {
+            if (item.artifact == "native:original:Navi") {
+                expected.insert(item.target);
+                expected.insert(std::filesystem::path(item.target).parent_path().generic_string());
+            }
+        }
+
+        const auto found = lines(c.shell({"find", root, "-print"}));
+        need(expected.size() > 2 && found.size() == expected.size() &&
+                     std::set<std::string>(found.begin(), found.end()) == expected,
+             "cold Navi library inventory differs");
+
+        for (const auto &path : expected) {
+            const bool file = path.ends_with(".so");
+            c.shell({"test", "!", "-L", path});
+            c.shell({"test", file ? "-f" : "-d", path});
+            equal((file ? "navi-file:" : "navi-directory:") + path, guest_file_metadata(c, path),
+                  file ? "644 0:0 u:object_r:system_file:s0" : "755 0:0 u:object_r:system_file:s0");
         }
     }
 

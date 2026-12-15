@@ -32,15 +32,11 @@ public final class PhoneProviderChainTest {
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]);
         Path apk611 =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, PIN)
-                                + "/originals/BluetoothPhone.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                        .resolve("BluetoothPhone.apk");
         Path apk731 =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, OTHER_PIN)
-                                + "/originals/BluetoothPhone.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, OTHER_PIN))
+                        .resolve("BluetoothPhone.apk");
         Map<String, Object> constants = TestProfiles.constants(root, PhoneProviderGuard.NAME, PIN),
                 other = TestProfiles.constants(root, PhoneProviderGuard.NAME, OTHER_PIN);
         byte[] raw611 = NativeCore.entries(apk611).get("classes.dex");

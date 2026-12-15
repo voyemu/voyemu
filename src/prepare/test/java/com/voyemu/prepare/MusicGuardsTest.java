@@ -32,8 +32,8 @@ public final class MusicGuardsTest {
                                 "music_fullscreen_boundary",
                                 false,
                                 MusicFullscreenGuard.NAME);
-        Path a611 = TestSteps.original(root, constants, "MusicConcate.apk"),
-                a731 = TestSteps.original(root, other, "MusicConcate.apk");
+        Path a611 = TestSteps.original(root, constants, "MusicConcate.apk", args),
+                a731 = TestSteps.original(root, other, "MusicConcate.apk", args);
         byte[] d611 = NativeCore.entries(a611).get("classes.dex"),
                 d731 = NativeCore.entries(a731).get("classes.dex");
         byte[] page = MusicPageGuard.apply(constants, 30, a611, d611);

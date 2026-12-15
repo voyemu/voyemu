@@ -221,10 +221,12 @@ public final class Api30LauncherPowerGuardTest {
     }
 
     public static void main(String[] args) throws Exception {
+        String[] plain = OemSources.positional(args);
+
         check(
-                args.length == 1 || args.length == 2,
+                plain.length == 1 || plain.length == 2,
                 "ROOT [--original-map|--original-wrapper|PREPARED_LAUNCHER_APK]");
-        Path root = Path.of(args[0]).toRealPath();
+        Path root = Path.of(plain[0]).toRealPath();
         Map<String, Object>
                 constants =
                         TestSteps.select(
@@ -232,16 +234,16 @@ public final class Api30LauncherPowerGuardTest {
                 other =
                         TestSteps.select(
                                 root, "launcher_power_boundary", true, LauncherPowerGuard.NAME);
-        Path original = TestSteps.original(root, constants, "Launcher.apk");
+        Path original = TestSteps.original(root, constants, "Launcher.apk", args);
         check(
                 FilesSupport.hash(original).equals(StepConstants.pins(constants).get(0)),
                 "exact Launcher owner pin");
-        boolean red = args.length == 2 && args[1].startsWith("--original-");
+        boolean red = plain.length == 2 && plain[1].startsWith("--original-");
 
         for (String entry : List.of("classes.dex", "classes2.dex")) {
             if (red
                     && !entry.equals(
-                            args[1].endsWith("wrapper") ? "classes2.dex" : "classes.dex")) {
+                            plain[1].endsWith("wrapper") ? "classes2.dex" : "classes.dex")) {
                 continue;
             }
 
@@ -276,10 +278,10 @@ public final class Api30LauncherPowerGuardTest {
                             before,
                             entry));
 
-            if (args.length == 2) {
+            if (plain.length == 2) {
                 verify(
                         method(new DexBackedDexFile(Opcodes.forApi(30), before), entry),
-                        method(DexOperations.dex(Path.of(args[1]), entry, 30), entry),
+                        method(DexOperations.dex(Path.of(plain[1]), entry, 30), entry),
                         entry);
             }
         }

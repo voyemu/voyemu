@@ -34,16 +34,22 @@ public final class OemPowerCompileTest {
         return false;
     }
 
+    static final String PROFILE_ID = "free-11-chinese-20260731-7.3.1";
+
+    static Path originals(Path root, String[] args) {
+        return OemSources.originals(args, root, PROFILE_ID);
+    }
+
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]), work = Path.of(args[1]);
+        Path root = Path.of(OemSources.positional(args)[0]),
+                work = Path.of(OemSources.positional(args)[1]);
         Path component = root.resolve("profiles/common-qinggan-11/components/oem-power");
 
-        check(curtainPowerCalls(root) == 6);
+        check(curtainPowerCalls(args, root) == 6);
         var config = Json.object(Json.parse(Files.readString(component.resolve("component.json"))));
         var donor =
                 DexOperations.donor(
-                        root.resolve(
-                                ".local/profiles/free-11-chinese-20260731-7.3.1/originals/framework/QGAPI.jar"),
+                        originals(root, args).resolve("framework/QGAPI.jar"),
                         Json.obj(config, "donorDex"),
                         work.resolve("donor"),
                         30,
@@ -52,10 +58,7 @@ public final class OemPowerCompileTest {
         AudioPolicyConsumerGuard.verifyHiddenApiLayout(Files.readAllBytes(donor.dex()));
         var original =
                 DexOperations.dex(
-                        root.resolve(
-                                ".local/profiles/free-11-chinese-20260731-7.3.1/originals/framework/QGAPI.jar"),
-                        "classes.dex",
-                        30);
+                        originals(root, args).resolve("framework/QGAPI.jar"), "classes.dex", 30);
         var before = new TreeMap<String, ClassDef>();
 
         for (var c : original.getClasses()) {
@@ -73,8 +76,7 @@ public final class OemPowerCompileTest {
 
         var signal =
                 DexOperations.donor(
-                        root.resolve(
-                                ".local/profiles/free-11-chinese-20260731-7.3.1/originals/MusicConcate.apk"),
+                        originals(root, args).resolve("MusicConcate.apk"),
                         Json.obj(config, "secondDonorDex"),
                         work.resolve("second-donor"),
                         30,
@@ -160,15 +162,11 @@ public final class OemPowerCompileTest {
         return methods;
     }
 
-    static int curtainPowerCalls(Path root) throws Exception {
+    static int curtainPowerCalls(String[] args, Path root) throws Exception {
         int curtainPowerCalls = 0;
 
         for (var c :
-                DexOperations.dex(
-                                root.resolve(
-                                        ".local/profiles/free-11-chinese-20260731-7.3.1/originals/Hiboard.apk"),
-                                "classes.dex",
-                                30)
+                DexOperations.dex(originals(root, args).resolve("Hiboard.apk"), "classes.dex", 30)
                         .getClasses()) {
             if (!Set.of(
                             "Lcom/qinggan/app/hiboard/system/HiboardBar;",

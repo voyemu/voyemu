@@ -10,7 +10,92 @@ import java.util.Map;
  * the ARM64 twin of each of its ARM32 libraries.
  */
 public final class OemArm64LibrariesTest {
-    private record MediaDependencies(String component, Path runtime) {}
+    private static int checkProfile(
+            Path root,
+            Path out,
+            Path recipe,
+            Map<String, Object> data,
+            Path originals,
+            Map<String, Object> manifest,
+            java.util.Set<String> pending)
+            throws Exception {
+        Path archives = root.resolve(".local/toolchains/downloads/sources");
+        int checked = 0;
+
+        for (var node : Json.object(data.getOrDefault("patches", Map.of())).entrySet()) {
+            var patch = Json.object(node.getValue());
+
+            var uses = Json.list(patch.getOrDefault("uses", List.of()));
+            var media =
+                    uses.stream()
+                            .map(String.class::cast)
+                            .filter(use ->
+                                    use.startsWith("component:")
+                                            && use.endsWith("-arm64-libraries"))
+                            .toList();
+            boolean hasRuntime = uses.contains(Qinggan09NvramPackagingTest.RUNTIME);
+
+            if (media.size() != 1 || uses.size() != (hasRuntime ? 2 : 1)) {
+                continue;
+            }
+
+            String id = recipe.getFileName().toString(), name = node.getKey();
+            Path runtime = null;
+
+            if (hasRuntime) {
+                String pin = Qinggan09NvramPackagingTest.runtimePin(manifest, id);
+                runtime = Qinggan09NvramPackagingTest.runtimeLibrary(root, pin);
+
+                if (Files.notExists(runtime)) {
+                    System.out.println("SKIP " + id + " " + name + ": qg-runtime absent");
+                    continue;
+                }
+
+                NativeCore.pinned(runtime, pin);
+            }
+
+            var spec = Json.object(Json.obj(data, "original").get(name));
+            Path original = Storage.confined(originals, Json.str(spec, "file"));
+
+            if (pending == null && !Files.isRegularFile(original)) {
+                System.out.println("SKIP " + id + " " + name + ": OEM original absent");
+                continue;
+            }
+
+            need(FilesSupport.hash(original).equals(Json.str(spec, "sha256")));
+            String component = media.getFirst().substring("component:".length());
+            Path descriptor = recipe.resolve("components/" + component + "/component.json");
+            Path source = out.resolve(id + "-" + name).resolve("source");
+
+            if (stageInputs(descriptor, archives, source)) {
+                check(
+                        root,
+                        source,
+                        recipe,
+                        data,
+                        name,
+                        original,
+                        new MediaDependencies(
+                                component, runtime, pending != null ? originals : null));
+
+                if (pending != null) {
+                    pending.remove(name);
+                }
+
+                checked++;
+            } else {
+                if (pending != null) {
+                    throw new AssertionError(id + " " + name + ": pinned AAR absent");
+                }
+
+                System.out.println("SKIP " + id + " " + name + ": pinned AAR absent");
+            }
+        }
+
+        return checked;
+    }
+
+    private record MediaDependencies(String component, Path runtime, Path originals) {}
 
     static void need(boolean b) {
         if (!b) {
@@ -18,15 +103,24 @@ public final class OemArm64LibrariesTest {
         }
     }
 
-    /** Arguments: project root, output directory. */
+    /**
+     * Arguments: Project root, output directory, optionally both Free IDs for VOYEMU_FETCH_ROOT.
+     */
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]), out = Path.of(args[1]);
-        Path archives = root.resolve(".local/toolchains/downloads/sources");
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         int checked = 0;
+        boolean fetch = System.getenv("VOYEMU_FETCH_ROOT") != null;
+        var pending = new java.util.HashMap<String, java.util.Set<String>>();
 
-        if (!OemStockApksTest.hasSigningInputs(root)) {
+        if (fetch) {
+            for (String id : List.of(args[2], args[3])) {
+                pending.put(id, new java.util.HashSet<>(List.of("Gallery", "Dvr")));
+            }
+        }
+
+        if (!fetch && !OemStockApksTest.hasSigningInputs(root)) {
             System.exit(77);
         }
 
@@ -34,77 +128,37 @@ public final class OemArm64LibrariesTest {
 
         try (var entries = Files.list(root.resolve("profiles"))) {
             for (Path recipe : entries.sorted().toList()) {
+                if (fetch && !pending.containsKey(recipe.getFileName().toString())) {
+                    continue;
+                }
+
                 Path definition = recipe.resolve("profile.json");
 
                 if (!Files.isRegularFile(definition)) {
                     continue;
                 }
 
+                String profileId = recipe.getFileName().toString();
                 var data = Json.object(Json.parse(Files.readString(definition)));
+                Path originals =
+                        fetch
+                                ? OemApkInputs.originals(
+                                        root, new ProfileRegistry(root, profileId).get(profileId))
+                                : root.resolve(".local/profiles/" + profileId + "/originals");
 
-                for (var node : Json.object(data.getOrDefault("patches", Map.of())).entrySet()) {
-                    var patch = Json.object(node.getValue());
-
-                    var uses = Json.list(patch.getOrDefault("uses", List.of()));
-                    var media =
-                            uses.stream()
-                                    .map(String.class::cast)
-                                    .filter(use ->
-                                            use.startsWith("component:")
-                                                    && use.endsWith("-arm64-libraries"))
-                                    .toList();
-                    boolean hasRuntime = uses.contains(Qinggan09NvramPackagingTest.RUNTIME);
-
-                    if (media.size() != 1 || uses.size() != (hasRuntime ? 2 : 1)) {
-                        continue;
-                    }
-
-                    String id = recipe.getFileName().toString(), name = node.getKey();
-                    Path runtime = null;
-
-                    if (hasRuntime) {
-                        String pin = Qinggan09NvramPackagingTest.runtimePin(manifest, id);
-                        runtime = Qinggan09NvramPackagingTest.runtimeLibrary(root, pin);
-
-                        if (Files.notExists(runtime)) {
-                            System.out.println("SKIP " + id + " " + name + ": qg-runtime absent");
-                            continue;
-                        }
-
-                        NativeCore.pinned(runtime, pin);
-                    }
-
-                    var spec = Json.object(Json.obj(data, "original").get(name));
-                    Path original =
-                            root.resolve(".local/profiles/" + id + "/originals/")
-                                    .resolve(Json.str(spec, "file"));
-
-                    if (!Files.isRegularFile(original)) {
-                        System.out.println("SKIP " + id + " " + name + ": OEM original absent");
-                        continue;
-                    }
-
-                    need(FilesSupport.hash(original).equals(Json.str(spec, "sha256")));
-                    String component = media.getFirst().substring("component:".length());
-                    Path descriptor = recipe.resolve("components/" + component + "/component.json");
-                    Path source = out.resolve(id + "-" + name).resolve("source");
-
-                    if (stageInputs(descriptor, archives, source)) {
-                        check(
+                checked +=
+                        checkProfile(
                                 root,
-                                source,
+                                out,
                                 recipe,
                                 data,
-                                name,
-                                original,
-                                new MediaDependencies(component, runtime));
-                        checked++;
-                    } else {
-                        System.out.println("SKIP " + id + " " + name + ": pinned AAR absent");
-                    }
-                }
+                                originals,
+                                manifest,
+                                fetch ? pending.get(profileId) : null);
             }
         }
+
+        need(pending.values().stream().allMatch(java.util.Set::isEmpty));
 
         if (checked == 0) {
             System.exit(77);
@@ -154,8 +208,7 @@ public final class OemArm64LibrariesTest {
         var steps = Json.list(patch.get("steps"));
 
         boolean dvrFramework =
-                recipe.getFileName().toString().equals("free-11-chinese-20260731-7.3.1")
-                        && name.equals("Dvr");
+                name.equals("Dvr") && steps.contains("api30-dvr-camera-virtual.json");
         boolean usbMedia =
                 data.get("features") instanceof Map<?, ?> features
                         && Boolean.TRUE.equals(features.get("usb_test_volume_visibility"))
@@ -411,6 +464,12 @@ public final class OemArm64LibrariesTest {
 
         if (runtime != null) {
             engine.useNativeComponent(Qinggan09NvramPackagingTest.RUNTIME, runtime);
+        }
+
+        if (dependencies.originals() != null) {
+            engine.useOriginal(name, dependencies.originals());
+
+            return engine.resolve("patched:" + name);
         }
 
         return engine.build().get("patched:" + name);

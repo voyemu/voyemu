@@ -835,10 +835,7 @@ void Session::deliver_android_event(const WheelEvent &event, bool retained_ident
         return;
     }
 
-    const auto &adapter = android_spec_.at("wheel_adapter");
-
-    if (!adapter.contains("routes") || !adapter["routes"].contains(event.id) ||
-        adapter["routes"][event.id].is_null()) {
+    if (!android_wheel_input_mapped(android_spec_, event.id)) {
         deliveries_["android"]["wheel"] = {
                 {"event_sequence", event.sequence}, {"button", event.id}, {"status", "unmapped"}};
 

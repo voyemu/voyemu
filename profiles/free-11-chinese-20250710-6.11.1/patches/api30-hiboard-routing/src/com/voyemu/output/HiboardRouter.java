@@ -19,8 +19,10 @@ public final class HiboardRouter {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final IdentityHashMap<View, Entry> ENTRIES = new IdentityHashMap<>();
     private static DisplayManager displays;
+    private static long nextOrder;
 
     private static final class Entry {
+        final long order = nextOrder++;
         final View view;
         final Context context;
         final WindowManager original;
@@ -149,41 +151,73 @@ public final class HiboardRouter {
         entry.display = -1;
     }
 
-    private static void reconcile(Entry entry, boolean update) {
+    private static void reconcile(Entry entry) {
         int slot = target(entry.view, entry.params);
 
-        if (slot < 0) {
-            detach(entry);
-
-            if (knownTitle(entry.view, entry.params)) {
-                return;
-            }
-
-            ENTRIES.remove(entry.view);
-            entry.original.addView(entry.view, entry.params);
+        if (slot >= 0) {
+            reconcileSlot(slot, entry);
 
             return;
         }
 
-        Display selected = resolve(slot);
+        detach(entry);
 
-        if (entry.attached != null
-                && (selected == null || entry.display != selected.getDisplayId())) {
-            detach(entry);
+        if (!knownTitle(entry.view, entry.params)) {
+            ENTRIES.remove(entry.view);
+            entry.original.addView(entry.view, entry.params);
+        }
+    }
+
+    private static void reconcileSlot(int slot, Entry updated) {
+        ArrayList<Entry> layers = new ArrayList<>();
+
+        for (Entry entry : ENTRIES.values()) {
+            if (target(entry.view, entry.params) == slot) {
+                layers.add(entry);
+            }
         }
 
-        if (entry.attached != null) {
-            if (update) {
+        if (layers.isEmpty()) {
+            return;
+        }
+
+        // Equal-type windows stack in add order. The secondary edge and body even share a title.
+        layers.sort((a, b) -> Long.compare(a.order, b.order));
+        Display selected = resolve(slot);
+        int prefix = 0;
+
+        while (selected != null && prefix < layers.size()) {
+            Entry entry = layers.get(prefix);
+
+            if (entry.display != selected.getDisplayId()) {
+                break;
+            }
+
+            if (entry == updated) {
                 entry.attached.updateViewLayout(entry.view, entry.params);
             }
 
-            return;
+            prefix++;
+        }
+
+        // An add/update can see a changed display before its callback. Remove the entire
+        // suffix above a gap before adding anything, even if the next add might fail.
+        for (int i = layers.size() - 1; i >= prefix; i--) {
+            detach(layers.get(i));
         }
 
         if (selected == null) {
             return;
         }
 
+        for (int i = prefix; i < layers.size(); i++) {
+            if (!attach(layers.get(i), selected)) {
+                break;
+            }
+        }
+    }
+
+    private static boolean attach(Entry entry, Display selected) {
         WindowManager manager =
                 (WindowManager)
                         entry.context
@@ -198,15 +232,24 @@ public final class HiboardRouter {
             manager.addView(entry.view, entry.params);
             entry.attached = manager;
             entry.display = selected.getDisplayId();
+
+            return true;
         } catch (WindowManager.InvalidDisplayException removedBeforeAttach) {
-            /* Retry only on a display callback or the next original window operation. */
+            // Retry only on a display callback or the next original window operation.
+            return false;
         }
     }
 
     private static void refresh() {
+        // The original LayoutParams may have changed in place since the last operation.
         for (Entry entry : new ArrayList<>(ENTRIES.values())) {
-            reconcile(entry, false);
+            if (target(entry.view, entry.params) < 0) {
+                reconcile(entry);
+            }
         }
+
+        reconcileSlot(0, null);
+        reconcileSlot(1, null);
     }
 
     private static void listen(Context context) {
@@ -271,7 +314,7 @@ public final class HiboardRouter {
                 entry.params = (WindowManager.LayoutParams) params;
             }
 
-            reconcile(entry, true);
+            reconcile(entry);
         });
     }
 
@@ -295,7 +338,7 @@ public final class HiboardRouter {
             }
 
             entry.params = (WindowManager.LayoutParams) params;
-            reconcile(entry, true);
+            reconcile(entry);
         });
     }
 

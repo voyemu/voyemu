@@ -7,12 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The Original Navi recipes take intermediate artifacts that preparation builds from pinned inputs
- * and own sources, so their allowlists stay empty; two fresh builds must agree byte for byte.
+ * The Original Navi recipes build framework and services chains from pinned SDK inputs and own
+ * sources, so their allowlists stay empty. Two fresh builds of every source profile that declares
+ * the shared EGL step must agree byte for byte.
  */
 public final class OriginalNaviInputsDeterminismTest {
-    private static final String PROFILE = "free-11-chinese-20260731-7.3.1";
-
     private static void require(boolean value, String message) {
         if (!value) {
             throw new AssertionError(message);
@@ -27,53 +26,62 @@ public final class OriginalNaviInputsDeterminismTest {
                 services = Path.of(args[3]),
                 stage = Path.of(args[4]);
         Files.createDirectories(stage);
-        var profile = new ProfileRegistry(root, PROFILE).get(PROFILE);
-        var tools =
-                new Toolchains(
-                        null,
-                        Map.of(),
-                        root.resolve(".local/toolchains/native-sdk"),
-                        null,
-                        null,
-                        platform);
-        List<String> references =
-                List.of(
-                        "component:view-observation",
-                        "patched:api30-secondary-navigation",
-                        "patched:original-navi-framework",
-                        "patched:original-navi-services");
-        List<List<String>> builds = new ArrayList<>();
+        List<String> profiles = TestProfiles.declaringAll(root, "original-navi-egl");
+        require(profiles.size() == 2, "both Free Navi profiles required: " + profiles);
 
-        for (String build : List.of("first", "second")) {
-            var artifacts =
-                    new Artifacts(
-                            new Artifacts.PatchedProfile(
-                                    profile, ProfileRegistry.patchMetadata(profile)),
+        for (String profileId : profiles) {
+            var profile = new ProfileRegistry(root, profileId).get(profileId);
+            var tools =
+                    new Toolchains(
                             null,
-                            tools,
-                            root.resolve("profiles/" + PROFILE),
-                            stage.resolve(build),
-                            path ->
-                                    switch (path) {
-                                        case "/system/framework/framework.jar" -> framework;
-                                        case "/system/framework/services.jar" -> services;
-                                        default ->
-                                                throw new AssertionError(
-                                                        "Unexpected Android read: " + path);
-                                    },
-                            line -> {});
-            List<String> hashes = new ArrayList<>();
+                            Map.of(),
+                            root.resolve(".local/toolchains/native-sdk"),
+                            null,
+                            null,
+                            platform);
+            List<String> references = new ArrayList<>();
+            references.add("component:view-observation");
 
-            for (String reference : references) {
-                hashes.add(FilesSupport.hash(artifacts.resolve(reference)));
+            if (Json.obj(profile.data(), "patches").containsKey("api30-secondary-navigation")) {
+                references.add("patched:api30-secondary-navigation");
             }
 
-            builds.add(hashes);
-        }
+            references.add("patched:original-navi-framework");
+            references.add("patched:original-navi-services");
+            List<List<String>> builds = new ArrayList<>();
 
-        require(
-                builds.get(0).equals(builds.get(1)),
-                "Two builds of the Original Navi inputs differ: " + builds);
-        System.out.println("PASS two builds agree byte for byte: " + builds.get(0));
+            for (String build : List.of("first", "second")) {
+                var artifacts =
+                        new Artifacts(
+                                new Artifacts.PatchedProfile(
+                                        profile, ProfileRegistry.patchMetadata(profile)),
+                                null,
+                                tools,
+                                root.resolve("profiles/" + profileId),
+                                stage.resolve(profileId).resolve(build),
+                                path ->
+                                        switch (path) {
+                                            case "/system/framework/framework.jar" -> framework;
+                                            case "/system/framework/services.jar" -> services;
+                                            default ->
+                                                    throw new AssertionError(
+                                                            "Unexpected Android read: " + path);
+                                        },
+                                line -> {});
+                List<String> hashes = new ArrayList<>();
+
+                for (String reference : references) {
+                    hashes.add(FilesSupport.hash(artifacts.resolve(reference)));
+                }
+
+                builds.add(hashes);
+            }
+
+            require(
+                    builds.get(0).equals(builds.get(1)),
+                    profileId + " two builds of the Original Navi inputs differ: " + builds);
+            System.out.println(
+                    "PASS " + profileId + " two builds agree byte for byte: " + builds.get(0));
+        }
     }
 }

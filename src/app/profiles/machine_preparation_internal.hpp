@@ -812,10 +812,29 @@ std::pair<Json, Json> data_install_phases(const Json &entries);
 // a missing file in the order of the artifact, show every file with its bytes, mode and owner.
 bool android_candidate_tree_present(const std::string &probe, const Json &entry,
                                     const Json &artifact);
+std::string original_navi_abi(const std::vector<ZipEntry> &inventory, std::string_view guest,
+                              const Json *installed_bridge);
+void require_apk_elf(std::string_view bytes, std::string_view abi, bool navi);
+struct InstallFootprint {
+    std::uint64_t payload = 0, system_progress = 0, native_bytes = 0, staging = 0;
+    Json libraries = Json::array();
+};
+InstallFootprint install_footprint(const std::filesystem::path &root, const Json &profile,
+                                   const Json &plan, const Json &artifacts,
+                                   const std::filesystem::path &aapt2, const NativeBridge &bridge,
+                                   Clock::time_point deadline);
+void verify_native_install(const InstallFootprint &footprint, const Json &installed,
+                           const Json &checks);
+ScratchPlan candidate_scratch_plan(const Json &profile, std::uint64_t payload);
+AndroidCandidateBudget candidate_admission(const Json &profile, std::string_view requested_profile,
+                                           std::uint64_t base_bytes,
+                                           const InstallFootprint &footprint,
+                                           const ScratchPlan &scratch,
+                                           std::optional<AndroidCandidateBudget> caller);
 // Installs the planned entries into the candidate; meter counts the bytes of their files.
 void install_entries(Candidate &c, const Json &entries, const Json &artifacts,
                      const std::filesystem::path &aapt2, std::vector<Installed> &installed,
-                     progress::Meter *meter = nullptr);
+                     progress::Meter *meter = nullptr, const InstallFootprint *footprint = nullptr);
 void install_sdk_elf_patch(Candidate &c, const Json &profile, std::vector<Installed> &installed);
 // Installs the donated Native Bridge files and enables it in the property files of the base.
 void install_native_bridge(Candidate &c, const NativeBridge &bridge,
@@ -880,7 +899,7 @@ void record_cold_check(Json &checks, const std::string &id, const std::string &a
 void read_cold_artifact_file(
         const Installed &item, const std::string &target, Json &checks,
         const std::function<std::string(const std::vector<std::string> &)> &shell);
-void verify_cold_original_navi(Candidate &c, Json &checks);
+void verify_cold_original_navi(Candidate &c, Json &checks, const std::string &boot);
 void verify_cold(Candidate &c, const Json &profile, const std::vector<Installed> &installed,
                  Json &checks);
 Json capture_candidate_frames(Candidate &c, const Json &profile);

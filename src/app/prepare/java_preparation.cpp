@@ -15,6 +15,7 @@
 #include "profile_catalog.hpp"
 #include "profile_file_nodes.hpp"
 #include "profile_identity.hpp"
+#include "profile_originals.hpp"
 #include "project_files.hpp"
 #include "quickboot.hpp"
 #include "zip_archive.hpp"
@@ -223,7 +224,17 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
          "build result artifacts required");
     passion_generated_helper_graph(root, profile, result.at("artifacts"));
 
+    // Candidate validation reconstructs the producer without build inputs. Resolve the selected
+    // fetch library again here; a path supplied by the helper cannot select a source.
+    const auto originals = external_profile_originals_directory(root, request.profile, &profile);
+
+    if (!originals.empty()) {
+        validate_external_original_coverage(root, profile, result.at("artifacts"));
+    }
+
     if (request.build) {
+        need(request.build->originals == originals, "originals source changed");
+
         for (const auto &[id, item] : request.build->native_components) {
             const auto proof = read_private_json(item.receipt, 1 << 20);
             const auto reference = "component:" + id;
@@ -243,6 +254,11 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
          ++artifact) {
         const auto &item = artifact.value();
         need(item.is_object(), "artifact object");
+
+        if (!originals.empty() && artifact.key().starts_with("original:")) {
+            validate_external_original_artifact(originals, profile, artifact.key(), item);
+            continue;
+        }
 
         if (item.contains("file")) {
             const std::filesystem::path file = item.at("file").get<std::string>();
@@ -266,6 +282,7 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
         } else {
             const std::filesystem::path directory = item.at("directory").get<std::string>();
             path(directory);
+
             need(inside(directory, root / ".local") && std::filesystem::is_directory(directory) &&
                          item.at("files").is_object() && item.at("files").size() <= 65536,
                  "bounded artifact directory");
@@ -609,6 +626,13 @@ static Json request_document(const std::filesystem::path &root,
         pinned(b.guest_java, b.guest_java_sha256, 256ULL << 20);
         result["tools"]["guest_java"] = {{"file", b.guest_java.string()},
                                          {"sha256", b.guest_java_sha256}};
+    }
+
+    need(b.originals == external_profile_originals_directory(root, request.profile, &profile),
+         "verified read-only originals directory required");
+
+    if (!b.originals.empty()) {
+        result["originals"] = b.originals.string();
     }
 
     need(result.dump().size() <= 2ULL << 20, "request byte budget");

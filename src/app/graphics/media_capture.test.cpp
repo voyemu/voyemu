@@ -95,6 +95,85 @@ int main() try {
         ready["initial_state"] = {{"speed", 37}, {"gear", 2}};
         assert(voyemu::qinggan11_startup_values(ready) == ready.at("initial_state"));
     }
+    {
+        auto arm_target = free_source;
+        arm_target["target"] = {{"name", "arm"}, {"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}};
+        assert(voyemu::qinggan11_startup_values(arm_target).empty());
+        auto x86 = free_source;
+        x86["android"] = {{"package", "system-images;android-30;default;x86_64"},
+                          {"native_bridge", "android-30-x86_64"}};
+        x86["target"] = {{"name", "x86"},
+                         {"guestAbi", "x86_64"},
+                         {"preparation", "sdk"},
+                         {"androidBase", "android-30-x86_64"},
+                         {"oemRecipeAbi", "arm64-v8a"}};
+        x86["initial_state"] = {{"speed", 37}, {"gear", 2}};
+        assert(voyemu::qinggan11_startup_values(x86) == x86.at("initial_state"));
+
+        for (int mode = 0; mode < 11; ++mode) {
+            auto bad = mode < 10 ? x86 : arm_target;
+
+            if (mode == 0) {
+                bad["android"]["native_bridge"] = "other";
+            }
+
+            if (mode == 1) {
+                bad["android"].erase("native_bridge");
+            }
+
+            if (mode == 2) {
+                bad["target"]["androidBase"] = "other";
+            }
+
+            if (mode == 3) {
+                bad["target"]["oemRecipeAbi"] = "x86_64";
+            }
+
+            if (mode == 4) {
+                bad["target"]["guestAbi"] = "arm64-v8a";
+            }
+
+            if (mode == 5) {
+                bad["target"]["preparation"] = "oem";
+            }
+
+            if (mode == 6 || mode == 7) {
+                bad["target"].erase(mode == 6 ? "androidBase" : "oemRecipeAbi");
+            }
+
+            if (mode == 8) {
+                bad["configure"]["home"] = "other.package";
+            }
+
+            if (mode == 9) {
+                bad["target"] = Json::array();
+            }
+
+            if (mode == 10) {
+                bad["target"]["androidBase"] = "android-30-x86_64";
+            }
+
+            bool denied = false;
+            try {
+                (void)voyemu::qinggan11_startup_values(bad);
+            } catch (...) {
+                denied = true;
+            }
+
+            assert(denied);
+        }
+
+        auto unresolved_x86 = free_source;
+        unresolved_x86["android"] = x86.at("android");
+        bool denied = false;
+        try {
+            (void)voyemu::qinggan11_startup_values(unresolved_x86);
+        } catch (...) {
+            denied = true;
+        }
+
+        assert(denied);
+    }
     const Json free_presentation = {
             {"reference_profile", "free-11-chinese-20260731-7.3.1"},
             {"api", 30},

@@ -399,6 +399,34 @@ public final class PreparationMain {
                 "base_sha256", Json.str(Json.obj(profile.data(), "android"), "sha256"));
     }
 
+    private static Path requestedOriginals(Map<String, Object> request) throws Exception {
+        Path originals = null;
+
+        if (request.containsKey("originals")) {
+            String configured = Json.str(request, "originals");
+            Failure.require(
+                    configured != null
+                            && !configured.isEmpty()
+                            && Path.of(configured).isAbsolute()
+                            && Path.of(configured).normalize().equals(Path.of(configured))
+                            && Path.of(configured).getFileName() != null
+                            && Path.of(configured).getFileName().toString().equals("originals")
+                            && Path.of(configured).getParent() != null,
+                    "PREPARATION_ORIGINALS",
+                    "Verified read-only originals directory required",
+                    3);
+            Path requested = Path.of(configured);
+            originals = Storage.confined(requested.getParent(), requested.getFileName().toString());
+            Failure.require(
+                    originals.equals(requested) && Files.isDirectory(originals),
+                    "PREPARATION_ORIGINALS",
+                    "Ordinary external originals directory required",
+                    3);
+        }
+
+        return originals;
+    }
+
     static Map<String, Object> run(Map<String, Object> request) throws Exception {
         Failure.require(
                 Json.integer(request, "schema") == 1,
@@ -412,6 +440,7 @@ public final class PreparationMain {
                 "Expected plan or build-artifacts",
                 2);
         Path root = absolute(Json.str(request, "root"));
+        Path originals = requestedOriginals(request);
         ProfileRegistry registry =
                 new ProfileRegistry(root, Json.str(request, "profile"), requestedProfile(request));
         ProfileRegistry.Profile profile = registry.get(Json.str(request, "profile"));
@@ -483,7 +512,7 @@ public final class PreparationMain {
                         local.resolve("build"),
                         local.resolve("build/tmp"),
                         local.resolve("build/logs"));
-        Inputs.Checked checked = Inputs.check(profile, storage);
+        Inputs.Checked checked = Inputs.check(profile, storage, originals);
         Failure.require(
                 checked.ok(),
                 "PREPARATION_ORIGINALS",
@@ -516,7 +545,7 @@ public final class PreparationMain {
         Path recipe = registry.sourceDirectory(profile);
         Artifacts builder =
                 new Artifacts(
-                        new Artifacts.PatchedProfile(profile, metadata),
+                        new Artifacts.PatchedProfile(profile, metadata, originals),
                         storage,
                         selectedTools,
                         recipe,
@@ -545,7 +574,7 @@ public final class PreparationMain {
                 PassionPowerHelperContract.requested(Json.obj(profile.data(), "patches"));
         Map<String, Path> artifacts = builder.build();
         registry.verifySource(profile);
-        requireUnchanged(tracked, profile, storage, checked);
+        requireUnchanged(tracked, profile, storage, checked, originals);
         Map<String, Object> outputs =
                 artifactOutputs(
                         artifacts,
@@ -564,7 +593,8 @@ public final class PreparationMain {
             Map<Path, String> tracked,
             ProfileRegistry.Profile profile,
             Storage storage,
-            Inputs.Checked checked)
+            Inputs.Checked checked,
+            Path originals)
             throws Exception {
         for (var entry : tracked.entrySet()) {
             Failure.require(
@@ -575,7 +605,7 @@ public final class PreparationMain {
         }
 
         Failure.require(
-                Inputs.check(profile, storage).pins().equals(checked.pins()),
+                Inputs.check(profile, storage, originals).pins().equals(checked.pins()),
                 "PREPARATION_ORIGINALS_CHANGED",
                 "Original inputs changed during build",
                 3);

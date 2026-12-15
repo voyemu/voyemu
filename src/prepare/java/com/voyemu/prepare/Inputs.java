@@ -46,9 +46,31 @@ final class Inputs {
             ProfileRegistry.Profile profile,
             Storage storage,
             String id,
-            Map<String, Object> definition) {
+            Map<String, Object> definition)
+            throws Exception {
+        return source(profile, storage, id, definition, null);
+    }
+
+    static Source source(
+            ProfileRegistry.Profile profile,
+            Storage storage,
+            String id,
+            Map<String, Object> definition,
+            Path originalsRoot)
+            throws Exception {
         String relative = Json.str(definition, "file");
         var target = Json.object(profile.data().getOrDefault("target", Map.of()));
+
+        if (originalsRoot != null) {
+            Failure.require(
+                    !target.containsKey("companion")
+                            || !Json.obj(Json.obj(target, "companion"), "files").containsKey(id),
+                    "INPUT_ORIGINALS",
+                    "External originals cannot supply a companion output",
+                    3);
+
+            return new Source(Storage.confined(originalsRoot, relative), false);
+        }
 
         if (!target.containsKey("companion")
                 || !Json.obj(Json.obj(target, "companion"), "files").containsKey(id)) {
@@ -104,14 +126,20 @@ final class Inputs {
     }
 
     static Checked check(ProfileRegistry.Profile profile, Storage storage) throws Exception {
+        return check(profile, storage, null);
+    }
+
+    static Checked check(ProfileRegistry.Profile profile, Storage storage, Path originalsRoot)
+            throws Exception {
         Map<String, Object> actualPins = new LinkedHashMap<>();
         List<Object> checks = new ArrayList<>();
-        Map<String, Object> overrides = receiptPins(profile, storage);
+        Map<String, Object> overrides =
+                originalsRoot == null ? receiptPins(profile, storage) : Map.of();
         boolean ok = true;
 
         for (var entry : definitions(profile).entrySet()) {
             Map<String, Object> definition = Json.object(entry.getValue());
-            var input = source(profile, storage, entry.getKey(), definition);
+            var input = source(profile, storage, entry.getKey(), definition, originalsRoot);
             Path source = input.path();
             Object expected =
                     input.companion()
