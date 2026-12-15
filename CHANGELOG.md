@@ -26,6 +26,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 - Voyemu uses the car’s SELinux policy as the basis for each profile and adds the rules needed by the emulator.
 - Free profiles use the OEM `busybox`. Free 6.0.3 also runs the OEM `qvm_telnetd` service, which provides a root shell inside the guest.
+- Passion 2.1.4.80: the OEM keyboard opens on the screen with the active text field, including the passenger display.
 - Passion: the OEM Music, Video and Camera notifications keep their sound.
 - Free profiles report the product identity from the firmware. Free NXP RC45, Free 6.11.1 and 7.3.1 also use the firmware’s system language. Passion reports the car’s model and firmware display ID.
 - The synthetic phone on Free profiles has no built-in contacts; `multimedia.phone.configure` sets them. Numbers can have 3 to 20 digits with an optional leading `+`.
