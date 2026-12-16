@@ -27,7 +27,7 @@ Each [profile page](https://github.com/voyemu/voyemu/blob/main/docs/profiles/ind
 
 ## Install
 
-[Voyemu 1.0.0-beta6](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta6) is a prerelease with archives for macOS arm64 and Linux x64 (`.tar.xz`) and Windows x64 (`.zip`). The [release guide](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md) describes archive checksums and Homebrew installation.
+[Voyemu 1.0.0-beta7](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta7) is a prerelease with archives for macOS arm64 and Linux x64 (`.tar.xz`) and Windows x64 (`.zip`). The [release guide](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md) describes archive checksums and Homebrew installation.
 
 ## Quick start
 
