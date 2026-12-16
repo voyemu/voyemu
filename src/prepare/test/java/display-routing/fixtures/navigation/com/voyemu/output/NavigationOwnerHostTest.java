@@ -163,7 +163,8 @@ public final class NavigationOwnerHostTest {
         handleUpdateSecondNavigationBar("player", "player.Video", visible);
     }
 
-    private void queue() throws Exception {
+    private void queued(boolean stale) throws Exception {
+        SystemClock.fix(1000L);
         byte[] longDump =
                 (HEADER + "        other history detail\n".repeat(48000) + FULL)
                         .getBytes(StandardCharsets.UTF_8);
@@ -174,7 +175,6 @@ public final class NavigationOwnerHostTest {
                 (fd, args) -> {
                     entered.countDown();
                     check(release.await(1, TimeUnit.SECONDS), "UI blocked on Binder");
-                    Thread.sleep(75);
                     ParcelFileDescriptor.write(fd, longDump);
                 };
         send(true);
@@ -183,24 +183,49 @@ public final class NavigationOwnerHostTest {
         send(false);
         check(applied.isEmpty(), "premature callback");
         release.countDown();
-        Handler.next();
-        Handler.next();
+        Runnable first = Handler.take();
         serve(FULL);
 
-        for (int i = 0; i < 4; i++) {
+        // At 32 ms the first snapshot is fresh. At 33 ms the product pins its owner
+        // and hands the turn to main, preserving transition order within each role.
+        SystemClock.advance(stale ? 33 : 32);
+
+        first.run();
+
+        for (int i = 0; i < 5; i++) {
             Handler.next();
         }
 
         check(
-                applied.equals(List.of("right:true", "main:true", "right:false")),
-                "FIFO: " + applied);
+                applied.equals(
+                        stale
+                                ? List.of("main:true", "right:true", "right:false")
+                                : List.of("right:true", "main:true", "right:false")),
+                (stale ? "stale first snapshot: " : "fresh first snapshot: ") + applied);
+        check(
+                ParcelFileDescriptor.OPEN.isEmpty() && Handler.JOBS.isEmpty(),
+                "queued callback or descriptor left behind");
         applied.clear();
+    }
+
+    private void queue() throws Exception {
+        try {
+            queueTransitions();
+        } finally {
+            SystemClock.release();
+        }
+    }
+
+    private void queueTransitions() throws Exception {
+        queued(false);
+        queued(true);
+        SystemClock.fix(1000L);
         send(true);
         Handler.next();
         // A queued main-thread result is no longer fresh after a Looper stall.
         Runnable stalled = Handler.JOBS.poll(1, TimeUnit.SECONDS);
         check(stalled != null, "missing recheck");
-        Thread.sleep(75);
+        SystemClock.advance(33);
         serve(FULL.replace("player/.Video", "player/.Other"));
         stalled.run();
         Handler.next();
