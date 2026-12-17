@@ -1237,7 +1237,7 @@ final class Artifacts {
         }
     }
 
-    private void appendDexSlots(
+    void appendDexSlots(
             List<String> dexNames,
             Map<String, Set<String>> classSets,
             Map<String, byte[]> donorSlots,
@@ -1248,6 +1248,13 @@ final class Artifacts {
         Set<String> classes = new TreeSet<>();
 
         for (Set<String> set : classSets.values()) {
+            // API 30 patches DEX entries in place. OEM slots can already share a class,
+            // but every appended class must be new across the entire archive.
+            if (api == 30) {
+                classes.addAll(set);
+                continue;
+            }
+
             for (String descriptor : set) {
                 Failure.require(
                         classes.add(descriptor),
