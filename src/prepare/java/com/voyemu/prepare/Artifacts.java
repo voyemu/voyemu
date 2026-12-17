@@ -1080,7 +1080,6 @@ final class Artifacts {
         Storage.directory(decoded);
         Map<String, byte[]> entries =
                 type.equals("file") ? new TreeMap<>() : new TreeMap<>(NativeCore.entries(input));
-        Map<String, Set<String>> classSets = new LinkedHashMap<>();
         List<String> dexNames =
                 entries.keySet().stream()
                         .filter(file -> file.matches("classes(?:[2-9]|[1-9][0-9]+)?\\.dex"))
@@ -1093,30 +1092,9 @@ final class Artifacts {
             Files.copy(input, decoded.resolve("output"));
         } else if (api != 30) {
             dex = new DexClasses(entries, dexNames, api);
-
-            for (String dexName : dexNames) {
-                classSets.put(dexName, dex.classes(dexName));
-            }
-        } else {
-            // API30 steps edit DEX entries in place, so their original classes still take part in
-            // the collision check of appended donor and helper slots.
-            for (String dexName : dexNames) {
-                Set<String> classes = new TreeSet<>();
-
-                for (var defined :
-                        new DexBackedDexFile(Opcodes.forApi(api), entries.get(dexName))
-                                .getClasses()) {
-                    Failure.require(
-                            classes.add(defined.getType()),
-                            "DEX_CLASS_COLLISION",
-                            "Original APK has duplicate classes",
-                            5);
-                }
-
-                classSets.put(dexName, classes);
-            }
         }
 
+        var classSets = originalClasses(dexNames, entries, dex);
         List<Path> added = new ArrayList<>();
         Map<String, byte[]> donorSlots = new LinkedHashMap<>();
         // SDK patches and loose native files are scoped to the Android system image's ABI.
@@ -1235,6 +1213,34 @@ final class Artifacts {
                 }
             }
         }
+    }
+
+    Map<String, Set<String>> originalClasses(
+            List<String> dexNames, Map<String, byte[]> entries, DexClasses dex) {
+        Map<String, Set<String>> classSets = new LinkedHashMap<>();
+
+        for (String name : dexNames) {
+            if (dex != null) {
+                classSets.put(name, dex.classes(name));
+                continue;
+            }
+
+            // API 30 edits entries in place. Record the original names before applying any step.
+            Set<String> classes = new TreeSet<>();
+
+            for (var defined :
+                    new DexBackedDexFile(Opcodes.forApi(api), entries.get(name)).getClasses()) {
+                Failure.require(
+                        classes.add(defined.getType()),
+                        "DEX_CLASS_COLLISION",
+                        "Original APK has duplicate classes",
+                        5);
+            }
+
+            classSets.put(name, classes);
+        }
+
+        return classSets;
     }
 
     void appendDexSlots(
