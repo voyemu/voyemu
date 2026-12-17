@@ -1,20 +1,21 @@
 package com.voyemu.prepare;
 
 import org.jf.dexlib2.Opcodes;
-import org.jf.dexlib2.dexbacked.DexBackedDexFile;
 import org.jf.dexlib2.immutable.ImmutableDexFile;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 
 public final class DexSlotsTest {
     private static final String SHARED = "Lfixture/Shared;";
     private static final String EXTRA = "Lfixture/Extra;";
+    private static final String FIRST = "Lfixture/First;";
     private static final String SECOND = "Lfixture/Second;";
     private static final String DONOR = "component:media-callbacks";
 
@@ -65,6 +66,13 @@ public final class DexSlotsTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]), input = root.resolve("multi.jar");
+        byte[] primary =
+                FrameworkDexMaterializer.serialize(
+                        new ImmutableDexFile(
+                                Opcodes.forApi(30),
+                                List.of(
+                                        DonorJarTest.type(SHARED, 1),
+                                        DonorJarTest.type(FIRST, 8))));
         byte[] secondary =
                 FrameworkDexMaterializer.serialize(
                         new ImmutableDexFile(
@@ -72,7 +80,7 @@ public final class DexSlotsTest {
                                 List.of(
                                         DonorJarTest.type(SHARED, 2),
                                         DonorJarTest.type(SECOND, 7))));
-        var original = Map.of("classes.dex", dex(SHARED, 1), "classes3.dex", secondary);
+        var original = Map.of("classes.dex", primary, "classes3.dex", secondary);
 
         NativeCore.zip(input, original, false);
         var builder = builder(root.resolve("api30"), 30, input);
@@ -86,15 +94,16 @@ public final class DexSlotsTest {
 
         collision(() -> builder(root.resolve("api28"), 28, input).resolve("patched:multi"));
 
-        var names = List.of("classes.dex", "classes3.dex");
-        Map<String, Set<String>> classes = new TreeMap<>();
+        // Make the second class_def refer to the first class within one DEX.
+        var malformed = ByteBuffer.wrap(secondary.clone()).order(ByteOrder.LITTLE_ENDIAN);
+        int definitions = malformed.getInt(100);
+        malformed.putInt(definitions + 32, malformed.getInt(definitions));
+        Path invalid = root.resolve("invalid.jar");
+        NativeCore.zip(invalid, Map.of("classes.dex", malformed.array()), false);
+        collision(() -> builder(root.resolve("invalid"), 30, invalid).resolve("patched:multi"));
 
-        for (String name : names) {
-            classes.put(
-                    name,
-                    NativeCore.classes(
-                            new DexBackedDexFile(Opcodes.forApi(30), original.get(name))));
-        }
+        var names = List.of("classes.dex", "classes3.dex");
+        var classes = builder.originalClasses(names, original, null);
 
         Path helper = Files.write(root.resolve("added.dex"), dex(EXTRA, 3));
         var entries = new TreeMap<>(original);
@@ -120,13 +129,22 @@ public final class DexSlotsTest {
                         List.of(helper),
                         root,
                         new TreeMap<>(original)));
-        Path repeated = Files.write(root.resolve("repeated.dex"), dex(SHARED, 6));
+        Path repeated = Files.write(root.resolve("repeated.dex"), dex(FIRST, 6));
         collision(() ->
                 builder.appendDexSlots(
                         names,
                         classes,
                         Map.of(),
                         List.of(repeated),
+                        root,
+                        new TreeMap<>(original)));
+        Path duplicate = Files.write(root.resolve("duplicate.dex"), dex(EXTRA, 9));
+        collision(() ->
+                builder.appendDexSlots(
+                        names,
+                        classes,
+                        Map.of(),
+                        List.of(helper, duplicate),
                         root,
                         new TreeMap<>(original)));
     }
