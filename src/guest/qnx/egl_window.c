@@ -541,7 +541,25 @@ EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface surface) {
     }
 
     int rect[] = {0, 0, w->width, w->height};
+#ifdef QGFX_QINGGAN11_MCU
+    static unsigned posts;
+    unsigned post = __atomic_add_fetch(&posts, 1, __ATOMIC_RELAXED);
+    int sample = post % 32 == 1;
+    unsigned alpha = sample ? screen_alpha_signature(pixels, stride, w->width, w->height) : 0;
+#endif
     int posted = screen_post_window(w->window, buffer, 1, rect, 0);
+#ifdef QGFX_QINGGAN11_MCU
+    if (sample) {
+        int saved = *__get_errno_ptr();
+        char line[192];
+        snprintf(line, sizeof(line),
+                 "QG3 MASK post=%u pid=%d blob=%llu size=%dx%d stride=%d a=%u rc=%d level=DEBUG\n",
+                 post, getpid(), (unsigned long long)w->readback.blob, w->width, w->height, stride,
+                 alpha, posted);
+        emit(line);
+        *__get_errno_ptr() = saved;
+    }
+#endif
     const char *level = present_summary_level(&w->present_log, posted);
 
     if (level) {

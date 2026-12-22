@@ -4,6 +4,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.Map;
@@ -12,6 +13,9 @@ public final class ScopedEgl {
     private static final IdentityHashMap<Object, Map<Class<?>, Object>> CACHE =
             new IdentityHashMap<>();
     private static final int END = 0x3038, BUFFERS = 0x3032, SAMPLES = 0x3031;
+    private static final int[] MAP_ES2_MSAA = {
+        0x3024, 4, 0x3023, 4, 0x3022, 4, 0x3040, 4, BUFFERS, 1, SAMPLES, 4, END
+    };
 
     public static synchronized Object wrap(
             String pkg, Object original, Class<?> egl10, Class<?> egl11) {
@@ -62,7 +66,6 @@ public final class ScopedEgl {
                                 if (!m.getName().equals("eglChooseConfig")
                                         || args == null
                                         || args.length != 5
-                                        || !Boolean.TRUE.equals(first)
                                         || !(args[1] instanceof int[])
                                         || !(args[4] instanceof int[])) {
                                     return first;
@@ -70,7 +73,12 @@ public final class ScopedEgl {
 
                                 int[] attrs = (int[]) args[1], count = (int[]) args[4];
 
-                                if (count.length == 0 || count[0] != 0) {
+                                // Android emulation can return false with EGL_SUCCESS for no
+                                // matches. The fetch may still carry the previous query count.
+                                if (count.length == 0
+                                        || (Boolean.TRUE.equals(first)
+                                                ? count[0] != 0
+                                                : !Arrays.equals(attrs, MAP_ES2_MSAA))) {
                                     return first;
                                 }
 

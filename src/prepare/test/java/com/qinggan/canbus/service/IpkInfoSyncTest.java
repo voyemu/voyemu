@@ -159,7 +159,8 @@ public final class IpkInfoSyncTest {
                                     "qg.car.cluster.PHONE=2",
                                     "qg.car.cluster.CAMP=1")),
                     "presentation requests: " + requests);
-            sync.readyToShow("test", "qg.car.cluster.NVS");
+            sync.readyToShow("test", "qg.car.cluster.NVS"); // No subscriber proof.
+            sync.readyToShow("test", "qg.car.cluster.FAVORITE");
             sync.ready("test", "qg.car.cluster.MEDIA", 1);
             sync.presentation("test", "qg.car.cluster.REST", 2);
             sync.ready("test", "unknown", 1);
@@ -170,7 +171,7 @@ public final class IpkInfoSyncTest {
 
             List<byte[]> data = ivcd.last().data();
             check(data.size() == 3, "readiness frames: " + data.size());
-            check(data.get(0)[5] == 0x60 && data.get(0)[2] == 9 && data.get(0)[8] == 2, "show");
+            check(data.get(0)[5] == 0x60 && data.get(0)[2] == 9 && data.get(0)[9] == 1, "favorite");
             check(data.get(1)[5] == 0x61 && data.get(1)[10] == 2, "media ready");
             check(data.get(2)[5] == 0x7b && data.get(2)[6] == 2, "rest request");
             link.stop();

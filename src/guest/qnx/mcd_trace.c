@@ -32,14 +32,21 @@ int Mcdif_issue_msg(unsigned message, unsigned source, unsigned destination, voi
     int legacy_event = message >= 1 && message <= 23 &&
                        (source == 6 || destination == 6 || source == 17 || destination == 17 ||
                         source == 7 || destination == 7);
-    int selected = flag && flag[0] == '1' && !flag[1] && (legacy_event || language_event);
+    int candidate = 0;
+#ifdef QGFX_NAV_TRACE
+    /* Candidate numbers only: never dereference an unknown message body or infer state. */
+    candidate = (message == 62 || message == 63) && source >= 1 && source <= 32 &&
+                destination >= 1 && destination <= 32;
+#endif
+    int selected = flag && flag[0] == '1' && !flag[1] &&
+                   (legacy_event || language_event || candidate);
     McdTrace record = {message, source, destination, bytes, 0, 0, 0, 0};
 
-    if (selected && data && bytes >= 4) {
+    if (selected && !candidate && data && bytes >= 4) {
         copy(&record.word0, data, 4);
     }
 
-    if (selected && data && bytes >= 8) {
+    if (selected && !candidate && data && bytes >= 8) {
         copy(&record.word1, (unsigned char *)data + 4, 4);
     }
 

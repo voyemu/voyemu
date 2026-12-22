@@ -36,6 +36,12 @@ final class IpkLink {
                 long sequence, boolean submitted, Stage stage, Reason reason, IoClass ioClass);
     }
 
+    interface GuardedReceipt extends Receipt {
+        Object guard();
+
+        boolean current(long generation);
+    }
+
     enum Stage {
         UNKNOWN,
         CONNECT,
@@ -388,6 +394,25 @@ final class IpkLink {
     }
 
     private void write(byte[] frame) throws IOException {
+        write(frame, null);
+    }
+
+    // Serialize cancellation with the first nonblocking write, never with select().
+    // Zero bytes commit nothing; after a partial write finish the frame to preserve framing.
+    int writeStep(java.nio.channels.WritableByteChannel output, ByteBuffer bytes, Receipt receipt)
+            throws IOException {
+        if (bytes.position() == 0 && receipt instanceof GuardedReceipt) {
+            GuardedReceipt guarded = (GuardedReceipt) receipt;
+
+            synchronized (guarded.guard()) {
+                return guarded.current(connection()) ? output.write(bytes) : -1;
+            }
+        }
+
+        return output.write(bytes);
+    }
+
+    private boolean write(byte[] frame, Receipt receipt) throws IOException {
         ByteBuffer bytes = ByteBuffer.wrap(frame);
         long deadline = System.nanoTime() + 1500000000L;
         SelectionKey key = channel.keyFor(selector);
@@ -395,10 +420,48 @@ final class IpkLink {
         key.interestOps(SelectionKey.OP_WRITE);
 
         while (bytes.hasRemaining()) {
-            if (channel.write(bytes) == 0) {
+            int written = writeStep(channel, bytes, receipt);
+
+            if (written < 0) {
+                return false;
+            }
+
+            if (written == 0) {
                 await(selector, deadline);
             }
         }
+
+        return true;
+    }
+
+    // Separate bounded journal: diagnostics must not consume the IPK frame cursor.
+    private final java.util.ArrayDeque<String> navigation = new java.util.ArrayDeque<>();
+    private long navigationSequence;
+
+    void observeNavigation(String event) {
+        synchronized (navigation) {
+            if (navigation.size() == 64) {
+                navigation.removeFirst();
+            }
+
+            navigation.addLast(
+                    "event="
+                            + (++navigationSequence)
+                            + " mono_ns="
+                            + System.nanoTime()
+                            + " "
+                            + event);
+        }
+    }
+
+    List<String> navigationEvents() {
+        synchronized (navigation) {
+            return new java.util.ArrayList<>(navigation);
+        }
+    }
+
+    synchronized long connection() {
+        return channel == null || stopped ? 0 : generation;
     }
 
     private void deliver(Publication publication) {
@@ -416,7 +479,11 @@ final class IpkLink {
 
         try {
             for (byte[] frame : publication.frames) {
-                write(frame);
+                if (!write(frame, publication.receipt)) {
+                    complete(publication, false, Stage.WRITE, Reason.CLOSED, IoClass.NONE);
+
+                    return;
+                }
             }
 
             if (publication.slot != null) {

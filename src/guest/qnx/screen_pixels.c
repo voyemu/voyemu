@@ -1,4 +1,22 @@
-/* Keep premultiplied alpha intact; GL RGBA becomes native Screen BGRA. */
+#ifdef QGFX_QINGGAN11_MCU
+/* Sparse top-down signature for matching a posted buffer to a GL readback or a
+ * display read to the raw BMP. This is not a transparency or liveness verdict. */
+static unsigned screen_alpha_signature(const void *pixels, int stride, int width, int height) {
+    unsigned hash = 2166136261u;
+
+    for (int y = 0; y < height; y += 13) {
+        const unsigned char *row = (const unsigned char *)pixels + (usize)y * stride;
+
+        for (int x = 0; x < width; x += 17) {
+            hash = (hash ^ row[x * 4 + 3]) * 16777619u;
+        }
+    }
+
+    return hash;
+}
+#endif
+
+/* Preserve the fourth byte without inferring the alpha convention. */
 static int screen_copy_rgba(void *target, int stride, const void *source, int width, int height) {
     if (!target || !source || width < 1 || width > 4096 || height < 1 || height > 2160 ||
         stride < width * 4 || stride > 65536 || (usize)stride * height > (usize)64 * 1024 * 1024) {

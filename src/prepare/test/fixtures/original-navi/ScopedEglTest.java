@@ -115,6 +115,7 @@ public class ScopedEglTest {
                         && !p.equals(f));
         int[] a = attrs(), before = a.clone(), n = {-1};
         verifyQueryAndFetch(f, p, a, before, n);
+        verifyEmulatorNoMatch();
         verifyRetryFailures(f, p, a, before, n);
         verifyFallbackInputs(f, p, a, n);
         System.out.println(
@@ -142,6 +143,32 @@ public class ScopedEglTest {
         f.firstCount = 0;
         int[] other = {0x3032, 1, 0x3031, 2, 0x3038};
         ck(p.eglChooseConfig(null, other, null, 0, n) && f.calls == 1);
+    }
+
+    private static void verifyEmulatorNoMatch() {
+        int[] spec = {0x3024, 4, 0x3023, 4, 0x3022, 4, 0x3040, 4, 0x3032, 1, 0x3031, 4, 0x3038};
+        int[] before = spec.clone(), count = {0};
+        Fake f =
+                new Fake() {
+                    @Override
+                    public boolean eglChooseConfig(Object d, int[] a, Object[] c, int s, int[] n) {
+                        fail = a[9] != 0 || a[11] != 0;
+
+                        return super.eglChooseConfig(d, a, c, s, n);
+                    }
+                };
+        E10 p = (E10) ScopedEgl.wrap("com.baidu.naviauto", f, E10.class, E11.class);
+
+        ck(p.eglChooseConfig(null, spec, null, 0, count) && count[0] == 1 && f.calls == 2);
+        Object[] configs = new Object[count[0]];
+        ck(p.eglChooseConfig(null, spec, configs, configs.length, count) && f.calls == 4);
+        ck(configs[0] == f.token && count[0] == 1 && Arrays.equals(spec, before));
+        before[9] = 0;
+        before[11] = 0;
+        ck(Arrays.equals(f.last, before));
+        spec[7] = 0;
+        count[0] = 0;
+        ck(!p.eglChooseConfig(null, spec, null, 0, count) && f.calls == 5);
     }
 
     private static void verifyRetryFailures(Fake f, E11 p, int[] a, int[] before, int[] n) {

@@ -140,6 +140,12 @@ public class CanBusStubService extends ICanBusService.Stub {
      */
     org.json.JSONObject ipkHistory(String request) throws org.json.JSONException {
         org.json.JSONObject query = new org.json.JSONObject(request == null ? "{}" : request);
+        boolean navigation = Boolean.TRUE.equals(query.opt("navigation"));
+
+        if (navigation) {
+            query.remove("navigation");
+        }
+
         int limit = ipkLimit(query);
         org.json.JSONObject cursor = query.has("cursor") ? ipkCursor(query) : null;
         IpkLink link = mState.ipk().link();
@@ -179,6 +185,9 @@ public class CanBusStubService extends ICanBusService.Stub {
         return new org.json.JSONObject()
                 .put("schema", 1)
                 .put("source", "android:qg.canbus:ipk")
+                .put(
+                        "presentation",
+                        navigation ? new org.json.JSONArray(link.navigationEvents()) : null)
                 .put("status", "observed")
                 .put("boot_id", bootId == null ? org.json.JSONObject.NULL : bootId)
                 .put("source_instance", instance)

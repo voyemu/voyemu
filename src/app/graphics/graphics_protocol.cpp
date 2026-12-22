@@ -19,7 +19,11 @@ void validate_mcd_batch(std::uint64_t count, std::uint64_t dropped,
         const bool language = message == 24 && source >= 1 && source <= 32 && destination == 8 &&
                               u32(data, at + 12) == 8 && u32(data, at + 16) == 3 &&
                               u32(data, at + 20) <= 1;
-        need(legacy || language, "Mcd trace scope");
+        const bool candidate = (message == 62 || message == 63) && source >= 1 && source <= 32 &&
+                               destination >= 1 && destination <= 32 && !u32(data, at + 16) &&
+                               !u32(data, at + 20) && u32(data, at + 28) > 0 &&
+                               u32(data, at + 28) <= 0x7fffffff;
+        need(legacy || language || candidate, "Mcd trace scope");
     }
 }
 

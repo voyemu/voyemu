@@ -172,6 +172,171 @@ static int stream_header(const unsigned char *p) {
            p[28] == 32 && !p[29] && !stream_u32(p + 30);
 }
 
+#ifdef QGFX_QINGGAN11_MCU
+#include "screen_navigation.h"
+_Static_assert(sizeof(struct ScreenNavOffer) == 24, "NAV offer layout");
+typedef struct {
+    unsigned char *memory;
+    usize size;
+    u64 handle;
+} StreamStorage;
+
+static void stream_discard(StreamStorage *s) {
+    if (s->memory) {
+        drop_blob(s->handle);
+        munlock(s->memory, s->size);
+        free(s->memory);
+        *s = (StreamStorage){0};
+    }
+}
+
+static int stream_reserve(StreamStorage *s, usize bytes, int direction) {
+    if (s->size == bytes && s->handle) {
+        return 1;
+    }
+
+    stream_discard(s);
+    unsigned char *p = malloc(bytes);
+
+    if (!p) {
+        return 0;
+    }
+
+    __builtin_memset(p, 0, bytes);
+
+    if (mlock(p, bytes)) {
+        free(p);
+
+        return 0;
+    }
+
+    *s = (StreamStorage){p, bytes, register_memory(p, bytes, direction)};
+
+    if (!s->handle) {
+        stream_discard(s);
+
+        return 0;
+    }
+
+    return 1;
+}
+
+/* The missing NAV video producer is an ordinary Screen client. gmbackend's
+ * surface_load_surface_info parses property 20 using %x, NOT the symbolic
+ * name in hmimgr.conf. Only the manager sets visibility, order and opacity. */
+typedef struct {
+    StreamStorage input;
+    void *context, *window;
+    int (*destroy_window)(void *), (*destroy_context)(void *);
+    u64 show, posted;
+} NavClient;
+
+static void nav_close(NavClient *nav) {
+    if (nav->window) {
+        nav->destroy_window(nav->window);
+    }
+
+    if (nav->context) {
+        nav->destroy_context(nav->context);
+    }
+
+    stream_discard(&nav->input);
+    *nav = (NavClient){0};
+}
+
+static int nav_open(NavClient *nav, int *size) {
+    int (*context)(void **, int) = screen_original("screen_create_context");
+    int (*window)(void **, void *) = screen_original("screen_create_window");
+    int (*name)(void *, int, int, const char *) = screen_original("screen_set_window_property_cv");
+    int (*property)(void *, int, int *) = screen_original("screen_get_context_property_iv");
+    nav->destroy_window = screen_original("screen_destroy_window");
+    nav->destroy_context = screen_original("screen_destroy_context");
+    static const char id[] = "0x10201000";
+    int count = 0;
+
+    if (!context || !window || !name || !property || !nav->destroy_window ||
+        !nav->destroy_context || context(&nav->context, 0) || !nav->context ||
+        property(nav->context, 59, &count) || count != 1 || window(&nav->window, nav->context) ||
+        !nav->window || name(nav->window, 20, sizeof(id) - 1, id) ||
+        screen_set_window_property_iv(nav->window, 40, size) ||
+        screen_set_window_property_iv(nav->window, 5, size) ||
+        screen_create_window_buffers(nav->window, 2)) {
+        return 0;
+    }
+
+    return 1;
+}
+
+/* Runs under the caller's RPC lock BEFORE screen_read_display. The bitmap
+ * registration is only a disjointness/sequence fence, never a source. */
+static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original, u64 frame) {
+    if (!offer.show || !offer.number || !offer.width || offer.width > 1920 || !offer.height ||
+        offer.height > 720) {
+        return 0;
+    }
+
+    const char *input = getenv("QGFX_NAV_INPUT");
+    char expected[24];
+    snprintf(expected, sizeof(expected), "%ux%u", offer.width, offer.height);
+
+    if (!input || __builtin_strcmp(input, expected)) {
+        return 0;
+    }
+
+    if (nav->show != offer.show) {
+        nav_close(nav);
+        nav->show = offer.show;
+    }
+
+    if (nav->posted == offer.number) {
+        return 1;
+    }
+
+    if (nav->posted > offer.number ||
+        !stream_reserve(&nav->input, (usize)offer.width * offer.height * 4, 1)) {
+        return 0;
+    }
+
+    u64 args[] = {nav->input.handle, original, frame, offer.show, offer.number};
+    u64 ticket = call(ScreenNavRead, args, 5, 0, 0);
+    int size[] = {(int)offer.width, (int)offer.height};
+
+    if (!ticket || (!nav->window && !nav_open(nav, size))) {
+        return 0;
+    }
+
+    void *buffer = 0, *pixels = 0;
+    int stride = 0, format = 0, actual[2] = {0};
+
+    if (first_render_buffer(nav->window, &buffer) || !buffer ||
+        screen_get_buffer_property_iv(buffer, 5, actual) || actual[0] != size[0] ||
+        actual[1] != size[1] || screen_get_buffer_property_iv(buffer, 14, &format) || format != 8 ||
+        screen_get_buffer_property_iv(buffer, 44, &stride) || stride <= 0 ||
+        screen_get_buffer_property_pv(buffer, 34, &pixels) ||
+        !screen_nav_rows(pixels, (unsigned)stride, nav->input.memory, offer.width, offer.height)) {
+        return 0;
+    }
+
+    u64 check[] = {ticket, screen_nav_checksum(pixels, offer.width, offer.height, stride, 1), 0};
+    int rect[] = {0, 0, size[0], size[1]}, visible = 0;
+
+    if (!call(ScreenNavCommit, check, 2, 0, 0) ||
+        screen_post_window(nav->window, buffer, 1, rect, 0)) {
+        return 0;
+    }
+
+    check[2] = !screen_get_window_property_iv(nav->window, 54, &visible) && visible == 1;
+
+    if (!call(ScreenNavReceipt, check, 3, 0, 0)) {
+        return 0;
+    }
+
+    nav->posted = offer.number;
+
+    return 1;
+}
+#endif
+
 int screen_destroy_pixmap(void *pixmap) {
     int (*destroy)(void *) = screen_original("screen_destroy_pixmap");
 
@@ -244,16 +409,46 @@ int screen_destroy_pixmap(void *pixmap) {
     acquire();
     u64 blob = register_memory(memory, bytes, 0);
     release();
+#ifdef QGFX_QINGGAN11_MCU
+    NavClient nav = {0};
+    struct ScreenNavOffer offer = {0};
+#endif
     StreamPacing pacing = {0};
     unsigned pacing_warned = 0;
 
     if (blob) {
         for (u64 frame = 1; stream_frame_enabled(frame, frames, continuous); frame++) {
             stream_owner_liveness_after_export(screen_stream_exported);
+#ifdef QGFX_QINGGAN11_MCU
+            if (offer.show || nav.show) {
+                acquire();
+
+                if (!nav_present(&nav, offer, blob, frame)) {
+                    nav_close(&nav);
+                }
+
+                release();
+            }
+#endif
 
             if (capture(captured_display, buffer, 0, 0, 0)) {
                 break;
             }
+
+#ifdef QGFX_QINGGAN11_MCU
+            if (frame % 32 == 1) {
+                u64 read_ns = 0;
+                int timed = stream_monotonic_ns(&read_ns);
+                char line[192];
+                snprintf(
+                        line, sizeof(line),
+                        "QG3 MASK read=%u pid=%d stride=%d fmt=%d a=%u qnx_read_ns=%llu level=DEBUG\n",
+                        (unsigned)frame, getpid(), stride, format,
+                        screen_alpha_signature(pixels, stride, 1920, 720),
+                        (unsigned long long)(timed ? read_ns : 0));
+                emit(line);
+            }
+#endif
 
             for (unsigned y = 0; y < 720; y++) {
                 memcpy(memory + 54 + (usize)y * 7680, (unsigned char *)pixels + (usize)y * stride,
@@ -283,6 +478,13 @@ int screen_destroy_pixmap(void *pixmap) {
 
             u64 args[] = {blob, bytes, frame};
             u64 ok = call(354, args, 3, 0, 0);
+#ifdef QGFX_QINGGAN11_MCU
+            offer = (struct ScreenNavOffer){0};
+
+            if (ok && packet && packet->out_len == sizeof(offer)) {
+                copy(&offer, packet->data, sizeof(offer));
+            }
+#endif
             release();
 
             if (!ok) {
@@ -294,6 +496,9 @@ int screen_destroy_pixmap(void *pixmap) {
     }
 
     acquire();
+#ifdef QGFX_QINGGAN11_MCU
+    nav_close(&nav);
+#endif
     drop_blob(blob);
     release();
 #ifdef QGFX_PASSION_ROOT_IMAGEFS

@@ -71,6 +71,7 @@
     "screen_capture.h",
     "screen_capture_entry.c",
     "screen_export.c",
+    "screen_navigation.h",
     "screen_pixels.c",
     "screen_stream.c",
     "setting_observe.c",

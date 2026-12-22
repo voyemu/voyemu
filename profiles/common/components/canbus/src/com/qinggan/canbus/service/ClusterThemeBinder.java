@@ -17,13 +17,333 @@ import java.util.Map;
  * information, presentation readiness and cluster cards of the OEM InstrumentClusterService written
  * over the IPK link.
  */
-final class ClusterThemeBinder extends Binder {
+final class ClusterThemeBinder extends Binder implements IpkInfoSync.PresentationListener {
     static final String DESCRIPTOR = "com.qinggan.cluster.IInstrumentClusterManagerService";
     static final String CALLBACK = "com.qinggan.cluster.IInstrumentClusterManagerCallback";
     private static final String CONCERN = "CONCERN_CLUSTER_STATE";
     private static final int MODE = 8, SKIN = 27;
     private final CanBusStubService canbus;
-    private final Map<IBinder, IBinder.DeathRecipient> callbacks = new HashMap<>();
+    private final Map<IBinder, Subscriber> callbacks = new HashMap<>();
+    // Guarded by callbacks. Transaction 5 carries no request or callback identifier.
+    private long registrations, shows, connection, observations, lastSurfaceEvent;
+    private final java.util.BitSet usedSequences = new java.util.BitSet(256);
+    private final java.util.BitSet openedViews = new java.util.BitSet(5);
+    private Show active;
+    private volatile Receiver receiver;
+    private volatile int subscriberSequence;
+    private Subscriber local;
+    private Show attaching;
+
+    // Only for the missing in-process cluster presenter. Never take over a remote callback.
+    interface Receiver {
+        boolean supports(int view);
+
+        void open(Show show);
+
+        void release(Show show);
+
+        void write(Show show, java.io.OutputStream output) throws java.io.IOException;
+    }
+
+    void install(Receiver receiver) {
+        synchronized (callbacks) {
+            this.receiver = receiver;
+        }
+    }
+
+    private Subscriber presenter() {
+        if (local == null) {
+            local =
+                    new Subscriber(
+                            new Binder() {
+                                @Override
+                                protected boolean onTransact(
+                                        int code, Parcel data, Parcel reply, int flags) {
+                                    data.enforceInterface(CALLBACK);
+
+                                    synchronized (callbacks) {
+                                        return code == 3
+                                                && flags == IBinder.FLAG_ONEWAY
+                                                && "CONCERN_PRESENTATION".equals(data.readString())
+                                                && active != null
+                                                && active.subscriber == local
+                                                && active.dispatching
+                                                && active.category.equals(data.readString())
+                                                && data.readInt() == 1;
+                                    }
+                                }
+                            });
+
+            observe("register local" + local.identity());
+        }
+
+        return local;
+    }
+
+    // In-process only. Do not expose the instrument stream through Binder dumps.
+    void writeNavigationFrame(java.io.OutputStream output) throws java.io.IOException {
+        Show show;
+
+        synchronized (callbacks) {
+            show = active;
+
+            if (show == null || show.subscriber != local || !show.live() || show.sent == 0) {
+                return;
+            }
+        }
+
+        receiver.write(show, output);
+    }
+
+    private void observe(String event) {
+        canbus.ipk().link().observeNavigation(event);
+    }
+
+    private final class Subscriber implements IBinder.DeathRecipient {
+        final IBinder callback;
+        final int pid = getCallingPid(), uid = getCallingUid();
+        final long id = ++registrations;
+
+        Subscriber(IBinder callback) {
+            this.callback = callback;
+        }
+
+        String identity() {
+            return " sub=" + id + " pid=" + pid + " uid=" + uid;
+        }
+
+        @Override
+        public void binderDied() {
+            synchronized (callbacks) {
+                if (callbacks.remove(callback, this)) {
+                    cancel();
+                    observe("death" + identity());
+                }
+            }
+        }
+    }
+
+    final class Show implements IpkLink.GuardedReceipt {
+        @Override
+        public Object guard() {
+            return callbacks;
+        }
+
+        final long epoch = ++shows, ivc = connection;
+        final int seq8;
+        final String category;
+        final Subscriber subscriber;
+        final boolean needsProof;
+        boolean dispatching, dispatched, answered;
+        long observation, surfaceEvent, sent;
+
+        boolean live() {
+            synchronized (callbacks) {
+                return current(canbus.ipk().link().connection());
+            }
+        }
+
+        void lost() {
+            synchronized (callbacks) {
+                if (active == this) {
+                    cancel();
+                }
+            }
+        }
+
+        // Keep the identity of the local callback across
+        // asynchronous attachment. A remote category-only call cannot claim this show.
+        boolean attached(int display, long floor) {
+            synchronized (callbacks) {
+                if (display <= 0
+                        || floor <= 0
+                        || subscriber != local
+                        || !live()
+                        || answered
+                        || !dispatched) {
+                    return false;
+                }
+
+                // Local Binder.transact is synchronous. Only this exact call may consume the
+                // attachment; a pending external transaction cannot enter the monitor.
+                Parcel data = Parcel.obtain(), reply = Parcel.obtain();
+
+                try {
+                    data.writeInterfaceToken(DESCRIPTOR);
+                    data.writeString(category);
+                    attaching = this;
+
+                    if (!ClusterThemeBinder.this.transact(5, data, reply, 0)) {
+                        return false;
+                    }
+
+                    reply.readException();
+                } catch (RemoteException failed) {
+                    return false;
+                } finally {
+                    attaching = null;
+                    reply.recycle();
+                    data.recycle();
+                }
+
+                observe(
+                        "attachment observation="
+                                + observation
+                                + " display="
+                                + display
+                                + " surfaceEvent="
+                                + (lastSurfaceEvent + 1)
+                                + " floor_ns="
+                                + floor
+                                + identity());
+
+                return confirmSurface(
+                        ivc,
+                        epoch,
+                        seq8,
+                        category,
+                        subscriber.id,
+                        observation,
+                        lastSurfaceEvent + 1);
+            }
+        }
+
+        String header() {
+            synchronized (callbacks) {
+                if (!live() || sent == 0 || subscriber != local) {
+                    return null;
+                }
+
+                return ivc
+                        + " "
+                        + epoch
+                        + " "
+                        + seq8
+                        + " "
+                        + IpkFrames.naviView(category)
+                        + " "
+                        + subscriber.pid
+                        + " "
+                        + subscriber.uid
+                        + " "
+                        + subscriber.id
+                        + " "
+                        + observation
+                        + " "
+                        + surfaceEvent
+                        + " "
+                        + sent;
+            }
+        }
+
+        Show(int seq8, String category, Subscriber subscriber, boolean needsProof) {
+            this.needsProof = needsProof;
+            this.seq8 = seq8;
+            this.category = category;
+            this.subscriber = subscriber;
+        }
+
+        String identity() {
+            return " ivc="
+                    + ivc
+                    + " show="
+                    + epoch
+                    + " seq8="
+                    + seq8
+                    + " category="
+                    + category
+                    + subscriber.identity();
+        }
+
+        @Override
+        public boolean current(long generation) {
+            synchronized (callbacks) {
+                return this == active && ivc != 0 && ivc == generation;
+            }
+        }
+
+        @Override
+        public void completed(
+                long publication,
+                boolean submitted,
+                IpkLink.Stage stage,
+                IpkLink.Reason reason,
+                IpkLink.IoClass io) {
+            synchronized (callbacks) {
+                if (this == active && subscriber == local) {
+                    if (submitted) {
+                        sent = publication;
+                    } else {
+                        cancel();
+                    }
+                }
+            }
+
+            observe(
+                    "0x60 submitted="
+                            + submitted
+                            + " publication="
+                            + publication
+                            + " observation="
+                            + observation
+                            + " surfaceEvent="
+                            + surfaceEvent
+                            + identity());
+        }
+    }
+
+    // Private ingress for the trusted receiver-side observer, not a Binder operation.
+    // The observer must correlate this exact txn5 with the receiver's callback and
+    // Surface attachment. The presence of a Surface at the time of a call is not enough.
+    boolean confirmSurface(
+            long ivc,
+            long epoch,
+            int seq8,
+            String category,
+            long registration,
+            long observation,
+            long surfaceEvent) {
+        synchronized (callbacks) {
+            Show show = active;
+            IpkInfoSync ipk = canbus.ipk();
+
+            if (show == null
+                    || !show.needsProof
+                    || show.answered
+                    || !show.dispatched
+                    || !show.current(ipk.link().connection())
+                    || show.ivc != ivc
+                    || show.epoch != epoch
+                    || show.seq8 != seq8
+                    || !show.category.equals(category)
+                    || show.subscriber.id != registration
+                    || observation <= 0
+                    || show.observation != observation
+                    || surfaceEvent <= lastSurfaceEvent) {
+                return false;
+            }
+
+            lastSurfaceEvent = surfaceEvent;
+            show.surfaceEvent = surfaceEvent;
+            show.answered = true;
+            ipk.navigationReady(category, show.seq8, show);
+
+            return true;
+        }
+    }
+
+    private void cancel() {
+        if (active != null) {
+            observe("cancel" + active.identity());
+            Show previous = active;
+            active = null;
+
+            if (previous.subscriber == local) {
+                receiver.release(previous);
+            }
+        }
+    }
+
     private final Object publicationLock = new Object();
 
     // Ordinals of the com.qinggan.cluster.info enums in the OEM QGAPI.
@@ -73,7 +393,7 @@ final class ClusterThemeBinder extends Binder {
     ClusterThemeBinder(CanBusStubService canbus) {
         this.canbus = canbus;
         attachInterface(null, DESCRIPTOR);
-        canbus.ipk().onPresentation(this::presentation);
+        canbus.ipk().onPresentation(this);
     }
 
     /**
@@ -119,17 +439,47 @@ final class ClusterThemeBinder extends Binder {
             case 3:
                 {
                     String category = data.readString();
-                    ipk.ready("cluster", category, data.readInt());
+                    int state = data.readInt();
+
+                    if ("qg.car.cluster.NAVI".equals(category)) {
+                        observe("txn3 pid=" + getCallingPid() + " state=" + state);
+
+                        if (state != 1) {
+                            synchronized (callbacks) {
+                                cancel();
+                            }
+                        }
+                    }
+
+                    ipk.ready("cluster", category, state);
                     break;
                 }
             case 4:
                 {
                     String category = data.readString();
-                    ipk.presentation("cluster", category, data.readInt());
+                    int value = data.readInt();
+
+                    if (IpkFrames.naviView(category) != 0) {
+                        observe(
+                                "txn4 pid="
+                                        + getCallingPid()
+                                        + " category="
+                                        + category
+                                        + " switch="
+                                        + value);
+
+                        if (value == 2) {
+                            synchronized (callbacks) {
+                                cancel();
+                            }
+                        }
+                    }
+
+                    ipk.presentation("cluster", category, value);
                     break;
                 }
             case 5:
-                ipk.readyToShow("cluster", data.readString());
+                readyToShow(ipk, data.readString());
                 break;
             case 8:
                 if (present(data)) {
@@ -218,15 +568,148 @@ final class ClusterThemeBinder extends Binder {
         ipk.navi("cluster", guide, icon, nextDistance, turnRoad, currentRoad);
     }
 
-    /** Forwards a cluster presentation request to the subscribers as setPresentationState. */
-    private void presentation(String category, int value) {
-        ArrayList<IBinder> snapshot;
+    private void readyToShow(IpkInfoSync ipk, String category) {
+        if (IpkFrames.naviView(category) == 0) {
+            ipk.readyToShow("cluster", category);
 
-        synchronized (callbacks) {
-            snapshot = new ArrayList<>(callbacks.keySet());
+            return;
         }
 
-        for (IBinder callback : snapshot) {
+        // Without a prepared video input the OEM subscriber still owns the presentation.
+        if (receiver == null) {
+            ipk.navigationReady(category, subscriberSequence, null);
+
+            return;
+        }
+
+        synchronized (callbacks) {
+            Show show = active;
+
+            if (show == null
+                    || (show.subscriber == local && attaching != show)
+                    || (!show.dispatching && !show.dispatched)
+                    || show.answered
+                    || (!show.needsProof && show.observation != 0)
+                    || !show.category.equals(category)
+                    || !show.current(ipk.link().connection())
+                    || show.subscriber.pid != getCallingPid()
+                    || show.subscriber.uid != getCallingUid()) {
+                observe("txn5 rejected pid=" + getCallingPid() + " category=" + category);
+
+                return;
+            }
+
+            show.observation = ++observations;
+            observe(
+                    "txn5 observation="
+                            + show.observation
+                            + " ambiguous="
+                            + show.needsProof
+                            + show.identity());
+            answerFirst(ipk, show);
+        }
+    }
+
+    // Called under callbacks from both sides of the oneway race. Neither a queued
+    // callback nor txn5 alone is enough. This exchange is never a frame permit.
+    private void answerFirst(IpkInfoSync ipk, Show show) {
+        if (show.dispatched
+                && !show.needsProof
+                && !show.answered
+                && show.observation != 0
+                && show.current(ipk.link().connection())) {
+            show.answered = true;
+
+            try {
+                ipk.navigationReady(show.category, show.seq8, show);
+            } catch (IllegalStateException rejected) {
+                observe("0x60 rejected" + show.identity());
+            }
+        }
+    }
+
+    @Override
+    public void navigation(String category, int value, int seq8, long generation) {
+        if (receiver == null) {
+            subscriberSequence = seq8;
+            presentation(category, value);
+
+            return;
+        }
+
+        ArrayList<Subscriber> snapshot;
+        Show show = null;
+
+        synchronized (callbacks) {
+            snapshot = new ArrayList<>(callbacks.values());
+            // The local receiver can prove its exact callback and attachment. OEM listeners
+            // still receive the notification, but cannot answer for that receiver via txn5.
+            boolean presenting =
+                    value == 1
+                            && receiver.supports(IpkFrames.naviView(category))
+                            && generation != 0
+                            && generation == canbus.ipk().link().connection();
+
+            if (presenting) {
+                snapshot.add(presenter());
+            }
+
+            cancel();
+            observe(
+                    "0x80 ivc="
+                            + generation
+                            + " seq8="
+                            + seq8
+                            + " category="
+                            + category
+                            + " switch="
+                            + value
+                            + " subscribers="
+                            + snapshot.size());
+            // A delayed txn5 does not identify the IVC connection either.
+            connection = generation;
+
+            if (value == 1) {
+                int view = IpkFrames.naviView(category);
+                Subscriber target =
+                        presenting ? local : snapshot.size() == 1 ? snapshot.get(0) : null;
+
+                if (generation != 0 && target != null && target.pid > 0) {
+                    boolean needsProof =
+                            view == 1
+                                    || view == 4
+                                    || openedViews.get(view)
+                                    || usedSequences.get(seq8);
+                    show = new Show(seq8, category, target, needsProof);
+                    active = show;
+                    observe("open" + show.identity());
+                }
+
+                openedViews.set(view);
+            }
+
+            usedSequences.set(seq8);
+        }
+
+        dispatch(snapshot, category, value, show);
+    }
+
+    @Override
+    public void presentation(String category, int value) {
+        ArrayList<Subscriber> snapshot;
+
+        synchronized (callbacks) {
+            snapshot = new ArrayList<>(callbacks.values());
+        }
+
+        dispatch(snapshot, category, value, null);
+    }
+
+    /** A successful oneway call only means queued, not that the receiver drew a Surface. */
+    private void dispatch(
+            ArrayList<Subscriber> snapshot, String category, int value, Show request) {
+        for (Subscriber subscriber : snapshot) {
+            Show show = request != null && request.subscriber == subscriber ? request : null;
             Parcel data = Parcel.obtain();
 
             try {
@@ -234,10 +717,54 @@ final class ClusterThemeBinder extends Binder {
                 data.writeString("CONCERN_PRESENTATION");
                 data.writeString(category);
                 data.writeInt(value);
-                callback.transact(3, data, null, IBinder.FLAG_ONEWAY);
+
+                if (show != null) {
+                    synchronized (callbacks) {
+                        if (active != show) {
+                            continue;
+                        }
+
+                        show.dispatching = true;
+                    }
+                }
+
+                boolean queued = subscriber.callback.transact(3, data, null, IBinder.FLAG_ONEWAY);
+
+                synchronized (callbacks) {
+                    observe(
+                            "callback queued="
+                                    + queued
+                                    + " category="
+                                    + category
+                                    + " switch="
+                                    + value
+                                    + subscriber.identity());
+
+                    if (show != null && active == show) {
+                        show.dispatching = false;
+                        show.dispatched = queued;
+
+                        if (queued && subscriber == local) {
+                            receiver.open(show);
+                        }
+
+                        answerFirst(canbus.ipk(), show);
+                    }
+                }
             } catch (RemoteException e) {
+                observe("callback failed" + subscriber.identity());
                 Log.w("CanBusStub", "cluster presentation callback failed", e);
             } finally {
+                if (show != null) {
+                    synchronized (callbacks) {
+                        show.dispatching = false;
+
+                        if (active == show && !show.dispatched) {
+                            cancel();
+                        }
+                    }
+                }
+
                 data.recycle();
             }
         }
@@ -335,14 +862,11 @@ final class ClusterThemeBinder extends Binder {
                     if (callback != null) {
                         synchronized (callbacks) {
                             if (!callbacks.containsKey(callback)) {
-                                IBinder.DeathRecipient death =
-                                        () -> {
-                                            synchronized (callbacks) {
-                                                callbacks.remove(callback);
-                                            }
-                                        };
-                                callback.linkToDeath(death, 0);
-                                callbacks.put(callback, death);
+                                Subscriber subscriber = new Subscriber(callback);
+                                callback.linkToDeath(subscriber, 0);
+                                cancel();
+                                callbacks.put(callback, subscriber);
+                                observe("register" + subscriber.identity());
                             }
                         }
                     }
@@ -360,10 +884,12 @@ final class ClusterThemeBinder extends Binder {
                     IBinder callback = data.readStrongBinder();
 
                     synchronized (callbacks) {
-                        IBinder.DeathRecipient death = callbacks.remove(callback);
+                        Subscriber subscriber = callbacks.remove(callback);
 
-                        if (death != null) {
-                            callback.unlinkToDeath(death, 0);
+                        if (subscriber != null) {
+                            cancel();
+                            observe("unregister" + subscriber.identity());
+                            callback.unlinkToDeath(subscriber, 0);
                         }
                     }
 

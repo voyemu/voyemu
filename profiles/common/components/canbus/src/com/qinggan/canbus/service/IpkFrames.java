@@ -324,8 +324,8 @@ final class IpkFrames {
         return frame;
     }
 
-    private static int naviView(String category) {
-        switch (category) {
+    static int naviView(String category) {
+        switch (category == null ? "" : category) {
             case "qg.car.cluster.NAVI_SMALL":
                 return 1;
             case "qg.car.cluster.NVS":

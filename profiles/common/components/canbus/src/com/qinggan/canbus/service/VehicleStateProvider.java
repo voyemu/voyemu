@@ -12,6 +12,55 @@ import org.json.JSONObject;
 
 /** Read-only publication receipt; normal OEM clients continue using their original Binder API. */
 public final class VehicleStateProvider extends ContentProvider {
+    interface Navigation {
+        void write(java.io.OutputStream output) throws java.io.IOException;
+    }
+
+    static volatile Navigation navigation;
+    private static final java.util.concurrent.atomic.AtomicBoolean READING =
+            new java.util.concurrent.atomic.AtomicBoolean();
+
+    // A single anonymous pipe, never a persistent file or an OEM Binder dump. The same
+    // root/shell + DUMP boundary as history applies before creating any worker.
+    @Override
+    public android.os.ParcelFileDescriptor openFile(Uri uri, String mode)
+            throws java.io.FileNotFoundException {
+        validate(
+                "r".equals(mode)
+                        && "content://com.voyemu.output.vehicle/navigation".equals(uri.toString()),
+                false,
+                null,
+                null);
+        Navigation source = navigation;
+
+        if (source == null || !READING.compareAndSet(false, true)) {
+            throw new java.io.FileNotFoundException("navigation unavailable");
+        }
+
+        try {
+            return openPipeHelper(
+                    uri,
+                    "application/octet-stream",
+                    null,
+                    source,
+                    (pipe, ignored, mime, options, current) -> {
+                        try (java.io.OutputStream output =
+                                new android.os.ParcelFileDescriptor.AutoCloseOutputStream(pipe)) {
+                            current.write(output);
+                        } catch (java.io.IOException closed) {
+                            // A cancelled host read discards the partial frame.
+                        } finally {
+                            READING.set(false);
+                        }
+                    });
+        } catch (java.io.FileNotFoundException | RuntimeException failed) {
+            // checkstyle-allow IllegalCatch: Release the slot on any pipe setup failure and
+            // rethrow.
+            READING.set(false);
+            throw failed;
+        }
+    }
+
     @Override
     public boolean onCreate() {
         return true;

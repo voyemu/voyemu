@@ -18,11 +18,15 @@ final class IpkInfoSync {
     /** Presentation request of the cluster for one category, 1 to open and 2 to close. */
     interface PresentationListener {
         void presentation(String category, int value);
+
+        default void navigation(String category, int value, int seq8, long connection) {
+            presentation(category, value);
+        }
     }
 
     private final IpkLink link;
     private volatile PresentationListener presentation;
-    private int sequence;
+    private volatile int favoriteSequence;
     // 0x6e source and device bytes persist between updates as in the OEM frame buffer.
     private int mediaSource, mediaDevice = 1;
     private String guide = "", icon, distance, unit, turnRoad, currentRoad;
@@ -370,13 +374,15 @@ final class IpkInfoSync {
     }
 
     void readyToShow(String origin, String category) {
-        int current;
-
-        synchronized (this) {
-            current = sequence;
+        if (IpkFrames.naviView(category) == 0) {
+            send("ready_to_show", null, origin, IpkFrames.readyToShow(category, favoriteSequence));
         }
+    }
 
-        send("ready_to_show", null, origin, IpkFrames.readyToShow(category, current));
+    void navigationReady(String category, int seq8, IpkLink.Receipt receipt) {
+        byte[] frame = IpkFrames.readyToShow(category, seq8);
+
+        send("ready_to_show", null, "cluster", new byte[][] {frame}, receipt);
     }
 
     // ------------------------------------------------------------------
@@ -455,23 +461,19 @@ final class IpkInfoSync {
             return;
         }
 
-        if (frame[6] != 0) {
-            synchronized (this) {
-                sequence = frame[2];
-            }
-        }
-
         if (current == null) {
             return;
         }
 
         String category = naviCategory(frame[8]);
+        int seq8 = frame[2] & 255;
 
         if (category != null && (frame[6] == 1 || frame[6] == 2)) {
-            current.presentation(category, frame[6]);
+            current.navigation(category, frame[6], seq8, link.connection());
         }
 
         if (frame[9] == 1 || frame[9] == 2) {
+            favoriteSequence = seq8;
             current.presentation("qg.car.cluster.FAVORITE", frame[9]);
         }
     }

@@ -614,6 +614,11 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
             }
         }
 
+        // Only the adapters with the Screen NAV client need navigation routing observations.
+        if (qinggan11) {
+            args.push_back("-DQGFX_NAV_TRACE=1");
+        }
+
         // The Free observers report when the OEM settings service restored its settings.
         if (module == "observer" && !passion) {
             args.push_back("-DQGFX_SETTING_READY=1");
