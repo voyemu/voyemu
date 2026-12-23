@@ -195,7 +195,7 @@ jobs:
             # of main; its pushes, unlike those of GITHUB_TOKEN, run the workflows of the pin commit.
             - id: token
               if: (steps.compare.outputs.changed != '' || steps.compare.outputs.unpublished != '') && github.event_name != 'schedule' && inputs.verify != true
-              uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+              uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
               with:
                   client-id: ${{ vars.VOYEMU_BOT_CLIENT_ID }}
                   private-key: ${{ secrets.VOYEMU_BOT_PRIVATE_KEY }}
