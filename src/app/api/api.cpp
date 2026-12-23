@@ -1489,6 +1489,41 @@ Json Api::control(const Json &request, const Json &operation, bool mutation, int
     }
 }
 
+// Starts of different machines share the installation writer until the supervisor takes over.
+// Wait only before dispatch. Neither the admission nor a possibly executed start is replayed.
+static std::unique_ptr<Lock> start_writer(const std::filesystem::path &directory) {
+    const auto deadline = Clock::now() + std::chrono::seconds(3);
+
+    for (;;) {
+        try {
+            std::unique_ptr<Lock> gate;
+
+            if (!os::host_windows) {
+                gate = std::make_unique<Lock>(directory / "writer-admission.lock");
+            }
+
+            auto writer = std::make_unique<Lock>(directory / "writer.lock");
+
+            if (!os::host_windows) {
+                std::filesystem::remove(directory / "wheel-writer.json");
+            }
+
+            return writer;
+        } catch (const VoyemuError &error) {
+            if (error.code() != "TEST_BUSY") {
+                throw;
+            }
+
+            std::this_thread::sleep_until(
+                    std::min(deadline, Clock::now() + std::chrono::milliseconds(25)));
+
+            if (Clock::now() >= deadline) {
+                throw;
+            }
+        }
+    }
+}
+
 Json Api::call(const Json &supplied) {
     const auto received = Clock::now();
     const auto start = monotonic_us();
@@ -1635,7 +1670,9 @@ Json Api::call(const Json &supplied) {
                                 "automation";
                 }
 
-                if (os::host_windows) {
+                if (op == "session.start" && !request.contains("session")) {
+                    lock = start_writer(execution);
+                } else if (os::host_windows) {
                     lock = std::make_unique<Lock>(execution / "writer.lock");
                 } else {
                     auto gate = std::make_unique<Lock>(execution / "writer-admission.lock");

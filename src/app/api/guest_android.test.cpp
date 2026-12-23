@@ -3,12 +3,15 @@
 #endif
 #include "api.hpp"
 #include "guest_android_fake.hpp"
+#include "platform_file.hpp"
 #include "profile_catalog.hpp"
 #include <cassert>
+#include <chrono>
 #include <exception>
 #include <iostream>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 using namespace voyemu;
 namespace {
@@ -42,6 +45,50 @@ struct Owned {
 
 std::string code(const Json &response) {
     return response.at("error").at("code").get<std::string>();
+}
+
+void simultaneous_start(const std::filesystem::path &base) {
+    const Owned owned(base);
+    const auto machine = owned.profile + "-copy";
+    const auto seed = owned.root / "machines" / machine;
+
+    write_private_json(
+            seed / "runtime.json",
+            {{"schema", 1}, {"kind", "portable-guest-runtime"}, {"profile", owned.profile}});
+    unsigned creates = 0;
+    api::Transports transports;
+    transports.create = [&](const Json &) {
+        ++creates;
+
+        return Json{{"ok", true},
+                    {"session_id", owned.id},
+                    {"machine", machine},
+                    {"machine_seed", seed.string()},
+                    {"machine_manifest_sha256", sha256_file(seed / "runtime.json")}};
+    };
+    api::Api instance(owned.root, "unused", transports);
+    auto start = owned.request("session.start");
+    start.erase("session");
+    start["machine"] = machine;
+    const auto path = owned.root / ".local/build/automation/writer.lock";
+    auto held = std::make_unique<api::FileLock>(path);
+    std::thread release([writer = std::move(held)]() mutable {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        writer.reset();
+    });
+    const auto started = instance.call(start);
+    release.join();
+    assert(started.at("ok") == true && creates == 1);
+    assert(instance.call(start) == started && creates == 1);
+    // Releasing the writer after the deadline must not revive the admitted request.
+    auto blocked = std::make_unique<api::FileLock>(path);
+    start["request_id"] = random_token();
+    const auto busy = instance.call(start);
+    blocked.reset();
+    assert(code(busy) == "TEST_BUSY" && busy.at("error").at("outcome") == "not_started" &&
+           busy.at("error").at("retryable") == true && creates == 1);
+    assert(instance.call(start) == busy && creates == 1);
+    std::filesystem::remove_all(owned.root);
 }
 
 void lifecycle(const std::filesystem::path &base) {
@@ -431,6 +478,7 @@ int main(int argc, char **argv) try {
     assert(argc == 2);
     const std::filesystem::path base = argv[1];
     ensure_private_directory(base);
+    simultaneous_start(base);
     lifecycle(base);
     power_receipt(base);
     tree(base);
