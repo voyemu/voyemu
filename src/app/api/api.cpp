@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "field_delivery.hpp"
 #include "os/platform.hpp"
+#include "passion_native_power.hpp"
 #include "version.hpp"
 #include <algorithm>
 #include <sstream>
@@ -719,6 +720,9 @@ Json observation(const Json &status, std::string_view predicate, const Json &req
         ready = !status.value("stopped", true);
     } else if (predicate == "android.ready") {
         ready = media::android_public_ready(android);
+    } else if (predicate == "android.displays_on") {
+        ready = media::android_public_ready(android) &&
+                media::PassionNativePower::both_displays_on(status, monotonic_us());
     } else if (predicate == "android.delivery") {
         ready = android.value("guest_acknowledged", false) &&
                 android.value("sequence", 0ULL) >= number(request, "revision", 0, 1, UINT32_MAX);
@@ -1844,8 +1848,9 @@ Json Api::dispatch_catalog(const std::string &op, const Json &request, Clock::ti
                   {"artifact_bytes_per_capture", 40 * 1024 * 1024}}},
                 {"boot_policies", Json::array({"auto"})},
                 {"scenario_policies", Json::array({"fresh", "resume"})},
-                {"readiness", Json::array({"session.reachable", "android.ready", "android.delivery",
-                                           "qnx.delivery", "inputs.released"})},
+                {"readiness",
+                 Json::array({"session.reachable", "android.ready", "android.displays_on",
+                              "android.delivery", "qnx.delivery", "inputs.released"})},
                 {"frame_semantics",
                  "selected original-screen captures; runtime and boot fenced; host receive skew bounded; guest scanout is not atomic"},
                 {"unsupported",

@@ -59,8 +59,8 @@ public:
         refresh_ = true;
     }
 
-    // Owner tick only. Two retained children maximum; protocol/EOF failures back off two seconds.
-    void poll(std::uint64_t now_us) {
+    // Only the owner tick may launch a child. Input can drain existing observations.
+    void poll(std::uint64_t now_us, bool allow_launch = true) {
         if (now_us < retry_at_) {
             return;
         }
@@ -100,7 +100,7 @@ public:
             bool due = refresh_ || slots_.empty() || slots_.back().ended ||
                        now_us - slots_.back().started >= 18000000;
 
-            if (due && slots_.size() < 2) {
+            if (allow_launch && due && slots_.size() < 2) {
                 auto child = launch_({"shell", "cmd", "display", "voyemu-passion-screen", "watch",
                                       binding_.session, binding_.epoch, binding_.boot});
 

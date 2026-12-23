@@ -213,6 +213,14 @@ public:
             previous = at;
         }
 
+        // A sample may expire while the input RPC is in flight. Consume pending events from
+        // the retained watch before deciding whether to wake or dispatch, never replay input.
+        const auto now = clock_();
+
+        if (!power_.cached(display, now) && watch_.retained()) {
+            watch_.poll(now, false);
+        }
+
         return gesture(display);
     }
 

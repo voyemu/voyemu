@@ -234,7 +234,24 @@ void presentation_off_regression() {
                                   std::tuple{2, 1, secondary}, std::tuple{1, 1, both}}) {
         p.observe(runtime(a, b));
         assert(p.off_displays() == expected);
+        auto sample = runtime(a, b);
+        sample["deliveries"]["android"]["displays"]["boot_id"] = "boot";
+        assert(PassionNativePower::both_displays_on(sample, now) == (a == 2 && b == 2));
     }
+
+    auto sample = runtime(2, 2);
+    auto &delivery = sample["deliveries"]["android"];
+    delivery["displays"]["boot_id"] = "previous";
+    assert(!PassionNativePower::both_displays_on(sample, now));
+    delivery["displays"]["boot_id"] = "boot";
+    assert(!PassionNativePower::both_displays_on(sample, 2000000));
+    delivery["display_power_error"] = "watch lost";
+    assert(!PassionNativePower::both_displays_on(sample, now));
+    delivery.erase("display_power_error");
+    delivery["display_power"]["states"].erase(1);
+    assert(!PassionNativePower::both_displays_on(sample, now));
+    delivery["display_power"]["states"].push_back(state(0, 2));
+    assert(!PassionNativePower::both_displays_on(sample, now));
 
     now = 2000000;
     assert(p.off_displays() == on);

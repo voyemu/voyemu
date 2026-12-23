@@ -43,6 +43,37 @@ public:
         return binding_ ? binding_->boot : std::string{};
     }
 
+    // A wait samples one status reply. Reuse the input parser without retaining a previous
+    // observation, requesting a wake or dispatching a gesture.
+    static bool both_displays_on(const Json &runtime, std::uint64_t now_us) {
+        try {
+            const auto &android = runtime.at("deliveries").at("android");
+            const auto boot = android.at("displays").at("boot_id").get<std::string>();
+            const auto session = runtime.at("session_id").get<std::string>();
+
+            if (session.empty() || android.contains("display_power_error")) {
+                return false;
+            }
+
+            PassionNativePower sample(session, {}, {}, [now_us] {
+                return now_us;
+            });
+            sample.observe(runtime);
+
+            for (const auto &state : sample.states_) {
+                if (!state || state->state != 2) {
+                    return false;
+                }
+            }
+
+            return sample.binding_ && sample.binding_->boot == boot;
+        } catch (const VoyemuError &) {
+            return false;
+        } catch (const Json::exception &) {
+            return false;
+        }
+    }
+
     void observe(const Json &runtime) {
         std::lock_guard lock(mutex_);
 

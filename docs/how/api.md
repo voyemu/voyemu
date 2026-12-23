@@ -377,7 +377,9 @@ A `path` is a JSON Pointer into the normalized state, such as `/sources/can/valu
 
 A condition status is `passed`, `pending`, `failed` or `unavailable`. `baseline` describes a state, not a past event. Stability and absence checks need continuous coverage and a mark of its boundary (`watermark`); individual reads do not prove the absence of a record, and gaps prevent acceptance.
 
-`session.wait` with a `condition` and supported `sources` runs a bounded subscription; a client checks `result.status`, `gap` and `timed_out`. Instead of a condition a request can pass `predicate`: `session.reachable`, `android.ready`, `android.delivery`, `qnx.delivery` or `inputs.released`; `delivery` needs a `revision` from 1 to 4294967295. Transport readiness does not prove a correct scene.
+`session.wait` with a `condition` and supported `sources` runs a bounded subscription; a client checks `result.status`, `gap` and `timed_out`. Instead of a condition a request can pass `predicate`: `session.reachable`, `android.ready`, `android.displays_on`, `android.delivery`, `qnx.delivery` or `inputs.released`; `delivery` needs a `revision` from 1 to 4294967295. Transport readiness does not prove a correct scene.
+
+For a machine that reports display power, `android.displays_on` requires `android.ready` and fresh ON observations for both screens in the same Android boot. It never wakes a screen or sends input. Missing observations, including on machines without this capability, do not satisfy the predicate. Check the effect of each gesture separately.
 
 A UI subscription reports the coverage `sampled_state_with_accessibility_notifications`. Accessibility notifications do not guarantee that every brief state was captured, so they cannot confirm continuous absence for `stable` and `never`.
 

@@ -575,7 +575,6 @@ int main() try {
                                            {"transaction", 1},
                                            {"order", 1},
                                            {"observed_ms", 1000}}})}};
-    bytes = event.dump() + "\n";
     PassionPointerWake::Binding b{true, "session", "boot", "watch"};
     PassionPowerOwner owner(
             b, [] {},
@@ -622,6 +621,8 @@ int main() try {
             });
     owner.poll();
     assert(launches == 1);
+    // The sample arrives between the owner tick and the first API gesture.
+    bytes = event.dump() + "\n";
     bool malformed = false;
     try {
         owner.gesture(Json{{"kind", "pointer"},
@@ -631,12 +632,12 @@ int main() try {
         malformed = true;
     }
 
-    assert(malformed && commands == 0);
+    assert(malformed && commands == 0 && !bytes.empty());
     auto wake =
             owner.gesture(Json{{"kind", "pointer"},
                                {"display_id", 0},
                                {"points", Json::array({{{"x", 100}, {"y", 100}, {"at_ms", 0}}})}});
-    assert(wake && wake->at("sdk_completed") == false &&
+    assert(bytes.empty() && wake && wake->at("sdk_completed") == false &&
            wake->at("display_wake_completed") == true && commands == 1);
 
     for (int i = 0; i < 100; i++) {
@@ -644,6 +645,21 @@ int main() try {
     }
 
     assert(commands == 1 && launches == 1);
+
+    // No sample for the other screen. A recheck remains asynchronous even on a second tap.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        bool pending = false;
+        try {
+            owner.gesture(Json{{"kind", "pointer"},
+                               {"display_id", 1},
+                               {"points", Json::array({{{"x", 100}, {"y", 100}, {"at_ms", 0}}})}});
+        } catch (const VoyemuError &error) {
+            pending = error.code() == "OEM_DISPLAY_POWER";
+        }
+
+        assert(pending && commands == 1 && launches == 1);
+    }
+
     bool rejected = false;
     try {
         owner.handle({{"session_id", "foreign"},
