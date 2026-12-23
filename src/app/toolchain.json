@@ -607,7 +607,7 @@
     "sdk": {
         "commandLineTools": "19.0",
         "platformTools": "36.0.0",
-        "emulator": "37.3.10",
+        "emulator": "37.4.4",
         "buildTools": "36.1.0",
         "compileSdk": 34,
         "platformRevision": "3",
@@ -619,25 +619,25 @@
             "darwin": {
                 "arm64": {
                     "platformToolsVersion": "36.0.0",
-                    "emulatorVersion": "37.3.10",
+                    "emulatorVersion": "37.4.4",
                     "platformToolsArchiveSha256": "d3e9fa1df3345cf728586908426615a60863d2632f73f1ce14f0f1349ef000fd",
-                    "emulatorArchiveSha256": "9824ef77c4319fe123e6446d9a8b88e49c51eea458ef85986f7fc309499ee3ac",
+                    "emulatorArchiveSha256": "b88e9c3d624ea87689477a28c7c89c7d0310e8558e1e0a6eec2da4d100d14901",
                     "files": {
                         "platform-tools/adb": "0e8bb380b1993eac9d2433a05d92a33035971cd25542b1c36b3537ddd6defe94",
-                        "emulator/emulator": "0f68fca3fe79c8eb016ede9c3c0ffdba2b9d5b25c3165ec725c4bd5c28905f74",
-                        "emulator/qemu-img": "ca96f331a7ff5cf164cf96f6ec388397073685541856706cfd4595b65a6957db",
-                        "emulator/qemu/darwin-aarch64/qemu-system-aarch64": "5277748f64ec98cec47c2bfc4108c46b89a292a07b57f62f67a44709a0bd80cf",
-                        "emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless": "8b7810ab0561994868e35258084a4475fb59e6e2bc4c800c21ff015aa4a2463f",
-                        "emulator/bin64/e2fsck": "07aef7f380741fbaf0fa88fe05a2a76d14488e8c14e2e31863def7aa4d89977c",
-                        "emulator/lib64/gles_angle/libEGL.dylib": "67440ac043a9ef02eb6855b68141be6f42410530fbc6855d9e6e854aebc512d0",
-                        "emulator/lib64/gles_angle/libGLESv2.dylib": "7b213202a314b6c9aa70595b20e85f396869cc4111696112ba8c2364bcf77313"
+                        "emulator/emulator": "3700100f18529cfd696f53c65afd289293da8b602d745ca2794ecb5fd7671ee8",
+                        "emulator/qemu-img": "ee2499f62923bb4e225c479224ea2a1c112d9c6dc0df8fa3e8b3b2a2727a8a87",
+                        "emulator/qemu/darwin-aarch64/qemu-system-aarch64": "8341cc4033305414fb54e37b61b49229f795567f7d7007e97a7e5ab907826d9f",
+                        "emulator/qemu/darwin-aarch64/qemu-system-aarch64-headless": "389f3c7a31acb0ff18b6d683f8411039eea98cf0a568ad5628edfd8c7fb40343",
+                        "emulator/bin64/e2fsck": "8bab229ae82d31c036e12ea7d10b91322c58c2a8f94e77cf45f085b98653b78a",
+                        "emulator/lib64/gles_angle/libEGL.dylib": "21c21e9c7b9593d6a616217c43512933f1852fef6ea02b7866aa61538d65e822",
+                        "emulator/lib64/gles_angle/libGLESv2.dylib": "911a9d1c00c930d0d378ccfd15d11a598859c7f4f503cb238787bb1349028df9"
                     }
                 }
             },
             "linux": {
                 "x64": {
-                    "emulatorVersion": "37.3.10",
-                    "emulatorArchiveSha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26",
+                    "emulatorVersion": "37.4.4",
+                    "emulatorArchiveSha256": "93826f2dc759cae027405858ead08001ddbd2180b95ff1cddf9d1a7bb6c95a5a",
                     "files": {
                         "emulator/lib64/gles_angle/libEGL.so": "47c86444df8aa5309e98ecd2946760281bfd1a036be22b8a61fa1a10886e2902",
                         "emulator/lib64/gles_angle/libGLESv2.so": "8286cae2fec6022fcd6f5c73fbc9e5713291691b1fef87622366541c89da2cc8",
@@ -647,20 +647,20 @@
             },
             "win32": {
                 "x64": {
-                    "emulatorVersion": "37.3.10",
-                    "emulatorArchiveSha256": "d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338",
+                    "emulatorVersion": "37.4.4",
+                    "emulatorArchiveSha256": "bcd56a16b02fde514616282299d0e26d535b8304326f0358ff8ec5398e87eb40",
                     "files": {
-                        "emulator/bin64/e2fsck.exe": "a10fcc8ca0fde9ab409331f94609579ec0f2c6cfcc15d302fd884fdebaa58e07",
-                        "emulator/source.properties": "399a3ad857aa3ba1d2983745f82d6c438221481c220c3bba0aec577adb313a03",
-                        "emulator/lib64/gles_angle/d3dcompiler_47.dll": "b31f2026e1baa0597697bf2135b75d031db0a6eceb149168d340975e6d1b2992",
-                        "emulator/lib64/gles_angle/libEGL.dll": "c7ca24fc72443fe36a3ec9a9a1edc4bd0e1b3d3b37226569eddae0a6dc9759c9",
-                        "emulator/lib64/gles_angle/libGLESv2.dll": "90075b2cd9d71bdb549fad778a86896aa28209a6ef3b2f394e52983e7a1c9f35",
-                        "emulator/lib64/gles_angle/vk_swiftshader.dll": "66b5358830c3de31d847048b882d7a238dae6d693bd8b2610acd10ef551d4f98",
+                        "emulator/bin64/e2fsck.exe": "406b60d1fdda5afcae7381878c53bb64faa7658e6e24104a145aa5cdc2e177a8",
+                        "emulator/source.properties": "aea97006fbe9ca76ecf6ebbc52b396bb0d15160e3903737e3d7678388fb9c0f6",
+                        "emulator/lib64/gles_angle/d3dcompiler_47.dll": "29bf67315e7d855af306acaaebc39108592d31d4c3ed7e0f793c94f3b6af78bd",
+                        "emulator/lib64/gles_angle/libEGL.dll": "e786803b0e4498cd6db9f3a5bb2e2983c96d76943ce1b303176ba706ffe36722",
+                        "emulator/lib64/gles_angle/libGLESv2.dll": "5c2db3db8b5989f21a9b6bebefae7572da1324c60282721f9b23aa3ac16f8117",
+                        "emulator/lib64/gles_angle/vk_swiftshader.dll": "1e7d717bbe66e609fc7a69b0c5e5b86834ef2fc5bb954869fa9610fded6e47d9",
                         "emulator/lib64/gles_angle/vk_swiftshader_icd.json": "32d83ff113fef532a9f97e0d2831f8656628ab1c99e9060f0332b1532839afd9",
-                        "emulator/lib64/gles_angle/vulkan-1.dll": "260a71ff28db61029b9fe40c5143392992f77f1ecd813a0c913f9e81e5c84229"
+                        "emulator/lib64/gles_angle/vulkan-1.dll": "aeb5e6b611a4bb6235ca5ba979c050cdc19b853aec3b0310e83ec5e1f7112d03"
                     },
                     "fileBytes": {
-                        "emulator/source.properties": 103,
+                        "emulator/source.properties": 102,
                         "emulator/lib64/gles_angle/d3dcompiler_47.dll": 4917400,
                         "emulator/lib64/gles_angle/libEGL.dll": 470168,
                         "emulator/lib64/gles_angle/libGLESv2.dll": 12488856,
@@ -683,12 +683,12 @@
                 },
                 "emulatorByArch": {
                     "arm64": {
-                        "url": "https://dl.google.com/android/repository/emulator-darwin_aarch64-16970787.zip",
-                        "sha256": "9824ef77c4319fe123e6446d9a8b88e49c51eea458ef85986f7fc309499ee3ac"
+                        "url": "https://dl.google.com/android/repository/emulator-darwin_aarch64-17187113.zip",
+                        "sha256": "b88e9c3d624ea87689477a28c7c89c7d0310e8558e1e0a6eec2da4d100d14901"
                     },
                     "x64": {
-                        "url": "https://dl.google.com/android/repository/emulator-darwin_x64-16970787.zip",
-                        "sha256": "fd9bcc7b35946e86f85d6b989db71d05830e0b97692c89a29da426225cc97395"
+                        "url": "https://dl.google.com/android/repository/emulator-darwin_x64-17187113.zip",
+                        "sha256": "35c7706fc2292aad554c2bb9c2a6f47703af15f8444b11738919e41fd56fb716"
                     }
                 },
                 "buildTools": {
@@ -720,8 +720,8 @@
                     "sha256": "0ead642c943ffe79701fccca8f5f1c69c4ce4f43df2eefee553f6ccb27cbfbe8"
                 },
                 "emulator": {
-                    "url": "https://dl.google.com/android/repository/emulator-linux_x64-16970787.zip",
-                    "sha256": "a4405349d8a9c52136ab7861e5331dc40e85574bd91cb8889a298a2ff4c52e26"
+                    "url": "https://dl.google.com/android/repository/emulator-linux_x64-17187113.zip",
+                    "sha256": "93826f2dc759cae027405858ead08001ddbd2180b95ff1cddf9d1a7bb6c95a5a"
                 },
                 "buildTools": {
                     "url": "https://dl.google.com/android/repository/build-tools_r36.1_linux.zip",
@@ -752,8 +752,8 @@
                     "sha256": "12c2841f354e92a0eb2fd7bf6f0f9bf8538abce7bd6b060ac8349d6f6a61107c"
                 },
                 "emulator": {
-                    "url": "https://dl.google.com/android/repository/emulator-windows_x64-16970787.zip",
-                    "sha256": "d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338"
+                    "url": "https://dl.google.com/android/repository/emulator-windows_x64-17187113.zip",
+                    "sha256": "bcd56a16b02fde514616282299d0e26d535b8304326f0358ff8ec5398e87eb40"
                 },
                 "buildTools": {
                     "url": "https://dl.google.com/android/repository/build-tools_r36.1_windows.zip",

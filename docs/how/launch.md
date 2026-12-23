@@ -48,6 +48,8 @@ Different machines run at the same time, each in its own session. Every start cl
 | `--provider FILE` | Registers a provider manifest, up to four; the path follows the [path rule](preparation.md) |
 | `--verbose` | Prints the session details after a successful `start` and the log records on `stderr`, see [logs](logs.md) |
 
+On Linux without an X11 or Wayland display, use `--background` to run a machine without a visible window. The frontend uses SDL offscreen. With `gpuMode: host`, Android uses ANGLE over Vulkan and needs a working Vulkan driver. Run `voyemu deps` to install Android Emulator 37.4.4 before starting. The SDK still links to X11 libraries. Leave explicit SDL, EGL, ANGLE and Qt driver overrides unset for automatic selection.
+
 ## Audio
 
 Android plays its sound through the audio output of the host: Core Audio on macOS, DirectSound on Windows and PulseAudio on Linux. Android records from the host only when the session asks for the [microphone](#microphone).

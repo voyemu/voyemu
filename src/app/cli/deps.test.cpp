@@ -380,10 +380,10 @@ int main(int argc, char **argv) {
 
             check(components.at(1).pin.sha256 ==
                           (std::string_view(host) == "darwin/arm64"
-                                   ? "9824ef77c4319fe123e6446d9a8b88e49c51eea458ef85986f7fc309499ee3ac"
+                                   ? "b88e9c3d624ea87689477a28c7c89c7d0310e8558e1e0a6eec2da4d100d14901"
                            : std::string_view(host) == "darwin/x64"
-                                   ? "fd9bcc7b35946e86f85d6b989db71d05830e0b97692c89a29da426225cc97395"
-                                   : "d069eab462ea1da4a18e21b0887c4f95ea240ffba26a1760db056a6f1b0c0338"),
+                                   ? "35c7706fc2292aad554c2bb9c2a6f47703af15f8444b11738919e41fd56fb716"
+                                   : "bcd56a16b02fde514616282299d0e26d535b8304326f0358ff8ec5398e87eb40"),
                   "architecture-specific engine pin");
         }
 

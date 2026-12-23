@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/android_offscreen.hpp"
 #include "profile_catalog.hpp"
 #include "session_internal.hpp"
 
@@ -122,6 +123,7 @@ void Session::attach_frontend(const Json &input, bool cluster_panel, bool backgr
     }
 
     if (background) {
+        process.environment = os::android_background_window_environment();
         process.arguments.push_back("--background");
     }
 

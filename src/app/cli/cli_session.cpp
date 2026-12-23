@@ -1,5 +1,6 @@
 #include "cli_commands.hpp"
 #include "cli_session_host.hpp"
+#include "os/android_offscreen.hpp"
 #include "os/platform.hpp"
 
 namespace voyemu::cli {
@@ -377,6 +378,14 @@ int supervise(Arguments args, const std::filesystem::path &current_program) {
 
         if (args.background) {
             android_spec["headless"] = true;
+
+            for (const auto &[key, value] :
+                 os::android_offscreen_environment(android_spec.value("gpuMode", std::string{}))) {
+                if (!android_spec["env"].contains(key)) {
+                    android_spec["env"][key] = value;
+                }
+            }
+
             auto &launch_args = android_spec["args"];
 
             if (std::find(launch_args.begin(), launch_args.end(), voyemu::Json("-no-window")) ==

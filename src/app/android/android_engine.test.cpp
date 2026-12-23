@@ -1,5 +1,7 @@
 #include "android_engine.hpp"
+#include "os/android_offscreen.hpp"
 #include "os/platform.hpp"
+#include "os/process.hpp"
 #include <algorithm>
 #include <iostream>
 #include <stdexcept>
@@ -8,6 +10,58 @@ using namespace voyemu;
 
 int main() {
     try {
+        const auto set = [](const char *key, const char *value) {
+            if (!os::set_environment_variable(key, value)) {
+                throw std::runtime_error("cannot set graphics environment of test process");
+            }
+        };
+
+        for (const auto *key :
+             {"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "EGL_PLATFORM", "ANDROID_EGL_ON_EGL",
+              "ANGLE_DEFAULT_PLATFORM", "QT_QPA_PLATFORM", "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER"}) {
+            set(key, "");
+        }
+
+        if (os::platform_name == "Linux") {
+            const auto graphics = os::android_offscreen_environment("host");
+            const auto window = os::android_background_window_environment();
+
+            if (graphics.at("ANDROID_EGL_ON_EGL") != "1" ||
+                graphics.at("ANGLE_DEFAULT_PLATFORM") != "vulkan" ||
+                graphics.at("EGL_PLATFORM") != "surfaceless" ||
+                graphics.at("QT_QPA_PLATFORM") != "offscreen" ||
+                window.at("SDL_VIDEO_DRIVER") != "offscreen" ||
+                window.at("EGL_PLATFORM") != "surfaceless" ||
+                os::android_offscreen_environment("software").contains("ANDROID_EGL_ON_EGL")) {
+                throw std::runtime_error("unexpected offscreen graphics selection");
+            }
+
+            set("SDL_VIDEODRIVER", "dummy");
+            set("ANGLE_DEFAULT_PLATFORM", "gl");
+
+            if (!os::android_background_window_environment().empty() ||
+                os::android_offscreen_environment("host").contains("ANGLE_DEFAULT_PLATFORM")) {
+                throw std::runtime_error("explicit graphics selection replaced");
+            }
+
+            set("SDL_VIDEODRIVER", "");
+            set("ANGLE_DEFAULT_PLATFORM", "");
+        } else if (!os::android_offscreen_environment("host").empty() ||
+                   !os::android_background_window_environment().empty()) {
+            throw std::runtime_error("non-Linux background selection changed");
+        }
+
+        for (const auto *display : {"DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET"}) {
+            set(display, "1");
+
+            if (!os::android_offscreen_environment("host").empty() ||
+                !os::android_background_window_environment().empty()) {
+                throw std::runtime_error("desktop graphics selection changed");
+            }
+
+            set(display, "");
+        }
+
         const auto empty_trace = android_boot_trace_arguments(nullptr);
 
         if (!empty_trace.empty()) {

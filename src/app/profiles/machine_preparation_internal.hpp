@@ -22,6 +22,7 @@
 #include "media_rpc.hpp"
 #include "native_bridge.hpp"
 #include "original_navi_candidate.hpp"
+#include "os/android_offscreen.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
@@ -445,6 +446,9 @@ struct Candidate {
                                      profile.at("emulator").at("gpuMode").get<std::string>())});
         }
 
+        const auto graphics = os::android_offscreen_environment(
+                profile.at("emulator").value("gpuMode", std::string{}));
+        cmd.environment.insert(graphics.begin(), graphics.end());
         const auto features = profile.at("android").value("features", Json::object());
 
         for (auto it = features.begin(); it != features.end(); ++it) {
