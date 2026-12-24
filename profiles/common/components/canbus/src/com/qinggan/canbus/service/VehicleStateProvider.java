@@ -54,8 +54,7 @@ public final class VehicleStateProvider extends ContentProvider {
                         }
                     });
         } catch (java.io.FileNotFoundException | RuntimeException failed) {
-            // checkstyle-allow IllegalCatch: Release the slot on any pipe setup failure and
-            // rethrow.
+            // checkstyle-allow IllegalCatch: a rejected private start reports itself as a failure
             READING.set(false);
             throw failed;
         }

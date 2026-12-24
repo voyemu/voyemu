@@ -42,12 +42,19 @@ static int native_initialize(void *callbacks, const char *name) {
 }
 
 void *fixture_dlopen(const char *path, int mode) {
-    assert(!strcmp(path, "/lib64/libsettingpers.so.0") && mode == 2);
+    assert((!strcmp(path, "/lib64/libsettingpers.so.0") || !strcmp(path, "/lib64/libmcdif.so.0")) &&
+           mode == 2);
 
     return &registered;
 }
 
+static void *hmi_init;
+
 void *fixture_dlsym(void *library, const char *symbol) {
+    if (!strcmp(symbol, "Mcdif_init")) {
+        return hmi_init;
+    }
+
     assert(library == &registered && !strcmp(symbol, "libsettingpers_initialize"));
 
     return (void *)native_initialize;
@@ -103,9 +110,74 @@ static void copy(void *destination, const void *source, unsigned bytes) {
 #define pthread_detach fixture_pthread_detach
 #define usleep fixture_usleep
 #define emit fixture_emit
+#define QGFX_HMIG 1
+#define pthread_self hmi_tid
+typedef unsigned long long u64;
+static struct {
+    u64 magic, event;
+} page = {1, 0}, *hmi_page = &page;
+
+int hmi_tid(void) {
+    return 55;
+}
+
 #include "setting_trace.c"
 
+static SettingCallbacks received;
+static unsigned calls, responses, registrations;
+static int callback_rc;
+
+static int native_hmi(const char *name, const SettingCallbacks *callbacks, void *context) {
+    assert(!strcmp(name, "HMIG") && !context);
+    received = *callbacks;
+    ++registrations;
+
+    return 0;
+}
+
+static int scene(unsigned message, unsigned source, void *data, unsigned bytes, void *context) {
+    assert((message == 41 || message == 42) && context == &page && !(page.event & 7));
+    assert(bytes == (message == 41 ? 4u : 0u));
+    ++calls;
+
+    if (source && responses) {
+        for (unsigned i = 0; i < responses; ++i) {
+            hmi_reply(message == 41 ? 62 : 63, 7, 18, 4, data ? *(unsigned *)data : 0, 0);
+        }
+    }
+
+    return callback_rc;
+}
+
+static void observe_scene(void) {
+    SettingCallbacks original = {scene, NULL};
+
+    hmi_init = (void *)native_hmi;
+    assert(!Mcdif_init("HMIG", &original, NULL) && registrations == 1 && received.message != scene);
+    unsigned type = 1;
+    assert(!received.message(41, 18, &type, 4, &page) && page.event == 15); // no response
+    responses = 1;
+    assert(!received.message(41, 18, &type, 4, &page) && page.event == 17);
+    type = 2;
+    assert(!received.message(41, 18, &type, 4, &page) && page.event == 26);
+    assert(!received.message(42, 18, NULL, 0, &page) && page.event == 35);
+    type = 1;
+    assert(!received.message(41, 7, &type, 4, &page) && page.event == 47);
+    callback_rc = -4;
+    assert(received.message(41, 18, &type, 4, &page) == -4 && page.event == 55);
+    responses = 2;
+    assert(received.message(41, 18, &type, 4, &page) == -4 && (page.event & 7) == 7);
+    assert(calls == 7 && registrations == 1);
+    responses = 1;
+    callback_rc = 0;
+    assert(!received.message(41, 18, &type, 4, &page) && (page.event & 7) == 1);
+    hmi_reply(62, 7, 18, 4, 1, 0); /* no matching callback */
+    assert((page.event & 7) == 7 && calls == 8);
+    assert(!Mcdif_init("HMIG", &original, NULL) && registrations == 2 && !page.magic);
+}
+
 int main(int argc, char **argv) {
+    observe_scene();
     assert(argc == 2);
     const char *scenario = argv[1];
     OemCallbacks original = {changed, loaded, logged};

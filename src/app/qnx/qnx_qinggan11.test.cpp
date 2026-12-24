@@ -4,6 +4,7 @@
 #include "process.hpp"
 #include "qnx_guest_shell.hpp"
 #include "qnx_imagefs.hpp"
+#include "qnx_navigation.hpp"
 #include "qnx_prepare.hpp"
 #include <fstream>
 #include <iostream>
@@ -50,6 +51,23 @@ template <class Function> void rejects_code(Function function, std::string_view 
 
 int main(int argc, char **argv) {
     try {
+        const std::string slot = "[surface]\nname = SURFACE_CLUSTER_NAV\nid = 0x10201000\n"
+                                 "visibility = 0\nopacity = 1.0\nposition = 0,0,888,432\n";
+
+        if (navigation_video_input("#[surface]\n#name=SURFACE_CLUSTER_NAV\n" + slot) != "888x432") {
+            throw std::runtime_error("NAV geometry must come from the active surface");
+        }
+
+        rejects([&] {
+            navigation_video_input(slot + slot);
+        });
+        rejects([&] {
+            navigation_video_input(slot + "position=0,0,2,2\n");
+        });
+        rejects([&] {
+            navigation_video_input(slot.substr(0, slot.find("position")));
+        });
+
         if (argc == 4 && std::string_view(argv[1]) == "--display-config") {
             const auto image = read(argv[2]), configuration = read(argv[3]);
             const auto changed = prepare_qnx_qinggan11_display_config(image, configuration);
@@ -543,6 +561,19 @@ esac
                        installed = prepare_qnx_guest_shell(started);
             // Preparation replaces the 21210-byte OEM bin/ssplash of both A11 displays in place.
             constexpr std::size_t ssplash_slot = 21210;
+
+            auto navigation = installed;
+            navigation_runtime(navigation, "1920x720");
+
+            if (navigation.size() > ssplash_slot ||
+                navigation.find("QGFX_IVICAST=1 LD_PRELOAD=/proc/boot/bin/qditest "
+                                "/usr/bin/hmimgr 3>&2 ") == navigation.npos ||
+                navigation.find("export QGFX_NAV_INPUT=1920x720\n") == navigation.npos) {
+                throw std::runtime_error("NAV startup or slot overflow: " +
+                                         std::to_string(navigation.size()));
+            }
+
+            std::cout << "NAV installed: " << navigation.size() << " of " << ssplash_slot << '\n';
 
             if (installed.size() > ssplash_slot) {
                 throw std::runtime_error("A11 runtime needs " + std::to_string(installed.size()) +

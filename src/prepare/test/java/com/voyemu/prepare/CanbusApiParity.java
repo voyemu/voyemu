@@ -69,7 +69,32 @@ public final class CanbusApiParity {
                 root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar"));
     }
 
+    /**
+     * The explicit external originals directory of the operator-selected fetch kit, or null for the
+     * imported profile originals. An explicit directory is bound in place, never replaced by a
+     * fallback to the imported copies, and follows the preparation rule for it: an ordinary
+     * directory with the exact name {@code originals}, no symbolic links at any level.
+     */
+    static Path externalOriginals(String configured) {
+        Path requested = Path.of(configured).toAbsolutePath().normalize();
+
+        Failure.require(
+                !Files.isSymbolicLink(requested)
+                        && Files.isDirectory(requested)
+                        && requested.getFileName() != null
+                        && requested.getFileName().toString().equals("originals"),
+                "INPUT_ORIGINALS",
+                "Ordinary external originals directory required: " + requested,
+                3);
+
+        return Storage.confined(requested.getParent(), requested.getFileName().toString());
+    }
+
     static Path build(Path root, Path work, String id) throws Exception {
+        return build(root, work, id, null);
+    }
+
+    static Path build(Path root, Path work, String id, Path external) throws Exception {
         Path canonical = root.resolve("profiles/" + id);
         var data = Json.object(Json.parse(Files.readString(canonical.resolve("profile.json"))));
         var profile = new ProfileRegistry.Profile(id, "canbus-api-parity", data, "", root);
@@ -83,7 +108,7 @@ public final class CanbusApiParity {
                         work.resolve("logs"));
         var builder =
                 new Artifacts(
-                        new Artifacts.PatchedProfile(profile, Map.of()),
+                        new Artifacts.PatchedProfile(profile, Map.of(), external),
                         storage,
                         toolchains(root, storage),
                         canonical,
@@ -120,9 +145,12 @@ public final class CanbusApiParity {
     }
 
     public static void main(String[] args) throws Exception {
-        need(args.length == 4, "Arguments: root work profile expected-api");
+        need(
+                args.length == 4 || args.length == 5,
+                "Arguments: root work profile expected-api [originals]");
         Path root = Path.of(args[0]), work = Path.of(args[1]);
         String id = args[2];
+        Path originals = args.length == 5 ? externalOriginals(args[4]) : null;
         Map<String, Set<String>> expected = new TreeMap<>();
 
         for (String line : Files.readAllLines(Path.of(args[3]))) {
@@ -131,7 +159,7 @@ public final class CanbusApiParity {
         }
 
         need(expected.keySet().equals(CLASSES.keySet()), "OEM API of both classes required");
-        Path apk = build(root, work, id);
+        Path apk = build(root, work, id, originals);
         Map<String, ClassDef> dex = new TreeMap<>();
         var container = DexFileFactory.loadDexContainer(apk.toFile(), Opcodes.forApi(28));
         List<String> listing = new ArrayList<>();

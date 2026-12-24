@@ -91,10 +91,15 @@ public final class CanbusPersistentStartTest {
             return;
         }
 
-        need(args.length == 3, "Arguments: root work profile");
+        need(args.length == 3 || args.length == 4, "Arguments: root work profile [originals]");
         Path root = Path.of(args[0]), work = Path.of(args[1]);
         String id = args[2];
-        Path apk = CanbusApiParity.build(root, work, id);
+        Path apk =
+                CanbusApiParity.build(
+                        root,
+                        work,
+                        id,
+                        args.length == 4 ? CanbusApiParity.externalOriginals(args[3]) : null);
         var storage =
                 new Storage(
                         root.resolve(".local"),

@@ -95,6 +95,24 @@ public final class OemRecipeAbiTest {
                 throw expected;
             }
         }
+
+        // Only the guest API differs from the accepted configuration above. Reject the recipe
+        // at construction, before the archive's minSdk can affect the result.
+        try {
+            artifacts(
+                    profile(
+                            Map.of(
+                                    "package", "system-images;android-28;default;x86_64",
+                                    "native_bridge", "android-30-x86_64")),
+                    storage,
+                    recipe,
+                    work.resolve("android9-bridged"));
+            throw new AssertionError("An Android 9 x86_64 guest accepted an ARM64 OEM recipe");
+        } catch (Failure expected) {
+            if (!expected.code.equals("PROFILE_INVALID")) {
+                throw expected;
+            }
+        }
     }
 
     private static ProfileRegistry.Profile profile(Map<String, Object> android) {

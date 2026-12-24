@@ -50,7 +50,20 @@ int Mcdif_issue_msg(unsigned message, unsigned source, unsigned destination, voi
         copy(&record.word1, (unsigned char *)data + 4, 4);
     }
 
+#ifdef QGFX_HMIG
+    unsigned type = ~0u;
+
+    if (hmi_page && (message == 62 || message == 63) && source == 7 && destination == 18 && data &&
+        bytes == 4) {
+        copy(&type, data, 4);
+    }
+#endif
     int rc = native(message, source, destination, data, bytes);
+#ifdef QGFX_HMIG
+    if (hmi_page && (message == 62 || message == 63)) {
+        hmi_reply(message, source, destination, bytes, type, rc);
+    }
+#endif
 
     if (selected) {
         record.rc = (u32)rc;

@@ -170,8 +170,7 @@ final class ClusterTheme {
 
                 return layout(input + "@" + dpi);
             } catch (android.content.pm.PackageManager.NameNotFoundException | RuntimeException e) {
-                // checkstyle-allow IllegalCatch: Package service failures must disable only
-                // projection.
+                // checkstyle-allow IllegalCatch: an unavailable OEM package reports any error
                 return null;
             }
         }
@@ -292,8 +291,7 @@ final class ClusterTheme {
                     context.startActivity(intent, options.toBundle());
                     run();
                 } catch (RuntimeException unavailable) {
-                    // checkstyle-allow IllegalCatch: Release partial display resources on any
-                    // Android launch failure.
+                    // checkstyle-allow IllegalCatch: a rejected OEM launch reports any error
                     Log.w("CanBusStub", "private map launch: " + unavailable.getClass().getName());
                     close();
                 }
@@ -374,7 +372,7 @@ final class ClusterTheme {
                                 number++;
 
                                 if (owner() != task
-                                        || !show.attached(display.getDisplayId(), attached)) {
+                                        || !show.attached(display.getDisplayId(), attached, task)) {
                                     close();
 
                                     return;
@@ -385,8 +383,7 @@ final class ClusterTheme {
 
                     handler.postDelayed(this, 100);
                 } catch (ReflectiveOperationException | RuntimeException unavailable) {
-                    // checkstyle-allow IllegalCatch: Fail closed on any Android display or task
-                    // service failure.
+                    // checkstyle-allow IllegalCatch: the owner probe reports any failure kind
                     Log.w("CanBusStub", "private map owner: " + unavailable.getClass().getName());
                     close();
                 }
@@ -421,12 +418,6 @@ final class ClusterTheme {
                 }
 
                 return pixels;
-            }
-
-            private synchronized void consumeHeld(byte[] pixels) {
-                if (held == pixels) {
-                    held = null;
-                }
             }
 
             void pull(java.io.OutputStream stream) throws java.io.IOException {
@@ -486,8 +477,7 @@ final class ClusterTheme {
                                         + System.nanoTime()
                                         + "\n";
                     } catch (ReflectiveOperationException | RuntimeException lost) {
-                        // checkstyle-allow IllegalCatch: Discard the buffer on any Android image or
-                        // owner query failure.
+                        // checkstyle-allow IllegalCatch: the owner probe reports any failure kind
                         close();
 
                         return;
@@ -495,31 +485,48 @@ final class ClusterTheme {
                 }
 
                 // Only one delivery leaves the hold; a blocked pipe cannot replay the frame.
-                consumeHeld(pixels);
+                synchronized (this) {
+                    if (held == pixels) {
+                        held = null;
+                    }
+                }
 
-                // No Binder, IVC or display lock is held across a potentially blocked pipe.
+                deliverFrame(pixels, info, stream);
+            }
+
+            // No Binder, IVC or display lock is held across a potentially blocked pipe. A close
+            // during the transfer leaves an incomplete frame, not a stale reply.
+            private void deliverFrame(byte[] pixels, String info, java.io.OutputStream stream)
+                    throws java.io.IOException {
                 stream.write(info.getBytes(java.nio.charset.StandardCharsets.US_ASCII));
                 stream.write(pixels, 0, pixels.length - 1);
 
-                // A close during a blocked transfer leaves an incomplete frame, not a stale reply.
-                if (stillAttached()) {
-                    stream.write(pixels[pixels.length - 1]);
+                if (!transferAlive()) {
+                    return;
                 }
+
+                stream.write(pixels[pixels.length - 1]);
             }
 
-            private synchronized boolean stillAttached() {
-                try {
-                    if (reader != null && valid() && show.live() && owner() == task) {
+            // Whether the transfer may still deliver: a close during a blocked pipe leaves an
+            // incomplete frame, not a stale reply.
+            private boolean transferAlive() {
+                synchronized (this) {
+                    try {
+                        if (reader == null || !valid() || !show.live() || owner() != task) {
+                            close();
+
+                            return false;
+                        }
+
                         return true;
+                    } catch (ReflectiveOperationException | RuntimeException lost) {
+                        // checkstyle-allow IllegalCatch: the owner probe reports any failure kind
+                        close();
+
+                        return false;
                     }
-                } catch (ReflectiveOperationException | RuntimeException lost) {
-                    // checkstyle-allow IllegalCatch: A failed Android task query must prevent frame
-                    // completion.
                 }
-
-                close();
-
-                return false;
             }
 
             @Override

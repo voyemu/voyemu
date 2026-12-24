@@ -622,6 +622,12 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
         // The Free observers report when the OEM settings service restored its settings.
         if (module == "observer" && !passion) {
             args.push_back("-DQGFX_SETTING_READY=1");
+
+            // The HMI page of the cluster instrument bridge: one qinggan11 OEM build keeps its
+            // HMI console redirected, and its observer announces the session to the host.
+            if (qinggan11 && !spec.theme_original_setters) {
+                args.push_back("-DQGFX_HMIG=1");
+            }
         }
 
         compile(std::move(args));

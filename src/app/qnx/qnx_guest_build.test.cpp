@@ -212,9 +212,15 @@ int main(int argc, char **argv) {
 
         // --run ROOT PROFILE OUTPUT reads the fetched originals of PROFILE and builds the modules
         // of the hardware adapter its profile-qnx.json names.
-        if (argc == 5 && std::string_view(argv[1]) == "--run") {
+        // --verify-adapter ROOT PROFILE MODULES KIT reads the built modules of MODULES against the
+        // pins of the hardware adapter and against the originals of the read-only KIT, without
+        // installing the modules or requiring a second copy of the images in the checkout.
+        const bool verify = argc == 6 && std::string_view(argv[1]) == "--verify-adapter";
+
+        if (verify || (argc == 5 && std::string_view(argv[1]) == "--run")) {
             const auto root = std::filesystem::canonical(argv[2]),
-                       inputs = root / ".local/profiles" / argv[3] / "qnx";
+                       inputs = verify ? std::filesystem::canonical(argv[5])
+                                       : root / ".local/profiles" / argv[3] / "qnx";
             const auto definition =
                     read_private_json(root / "profiles" / argv[3] / "profile-qnx.json", 128 * 1024);
             const auto &spec = qnx_adapter(definition.at("hardware_adapter").get<std::string>());
@@ -253,6 +259,33 @@ int main(int argc, char **argv) {
             const auto libc = read_qnx_imagefs_file(host, "lib64/libc.so.4"),
                        screen = read_qnx_imagefs_file(read_qnx_imagefs_file(ifs, "ifs_display.img"),
                                                       "lib64/libscreen.so.1");
+
+            if (verify) {
+                check(qinggan11 && !spec.theme_original_setters, "Free NAV adapter required");
+                const auto files = qnx_guest_module_pins(spec.adapter).at("files");
+
+                for (const auto &file : qnx_guest_module_files(spec.adapter)) {
+                    const auto module = read(std::filesystem::path(argv[4]) /
+                                             (qnx_guest_modules_name(spec.adapter) + "-" + file));
+                    check(sha256_bytes(module) == files.at(file).at("sha256").get<std::string>(),
+                          "candidate pin");
+
+                    if (file == "front.so") {
+                        verify_qnx_link_imports(module,
+                                                {{"libc.so.4", libc}, {"libscreen.so.1", screen}});
+                        check(qnx_link_exports(screen, "libscreen.so.1")
+                                      .contains("screen_flush_context"),
+                              "NAV flush ABI");
+                    } else if (file.ends_with(".so")) {
+                        verify_qnx_link_imports(module, {{"libc.so.4", libc}});
+                    }
+
+                    std::cout << file << " " << sha256_bytes(module) << " OK\n";
+                }
+
+                return 0;
+            }
+
             std::cout << build_qnx_guest_modules(
                                  root, libc, screen, std::filesystem::absolute(argv[4]), false,
                                  spec.adapter,

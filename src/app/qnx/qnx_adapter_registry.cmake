@@ -122,7 +122,7 @@ foreach(source IN LISTS qnx_adapter_profiles)
     list(GET numbers 4 theme_manager_bytes)
     list(GET numbers 5 mcu_projected_fields)
     set(flags)
-    foreach(key IN ITEMS mcu_settings_feedback theme_original_setters)
+    foreach(key IN ITEMS mcu_settings_feedback theme_original_setters hmi_navigation)
         qnx_adapter_fact(value "${definition}" ${key} OFF)
         if(value)
             list(APPEND flags true)
@@ -132,6 +132,7 @@ foreach(source IN LISTS qnx_adapter_profiles)
     endforeach()
     list(GET flags 0 mcu_settings_feedback)
     list(GET flags 1 theme_original_setters)
+    list(GET flags 2 hmi_navigation)
     set(texts)
     foreach(key IN ITEMS mcu_layout mcu_parser_sha256 mcu_engine_sha256 theme_scene_sha256
                          theme_manager_sha256)
@@ -155,7 +156,8 @@ foreach(source IN LISTS qnx_adapter_profiles)
         "                   QnxGuestPlatform::${platform}, \"${host}\", ${host_bytes}, ${host_stream_end},\n"
         "                   ${startup_fdt_size}, ${imagefs_extent}, ${theme_scene_bytes}, ${theme_manager_bytes},\n"
         "                   ${paddr}, ${mcu_projected_fields}, ${mcu_settings_feedback}, ${layout}, ${parser},\n"
-        "                   ${engine}, ${theme_original_setters}, ${offsets}, ${scene}, ${manager}},\n")
+        "                   ${engine}, ${theme_original_setters}, ${hmi_navigation}, ${offsets},"
+        "                   ${scene}, ${manager}},\n")
     math(EXPR qnx_adapter_index "${qnx_adapter_index}+1")
 endforeach()
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/qnx_adapter_registry.inc" CONTENT

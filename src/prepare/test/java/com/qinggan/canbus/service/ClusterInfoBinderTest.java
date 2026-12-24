@@ -694,106 +694,146 @@ public final class ClusterInfoBinderTest {
                         Arrays.equals(ivcd.last().data().get(1), IpkFrames.readyToShow(full, 43)),
                         "local receipt");
 
-                while (link.navigationEvents().stream()
-                                .noneMatch(e -> e.contains("0x60 submitted=true"))
-                        && System.nanoTime() < deadline) {
-                    Thread.sleep(10);
-                }
-
-                // The first usable buffer must survive until submission, even if the map is still.
-                var output = new java.io.ByteArrayOutputStream();
-                binder.writeNavigationFrame(output);
-                byte[] data = output.toByteArray();
-                int start =
-                        new String(data, java.nio.charset.StandardCharsets.US_ASCII).indexOf('\n')
-                                + 1;
-                check(start > 0 && data.length == start + 16, "bounded frame");
-
-                for (int n = 0; n < 16; n++) {
-                    check(data[start + n] == n + 1, "unpadded row");
-                }
-
-                output.reset();
-                binder.writeNavigationFrame(output);
-                check(output.size() == 0, "no duplicate buffer");
-                // The next buffer after the held one is delivered too, once.
-                android.media.Image next = new android.media.Image();
-                android.media.ImageReader.current.image = next;
-                var followed = new java.io.ByteArrayOutputStream();
-                binder.writeNavigationFrame(followed);
-                check(followed.size() == frameBytes(followed) + 16, "next buffer after the first");
-                check(
-                        frameField(followed, 15).equals(String.valueOf(next.timestamp)),
-                        "next buffer timestamp: " + frameField(followed, 15));
-                followed.reset();
-                binder.writeNavigationFrame(followed);
-                check(followed.size() == 0, "next buffer once");
-                binder.navigation(small, 1, 43, ivc);
-                check(reader.closed, "release on change");
-                first.run();
-                android.media.ImageReader.current.image = new android.media.Image();
-                android.os.Handler.delayed.run();
-                awaitFrames(ivcd, 3);
-                check(
-                        Arrays.equals(ivcd.last().data().get(2), IpkFrames.readyToShow(small, 43)),
-                        "same sequence new Surface");
-                // A newer buffer replaces an undelivered held one.
-                android.media.Image replacement = new android.media.Image();
-                android.media.ImageReader.current.image = replacement;
-                var superseded = new java.io.ByteArrayOutputStream();
-                binder.writeNavigationFrame(superseded);
-                check(
-                        superseded.size() == frameBytes(superseded) + 16,
-                        "newer buffer replaces the held one");
-                check(
-                        frameField(superseded, 15).equals(String.valueOf(replacement.timestamp)),
-                        "held replaced: " + frameField(superseded, 15));
-                android.media.ImageReader.current.image = new android.media.Image();
-                var interrupted =
-                        new java.io.ByteArrayOutputStream() {
-                            @Override
-                            public void write(byte[] bytes, int offset, int count) {
-                                super.write(bytes, offset, count);
-
-                                if (count == 15) {
-                                    context.tasks.tasks.get(0).displayId++;
-                                }
-                            }
-                        };
-                binder.writeNavigationFrame(interrupted);
-                int header =
-                        interrupted
-                                        .toString(java.nio.charset.StandardCharsets.US_ASCII)
-                                        .indexOf('\n')
-                                + 1;
-                check(
-                        header > 0 && interrupted.size() == header + 15,
-                        "lost owner during transfer must leave a truncated frame");
-                check(android.media.ImageReader.current.closed, "foreign task");
-                binder.navigation(full, 1, 43, ivc);
-                show(binder, full);
-                android.media.ImageReader.current.image = new android.media.Image();
-                android.os.Handler.delayed.run();
-                awaitFrames(ivcd, 4);
-                binder.navigation(full, 2, 44, ivc);
-                check(android.media.ImageReader.current.closed, "close");
-                // Cancellation before any transfer must release the held buffer without a frame.
-                var discarded = new java.io.ByteArrayOutputStream();
-                binder.writeNavigationFrame(discarded);
-                check(discarded.size() == 0, "no frame after cancel before transfer");
-                binder.navigation(full, 1, 45, ivc);
-                ivcd.last().socket.close();
-
-                while (link.connection() == ivc && System.nanoTime() < deadline) {
-                    Thread.sleep(10);
-                }
-
-                android.os.Handler.delayed.run();
-                check(android.media.ImageReader.current.closed, "disconnect");
+                projectionTransfers(binder, ivcd, link, reader, first, context, ivc);
             } finally {
                 link.stop();
             }
         }
+    }
+
+    // The bounded frame transfers of one held projection output: the ring and the layer filter,
+    // the held and the superseded buffer, owner loss, the next assignment, cancel and disconnect.
+    static void projectionTransfers(
+            ClusterThemeBinder binder,
+            IpkLinkTest.Ivcd ivcd,
+            IpkLink link,
+            android.media.ImageReader reader,
+            Runnable first,
+            android.content.Context context,
+            long ivc)
+            throws Exception {
+        String full = "qg.car.cluster.NAVI_FULL", small = "qg.car.cluster.NAVI_SMALL";
+        long deadline = System.nanoTime() + 5_000_000_000L;
+
+        while (link.navigationEvents().stream().noneMatch(e -> e.contains("0x60 submitted=true"))
+                && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+
+        String local = link.navigationLocal.get();
+        check(local.startsWith("local task=1 ivc=" + ivc + " show=1 seq8=43 "), "live local");
+
+        for (int n = 0; n < 64; n++) {
+            link.observeNavigation("fixture");
+        }
+
+        check(
+                link.navigationEvents().size() == 64 && link.navigationLocal.get().equals(local),
+                "ring rollover retains the live local subscriber");
+        String layer =
+                "+ BufferQueueLayer (com.baidu.naviauto/com.baidu.naviauto.instrument."
+                        + "InstrumentClusterActivity#0)\n";
+        String dump = layer + "  Region visibleRegion\n    layerStack=  9, z=  1\n";
+
+        for (String text : new String[] {dump, dump + dump, dump + "FAILED_TRANSACTION"}) {
+            String result =
+                    ClusterThemeBinder.instrumentLayers(
+                            new java.io.BufferedReader(new java.io.StringReader(text)));
+            String record = layer + "layerStack=  9\n";
+            check(
+                    result.equals(
+                            text.equals(dump)
+                                    ? record
+                                    : text.equals(dump + dump) ? record + record : "unavailable"),
+                    "bounded layer observation");
+        }
+
+        // The first usable buffer must survive until submission, even if the map is still.
+        var output = new java.io.ByteArrayOutputStream();
+        binder.writeNavigationFrame(output);
+        byte[] data = output.toByteArray();
+        int start = new String(data, java.nio.charset.StandardCharsets.US_ASCII).indexOf('\n') + 1;
+        check(start > 0 && data.length == start + 16, "bounded frame");
+
+        for (int n = 0; n < 16; n++) {
+            check(data[start + n] == n + 1, "unpadded row");
+        }
+
+        output.reset();
+        binder.writeNavigationFrame(output);
+        check(output.size() == 0, "no duplicate buffer");
+        // The next buffer after the held one is delivered too, once.
+        android.media.Image next = new android.media.Image();
+        android.media.ImageReader.current.image = next;
+        var followed = new java.io.ByteArrayOutputStream();
+        binder.writeNavigationFrame(followed);
+        check(followed.size() == frameBytes(followed) + 16, "next buffer after the first");
+        check(
+                frameField(followed, 15).equals(String.valueOf(next.timestamp)),
+                "next buffer timestamp: " + frameField(followed, 15));
+        followed.reset();
+        binder.writeNavigationFrame(followed);
+        check(followed.size() == 0, "next buffer once");
+        binder.navigation(small, 1, 43, ivc);
+        check(reader.closed, "release on change");
+        first.run();
+        android.media.ImageReader.current.image = new android.media.Image();
+        android.os.Handler.delayed.run();
+        awaitFrames(ivcd, 3);
+        check(
+                Arrays.equals(ivcd.last().data().get(2), IpkFrames.readyToShow(small, 43)),
+                "same sequence new Surface");
+        // A newer buffer replaces an undelivered held one.
+        android.media.Image replacement = new android.media.Image();
+        android.media.ImageReader.current.image = replacement;
+        var superseded = new java.io.ByteArrayOutputStream();
+        binder.writeNavigationFrame(superseded);
+        check(
+                superseded.size() == frameBytes(superseded) + 16,
+                "newer buffer replaces the held one");
+        check(
+                frameField(superseded, 15).equals(String.valueOf(replacement.timestamp)),
+                "held replaced: " + frameField(superseded, 15));
+        android.media.ImageReader.current.image = new android.media.Image();
+        var interrupted =
+                new java.io.ByteArrayOutputStream() {
+                    @Override
+                    public void write(byte[] bytes, int offset, int count) {
+                        super.write(bytes, offset, count);
+
+                        if (count == 15) {
+                            context.tasks.tasks.get(0).displayId++;
+                        }
+                    }
+                };
+        binder.writeNavigationFrame(interrupted);
+        int header =
+                interrupted.toString(java.nio.charset.StandardCharsets.US_ASCII).indexOf('\n') + 1;
+        check(
+                header > 0 && interrupted.size() == header + 15,
+                "lost owner during transfer must leave a truncated frame");
+        check(android.media.ImageReader.current.closed, "foreign task");
+        check(link.navigationLocal.get().isEmpty(), "task loss revokes the registration");
+        binder.navigation(full, 1, 43, ivc);
+        show(binder, full);
+        android.media.ImageReader.current.image = new android.media.Image();
+        android.os.Handler.delayed.run();
+        awaitFrames(ivcd, 4);
+        binder.navigation(full, 2, 44, ivc);
+        check(android.media.ImageReader.current.closed, "close");
+        // Cancellation before any transfer must release the held buffer without a frame.
+        var discarded = new java.io.ByteArrayOutputStream();
+        binder.writeNavigationFrame(discarded);
+        check(discarded.size() == 0, "no frame after cancel before transfer");
+        binder.navigation(full, 1, 45, ivc);
+        ivcd.last().socket.close();
+
+        while (link.connection() == ivc && System.nanoTime() < deadline) {
+            Thread.sleep(10);
+        }
+
+        android.os.Handler.delayed.run();
+        check(android.media.ImageReader.current.closed, "disconnect");
     }
 
     public static void main(String[] args) throws Exception {

@@ -43,6 +43,98 @@ static int setting_work(unsigned state, void *context) {
     return setting_original.work(state, context);
 }
 
+#ifdef QGFX_HMIG
+/* Free 7.3.1: Gauge 18 -> HMIG 7. The reply follows commitChanges but
+ * does NOT say that either setter succeeded, or that a frame was seen. */
+extern int pthread_self(void);
+static SettingCallbacks hmi_original, hmi_proxy;
+static unsigned hmi_registered, hmi_answer;
+static int hmi_caller;
+
+static void hmi_cancel(void) {
+    u64 old = __atomic_load_n(&hmi_page->event, __ATOMIC_ACQUIRE);
+
+    if (!__atomic_compare_exchange_n(&hmi_page->event, &old, (old | 7) + 8, 0, __ATOMIC_RELEASE,
+                                     __ATOMIC_RELAXED)) {
+        /* Concurrent writers make even the event order indeterminate. */
+        __atomic_store_n(&hmi_page->magic, 0, __ATOMIC_RELEASE);
+    }
+}
+
+static void hmi_reply(unsigned msg, unsigned src, unsigned dst, unsigned bytes, unsigned type,
+                      int rc) {
+    unsigned value = 7;
+
+    if (src == 7 && dst == 18 && bytes == 4 && rc >= 0 &&
+        __atomic_load_n(&hmi_caller, __ATOMIC_ACQUIRE) == pthread_self()) {
+        if (msg == 62 && (type == 1 || type == 2)) {
+            value = type;
+        } else if (msg == 63 && !type) {
+            value = 3;
+        }
+    }
+
+    unsigned none = 0;
+
+    if (!__atomic_compare_exchange_n(&hmi_answer, &none, value, 0, __ATOMIC_ACQ_REL,
+                                     __ATOMIC_ACQUIRE) ||
+        value == 7) {
+        hmi_cancel();
+    }
+}
+
+static int hmi_message(unsigned msg, unsigned src, void *data, unsigned bytes, void *context) {
+    if (msg != 41 && msg != 42) {
+        return hmi_original.message(msg, src, data, bytes, context);
+    }
+
+    unsigned type = 0;
+
+    if (src == 18 && msg == 41 && bytes == 4 && data) {
+        copy(&type, data, 4);
+
+        if (type != 1 && type != 2) {
+            type = 0;
+        }
+    } else if (src == 18 && msg == 42 && !bytes) {
+        type = 3;
+    }
+
+    u64 previous = __atomic_load_n(&hmi_page->event, __ATOMIC_ACQUIRE);
+    int idle = 0;
+
+    if (!__atomic_compare_exchange_n(&hmi_caller, &idle, pthread_self(), 0, __ATOMIC_ACQ_REL,
+                                     __ATOMIC_ACQUIRE)) {
+        hmi_cancel();
+
+        return hmi_original.message(msg, src, data, bytes, context);
+    }
+
+    __atomic_store_n(&hmi_answer, 0, __ATOMIC_RELEASE);
+    u64 busy = (previous & ~7ULL) + 8;
+
+    if (!__atomic_compare_exchange_n(&hmi_page->event, &previous, busy, 0, __ATOMIC_RELEASE,
+                                     __ATOMIC_RELAXED)) {
+        __atomic_store_n(&hmi_page->magic, 0, __ATOMIC_RELEASE);
+    }
+
+    int rc = hmi_original.message(msg, src, data, bytes, context);
+    unsigned state = !rc && type && __atomic_load_n(&hmi_answer, __ATOMIC_ACQUIRE) == type ? type
+                                                                                           : 7;
+    __atomic_compare_exchange_n(&hmi_page->event, &busy, busy | state, 0, __ATOMIC_RELEASE,
+                                __ATOMIC_RELAXED);
+    __atomic_store_n(&hmi_caller, 0, __ATOMIC_RELEASE);
+
+    return rc;
+}
+
+static int hmi_work(unsigned state, void *context) {
+    hmi_cancel();
+
+    return hmi_original.work(state, context);
+}
+#endif
+
 int Mcdif_init(const char *name, const SettingCallbacks *callbacks, void *context) {
     void *library = dlopen("/lib64/libmcdif.so.0", 2);
 
@@ -52,6 +144,27 @@ int Mcdif_init(const char *name, const SettingCallbacks *callbacks, void *contex
     if (!native || native == Mcdif_init) {
         return -1;
     }
+
+#ifdef QGFX_HMIG
+    if (hmi_page && name && !strcmp(name, "HMIG")) {
+        if (__atomic_exchange_n(&hmi_registered, 1, __ATOMIC_ACQ_REL) || !callbacks ||
+            !callbacks->message || context) {
+            __atomic_store_n(&hmi_page->magic, 0, __ATOMIC_RELEASE);
+
+            return native(name, callbacks, context);
+        }
+
+        hmi_original = *callbacks;
+        hmi_proxy = (SettingCallbacks){hmi_message, callbacks->work ? hmi_work : 0};
+        int rc = native(name, &hmi_proxy, context);
+
+        if (rc) {
+            __atomic_store_n(&hmi_page->magic, 0, __ATOMIC_RELEASE);
+        }
+
+        return rc;
+    }
+#endif
 
     if (!setting_trace_enabled() || !name || strcmp(name, "mset") != 0 || !callbacks ||
         setting_registered) {

@@ -48,7 +48,96 @@ final class ClusterThemeBinder extends Binder implements IpkInfoSync.Presentatio
     void install(Receiver receiver) {
         synchronized (callbacks) {
             this.receiver = receiver;
+            IpkLink link = canbus.ipk().link();
+            link.navigationLocal = this::navigationLocal;
+            link.navigationLayers = ClusterThemeBinder::navigationLayers;
         }
+    }
+
+    private String navigationLocal() {
+        synchronized (callbacks) {
+            return active != null && active.subscriber == local && active.sent > 0 && active.live()
+                    ? "local task=" + active.task + active.identity()
+                    : "";
+        }
+    }
+
+    // Use the system service's ordinary dumpsys client, never a pipe created by su.
+    // No caller-supplied arguments or raw compositor dump leave the DUMP-only query.
+    private static String navigationLayers() {
+        Process process = null;
+
+        try {
+            process =
+                    new ProcessBuilder("/system/bin/dumpsys", "-t", "1", "SurfaceFlinger")
+                            .redirectErrorStream(true)
+                            .start();
+
+            try (java.io.BufferedReader input =
+                    new java.io.BufferedReader(
+                            new java.io.InputStreamReader(
+                                    process.getInputStream(),
+                                    java.nio.charset.StandardCharsets.UTF_8))) {
+                String layers = instrumentLayers(input);
+
+                return process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)
+                                && process.exitValue() == 0
+                        ? layers
+                        : "unavailable";
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+
+            return "interrupted";
+        } catch (java.io.IOException | RuntimeException unavailable) {
+            // checkstyle-allow IllegalCatch: an OEM dump may report any failure as a runtime error
+            return "unavailable";
+        } finally {
+            if (process != null) {
+                process.destroy();
+            }
+        }
+    }
+
+    static String instrumentLayers(java.io.BufferedReader input) throws java.io.IOException {
+        StringBuilder layers = new StringBuilder();
+        boolean target = false;
+        int remaining = 2 * 1024 * 1024;
+
+        for (String raw; (raw = input.readLine()) != null; ) {
+            remaining -= raw.length() + 1;
+            String line = raw.trim();
+
+            if (remaining < 0
+                    || line.contains("FAILED_TRANSACTION")
+                    || line.contains("Permission Denial")
+                    || line.contains("DUMP TIMEOUT")
+                    || line.contains("Error dumping service")) {
+                return "unavailable";
+            }
+
+            if (line.startsWith("+ ")) {
+                target =
+                        (line.startsWith("+ BufferQueueLayer (")
+                                        || line.startsWith("+ BufferStateLayer ("))
+                                && line.contains(
+                                        "com.baidu.naviauto/com.baidu.naviauto.instrument.InstrumentClusterActivity");
+
+                if (target) {
+                    layers.append(line).append('\n');
+                }
+            } else if (target && line.startsWith("layerStack=")) {
+                int comma = line.indexOf(',');
+                // Keep every stack field: the consumer refuses a second association.
+                layers.append(comma < 0 ? line : line.substring(0, comma)).append('\n');
+            }
+
+            if (layers.length() > 4096) {
+                return "unavailable";
+            }
+        }
+
+        return layers.toString();
     }
 
     private Subscriber presenter() {
@@ -151,11 +240,14 @@ final class ClusterThemeBinder extends Binder implements IpkInfoSync.Presentatio
             }
         }
 
-        // Keep the identity of the local callback across
-        // asynchronous attachment. A remote category-only call cannot claim this show.
-        boolean attached(int display, long floor) {
+        int task;
+
+        // Keep the identity of the local callback across asynchronous attachment.
+        // A remote category-only call cannot claim this show.
+        boolean attached(int display, long floor, int task) {
             synchronized (callbacks) {
-                if (display <= 0
+                if (task <= 0
+                        || display <= 0
                         || floor <= 0
                         || subscriber != local
                         || !live()
@@ -186,6 +278,7 @@ final class ClusterThemeBinder extends Binder implements IpkInfoSync.Presentatio
                     data.recycle();
                 }
 
+                this.task = task;
                 observe(
                         "attachment observation="
                                 + observation

@@ -437,6 +437,9 @@ final class IpkLink {
     // Separate bounded journal: diagnostics must not consume the IPK frame cursor.
     private final java.util.ArrayDeque<String> navigation = new java.util.ArrayDeque<>();
     private long navigationSequence;
+    // The local registration is a live capability, not an event retained by the ring.
+    volatile java.util.function.Supplier<String> navigationLocal = () -> "";
+    volatile java.util.function.Supplier<String> navigationLayers = () -> "";
 
     void observeNavigation(String event) {
         synchronized (navigation) {

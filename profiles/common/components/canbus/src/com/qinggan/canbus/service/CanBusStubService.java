@@ -182,25 +182,46 @@ public class CanBusStubService extends ICanBusService.Stub {
 
         String bootId = mState.bootId();
 
-        return new org.json.JSONObject()
-                .put("schema", 1)
-                .put("source", "android:qg.canbus:ipk")
-                .put(
-                        "presentation",
-                        navigation ? new org.json.JSONArray(link.navigationEvents()) : null)
-                .put("status", "observed")
-                .put("boot_id", bootId == null ? org.json.JSONObject.NULL : bootId)
-                .put("source_instance", instance)
-                .put("link", new org.json.JSONObject(link.status()))
-                .put("oldest_seq", Long.toString(oldest))
-                .put("latest_seq", Long.toString(latest))
-                .put("gap", gap == null ? org.json.JSONObject.NULL : gap)
-                .put("events", events)
-                .put(
-                        "next_cursor",
-                        new org.json.JSONObject()
-                                .put("source_instance", instance)
-                                .put("after_seq", Long.toString(after)));
+        org.json.JSONObject result =
+                new org.json.JSONObject()
+                        .put("schema", 1)
+                        .put("source", "android:qg.canbus:ipk")
+                        .put("status", "observed")
+                        .put("boot_id", bootId == null ? org.json.JSONObject.NULL : bootId)
+                        .put("source_instance", instance)
+                        .put("link", new org.json.JSONObject(link.status()))
+                        .put("oldest_seq", Long.toString(oldest))
+                        .put("latest_seq", Long.toString(latest))
+                        .put("gap", gap == null ? org.json.JSONObject.NULL : gap)
+                        .put("events", events)
+                        .put(
+                                "next_cursor",
+                                new org.json.JSONObject()
+                                        .put("source_instance", instance)
+                                        .put("after_seq", Long.toString(after)));
+
+        if (navigation) {
+            navigationView(link, result);
+        }
+
+        return result;
+    }
+
+    // One navigation view of this window: the live registration and the bounded layer snapshot go
+    // with the reply, never through the journal.
+    private void navigationView(IpkLink link, org.json.JSONObject result)
+            throws org.json.JSONException {
+        String local = link.navigationLocal.get();
+        String layers = local.isEmpty() ? "" : link.navigationLayers.get();
+
+        if (!local.equals(link.navigationLocal.get())) {
+            local = "";
+            layers = "";
+        }
+
+        result.put("navigation_local", local);
+        result.put("navigation_layers", layers);
+        result.put("presentation", new org.json.JSONArray(link.navigationEvents()));
     }
 
     /** Mode commands the component accepted; see {@link ModeCommandHistory#history}. */

@@ -16,6 +16,7 @@
 #include "qnx_imagefs.hpp"
 #include "qnx_interguest_contract.hpp"
 #include "qnx_lzo.hpp"
+#include "qnx_navigation.hpp"
 #include "qnx_originals_directory.hpp"
 #include "qnx_passion.hpp"
 #include "qnx_passion_platform.hpp"
@@ -775,6 +776,14 @@ Json prepare_qnx_qinggan11_images(const std::filesystem::path &root, std::string
             project_file_bytes(root, "src/guest/qnx/persistent-runtime.sh", guest_script_bytes));
     runtime = prepare_qnx_guest_shell(
             qnx_kanzi_gauge_observer(config) ? qnx_kanzi_gauge_runtime(runtime) : runtime);
+
+    if (spec->hmi_navigation) {
+        const auto input = navigation_video_input(read_qnx6_file(
+                files.at("system_la.img"),
+                inputs.at("system_la.img").at("sha256").get<std::string>(), "etc/hmimgr.conf"));
+        navigation_runtime(runtime, input);
+    }
+
     auto display = prepare_qnx_qinggan11_display_config(original_display, screen_config);
     auto replace_display = [&](std::string_view name, std::string_view bytes,
                                unsigned alignment = 1, bool retain = true) {

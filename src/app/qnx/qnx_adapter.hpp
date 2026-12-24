@@ -56,6 +56,10 @@ struct QnxAdapterSpec {
     // Whether the guest relays a theme through the two original OEM setting requests, sets the
     // skin through them and reports the requested theme and skin getters in its theme receipt.
     bool theme_original_setters;
+    // Whether the OEM build opens its cluster HMI to the guest through an HMIG surface section of
+    // the pinned system image and exports the video input of the cluster navigation to it; the
+    // preparation reads the section and wires the runtime of the guest to that one input.
+    bool hmi_navigation;
     // Scene comparator sites; the manager sites are the same across the checked builds.
     std::array<unsigned, 4> theme_scene_offsets;
     // Optional exact ELF checks in addition to the original system image and comparator checks.
