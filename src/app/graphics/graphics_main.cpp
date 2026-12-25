@@ -2,11 +2,13 @@
 #include "graphics.hpp"
 #include "logging.hpp"
 #include "program_modes.hpp"
+#include "screen_navigation_feed.hpp"
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -90,6 +92,8 @@ int voyemu::graphics_main(int argc, char **argv) {
                 options.angle = value;
             } else if (arg == "--frame") {
                 options.frame = value;
+            } else if (arg == "--navigation") {
+                options.navigation = value;
             } else if (arg == "--seconds") {
                 seconds = number(value);
                 bounded = true;
@@ -181,12 +185,38 @@ int voyemu::graphics_main(int argc, char **argv) {
                                                 std::chrono::seconds(seconds)
                                       : std::chrono::steady_clock::time_point::max();
         const auto stop_path = options.session / "stop";
+        // Only an explicitly admitted, measured show opens this reader; the
+        // default worker never looks at the transport at all.
+        std::optional<voyemu::graphics::ScreenNavigationFeed> navigation;
+
+        if (options.navigation.empty()) {
+            voyemu::logging::write(voyemu::logging::Level::info, "graphics",
+                                   "navigation.feed_closed", {{"reason", "not_admitted"}});
+        } else {
+            navigation.emplace(options.navigation);
+            voyemu::logging::write(voyemu::logging::Level::info, "graphics",
+                                   "navigation.feed_opened",
+                                   {{"backing", options.navigation.string()}});
+        }
+
         auto next_stop_check = std::chrono::steady_clock::time_point::min(),
              next_profile = next_stop_check;
         const char *reason = "timeout";
 
         while (std::chrono::steady_clock::now() < deadline && !backend.finished()) {
             const auto now = std::chrono::steady_clock::now();
+
+            if (navigation) {
+                auto change = navigation->poll();
+
+                if (change.revoked) {
+                    backend.set_screen_navigation(voyemu::graphics::ScreenNavigation{});
+                }
+
+                if (change.show) {
+                    backend.set_screen_navigation(std::move(*change.show));
+                }
+            }
 
             if (now >= next_stop_check) {
                 if (std::filesystem::exists(stop_path)) {

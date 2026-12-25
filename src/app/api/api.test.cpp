@@ -1937,7 +1937,9 @@ int main(int argc, char **argv) try {
         api::Transports ipk_transport = transport;
         ipk_transport.control = [&](const auto &, const Json &command, int timeout) -> Json {
             assert(command.at("op") == "test_ipk_history" && !command.contains("ownership_id") &&
-                   command.at("query") == Json({{"schema", 1}, {"limit", 2}}) &&
+                   command.at("query") ==
+                           (ipk_reads ? Json({{"schema", 1}, {"limit", 2}, {"navigation", true}})
+                                      : Json({{"schema", 1}, {"limit", 2}})) &&
                    command.at("timeout_ms") == 5000 && timeout == 5250);
             ++ipk_reads;
 
@@ -1965,6 +1967,11 @@ int main(int argc, char **argv) try {
             bad[key] = value;
             assert(ipk_api.call(bad).at("error").at("code") == code && ipk_reads == 1);
         }
+
+        ipk["navigation"] = "shell";
+        assert(ipk_api.call(ipk).at("error").at("code") == "IPK_ARGUMENT" && ipk_reads == 1);
+        ipk["navigation"] = true;
+        assert(ipk_api.call(ipk).at("ok") == true && ipk_reads == 2);
 
         unsigned mode_reads = 0;
         api::Transports mode_transport = transport;

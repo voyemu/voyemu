@@ -24,7 +24,8 @@ struct alignas(64) Header {
 };
 struct alignas(64) Slot {
     std::uint64_t stamp, sequence, timestamp_ns;
-    std::uint32_t width, height, stride, reserved;
+    std::uint32_t width, height, stride;
+    FrameKind kind;
 };
 static_assert(sizeof(Header) == 128 && sizeof(Slot) == 64);
 constexpr std::size_t slot_bytes = sizeof(Slot) + pixel_bytes;
@@ -193,7 +194,7 @@ Writer::Writer(const std::filesystem::path &path) : impl_(std::make_unique<Impl>
 Writer::~Writer() = default;
 
 void Writer::publish(std::span<const std::byte> bytes, std::uint64_t sequence,
-                     std::uint64_t timestamp_ns) {
+                     std::uint64_t timestamp_ns, FrameKind kind) {
     if (bytes.size() != pixel_bytes || !sequence || sequence <= impl_->last ||
         sequence > std::numeric_limits<std::uint64_t>::max() / 2) {
         throw VoyemuError("FRAME_TRANSPORT", "Frame publish sequence/extent");
@@ -208,7 +209,7 @@ void Writer::publish(std::span<const std::byte> bytes, std::uint64_t sequence,
     slot.width = width;
     slot.height = height;
     slot.stride = stride;
-    slot.reserved = 0;
+    slot.kind = kind;
     std::memcpy(impl_->map.pixels(sequence), bytes.data(), bytes.size());
     release(slot.stamp, sequence * 2);
     release(impl_->map.header().published, sequence);
@@ -302,9 +303,11 @@ bool Reader::read_latest(Frame &destination, std::uint64_t after) {
         frame.width = s.width;
         frame.height = s.height;
         frame.stride = s.stride;
+        frame.kind = s.kind;
 
         if (frame.sequence != seq || frame.width != width || frame.height != height ||
-            frame.stride != stride || s.reserved) {
+            frame.stride != stride ||
+            (frame.kind != FrameKind::original && frame.kind != FrameKind::guest_composed)) {
             // A writer may have reused this slot after the first stamp read.
             if (acquire(s.stamp) != seq * 2 || acquire(impl_->map.header().published) != seq) {
                 continue;
@@ -346,6 +349,7 @@ bool Reader::read_latest(Frame &destination, std::uint64_t after) {
             destination.width = frame.width;
             destination.height = frame.height;
             destination.stride = frame.stride;
+            destination.kind = frame.kind;
             impl_->restarted = false;
             impl_->available = true;
 

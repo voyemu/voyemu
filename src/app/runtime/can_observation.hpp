@@ -21,8 +21,11 @@ Json collect_can_observation(const Json &query, const CanGuestIdentity &identity
 // Request contains only schema/cursor/limit; events carry no frame text.
 void validate_ipk_request(const Json &request);
 Json parse_ipk_history(const Json &history);
+// Optional private read inside the two provider snapshots. Public callers never
+// open the pixel channel. A closed show skips the expensive display probes.
+using NavigationRead = std::function<void(int)>;
 Json collect_ipk_history(const Json &query, const CanGuestIdentity &identity, int timeout_ms,
-                         const CanGuestRunner &runner);
+                         const CanGuestRunner &runner, const NavigationRead &read_frame = {});
 // Same provider, call method mode-history: the DRIVING_MODE_SET packets and IVI_SOC_MODESET
 // commands the CanBus component accepted. Request contains only schema/cursor/limit.
 void validate_mode_request(const Json &request);

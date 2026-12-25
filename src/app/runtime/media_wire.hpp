@@ -33,6 +33,7 @@ struct Image {
         return {storage.data() + pixel_offset, static_cast<std::size_t>(width) * height * 4u};
     }
 };
+std::vector<GuestDisplay> decode_displays(std::span<const std::uint8_t> reply);
 Bytes image_request(GuestDisplay display, std::string_view shared_handle = {});
 Bytes frame_change_request(GuestDisplay display, std::string_view shared_handle);
 Bytes touch_request(GuestDisplay display, int x, int y, bool down);

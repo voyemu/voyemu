@@ -1,6 +1,4 @@
 #include "graphics.hpp"
-#include "../../guest/qnx/screen_navigation.h"
-#include <array>
 #include <cassert>
 #include <cstring>
 #include <iostream>
@@ -48,24 +46,9 @@ std::vector<std::byte> record(std::uint32_t opcode, std::initializer_list<std::u
 
     return out;
 }
-
-void navigation_rows() {
-    std::array<unsigned char, 8> rgba{1, 2, 3, 255, 4, 5, 6, 255};
-    std::array<unsigned char, 12> render{};
-    const std::array<unsigned char, 12> expected{3, 2, 1, 255, 0, 0, 6, 5, 4, 255, 0, 0};
-
-    assert(screen_nav_rows(render.data(), 6, rgba.data(), 1, 2));
-    assert(render == expected);
-    assert(screen_nav_checksum(render.data(), 1, 2, 6, 1) ==
-           screen_nav_checksum(rgba.data(), 1, 2, 4, 0));
-    assert(!screen_nav_rows(render.data(), 3, rgba.data(), 1, 2));
-    rgba.back() = 254;
-    assert(!screen_nav_rows(render.data(), 6, rgba.data(), 1, 2));
-}
 } // namespace
 
 int main() {
-    navigation_rows();
     auto mcd = [](std::initializer_list<std::uint32_t> values) {
         std::vector<std::byte> out;
 

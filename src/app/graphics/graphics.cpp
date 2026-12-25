@@ -14,6 +14,9 @@
 #include "project_files.hpp"
 #include "qnx_mcu_projection.hpp"
 #include "qnx_qinggan11_mcu_layout.hpp"
+#include "screen_mask.hpp"
+#include "screen_navigation.hpp"
+#include "screen_receipt.hpp"
 #include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <atomic>
@@ -33,6 +36,8 @@
 #include <unordered_map>
 namespace voyemu::graphics {
 namespace {
+using usize = std::size_t;
+#include "../../guest/qnx/screen_underlay.h"
 using Json = nlohmann::json;
 using U = std::uint32_t;
 using I = std::int32_t;
@@ -273,6 +278,21 @@ struct Backend::Impl {
     Json offered_owners;
     std::filesystem::path producer;
     std::unique_ptr<frames::Writer> frame_writer;
+    ScreenNavigation navigation;
+    // Navigation receipt probe: the previous native capture and producer frame
+    // backing the measured show. Reset with the show; never used as a verdict.
+    std::vector<unsigned char> receipt_prev_native, receipt_prev_source;
+    std::uint64_t receipt_prev_sequence = 0;
+    std::uint64_t receipt_reports = 0;
+    struct Pull {
+        std::uint64_t ticket{}, number{}, original{}, scratch{}, sequence{}, checks{};
+    } pull;
+    std::uint64_t next_ticket{}, invited_blob{}, nav_show{};
+    struct NavPost {
+        std::uint64_t ticket{}, number{}, sequence{};
+        unsigned checksum{};
+        bool committed{};
+    } nav_post;
     std::set<std::uint64_t> displays;
     std::set<std::pair<std::uint64_t, std::uint64_t>> contexts, surfaces;
     struct Blob {
@@ -764,7 +784,7 @@ struct Backend::Impl {
     }
 
     static bool gpu_opcode(U op) {
-        return op != 0 && !(op >= 355 && op <= 368 && op != 358 && op != 360);
+        return op != 0 && !(op >= 355 && op <= ScreenNavReceipt && op != 358 && op != 360);
     }
 
     void save_record(U op, const Arguments &a, std::span<const std::byte> data, const Reply &out) {
@@ -1124,6 +1144,20 @@ struct Backend::Impl {
 
         replace_json((canonical ? options.session : producer) / name, value, options.address);
         recorded = acknowledged;
+
+        if (measure_mask) {
+            logging::write(logging::Level::debug, "graphics", "screen.input_ack",
+                           {{"receipt", name},
+                            {"canonical", canonical},
+                            {"session_id", options.session_id},
+                            {"sequence", acknowledged},
+                            {"host_monotonic_ns", value.at("host_monotonic_ns")},
+                            {"generation", options.generation},
+                            {"guest_pid", options.guest_pid},
+                            {"producer_address", options.address},
+                            {"nonce", options.worker_nonce},
+                            {"incarnation", options.producer_incarnation}});
+        }
     }
 
     // The MCU layout of a qinggan11 adapter, checked against the registry and the model.
@@ -3460,6 +3494,49 @@ struct Backend::Impl {
         return {maximum + 1, {}, "client-index-range"};
     }
 
+    const bool measure_mask = [] {
+        const auto *flag = std::getenv("VOYEMU_QNX_MASK");
+
+        return flag && std::string_view(flag) == "1";
+    }();
+    std::uint64_t gl_reads = 0;
+
+    void observe_mask(const char *stage, std::span<const std::byte> pixels, unsigned width,
+                      unsigned height, bool bottom_up, std::uint64_t sequence,
+                      std::uint64_t registration, std::uint64_t observed_ns) const {
+        const auto mask = screen_mask(pixels, width, height, width * 4, bottom_up);
+
+        if (!mask) {
+            return;
+        }
+
+        logging::write(logging::Level::debug, "graphics", "screen.mask",
+                       {{"stage", stage},
+                        {"session_id", options.session_id},
+                        {"generation", options.generation},
+                        {"producer_address", options.address},
+                        {"guest_pid", options.guest_pid},
+                        {"incarnation", options.producer_incarnation},
+                        {"nonce", options.worker_nonce},
+                        {"host_monotonic_ns", observed_ns},
+                        {"sequence", sequence},
+                        {"blob", registration},
+                        {"width", width},
+                        {"height", height},
+                        {"stride", width * 4},
+                        {"bottom_up", bottom_up},
+                        {"a", mask->signature},
+                        {"alpha_hash", mask->alpha_hash},
+                        {"native_color_hash", mask->color_hash},
+                        {"rgb_nonzero", mask->rgb_nonzero},
+                        {"rgb_above_alpha", mask->rgb_above_alpha},
+                        {"columns", ScreenMask::columns},
+                        {"rows", ScreenMask::rows},
+                        {"transparent", mask->transparent},
+                        {"partial", mask->partial},
+                        {"opaque", mask->opaque}});
+    }
+
     Reply observers(U op, const Arguments &a, std::span<const std::byte> data) {
         Json record{{"opcode", op},
                     {"producer_address", options.address},
@@ -3469,6 +3546,31 @@ struct Backend::Impl {
             validate_mcd_batch(a[0], a[1], data);
             record["count"] = a[0];
             record["dropped"] = a[1];
+
+            if (measure_mask) {
+                for (std::size_t at = 0; at < data.size(); at += 32) {
+                    auto message = u32(data, at);
+
+                    if (message == 62 || message == 63) {
+                        logging::write(logging::Level::debug, "graphics", "screen.mcd_candidate",
+                                       {{"session_id", options.session_id},
+                                        {"generation", options.generation},
+                                        {"producer_address", options.address},
+                                        {"incarnation", options.producer_incarnation},
+                                        {"nonce", options.worker_nonce},
+                                        {"guest_pid", options.guest_pid},
+                                        {"batch_host_ns", record.at("host_monotonic_ns")},
+                                        {"batch_index", at / 32},
+                                        {"dropped", a[1]},
+                                        {"message", message},
+                                        {"source", u32(data, at + 4)},
+                                        {"destination", u32(data, at + 8)},
+                                        {"bytes", u32(data, at + 12)},
+                                        {"rc", u32(data, at + 24)},
+                                        {"sender_pid", u32(data, at + 28)}});
+                    }
+                }
+            }
         }
 
         if (op == 357) {
@@ -3477,6 +3579,35 @@ struct Backend::Impl {
                  "DLT tail geometry");
             record["begin"] = a[0];
             record["end"] = a[1];
+
+            if (measure_mask) {
+                // Overlapping OEM tails: report offsets, not inferred transitions or raw text.
+                const std::string_view tail(reinterpret_cast<const char *>(data.data()),
+                                            data.size());
+                Json markers = Json::array();
+
+                for (std::string_view token : {"IVICAST", "ivicast", "ivimirror_start",
+                                               "ivimirror_stop", "CNaviCtrl", "NAV_"}) {
+                    auto at = tail.find(token);
+
+                    while (at != tail.npos && markers.size() < 64) {
+                        markers.push_back({{"offset", a[0] + at}, {"token", token}});
+                        at = tail.find(token, at + token.size());
+                    }
+                }
+
+                if (!markers.empty()) {
+                    auto fields = record;
+                    fields["session_id"] = options.session_id;
+                    fields["generation"] = options.generation;
+                    fields["incarnation"] = options.producer_incarnation;
+                    fields["nonce"] = options.worker_nonce;
+                    fields["guest_pid"] = options.guest_pid;
+                    fields["markers"] = std::move(markers);
+                    logging::write(logging::Level::debug, "graphics", "screen.nav_dlt",
+                                   std::move(fields));
+                }
+            }
         }
 
         if (op == 359) {
@@ -3669,9 +3800,352 @@ struct Backend::Impl {
         return {1, {}, "owner-liveness-terminal"};
     }
 
+    template <class Visit> bool current_navigation(Visit visit) {
+        const auto &n = navigation;
+        const auto &k = n.key;
+        const auto &r = n.region;
+        const auto &g = n.geometry;
+        const bool swap = g.rotation_degrees == 90 || g.rotation_degrees == 270;
+
+        if (!n.source || !n.verified_screen_alpha || !n.isolated_instrument_surface ||
+            !n.producer_now_ns || replaying || !options.record.empty() || !options.replay.empty() ||
+            !options.frame.empty() || k.session != options.session_id ||
+            k.qnx_generation != options.generation || k.screen_pid != options.guest_pid ||
+            k.screen_incarnation != options.producer_incarnation || !options.worker_nonce ||
+            k.screen_nonce != std::to_string(options.worker_nonce) ||
+            (r.alpha != ScreenStraight && r.alpha != ScreenPremultiplied) ||
+            r.width > frames::width || r.height > frames::height || r.x > frames::width - r.width ||
+            r.y > frames::height - r.height || g.width != (swap ? r.height : r.width) ||
+            g.height != (swap ? r.width : r.height) || g.stride_bytes > 65536) {
+            return false;
+        }
+
+        return n.source->with_current(k, n.producer_now_ns, [&](const auto &frame) {
+            return frame.geometry == g && visit(frame);
+        });
+    }
+
+    // Count real pixel changes inside the measured navigation rectangle between
+    // two consecutive 354 captures (native Screen composition output) and the
+    // matching producer frames. A native change while the show holds the region
+    // is the only receipt the stock composition can give; an underlay blend or
+    // a presentation ACK changes no native pixel there. No threshold, no verdict.
+    void receipt_probe(std::uint64_t sequence, const std::span<const std::byte> &native) {
+        if (native.size() < frames::pixel_bytes + 54) {
+            return;
+        }
+
+        const auto top = native.subspan(54, frames::pixel_bytes);
+        const unsigned char *pixels = reinterpret_cast<const unsigned char *>(top.data());
+        /* Empty layout (no show, no binding rectangle) must not blind the
+         * probe: the measurement then covers the whole video-input geometry of
+         * the screen capture, the slot rectangle the OEM hmimgr.conf declares
+         * for SURFACE_CLUSTER_NAV. Bound show rectangles stay authoritative;
+         * this fallback restores a measurable area and asserts no receipt. */
+        bool bound = false;
+        const ScreenRegion region = screen_receipt_region(navigation.region, frames::width,
+                                                          frames::height, bound);
+        std::uint64_t native_delta = 0, source_delta = 0;
+        bool native_valid = false, source_valid = false;
+
+        if (receipt_prev_native.size() == frames::pixel_bytes && sequence > receipt_prev_sequence) {
+            native_valid = true;
+            native_delta = screen_rect_delta(receipt_prev_native.data(), pixels, frames::width * 4,
+                                             frames::width * 4, region.x, region.y, region.width,
+                                             region.height);
+        }
+
+        current_navigation([&](const auto &frame) {
+            const media::NavigationGeometry &g = frame.geometry;
+            const auto rect = screen_region_source(navigation);
+
+            if (receipt_prev_source.size() == frame.pixels.size() &&
+                static_cast<std::uint64_t>(rect.width) * 4 <= g.stride_bytes &&
+                rect.width <= g.width && rect.height <= g.height &&
+                rect.x <= g.width - rect.width && rect.y <= g.height - rect.height &&
+                static_cast<std::uint64_t>(g.height) * g.stride_bytes <= frame.pixels.size()) {
+                source_valid = true;
+                source_delta = screen_rect_delta(
+                        receipt_prev_source.data(),
+                        reinterpret_cast<const unsigned char *>(frame.pixels.data()),
+                        g.stride_bytes, g.stride_bytes, rect.x, rect.y, rect.width, rect.height);
+            }
+
+            receipt_prev_source.assign(frame.pixels.begin(), frame.pixels.end());
+
+            return false; // Measure only; the show itself stays untouched.
+        });
+
+        receipt_prev_native.assign(pixels, pixels + frames::pixel_bytes);
+        receipt_prev_sequence = sequence;
+        ++receipt_reports;
+        logging::write(logging::Level::debug, "graphics", "screen.nav_receipt",
+                       {{"session_id", options.session_id},
+                        {"generation", options.generation},
+                        {"producer_address", options.address},
+                        {"incarnation", options.producer_incarnation},
+                        {"nonce", options.worker_nonce},
+                        {"guest_pid", options.guest_pid},
+                        {"sequence", sequence},
+                        {"report", receipt_reports},
+                        {"region_x", region.x},
+                        {"region_y", region.y},
+                        {"region_width", region.width},
+                        {"region_height", region.height},
+                        {"region_source", bound ? "binding" : "video-input"},
+                        {"native_valid", native_valid},
+                        {"native_delta", native_delta},
+                        {"source_valid", source_valid},
+                        {"source_delta", source_delta}});
+    }
+
+    Blob *screen_storage(std::uint64_t id, unsigned direction, std::size_t size) {
+        auto it = blobs.find(id);
+
+        if (it == blobs.end()) {
+            return nullptr;
+        }
+
+        auto &b = it->second;
+
+        return b.direction == direction && !b.texture_only && b.position == size && b.size == size
+                       ? &b
+                       : nullptr;
+    }
+
+    // The Screen client posts a distinct native window before its next OEM
+    // capture. Its transfer must not alias the capture or the legacy scratch.
+    Reply nav_rpc(U op, const Arguments &a, std::span<const std::byte> data) {
+        Reply reply{0, {}, "Screen-NAV-unavailable"};
+        auto pending = std::exchange(nav_post, NavPost{});
+
+        if (!data.empty() || options.navigation.empty() || !nav_show || !screen_sequence) {
+            return reply;
+        }
+
+        if (op == ScreenNavRead) {
+            const auto invited = std::exchange(invited_blob, 0);
+            const auto &g = navigation.geometry;
+
+            if (!invited || a[1] != invited || a[2] != screen_sequence + 1 || a[3] != nav_show ||
+                g.format != media::PixelLayout::rgba8888 || g.stride_bytes != 4 * g.width ||
+                g.rotation_degrees || navigation.region.x || navigation.region.y) {
+                return reply;
+            }
+
+            const auto *input = screen_storage(a[0], 1, std::size_t(g.stride_bytes) * g.height);
+            const auto *capture = screen_storage(invited, 0, frames::pixel_bytes + 54);
+
+            if (!input || !capture) {
+                return reply;
+            }
+
+            auto runs = capture->runs;
+            runs.insert(runs.end(), input->runs.begin(), input->runs.end());
+            std::sort(runs.begin(), runs.end());
+            std::uint64_t end = 0;
+
+            for (auto [address, size] : runs) {
+                if (address < end) {
+                    return reply;
+                }
+
+                end = address + size;
+            }
+
+            current_navigation([&](const auto &f) {
+                if (f.number != a[4]) {
+                    return false;
+                }
+
+                write_blob(a[0], std::as_bytes(std::span(f.pixels)));
+                nav_post = {
+                        ++next_ticket, f.number, a[2],
+                        screen_nav_checksum(f.pixels.data(), g.width, g.height, g.stride_bytes, 0)};
+                reply = {nav_post.ticket, {}, "Screen-NAV-read"};
+
+                return true;
+            });
+        } else if (pending.ticket && a[0] == pending.ticket && a[1] == pending.checksum &&
+                   pending.sequence == screen_sequence + 1 &&
+                   pending.committed == (op == ScreenNavReceipt)) {
+            current_navigation([&](const auto &f) {
+                if (f.number != pending.number) {
+                    return false;
+                }
+
+                if (op == ScreenNavCommit) {
+                    pending.committed = true;
+                    nav_post = pending;
+                    reply = {1, {}, "Screen-NAV-current"};
+                } else {
+                    logging::try_write(logging::Level::info, "graphics", "screen.nav_post",
+                                       {{"generation", options.generation},
+                                        {"show", navigation.key.show},
+                                        {"view", static_cast<unsigned>(navigation.key.view)},
+                                        {"number", f.number},
+                                        {"checksum", pending.checksum},
+                                        {"next_capture", pending.sequence},
+                                        {"visible", a[2] == 1}});
+                    reply = {1, {}, "Screen-NAV-post"};
+                }
+
+                return true;
+            });
+        }
+
+        return reply;
+    }
+
+    Reply screen_rpc(U op, const Arguments &a, std::span<const std::byte> data) {
+        Reply result{0, {}, "Screen-underlay-unavailable"};
+
+        if (op == ScreenCheck) {
+            if (data.empty() && pull.ticket && a[0] == pull.ticket && a[1] == pull.checks &&
+                pull.checks < 2 && current_navigation([&](const auto &f) {
+                    return f.number == pull.number;
+                })) {
+                ++pull.checks;
+
+                return {1, {}, "Screen-underlay-current"};
+            }
+
+            pull = {};
+
+            return result;
+        }
+
+        pull = {};
+        const auto invited = std::exchange(invited_blob, 0);
+
+        if (!data.empty() || !invited || a[2] != invited || a[3] != screen_sequence + 1) {
+            return result;
+        }
+
+        const auto &g = navigation.geometry;
+        auto input = screen_storage(a[0], 1, std::size_t(g.stride_bytes) * g.height);
+        auto scratch = screen_storage(a[1], 0, frames::pixel_bytes);
+        auto original = screen_storage(a[2], 0, frames::pixel_bytes + 54);
+
+        if (!input || !scratch || !original) {
+            return result;
+        }
+
+        // A distinct registration alone does not prove disjoint physical runs.
+        auto runs = original->runs;
+        runs.insert(runs.end(), scratch->runs.begin(), scratch->runs.end());
+        runs.insert(runs.end(), input->runs.begin(), input->runs.end());
+        std::sort(runs.begin(), runs.end());
+        std::uint64_t end = 0;
+
+        for (auto [start, size] : runs) {
+            if (start < end) {
+                return result;
+            }
+
+            end = start + size;
+        }
+
+        current_navigation([&](const auto &f) {
+            write_blob(a[0], std::as_bytes(std::span(f.pixels)));
+            pull = {++next_ticket, f.number, a[2], a[1], a[3], 0};
+            result = {1, {}, "Screen-underlay-pull"};
+            append(result.payload,
+                   ScreenPullReply{pull.ticket, navigation.region, g.width, g.height,
+                                   g.stride_bytes, g.rotation_degrees,
+                                   g.format == media::PixelLayout::rgba8888 ? ScreenRgba
+                                                                            : ScreenBgra});
+
+            return true;
+        });
+
+        return result;
+    }
+
+    std::vector<unsigned char> reference;
+
+    bool publish_underlay(const Arguments &a, std::span<const std::byte> raw) {
+        const auto pending = std::exchange(pull, Pull{});
+
+        if (!pending.ticket || pending.checks != 2 || a[0] != pending.original ||
+            a[2] != pending.sequence) {
+            return false;
+        }
+
+        auto b = screen_storage(pending.scratch, 0, frames::pixel_bytes);
+
+        if (!b) {
+            return false;
+        }
+
+        std::size_t at = 0;
+
+        for (auto [physical, size] : b->runs) {
+            auto src = ram.extent(physical, size);
+            std::memcpy(b->bytes.data() + at, src.data(), size);
+            at += size;
+        }
+
+        // Both checks fence the source, not guest RAM. Verify the complete private
+        // snapshot against this 354 and the locked source, including alpha and padding
+        // outside the region. Never publish the reference or reread guest pixels.
+        reference.resize(frames::pixel_bytes);
+        const bool verified = current_navigation([&](const auto &f) {
+            const auto &g = f.geometry;
+            ScreenSource source{f.pixels.data(),
+                                g.width,
+                                g.height,
+                                g.stride_bytes,
+                                g.rotation_degrees,
+                                g.format == media::PixelLayout::rgba8888 ? ScreenRgba : ScreenBgra,
+                                f.pixels.size()};
+            auto locked = [](void *) {
+                return 1;
+            }; // with_current holds the binding throughout.
+
+            return f.number == pending.number &&
+                   screen_underlay(reinterpret_cast<const unsigned char *>(raw.data()), raw.size(),
+                                   navigation.region, source, reference.data(), reference.size(),
+                                   locked, this) &&
+                   !std::memcmp(reference.data(), b->bytes.data(), reference.size());
+        });
+
+        if (!verified) {
+            return false;
+        }
+
+        // Normalize only transport alpha, then recheck deadlines at the actual handoff.
+        for (std::size_t i = 3; i < b->bytes.size(); i += 4) {
+            b->bytes[i] = std::byte{255};
+        }
+
+        return current_navigation([&](const auto &f) {
+            if (f.number != pending.number) {
+                return false;
+            }
+
+            frame_writer->publish(b->bytes, ++exported, now_ns(),
+                                  frames::FrameKind::guest_composed);
+
+            return true;
+        });
+    }
+
     Reply dispatch(U op, const Arguments &a, std::span<const std::byte> data) {
         need(data.size() <= rpc_payload_bytes, "RPC payload extent");
         op_counts[op]++;
+
+        if (op >= ScreenNavRead && op <= ScreenNavReceipt) {
+            return nav_rpc(op, a, data);
+        }
+
+        if (op == ScreenPull || op == ScreenCheck) {
+            if (!options.navigation.empty()) {
+                return {0, {}, "Screen-underlay-disabled"};
+            }
+
+            return screen_rpc(op, a, data);
+        }
 
         if (op == owner_liveness_request_opcode || op == owner_liveness_report_opcode) {
             return owner_liveness(op, a, data);
@@ -3871,7 +4345,15 @@ struct Backend::Impl {
                 need(at == b->size, "Screen stream extent");
             }
 
+            const auto received_ns = measure_mask ? now_ns() : 0;
             auto pixels = frames::decode_screen_bmp(b->bytes);
+
+            // Geometry is now validated, but measure the original bytes, not the opaque decode.
+            if (measure_mask && a[2] && b->bytes[28] == std::byte{32}) {
+                const auto raw = std::span<const std::byte>(b->bytes).subspan(u32(b->bytes, 10));
+                observe_mask("raw-bmp-354", raw, frames::width, frames::height,
+                             u32(b->bytes, 22) == frames::height, a[2], a[0], received_ns);
+            }
 
             // A published frame was measured with correct geometry, a growing sequence and
             // all-zero pixels, while the guest kept returning result=1 with no fault. The
@@ -3911,7 +4393,27 @@ struct Backend::Impl {
                 frame_writer = std::make_unique<frames::Writer>(path);
             }
 
-            frame_writer->publish(pixels, ++exported, now_ns());
+            const bool stream_bmp = a[2] && b->size == frames::pixel_bytes + 54 &&
+                                    u32(b->bytes, 10) == 54 &&
+                                    u32(b->bytes, 22) == U(-I(frames::height)) &&
+                                    b->bytes[28] == std::byte{32};
+
+            if (!stream_bmp) {
+                pull = {};
+            }
+
+            if (measure_mask && stream_bmp) {
+                receipt_probe(a[2], std::span<const std::byte>(b->bytes));
+            }
+
+            const bool mixed = stream_bmp &&
+                               publish_underlay(a,
+                                                std::span<const std::byte>(b->bytes).subspan(54));
+
+            if (!mixed) {
+                frame_writer->publish(pixels, ++exported, now_ns());
+            }
+
             ++live_exported;
 
             if (a[2]) {
@@ -3935,7 +4437,28 @@ struct Backend::Impl {
                 screen_sequence = a[2];
             }
 
-            return {1, {}, "original-OEM-Screen-frame"};
+            Reply reply{1, {}, mixed ? "guest-composed-Screen-frame" : "original-OEM-Screen-frame"};
+            invited_blob = 0;
+            // A live session must never invite a post-capture underlay. Its
+            // native Screen export remains independent of the incoming pixels.
+            nav_post = {};
+
+            if (stream_bmp) {
+                current_navigation([&](const auto &f) {
+                    invited_blob = a[0];
+
+                    if (!options.navigation.empty()) {
+                        append(reply.payload, ScreenNavOffer{nav_show, f.number, f.geometry.width,
+                                                             f.geometry.height});
+                    } else {
+                        append(reply.payload, std::uint64_t(f.pixels.size()));
+                    }
+
+                    return true;
+                });
+            }
+
+            return reply;
         }
 
         if (op == 353) {
@@ -4197,6 +4720,11 @@ struct Backend::Impl {
             gl->call<void>("glReadPixels", signed_bits(a[0]), signed_bits(a[1]), I(a[2]), I(a[3]),
                            U(a[4]), U(a[5]), pixels.data());
 
+            if (measure_mask && !replaying && a[6] && !a[0] && !a[1]) {
+                observe_mask("gl-rgba-24", pixels, unsigned(a[2]), unsigned(a[3]), true, ++gl_reads,
+                             a[6], now_ns());
+            }
+
             // The guest publishes exactly these pixels, so a black frame is decided here: a nonzero
             // count means the guest loses the pixels on its way to the Screen buffer, a zero count
             // means the compositor's own readback is black and the screen framebuffer is the
@@ -4411,6 +4939,17 @@ void write_invalidated_channel_disposition(const Options &options) {
 Backend::Backend(Options o) : impl_(std::make_unique<Impl>(std::move(o))) {}
 
 Backend::~Backend() = default;
+
+void Backend::set_screen_navigation(ScreenNavigation navigation) {
+    impl_->pull = {};
+    impl_->invited_blob = 0;
+    impl_->nav_post = {};
+    impl_->nav_show = navigation.source ? ++impl_->next_ticket : 0;
+    impl_->receipt_prev_native.clear();
+    impl_->receipt_prev_source.clear();
+    impl_->receipt_prev_sequence = 0;
+    impl_->navigation = std::move(navigation);
+}
 
 Reply Backend::dispatch(U opcode, const Arguments &a, std::span<const std::byte> data) {
     auto out = impl_->journal_dispatch(opcode, a, data);

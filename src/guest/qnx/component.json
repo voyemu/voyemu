@@ -74,6 +74,7 @@
     "screen_navigation.h",
     "screen_pixels.c",
     "screen_stream.c",
+    "screen_underlay.h",
     "setting_observe.c",
     "setting_trace.c",
     "special.c",

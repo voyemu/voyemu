@@ -6,6 +6,9 @@
 #include "process.hpp"
 #include "qnx_adapter.hpp"
 #include "qnx_mcu_projection.hpp"
+#include "screen_navigation.hpp"
+using usize = std::size_t;
+#include "../../guest/qnx/screen_underlay.h"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -216,6 +219,264 @@ static void worker_terminal_reasons(const std::filesystem::path &parent,
     }
 }
 
+static void navigation_protocol(const std::filesystem::path &directory,
+                                const std::filesystem::path &angle,
+                                const std::filesystem::path &ram, std::vector<std::byte> bmp) {
+    using namespace voyemu::media;
+    ensure_private_directory(directory);
+    Options o{ram, directory, angle, {}, ram_base + 65536, false};
+    o.session_id = "isolated";
+    o.generation = 19;
+    o.worker_nonce = 73;
+    o.guest_pid = 41;
+    o.producer_incarnation = 91;
+    Backend worker(o);
+    constexpr auto original = ram_base + (1 << 20), input = ram_base + (8 << 20),
+                   scratch = ram_base + (10 << 20);
+    auto write = [&](auto address, const auto &bytes) {
+        std::fstream file(ram, std::ios::binary | std::ios::in | std::ios::out);
+        file.seekp(address - ram_base);
+        file.write(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+        assert(file);
+    };
+    // An opaque scale between two transparent pixels. Neither pass modifies the OEM BMP.
+    bmp[58] = std::byte{42};
+    bmp[61] = std::byte{255};
+    write(original, bmp);
+    auto storage = [&](std::uint64_t address, std::uint64_t size, std::uint64_t direction) {
+        auto id = worker.dispatch(40, {size, direction}, {}).result;
+        std::array<std::uint64_t, 2> run{address, size};
+        assert(worker.dispatch(41, {id, 1}, std::as_bytes(std::span(run))).result);
+
+        return id;
+    };
+    auto top = storage(original, bmp.size(), 0), bottom = storage(input, 8, 1),
+         output = storage(scratch, frames::pixel_bytes, 0);
+    frames::Reader reader(directory / "frame.bgra");
+    std::uint64_t seq = 0, clock = 103;
+    auto publish = [&](int first, int last, bool invite) {
+        auto reply = worker.dispatch(354, {top, bmp.size(), ++seq}, {});
+        assert(reply.result && reply.payload.size() == (invite ? 8 : 0));
+        assert(reply.name ==
+               (first || last ? "guest-composed-Screen-frame" : "original-OEM-Screen-frame"));
+        auto frame = reader.read_latest(seq - 1);
+        assert(frame && frame->sequence == seq && frame->bgra[0] == std::byte(first) &&
+               frame->bgra[4] == std::byte{42} && frame->bgra[8] == std::byte(last));
+    };
+    publish(0, 0, false);
+    auto source = std::make_shared<NavigationSource>();
+    NavigationSurface surface{
+            std::string(instrument_activity), "window", "layer", "private", 11, 12, 13, 14};
+    NavigationKey key{o.session_id,
+                      "android",
+                      "qnx",
+                      1,
+                      o.generation,
+                      2,
+                      1,
+                      7,
+                      NavigationView::small,
+                      3,
+                      4,
+                      5,
+                      6,
+                      surface,
+                      41,
+                      91,
+                      "73"};
+    NavigationGeometry geometry{2, 1, 8, 0, PixelLayout::rgba8888};
+    auto bind = [&] {
+        auto now = ReadClock::now();
+        auto id = key.show;
+        assert(source->bind({key,
+                             geometry,
+                             {0, 0, 2, 1, media::ScreenAlpha::straight},
+                             "test",
+                             100,
+                             now,
+                             std::chrono::seconds(10),
+                             {key, id, id},
+                             {key, id, id, id, true},
+                             true,
+                             true,
+                             true,
+                             true}));
+        assert(source->offer({key, geometry, 1, 101, "test", now, {1, 2, 3, 255, 4, 5, 6, 255}},
+                             clock, now));
+    };
+    bind();
+    ScreenNavigation n{source,
+                       key,
+                       geometry,
+                       {0, 0, 2, 1, ScreenStraight},
+                       true,
+                       false,
+                       [&](std::string_view domain) {
+                           return domain == "test" ? clock : 0;
+                       }};
+    worker.set_screen_navigation(n);
+    publish(0, 0, false);
+    n.verified_screen_alpha = true;
+    n.isolated_instrument_surface = false;
+    worker.set_screen_navigation(n);
+    publish(0, 0, false);
+    n.isolated_instrument_surface = true;
+    n.key.screen_nonce = "other";
+    worker.set_screen_navigation(n);
+    publish(0, 0, false);
+    n.key = key;
+    worker.set_screen_navigation(n);
+    publish(0, 0, true);
+
+    for (auto bad : {storage(input, 8, 0), storage(original, 8, 1), storage(input, 4, 1),
+                     worker.dispatch(40, {8, 1}, {}).result}) {
+        assert(!worker.dispatch(ScreenPull, {bad, output, top, seq + 1}, {}).result);
+        publish(0, 0, true);
+    }
+
+    auto mix = [&] {
+        auto reply = worker.dispatch(ScreenPull, {bottom, output, top, seq + 1}, {});
+        ScreenPullReply info{};
+        assert(reply.result && reply.payload.size() == sizeof(info));
+        std::memcpy(&info, reply.payload.data(), sizeof(info));
+        Bytes map(8), composed(frames::pixel_bytes);
+        std::ifstream file(ram, std::ios::binary);
+        file.seekg(input - ram_base);
+        file.read(reinterpret_cast<char *>(map.data()), map.size());
+        assert(file);
+        struct Check {
+            Backend &worker;
+            std::uint64_t ticket, count;
+        } check{worker, info.ticket, 0};
+        auto current = [](void *context) -> int {
+            auto &c = *static_cast<Check *>(context);
+
+            return c.worker.dispatch(ScreenCheck, {c.ticket, c.count++}, {}).result != 0;
+        };
+        assert(screen_underlay(reinterpret_cast<const unsigned char *>(bmp.data()) + 54,
+                               frames::pixel_bytes, info.region,
+                               {map.data(), info.width, info.height, info.stride, info.clockwise,
+                                info.order, map.size()},
+                               composed.data(), composed.size(), current, &check));
+        write(scratch, composed);
+    };
+    auto late = worker.dispatch(ScreenPull, {bottom, output, top, seq + 1}, {});
+    ScreenPullReply stale{};
+    assert(late.result && late.payload.size() == sizeof(stale));
+    std::memcpy(&stale, late.payload.data(), sizeof(stale));
+    assert(worker.dispatch(ScreenCheck, {stale.ticket, 0}, {}).result);
+    publish(0, 0, true); // No completed blend, even though the map arrived.
+    assert(!worker.dispatch(ScreenCheck, {stale.ticket, 1}, {}).result);
+    mix();
+    publish(3, 0, true);
+    publish(0, 0, true); // Never reuse a previous composite.
+
+    for (auto offset : {4, 12}) {
+        mix(); // Both checks passed; guest RAM can still change before 354.
+        write(scratch + offset, Bytes{99});
+        publish(0, 0, true);
+    }
+
+    clock += 500000000;
+    mix();
+    clock -= 450000000;
+    publish(0, 0, false);
+    clock += 450000000;
+    publish(0, 0, false);
+    ++key.show;
+    bind();
+    n.key = key;
+    {
+        Options real = o;
+        real.session = directory / "nav-native";
+        ensure_private_directory(real.session);
+        real.navigation = real.session / "feed";
+        Backend live(real);
+        live.set_screen_navigation(n);
+        auto register_run = [&](std::uint64_t address, std::uint64_t bytes, unsigned direction) {
+            auto id = live.dispatch(40, {bytes, direction}, {}).result;
+            std::array<std::uint64_t, 2> run{address, bytes};
+            assert(live.dispatch(41, {id, 1}, std::as_bytes(std::span(run))).result);
+
+            return id;
+        };
+        const auto capture = register_run(original, bmp.size(), 0), map = register_run(input, 8, 1);
+        const auto overlap = register_run(original + 54, 8, 1);
+        auto invite = [&](unsigned frame) {
+            auto response = live.dispatch(354, {capture, bmp.size(), frame}, {});
+            assert(response.name == "original-OEM-Screen-frame");
+            ScreenNavOffer offer{};
+            assert(response.payload.size() == sizeof(offer));
+            std::memcpy(&offer, response.payload.data(), sizeof(offer));
+            assert(offer.number == 1 && offer.width == 2 && offer.height == 1);
+
+            return offer;
+        };
+        auto offer = invite(1);
+        assert(!live.dispatch(ScreenPull, {map, output, capture, 2}, {}).result);
+        assert(!live.dispatch(ScreenNavRead, {overlap, capture, 2, offer.show, 1}, {}).result);
+        offer = invite(2);
+        auto ticket = live.dispatch(ScreenNavRead, {map, capture, 3, offer.show, 1}, {}).result;
+        assert(ticket && !live.dispatch(ScreenNavCommit, {ticket, 0}, {}).result);
+        offer = invite(3);
+        ticket = live.dispatch(ScreenNavRead, {map, capture, 4, offer.show, 1}, {}).result;
+        assert(ticket);
+        Bytes pixels(8), render(12, 99);
+        std::ifstream ram_file(ram, std::ios::binary);
+        ram_file.seekg(input - ram_base);
+        ram_file.read(reinterpret_cast<char *>(pixels.data()), 8);
+        assert(ram_file && screen_nav_rows(render.data(), 12, pixels.data(), 2, 1));
+        assert(render == Bytes({3, 2, 1, 255, 6, 5, 4, 255, 99, 99, 99, 99}));
+        const auto checksum = screen_nav_checksum(render.data(), 2, 1, 12, 1);
+        assert(live.dispatch(ScreenNavCommit, {ticket, checksum}, {}).result);
+        assert(live.dispatch(ScreenNavReceipt, {ticket, checksum, 1}, {}).result);
+        assert(!live.dispatch(ScreenNavReceipt, {ticket, checksum, 1}, {}).result);
+        offer = invite(4);
+        ticket = live.dispatch(ScreenNavRead, {map, capture, 5, offer.show, 1}, {}).result;
+        live.set_screen_navigation({});
+        assert(ticket && !live.dispatch(ScreenNavCommit, {ticket, checksum}, {}).result);
+        assert(live.dispatch(354, {capture, bmp.size(), 5}, {}).payload.empty());
+    }
+    worker.set_screen_navigation(n);
+    publish(0, 0, true);
+    auto now = ReadClock::now();
+    assert(source->offer({key, geometry, 2, 102, "test", now, {1, 2, 9, 255, 4, 5, 8, 255}}, clock,
+                         now));
+    mix();
+    publish(9, 0, true);
+    mix();
+    source->clear();
+    publish(0, 0, false);
+    key.view = NavigationView::full;
+    ++key.show;
+    bind();
+    n.key = key;
+    n.region.x = 1;
+    worker.set_screen_navigation(n);
+    publish(0, 0, true);
+    mix();
+    publish(0, 6, true);
+    mix();
+    ++key.android_generation;
+    ++key.show;
+    bind();
+    publish(0, 0, false);
+    n.key = key;
+    worker.set_screen_navigation(n);
+    publish(0, 0, true);
+    mix();
+    clock += 11000000000ULL;
+    publish(0, 0, false);
+    clock = 103;
+    publish(0, 0, false); // A regressed clock cannot resurrect an expired binding.
+    ++key.show;
+    ++key.qnx_generation;
+    bind();
+    n.key = key;
+    worker.set_screen_navigation(n);
+    publish(0, 0, false);
+}
+
 static void owner_liveness_protocol(const std::filesystem::path &parent,
                                     const std::filesystem::path &angle,
                                     const std::filesystem::path &ram) {
@@ -232,6 +493,7 @@ static void owner_liveness_protocol(const std::filesystem::path &parent,
     put(22, -std::int32_t(frames::height));
     put(26, std::uint16_t(1));
     put(28, std::uint16_t(32));
+    navigation_protocol(parent / "navigation", angle, ram, bmp);
     const auto pixels = ram_base + 1024 * 1024;
     {
         std::fstream file(ram, std::ios::binary | std::ios::in | std::ios::out);

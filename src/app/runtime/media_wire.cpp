@@ -191,6 +191,73 @@ static Bytes request_image(GuestDisplay display, std::string_view shared_handle)
     return value;
 }
 
+// EmulatorController.DisplayConfigurations, not Android logical display IDs.
+std::vector<GuestDisplay> decode_displays(std::span<const std::uint8_t> reply) {
+    if (reply.size() > 4096) {
+        invalid();
+    }
+
+    Reader list(reply);
+    std::vector<GuestDisplay> result;
+
+    while (list.remaining()) {
+        const auto tag = list.number();
+
+        if (tag != 10) {
+            if (tag < 16) {
+                invalid();
+            }
+
+            list.skip(tag & 7);
+            continue;
+        }
+
+        if (result.size() >= 32) {
+            invalid();
+        }
+
+        Reader entry(list.data());
+        GuestDisplay display{};
+        unsigned seen = 0;
+
+        while (entry.remaining()) {
+            auto field = entry.number();
+
+            if (field != 8 && field != 16 && field != 40) {
+                if (field < 8 || field / 8 == 1 || field / 8 == 2 || field / 8 == 5) {
+                    invalid();
+                }
+
+                entry.skip(field & 7);
+                continue;
+            }
+
+            unsigned bit = 1u << (field / 8);
+            auto value = entry.number();
+
+            if ((seen & bit) || value > UINT32_MAX) {
+                invalid();
+            }
+
+            seen |= bit;
+            (field == 8    ? display.width
+             : field == 16 ? display.height
+                           : display.id) = static_cast<unsigned>(value);
+        }
+
+        if (!display.width || !display.height ||
+            std::any_of(result.begin(), result.end(), [&](auto other) {
+                return other.id == display.id;
+            })) {
+            invalid();
+        }
+
+        result.push_back(display);
+    }
+
+    return result;
+}
+
 Bytes image_request(GuestDisplay display, std::string_view shared_handle) {
     return request_image(display, shared_handle);
 }

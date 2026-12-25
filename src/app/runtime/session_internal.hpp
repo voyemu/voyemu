@@ -22,6 +22,7 @@
 #include "logging.hpp"
 #include "media_discovery.hpp"
 #include "media_readiness.hpp"
+#include "navigation_live.hpp"
 #include "nxp_presentation.hpp"
 #include "os/audio.hpp"
 #include "os/fs.hpp"
@@ -51,6 +52,18 @@
 #include "qnx_run_budget.hpp"
 #include "qnx_shutdown_monitor.hpp"
 #include "session.hpp"
+
+namespace voyemu {
+// The measured admission plus its transport backing of this cluster generation.
+struct Session::NavigationAdmissionStorage {
+    NavigationAdmissionStorage(std::filesystem::path path, std::string session,
+                               std::uint64_t generation)
+        : live(std::make_shared<LiveNavigation>(std::move(path), std::move(session), generation)) {}
+
+    std::shared_ptr<LiveNavigation> live;
+    std::uint64_t unsupported_android_generation{};
+};
+} // namespace voyemu
 #include "source_registry.hpp"
 #include "system_observation.hpp"
 #include "ui_observer.hpp"

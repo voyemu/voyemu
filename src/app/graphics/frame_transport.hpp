@@ -10,12 +10,17 @@
 namespace voyemu::frames {
 inline constexpr std::uint32_t width = 1920, height = 720, stride = width * 4, slots = 3;
 inline constexpr std::size_t pixel_bytes = std::size_t(stride) * height;
+enum class FrameKind : std::uint32_t {
+    original,
+    guest_composed
+};
 struct Frame {
     std::uint64_t sequence = 0, timestamp_ns = 0;
     std::uint32_t width = frames::width, height = frames::height, stride = frames::stride;
     std::vector<std::byte> bgra;
+    FrameKind kind = FrameKind::original;
 };
-// One exclusive producer; completed frames come only from original QNX Screen.
+// One exclusive Screen producer; the slot identifies the result, not its owner.
 class Writer {
 public:
     explicit Writer(const std::filesystem::path &);
@@ -23,7 +28,7 @@ public:
     Writer(const Writer &) = delete;
     Writer &operator=(const Writer &) = delete;
     void publish(std::span<const std::byte> bgra, std::uint64_t sequence,
-                 std::uint64_t timestamp_ns);
+                 std::uint64_t timestamp_ns, FrameKind kind = FrameKind::original);
 
 private:
     struct Impl;

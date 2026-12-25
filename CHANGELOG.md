@@ -9,6 +9,10 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - Passion 2.1.4.80: duplicate class names in separate original MonzaDVR DEX files no longer cause `DEX_CLASS_COLLISION` during multimedia preparation. Voyemu still rejects conflicts involving added classes ([#53](https://github.com/voyemu/voyemu/pull/53)).
 - Free 7.3.1: if the emulator cannot provide 4× MSAA for the map, Android retries without multisampling. The original Baidu Navi APK stays unchanged.
 - Free 7.3.1: Voyemu now reads the cluster navigation video input from the pinned QNX image during preparation.
+- Voyemu now matches navigation readiness replies to the active cluster request. It ignores duplicate replies and replies from a previous connection.
+- To trace a navigation request, pass `"navigation": true` to `cluster.ipk.history`. When `status` is `observed`, the response includes a separate log of requests and replies, Android window and layer details, and the list of emulator display channels when available.
+- The navigation receiver can read frames from a private Android display without capturing the main screen. Voyemu checks the Android and cluster sessions before and after each read and discards incomplete frames.
+- Free 6.11.1 and Free 7.3.1 now use the same cluster navigation path: each profile reads the navigation video input from its own pinned system image, and the profile fact no longer disables Free 6.11.1. A profile whose pinned image lacks its cluster navigation input fails preparation instead of half-enabling it.
 
 ### Launch and automation
 
@@ -24,7 +28,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Limitations in beta8
 
-- Live display of the small and full-screen maps on the cluster remains unverified.
+- Live display of the small and full-screen maps on the cluster remains unverified. Preparation installs the navigation video input of both Free profiles by default, and a live session still needs to confirm the Android source, the QNX navigation state and the transparent area under the instruments.
 - On Linux, the SDK still requires X11 libraries. `gpuMode: host` requires a working Vulkan driver.
 - See also the [beta7 limitations](#known-limitations) and [known issues](#known-issues). The display server requirement no longer applies to background sessions on Linux.
 

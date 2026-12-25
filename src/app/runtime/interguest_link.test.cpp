@@ -3,7 +3,9 @@
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
+#include "ivicast_fixture.hpp"
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstring>
@@ -447,6 +449,74 @@ int main(int argc, char **argv) try {
     fail([&] {
         link.flush(0);
     });
+    // The same UART and RAM the Session binds. Send actual Ethernet bytes in
+    // both directions through the relay, not a preconstructed admission.
+    {
+        std::atomic<unsigned> observed{};
+        link.watch_navigation([&](const auto &sample) {
+            if (sample.request) {
+                assert(sample.sequence == 43 && sample.view == 4 && sample.connection == 1 &&
+                       sample.generation == 99 && sample.pid == 18 && sample.event == 9);
+            }
+
+            observed.store(sample.request ? 1 : 2);
+        });
+        link.bind_android(getpid());
+        int socket = peer(link.status().port);
+        wait([&] {
+            return link.status().connected;
+        });
+        auto *base = static_cast<unsigned char *>(
+                mmap(nullptr, 16384, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0));
+        assert(base != MAP_FAILED);
+        auto *mail = reinterpret_cast<std::uint32_t *>(base + 4096);
+        std::uint64_t page[] = {0x3147494d484956ULL, 18, 99, 1, 0};
+        assert(pwrite(fd, page, sizeof(page), 8192) == sizeof(page));
+        serial_write("QIVI 40002000 18 99\n", true);
+        voyemu::CastFixture stream([&](bool qnx, const auto &bytes) {
+            const auto size = static_cast<std::uint32_t>(bytes.size());
+            std::uint32_t length = htonl(size);
+
+            if (qnx) {
+                std::memcpy(base + 4096 + 64, bytes.data(), size);
+                ++mail[4];
+                __atomic_store_n(&mail[2], size, __ATOMIC_RELEASE);
+                std::vector<std::uint8_t> copy(size);
+                assert(recv(socket, &length, 4, MSG_WAITALL) == 4 && ntohl(length) == size);
+                assert(recv(socket, copy.data(), size, MSG_WAITALL) == size && copy == bytes);
+                wait([&] {
+                    return !__atomic_load_n(&mail[2], __ATOMIC_ACQUIRE);
+                });
+            } else {
+                assert(send(socket, &length, 4, 0) == 4 &&
+                       send(socket, bytes.data(), size, 0) == size);
+                wait([&] {
+                    return __atomic_load_n(&mail[3], __ATOMIC_ACQUIRE) == size;
+                });
+                assert(!std::memcmp(base + 4096 + 1600, bytes.data(), size));
+                __atomic_store_n(&mail[3], 0, __ATOMIC_RELEASE);
+            }
+        });
+        stream.open();
+        stream.ready();
+        assert(!observed.load());
+        page[4] = 9;
+        ++page[3];
+        assert(pwrite(fd, page, sizeof(page), 8192) == sizeof(page));
+        wait([&] {
+            return observed.load() == 1;
+        });
+        page[4] = 18; // NightView takes the surface back, with no more TCP writes
+        assert(pwrite(fd, page, sizeof(page), 8192) == sizeof(page));
+        wait([&] {
+            return observed.load() == 2;
+        });
+        link.watch_navigation({});
+        close(socket);
+        munmap(base, 16384);
+        std::cout << "Session relay: UART + HMIG page + bidirectional TCP, NAV "
+                     "then NightView OK\n";
+    }
     std::filesystem::rename(uart, dir / "old-uart");
     serial_write(marker);
     wait([&] {

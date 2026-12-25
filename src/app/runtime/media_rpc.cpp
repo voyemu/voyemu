@@ -263,7 +263,7 @@ Connection read_connection(const std::filesystem::path &path, std::string_view s
         throw VoyemuError("MEDIA_DISCOVERY", "SDK port binding differs");
     }
 
-    return {port, values["grpc.token"], path.parent_path() / "media-frames"};
+    return {port, values["grpc.token"], path.parent_path() / "media-frames", pid, serial};
 }
 
 struct MappedFrame::Impl {
@@ -427,6 +427,48 @@ void stream_images(const Connection &connection, GuestDisplay display,
 
     transfer.stop = &stop;
     perform(connection, "streamScreenshot", image_request(display), transfer, true);
+}
+
+std::vector<GuestDisplay> display_configurations(const Connection &connection, int timeout_ms) {
+    std::vector<GuestDisplay> result;
+    Transfer transfer([&](Bytes message) {
+        result = decode_displays(message);
+    });
+
+    perform(connection, "getDisplayConfigurations", {}, transfer, false, nullptr, timeout_ms);
+
+    if (transfer.messages != 1) {
+        throw VoyemuError("MEDIA_PROTO", "expected one SDK display inventory");
+    }
+
+    return result;
+}
+
+NavigationSample probe_navigation(const Connection &connection, const NavigationProbe &probe,
+                                  int timeout_ms) {
+    if (!probe.isolated()) {
+        throw VoyemuError("MEDIA_DISPLAY", "expected a separate navigation source");
+    }
+
+    if (timeout_ms < 1 || timeout_ms > 10000) {
+        throw VoyemuError("MEDIA_TIMEOUT", "expected 1..10000 ms");
+    }
+
+    // Keep the actual bounded SDK message before decode_image rejects a different
+    // shape, display or transport. No fallback to a public display or mapped capture.
+    NavigationSample sample{probe.surface, probe.sdk, {}, {}};
+    Transfer transfer([&](Bytes message) {
+        sample.read = ReadClock::now();
+        sample.message = std::move(message);
+    });
+    perform(connection, "getScreenshot", image_request(probe.sdk), transfer, false, nullptr,
+            timeout_ms);
+
+    if (transfer.messages != 1) {
+        throw VoyemuError("TEST_FRAME_UNAVAILABLE", "expected one SDK probe response");
+    }
+
+    return sample;
 }
 
 Image capture_image(const Connection &connection, GuestDisplay display, int timeout_ms) {

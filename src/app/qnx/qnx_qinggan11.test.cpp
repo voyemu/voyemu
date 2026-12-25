@@ -8,6 +8,8 @@
 #include "qnx_prepare.hpp"
 #include <fstream>
 #include <iostream>
+#include <map>
+#include <set>
 using namespace voyemu;
 namespace {
 std::string read(const std::filesystem::path &file) {
@@ -574,6 +576,127 @@ esac
             }
 
             std::cout << "NAV installed: " << navigation.size() << " of " << ssplash_slot << '\n';
+
+            // The disabled gate of a build without the adapter fact: the OEM runtime keeps its
+            // HMI console untouched, so no marker of a navigation video input may appear.
+            if (installed.find("QGFX_IVICAST") != installed.npos ||
+                installed.find("QGFX_NAV_INPUT") != installed.npos) {
+                throw std::runtime_error("NAV video input wired without the adapter fact");
+            }
+
+            rejects_code(
+                    [&] {
+                        std::string ambiguous = "qm_export_screen() {\nqm_export_screen() {\n";
+                        navigation_runtime(ambiguous, "888x432");
+                    },
+                    "QNX_NAV_EXPORT_ENTRY");
+            rejects_code(
+                    [&] {
+                        std::string without_hmig = "qm_export_screen() {\n";
+                        navigation_runtime(without_hmig, "888x432");
+                    },
+                    "QNX_NAV_HMIG_ENTRY");
+            rejects_code(
+                    [&] {
+                        std::string twice = "qm_export_screen() {\n"
+                                            "LD_PRELOAD=/proc/boot/bin/qditest /usr/bin/hmimgr\n"
+                                            "LD_PRELOAD=/proc/boot/bin/qditest /usr/bin/hmimgr\n";
+                        navigation_runtime(twice, "888x432");
+                    },
+                    "QNX_NAV_HMIG_ENTRY");
+
+            // Pin the hmi_navigation fact between profile-qnx.json and the generated adapter
+            // registry that the QNX preparation and the session admission gate on.
+            const auto pinned = [](bool value, const char *reason) {
+                if (!value) {
+                    throw std::runtime_error(reason);
+                }
+            };
+            std::map<std::string, const QnxAdapterSpec *> adapters;
+
+            for (const auto &spec : qnx_adapter_registry) {
+                adapters.emplace(std::string(spec.name), &spec);
+            }
+
+            std::set<std::string> bound;
+            unsigned definitions = 0, navigated = 0;
+
+            for (const auto &entry :
+                 std::filesystem::directory_iterator(source_root / "profiles")) {
+                const auto definition_file = entry.path() / "profile-qnx.json";
+
+                if (!std::filesystem::is_regular_file(definition_file)) {
+                    continue;
+                }
+
+                const auto definition = read_private_json(definition_file);
+
+                if (!definition.contains("hardware_adapter")) {
+                    continue;
+                }
+
+                const auto name = definition.at("hardware_adapter").get<std::string>();
+                const auto spec = adapters.find(name);
+                pinned(spec != adapters.end(), "profile hardware adapter absent from the registry");
+                pinned(bound.insert(name).second, "hardware adapter of two profiles");
+                pinned(spec->second->hmi_navigation == qnx_hmi_navigation(definition),
+                       "hmi_navigation fact differs between the profile and the registry");
+
+                if (definition.at("adapter").contains("hmi_navigation")) {
+                    pinned(definition.at("adapter").at("hmi_navigation").is_boolean(),
+                           "hmi_navigation fact is not a boolean");
+                }
+
+                ++definitions;
+
+                if (spec->second->hmi_navigation) {
+                    ++navigated;
+                }
+            }
+
+            pinned(definitions == adapters.size(), "registry adapter without a profile");
+            // The same real video input for both supported profiles: neither firmware nor any
+            // version branch picks another path, each profile only contributes its own pinned
+            // image and its adapter fact.
+            pinned(navigated == 2, "exactly the two Free adaptations open the cluster HMI");
+
+            const auto six_profile = "free-11-chinese-20250710-6.11.1",
+                       seven_profile = "free-11-chinese-20260731-7.3.1";
+            const auto six = read_private_json(source_root / "profiles" / six_profile /
+                                               "profile-qnx.json"),
+                       seven = read_private_json(source_root / "profiles" / seven_profile /
+                                                 "profile-qnx.json");
+            pinned(six.at("adapter").at("hmi_navigation") == true && qnx_hmi_navigation(six),
+                   "Free 6.11.1 opens its cluster HMI");
+            pinned(seven.at("adapter").at("hmi_navigation") == true && qnx_hmi_navigation(seven),
+                   "Free 7.3.1 opens its cluster HMI");
+
+            // The negative control of an unsupported profile: a Qinggan 11 definition of no
+            // navigation adapter keeps its cluster HMI closed and never picks up the video input.
+            const auto unsupported = read_private_json(source_root / "profiles" /
+                                                       "free-11-russian-20251113-rc13.1" /
+                                                       "profile-qnx.json");
+            pinned(!unsupported.at("adapter").contains("hmi_navigation") &&
+                           !qnx_hmi_navigation(unsupported),
+                   "an unsupported adaptation declares no cluster navigation input");
+
+            // Mutations of a standalone definition: a fact flipped outside the registry, and
+            // the eliminated partial inclusion of a stray root-level member that the Android
+            // side once read.
+            auto mutated = unsupported;
+            mutated["adapter"]["hmi_navigation"] = true;
+            pinned(qnx_hmi_navigation(mutated) && !qnx_hmi_navigation(unsupported),
+                   "flipped adapter fact not detected");
+            mutated = unsupported;
+            mutated["hmi_navigation"] = true;
+            pinned(mutated.value("hmi_navigation", false) && !qnx_hmi_navigation(mutated),
+                   "a fact outside the adapter block enabled the video input");
+            mutated = seven;
+            mutated["adapter"]["hmi_navigation"] = false;
+            pinned(!qnx_hmi_navigation(mutated) && qnx_hmi_navigation(seven),
+                   "flipped adapter fact not detected");
+            std::cout << "hmi_navigation pinned between " << definitions
+                      << " profile definitions and the adapter registry\n";
 
             if (installed.size() > ssplash_slot) {
                 throw std::runtime_error("A11 runtime needs " + std::to_string(installed.size()) +

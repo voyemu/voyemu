@@ -12,6 +12,30 @@ std::int64_t current_process() {
     return GetCurrentProcessId();
 }
 
+std::optional<std::string> process_start_identity(std::int64_t pid) {
+    if (pid <= 0 || pid > UINT32_MAX) {
+        return std::nullopt;
+    }
+
+    const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE,
+                                     static_cast<DWORD>(pid));
+
+    if (!process) {
+        return std::nullopt;
+    }
+
+    FILETIME created{}, ended{}, kernel{}, user{};
+    const bool live = GetProcessTimes(process, &created, &ended, &kernel, &user) &&
+                      WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
+    CloseHandle(process);
+
+    if (!live) {
+        return std::nullopt;
+    }
+
+    return std::to_string((std::uint64_t{created.dwHighDateTime} << 32) | created.dwLowDateTime);
+}
+
 std::filesystem::path executable_path() {
     std::vector<wchar_t> buffer(32768);
     const auto size = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));

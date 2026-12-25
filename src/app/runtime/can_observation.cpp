@@ -1,6 +1,7 @@
 #include "can_observation.hpp"
 #include "check.hpp"
 #include "error.hpp"
+#include "navigation_observation.hpp"
 #include "session.hpp"
 #include <charconv>
 #include <chrono>
@@ -317,7 +318,8 @@ std::uint64_t ipk_decimal(const Json &value) {
 
 // Reads one method of the fixed vehicle provider between two reads of the guest boot identity.
 Json collect_provider(const char *method, const Json &query, const CanGuestIdentity &identity,
-                      int timeout_ms, const CanGuestRunner &runner, Json (*parse)(const Json &)) {
+                      int timeout_ms, const CanGuestRunner &runner, Json (*parse)(const Json &),
+                      const NavigationRead &read_frame = {}) {
     if (timeout_ms < 1 || timeout_ms > 10000 || !runner) {
         throw VoyemuError("CAN_ARGUMENT", "bounded read deadline and runner required");
     }
@@ -388,7 +390,70 @@ Json collect_provider(const char *method, const Json &query, const CanGuestIdent
     const auto command = std::string("content call --uri content://com.voyemu.output.vehicle "
                                      "--method ") +
                          method + " --arg " + android_shell_quote(query.dump());
-    auto observed = parse(parse_android_provider_reply(run({"shell", command})));
+    auto read = [&] {
+        const auto response = run({"shell", command});
+
+        // Android's content CLI returns exit 0 even for a rejected argument.
+        if (parse == parse_ipk_history && query.contains("navigation") &&
+            response.starts_with("Error while accessing provider:com.voyemu.output.vehicle") &&
+            response.find("java.lang.IllegalArgumentException: unknown IPK history argument") !=
+                    std::string::npos) {
+            throw VoyemuError("IPK_NAVIGATION_UNSUPPORTED",
+                              "installed CanBus lacks navigation history; rebuild the machine");
+        }
+
+        return parse(parse_android_provider_reply(response));
+    };
+    auto observed = read();
+
+    if (parse == parse_ipk_history && query.contains("navigation") &&
+        observed.at("status") == "observed") {
+        if (!observed.contains("presentation")) {
+            throw VoyemuError("CAN_STALE", "navigation journal unavailable in current CanBus");
+        }
+
+        auto after = [&] {
+            auto snapshot = read();
+
+            if (snapshot.at("status") != "observed" || !snapshot.contains("presentation") ||
+                snapshot.at("source_instance") != observed.at("source_instance") ||
+                snapshot.at("boot_id") != observed.at("boot_id") ||
+                snapshot.at("link").at("generation") != observed.at("link").at("generation")) {
+                throw VoyemuError("CAN_STALE", "navigation crossed a provider or IVC generation");
+            }
+
+            return snapshot;
+        };
+
+        if (read_frame && !observed.contains("navigation_local")) {
+            throw VoyemuError("IPK_NAVIGATION_UNSUPPORTED", "CanBus lacks live presenter evidence");
+        }
+
+        if (read_frame && (observed.at("navigation_local") == "" ||
+                           observed.at("link").at("state") != "connected")) {
+            observed["navigation"] = {{"failure", "revoked.inactive"}};
+        } else {
+            observed["navigation"] = observe_navigation(
+                    observed, run,
+                    [&] {
+                        if (!read_frame) {
+                            return;
+                        }
+
+                        const auto left = std::chrono::ceil<std::chrono::milliseconds>(
+                                deadline - Clock::now());
+
+                        if (left.count() <= 0) {
+                            throw VoyemuError("CAN_TIMEOUT_UNKNOWN",
+                                              "navigation observation deadline");
+                        }
+
+                        read_frame(static_cast<int>(left.count()));
+                    },
+                    after, static_cast<bool>(read_frame));
+        }
+    }
+
     const auto after_boot = boot();
 
     if (before_boot != after_boot ||
@@ -433,8 +498,10 @@ void validate_ipk_request(const Json &request) {
     for (const auto &[key, value] : request.items()) {
         (void)value;
 
-        if (key != "schema" && key != "cursor" && key != "limit") {
-            throw VoyemuError("IPK_ARGUMENT", "IPK history accepts cursor and limit only");
+        if (key != "schema" && key != "cursor" && key != "limit" &&
+            !(key == "navigation" && value == true)) {
+            throw VoyemuError("IPK_ARGUMENT",
+                              "IPK history accepts cursor, limit and navigation:true only");
         }
     }
 
@@ -474,7 +541,49 @@ Json parse_ipk_history(const Json &history) {
         return history;
     }
 
-    if (status != "observed" || history.size() != 11) {
+    if (history.contains("presentation")) {
+        const auto &journal = history.at("presentation");
+
+        if (!journal.is_array() || journal.size() > 64) {
+            ipk_invalid("invalid presentation journal");
+        }
+
+        for (const auto &item : journal) {
+            if (!item.is_string()) {
+                ipk_invalid("invalid presentation event");
+            }
+
+            const auto &event = item.get_ref<const std::string &>();
+
+            if (!event.starts_with("event=") || event.size() > 512 ||
+                event.find_first_not_of(
+                        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_. =-") !=
+                        event.npos) {
+                ipk_invalid("invalid presentation fields");
+            }
+        }
+    }
+
+    const bool presenter = history.contains("navigation_local") ||
+                           history.contains("navigation_layers");
+
+    if (presenter) {
+        if (!history.contains("presentation")) {
+            ipk_invalid("missing presentation");
+        }
+
+        for (auto key : {"navigation_local", "navigation_layers"}) {
+            if (!history.contains(key) || !history.at(key).is_string() ||
+                history.at(key).get_ref<const std::string &>().size() > 4096 ||
+                history.at(key).get_ref<const std::string &>().find('\0') != std::string::npos) {
+                ipk_invalid("invalid navigation observation");
+            }
+        }
+    }
+
+    if (status != "observed" || history.size() != (presenter                          ? 14u
+                                                   : history.contains("presentation") ? 12u
+                                                                                      : 11u)) {
         ipk_invalid("invalid history status");
     }
 
@@ -555,10 +664,11 @@ Json parse_ipk_history(const Json &history) {
 }
 
 Json collect_ipk_history(const Json &query, const CanGuestIdentity &identity, int timeout_ms,
-                         const CanGuestRunner &runner) {
+                         const CanGuestRunner &runner, const NavigationRead &read_frame) {
     validate_ipk_request(query);
 
-    return collect_provider("ipk-history", query, identity, timeout_ms, runner, parse_ipk_history);
+    return collect_provider("ipk-history", query, identity, timeout_ms, runner, parse_ipk_history,
+                            read_frame);
 }
 
 namespace {

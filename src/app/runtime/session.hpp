@@ -9,6 +9,7 @@
 #include "interguest_link.hpp"
 #include "media_discovery.hpp"
 #include "model.hpp"
+#include "navigation_ipc.hpp"
 #include "power_ecu.hpp"
 #include "process.hpp"
 #include "qinggan09_canbus_startup.hpp"
@@ -322,6 +323,9 @@ public:
     void set_media_input(std::function<Json(const Json &)> handler);
     void tick();
     void tick_inputs();
+    // One bounded step of the admitted navigation show: pull the measured CanBus
+    // binding, publish it and its newest frame, revoke on any loss of the owner.
+    void pull_navigation();
     // Bounded physical reads from this Session's retained live Windows QEMU RAM capability.
     bool read_owned_qnx_ram(std::uint64_t physical, std::span<std::byte> output);
     void attach_android(const Json &specification, bool explicit_cold_boot = false);
@@ -674,6 +678,13 @@ private:
     std::set<std::pair<std::uint64_t, std::uint64_t>> retired_producers_;
     Json retired_graphics_ = Json::array();
     std::uint64_t graphics_owner_challenge_ = 0;
+    // One empty transport per cluster generation, populated only by live measurements.
+    struct NavigationAdmissionStorage;
+    std::unique_ptr<NavigationAdmissionStorage> navigation_admission_;
+    std::chrono::steady_clock::time_point next_navigation_pull_{};
+    Json navigation_epoch();
+    void attach_navigation_admission();
+    void remove_navigation_backing();
     void publish_graphics_owners();
     void promote_live_screen(
             const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram);

@@ -17,6 +17,7 @@
     "mcu_parser_sha256": "a830d876d9091190096025f4f4eb81294078b3002d955283b3a9dec296414f05",
     "mcu_engine_sha256": "faeb580b46c5c92d7ecd5b707be15b85874c838471f5cb9ca010b9a90e9ae195",
     "theme_original_setters": true,
+    "hmi_navigation": true,
     "theme_scene_offsets": [40420, 40660, 41676, 41908]
   },
   "gauge_observer": "kanzi",

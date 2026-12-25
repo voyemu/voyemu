@@ -1,4 +1,5 @@
 #include "frame_transport.hpp"
+#include "screen_mask.hpp"
 #include <cassert>
 #include <chrono>
 #include <cstring>
@@ -51,9 +52,118 @@ std::vector<std::byte> bmp(unsigned bits, bool top_down) {
 
     return b;
 }
+
+using usize = std::size_t;
+#define QGFX_QINGGAN11_MCU 1
+#include "../../guest/qnx/screen_pixels.c"
+#undef QGFX_QINGGAN11_MCU
+#include "../../guest/qnx/screen_underlay.h"
+
+void underlay_control() {
+    std::vector<unsigned char> top(pixel_bytes), scratch(pixel_bytes), bottom(pixel_bytes, 255);
+    // A frozen upper control and an opaque asymmetric counter below it. No OEM data.
+    const auto offset = stride * 23 + 4 * 31;
+
+    top[offset + 7] = 128;
+    top[offset + 4] = 100;
+    top[offset + 11] = 255;
+    const auto clean = top;
+    unsigned char grid[] = {1, 0, 10, 255, 2, 0, 20, 255, 3, 0, 30, 255, 0, 0, 0, 0,
+                            4, 0, 40, 255, 5, 0, 50, 255, 6, 0, 60, 255, 0, 0, 0, 0};
+    ScreenRegion region{31, 23, 3, 2, ScreenStraight};
+    ScreenSource source{grid, 3, 2, 16, 0, ScreenRgba, sizeof(grid)};
+    auto render = [&](int checks = 2) {
+        auto current = [](void *state) -> int {
+            return (*static_cast<int *>(state))-- > 0;
+        };
+        auto result = screen_underlay(top.data(), top.size(), region, source, scratch.data(),
+                                      scratch.size(), current, &checks);
+        assert(top == clean);
+
+        return result ? result : top.data();
+    };
+    auto view = render();
+    assert(view == scratch.data() && view[offset] == 10 && view[offset + 2] == 1 &&
+           view[offset + 4] == 60 && view[offset + 8] == 0 && view[offset - 1] == 0);
+    grid[2] = 11;
+    assert(render()[offset] == 11);
+    assert(render(0) == top.data() && render(1) == top.data());
+    region.alpha = ScreenPremultiplied;
+    assert(render()[offset + 4] == 110);
+    region.alpha = ScreenAlphaUnknown;
+    assert(render() == top.data());
+    region.alpha = ScreenStraight;
+    source.clockwise = 180;
+    assert(render()[offset] == 60);
+    source.clockwise = 90;
+    assert(render() == top.data());
+    region.width = 2;
+    region.height = 3;
+    assert(render()[offset] == 40);
+    source.clockwise = 270;
+    assert(render()[offset] == 30);
+    source.clockwise = 45;
+    assert(render() == top.data());
+    source.clockwise = 90;
+    --source.bytes;
+    assert(render() == top.data());
+    ++source.bytes;
+    grid[3] = 254;
+    assert(render() == top.data());
+    grid[3] = 255;
+    region.x = ~0u;
+    assert(render() == top.data());
+    region = {0, 0, width, height, ScreenStraight};
+    source = {bottom.data(), width, height, stride, 0, ScreenBgra, pixel_bytes};
+    assert(render()[pixel_bytes - 1] == 255 && render(1) == top.data());
+    source.order = ScreenOrderUnknown;
+    assert(render() == top.data());
+}
+
+void mask_control() {
+    using voyemu::graphics::screen_mask;
+    constexpr unsigned pitch = stride + 64;
+    std::vector<std::byte> gl(pixel_bytes), screen(pitch * height, std::byte{77});
+
+    // Synthetic GL control only: asymmetric transparent, partial and opaque tiles.
+    for (unsigned y = 0; y < height; ++y) {
+        for (unsigned x = 0; x < width; ++x) {
+            auto *p = gl.data() + (height - 1 - y) * stride + x * 4;
+            p[0] = std::byte{173};
+            p[2] = std::byte{13};
+            p[3] = std::byte(y < 120 && x < 160 ? 0 : x < 480 ? 128 : 255);
+        }
+    }
+
+    const auto source = screen_mask(gl, width, height, stride, true);
+    assert(source && source->transparent[0] == 19200 && source->partial[12] == 19200 &&
+           source->opaque[3] == 19200 && source->rgb_above_alpha == 480 * height);
+    assert(!screen_copy_rgba(screen.data(), stride - 1, gl.data(), width, height));
+    assert(screen_copy_rgba(screen.data(), pitch, gl.data(), width, height));
+    assert(screen[0] == std::byte{13} && screen[2] == std::byte{173} &&
+           screen[stride] == std::byte{77});
+    assert(screen_alpha_signature(screen.data(), pitch, width, height) == source->signature);
+    auto raw = bmp(32, true);
+
+    for (unsigned y = 0; y < height; ++y) {
+        std::memcpy(raw.data() + 54 + y * stride, screen.data() + y * pitch, stride);
+    }
+
+    const auto bytes = std::span<const std::byte>(raw).subspan(54);
+    const auto mask = screen_mask(bytes, width, height, stride, false);
+    assert(mask && mask->alpha_hash == source->alpha_hash && mask->signature == source->signature);
+    assert(screen_mask(bytes, width, height, stride, true)->alpha_hash != source->alpha_hash);
+    assert(!screen_mask(bytes.subspan(1), width, height, stride, false));
+    assert(!screen_mask(bytes, width, height, stride - 1, false));
+    const auto decoded = decode_screen_bmp(raw);
+    assert(decoded[3] == std::byte{255} && raw[57] == std::byte{0});
+    assert(screen_mask(decoded, width, height, stride, false)->opaque[0] == 19200);
+}
 } // namespace
 
 int main() try {
+    mask_control();
+    underlay_control();
     auto a = decode_screen_bmp(bmp(24, false));
     auto b = decode_screen_bmp(bmp(32, true));
 
@@ -116,7 +226,8 @@ int main() try {
         assert(!reader.read_latest());
         writer.publish(a, 1, 100);
         auto first = reader.read_latest();
-        assert(first && first->sequence == 1 && first->timestamp_ns == 100 && first->bgra == a);
+        assert(first && first->kind == FrameKind::original && first->sequence == 1 &&
+               first->timestamp_ns == 100 && first->bgra == a);
         assert(!reader.read_latest(1));
         rejects([&] {
             Writer duplicate(path);
@@ -129,12 +240,13 @@ int main() try {
         });
         writer.publish(b, 2, 200);
         writer.publish(a, 3, 300);
-        writer.publish(b, 4, 400);
+        writer.publish(b, 4, 400, FrameKind::guest_composed);
         auto latest = reader.read_latest(1);
         assert(latest && latest->sequence == 4 && latest->bgra == b);
         Frame reusable;
         assert(reader.read_latest(reusable, 3) && reusable.sequence == 4 &&
-               reusable.timestamp_ns == 400 && reusable.bgra == b);
+               reusable.kind == FrameKind::guest_composed && reusable.timestamp_ns == 400 &&
+               reusable.bgra == b);
         const auto first_allocation = reusable.bgra.data();
         assert(reader.read_latest(reusable, 0));
         const auto second_allocation = reusable.bgra.data();

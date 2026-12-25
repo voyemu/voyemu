@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "qnx_navigation.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
@@ -720,6 +721,16 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
     write_private_json(directory_ / "session-owner.json", owner);
     cluster_requested_ = true;
     ++cluster_generation_;
+    const auto nav_adapter = cluster_boot_spec_.value("hardware_adapter", std::string{});
+    const auto nav_spec = std::find_if(qnx_adapter_registry.begin(), qnx_adapter_registry.end(),
+                                       [&](const QnxAdapterSpec &spec) {
+                                           return spec.name == nav_adapter;
+                                       });
+
+    if (nav_spec != qnx_adapter_registry.end() && nav_spec->hmi_navigation) {
+        attach_navigation_admission();
+    }
+
     cluster_seconds_ = seconds;
     qnx_started_ = std::chrono::steady_clock::now();
     qnx_deadline_ = seconds ? qnx_started_ + std::chrono::seconds(*seconds)
@@ -1166,6 +1177,13 @@ void Session::poll_qnx() {
                 {"--session-id", session_id_, "--generation", std::to_string(cluster_generation_),
                  "--worker-nonce", std::to_string(worker_nonce), "--guest-pid",
                  std::to_string(guest_pid), "--producer-incarnation", std::to_string(incarnation)});
+
+        // A worker may outlive several shows. It starts with an empty feed.
+        if (navigation_admission_) {
+            spec.arguments.push_back("--navigation");
+            spec.arguments.push_back(navigation_admission_->live->backing().string());
+        }
+
         program_mode(spec.executable, "_graphics", spec.arguments,
                      graphics.value("backend", std::string{}) == "voyemu" ||
                              (machine_start_ && !machine_program_.empty() &&
@@ -1466,6 +1484,12 @@ void Session::tick_inputs() {
         } catch (const std::exception &error) {
             deliveries_["qnx"]["last_error"] = error.what();
         }
+
+        try {
+            pull_navigation();
+        } catch (const std::exception &error) {
+            deliveries_["qnx"]["navigation_error"] = error.what();
+        }
     }
 }
 
@@ -1563,6 +1587,7 @@ void Session::close_cluster(bool stopping_all, std::string reason) {
     }
 
     graphics_.clear();
+    remove_navigation_backing();
     qnx_.terminate(3000);
     cluster_requested_ = false;
     qnx_events_.clear();

@@ -107,7 +107,32 @@ struct InterguestLink::Impl {
         return size && *size == ram_size;
     }
 
+    IviCastMonitor cast;
+    IviCastEvidence last;
+    std::chrono::steady_clock::time_point renewed{};
+    std::function<void(IviCastEvidence)> notify;
+
+    void publish_cast(bool connected) {
+        if (!notify) {
+            return;
+        }
+
+        if (!connected) {
+            cast.lost();
+        }
+
+        const auto current = cast.current(state.generation, std::chrono::steady_clock::now());
+
+        if (last != current || (current.request && renewed != cast.heartbeat())) {
+            renewed = cast.heartbeat();
+            last = current;
+            notify(current);
+        }
+    }
+
     void release(bool signal) {
+        publish_cast(false);
+        cast = {};
         release_serial();
 
         if (page && signal && same_file() && load(page->magic) == 0x54454e51 &&
@@ -175,7 +200,7 @@ struct InterguestLink::Impl {
             throw VoyemuError("INTERGUEST_UART", "source incarnation or extent changed");
         }
 
-        std::array<char, 65536> bytes{};
+        std::array<char, 65536> bytes;
         const auto count = read_serial(bytes.data(), bytes.size());
 
         if (count < 0) {
@@ -189,7 +214,7 @@ struct InterguestLink::Impl {
             const char c = bytes[std::size_t(i)];
 
             if (c == '\n') {
-                if (!serial_discard && serial_line.starts_with("QNET READY ")) {
+                if (!page && !serial_discard && serial_line.starts_with("QNET READY ")) {
                     if (!found.empty()) {
                         throw VoyemuError("INTERGUEST_UART", "repeated relay announcement");
                     }
@@ -197,11 +222,15 @@ struct InterguestLink::Impl {
                     found = serial_line;
                 }
 
+                if (notify && !serial_discard) {
+                    cast.announce(serial_line);
+                }
+
                 serial_line.clear();
                 serial_discard = false;
             } else if (!serial_discard) {
                 if (serial_line.size() == 256) {
-                    if (serial_line.starts_with("QNET READY ")) {
+                    if (!page && serial_line.starts_with("QNET READY ")) {
                         throw VoyemuError("INTERGUEST_UART", "announcement byte bound");
                     }
 
@@ -408,6 +437,20 @@ struct InterguestLink::Impl {
 
                             const auto now = std::chrono::steady_clock::now();
 
+                            if (notify && serial_bound()) {
+                                if (serial_file->current_size().value_or(0) > serial_cursor) {
+                                    (void)uart_marker();
+                                }
+
+                                cast.sample(
+                                        [&](auto physical, auto &words) {
+                                            return read_at(words.data(), sizeof(words),
+                                                           physical - base);
+                                        },
+                                        now);
+                                publish_cast(network.status().connected);
+                            }
+
                             if ((network.status().connected || gateway) && tx) {
                                 const auto seq = load(page->txseq);
                                 const auto next = txseq == 0xffffffffU ? 1U : txseq + 1U;
@@ -428,6 +471,10 @@ struct InterguestLink::Impl {
                                 }
 
                                 if (network.status().connected && !local) {
+                                    if (notify) {
+                                        cast.ethernet(frame, true, now);
+                                    }
+
                                     network.send(frame, 10);
                                 }
 
@@ -471,6 +518,10 @@ struct InterguestLink::Impl {
                                     !(gateway &&
                                       std::equal(SomeipGateway::mac.begin(),
                                                  SomeipGateway::mac.end(), bytes.begin()))) {
+                                    if (notify) {
+                                        cast.ethernet(bytes, false, now);
+                                    }
+
                                     std::memcpy(page->rx, bytes.data(), bytes.size());
 
                                     if (++rxseq == 0) {
@@ -497,6 +548,7 @@ struct InterguestLink::Impl {
                             guest = observed;
                         }
                     } catch (const std::runtime_error &e) {
+                        publish_cast(false);
                         const std::string fault = e.what();
 
                         if (!fault.starts_with("INTERGUEST_SOCKET:") &&
@@ -507,17 +559,20 @@ struct InterguestLink::Impl {
                     }
 
                     state.connected = network.status().connected;
+                    publish_cast(state.connected && state.ready && page);
                 }
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             }
         } catch (const std::exception &e) {
             std::lock_guard lock(mutex);
             state.fault = e.what();
+            publish_cast(false);
             state.ready = false;
             guest = {};
         } catch (...) {
             std::lock_guard lock(mutex);
             state.fault = "INTERGUEST_THREAD: unknown failure";
+            publish_cast(false);
             state.ready = false;
             guest = {};
         }
@@ -797,6 +852,13 @@ unsigned InterguestLink::apply_vehicle_state(const Json &state) {
     }
 
     return impl_->gateway->apply(state);
+}
+
+void InterguestLink::watch_navigation(std::function<void(IviCastEvidence)> notify) {
+    std::lock_guard lock(impl_->mutex);
+
+    impl_->publish_cast(false);
+    impl_->notify = std::move(notify);
 }
 
 void InterguestLink::bind_android(std::uint64_t pid) {

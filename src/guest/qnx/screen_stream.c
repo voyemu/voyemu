@@ -267,6 +267,43 @@ static int nav_open(NavClient *nav, int *size) {
     return 1;
 }
 
+/* gmbackend only applies START to an existing surface. Late creation loads
+ * visibility=0 from hmimgr.conf, not the last START. Register the empty slot
+ * without posting a buffer, changing visibility, issuing a read or a receipt. */
+static void nav_prepare(NavClient *nav) {
+    const char *p = getenv("QGFX_NAV_INPUT");
+    int size[2] = {0};
+
+    for (int i = 0; i < 2; ++i) {
+        if (!p || *p < '1' || *p > '9') {
+            return;
+        }
+
+        while (*p >= '0' && *p <= '9') {
+            size[i] = 10 * size[i] + *p++ - '0';
+
+            if (size[i] > (i ? 720 : 1920)) {
+                return;
+            }
+        }
+
+        if (*p++ != (i ? 0 : 'x')) {
+            return;
+        }
+    }
+
+    int (*flush)(void *, int) = screen_original("screen_flush_context");
+    int visible = -1;
+
+    if (!flush || !nav_open(nav, size) || flush(nav->context, 0) ||
+        screen_get_window_property_iv(nav->window, 54, &visible) || visible) {
+        nav_close(nav);
+        emit("QG3 NAV slot-unavailable\n");
+    } else {
+        emit("QG3 NAV slot-empty\n");
+    }
+}
+
 /* Runs under the caller's RPC lock BEFORE screen_read_display. The bitmap
  * registration is only a disjointness/sequence fence, never a source. */
 static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original, u64 frame) {
@@ -283,10 +320,11 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
         return 0;
     }
 
-    if (nav->show != offer.show) {
-        nav_close(nav);
-        nav->show = offer.show;
+    if (!nav->window || (nav->show && nav->show != offer.show)) {
+        return 0;
     }
+
+    nav->show = offer.show;
 
     if (nav->posted == offer.number) {
         return 1;
@@ -301,7 +339,7 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
     u64 ticket = call(ScreenNavRead, args, 5, 0, 0);
     int size[] = {(int)offer.width, (int)offer.height};
 
-    if (!ticket || (!nav->window && !nav_open(nav, size))) {
+    if (!ticket) {
         return 0;
     }
 
@@ -420,11 +458,15 @@ int screen_destroy_pixmap(void *pixmap) {
         for (u64 frame = 1; stream_frame_enabled(frame, frames, continuous); frame++) {
             stream_owner_liveness_after_export(screen_stream_exported);
 #ifdef QGFX_QINGGAN11_MCU
-            if (offer.show || nav.show) {
+            if ((!nav.window && frame % 32 == 1) || offer.show || nav.show) {
                 acquire();
 
-                if (!nav_present(&nav, offer, blob, frame)) {
+                if ((offer.show || nav.show) && !nav_present(&nav, offer, blob, frame)) {
                     nav_close(&nav);
+                }
+
+                if (!nav.window && !offer.show) {
+                    nav_prepare(&nav);
                 }
 
                 release();

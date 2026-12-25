@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/process.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
@@ -21,6 +22,55 @@ void session_detail::trace_session_stop(std::string_view session, std::string_vi
         logging::write(logging::Level::info, "lifecycle", "session.stop", std::move(fields));
     } catch (...) { /* Ignored: diagnostics do not alter lifecycle delivery. */
     }
+}
+
+// The child handles, not just the numeric PIDs, must still be live. A restored
+// Android boot UUID can outlive both VM processes and the graphics producers.
+Json Session::navigation_epoch() {
+    if (stopped_ || test_services_closed_ || test_stop_requested_ || !android_powered_ ||
+        !android_.alive() || !android_generation_ || !android_identity_) {
+        throw VoyemuError("CAN_STALE", "navigation session no longer live");
+    }
+
+    const auto &sdk = android_spec_.contains("sdk_control") ? android_spec_.at("sdk_control")
+                                                            : frontend_spec_;
+    const auto grpc = sdk.empty() ? 0u : sdk.at("grpc_port").get<unsigned>();
+    const bool live = cluster_requested_ && qnx_.alive();
+    Json producers = Json::array();
+
+    if (live) {
+        for (std::size_t i = 0; i < graphics_.size(); ++i) {
+            if (graphics_[i].alive()) {
+                const auto &owner = graphics_owners_.at(i);
+                producers.push_back({graphics_[i].pid(), owner.pid, owner.incarnation, owner.nonce,
+                                     producers_.at(i)});
+            }
+        }
+    }
+
+    const auto incarnation = [](ChildProcess &child) {
+        const auto start = os::process_start_identity(child.pid());
+
+        if (!start || start->empty() || !child.alive()) {
+            throw VoyemuError("CAN_STALE", "navigation VM incarnation unavailable");
+        }
+
+        return *start;
+    };
+
+    return Json{{"android_pid", android_.pid()},
+                {"android_incarnation", incarnation(android_)},
+                {"cluster_incarnation", live ? incarnation(qnx_) : std::string{}},
+                {"android_generation", android_generation_},
+                {"guest_nonce_sha256", sha256_bytes(android_boot_nonce_)},
+                {"cluster_alive", live},
+                {"cluster_pid", live ? qnx_.pid() : 0},
+                {"cluster_generation", cluster_generation_},
+                {"graphics_incarnations_sha256", sha256_bytes(producers.dump())},
+                {"serial_port", android_spec_.at("port")},
+                {"grpc_port", media_connection_written_ && grpc && android_.owns_tcp_listener(grpc)
+                                      ? grpc
+                                      : 0u}};
 }
 
 Json Session::cluster_ui_sample(bool diagnostics, std::chrono::steady_clock::time_point deadline) {
@@ -1294,6 +1344,8 @@ Json Session::handle(const Json &operation) {
                            {"status", "unavailable"},
                            {"reason", "owned Android guest is not powered"}}}};
             } else {
+                const auto epoch = ipk && query.contains("navigation") ? navigation_epoch()
+                                                                       : Json();
                 const auto port = android_spec_.at("port").get<unsigned>();
 
                 if (!android_.owns_tcp_listener(port) || !android_.owns_tcp_listener(port + 1)) {
@@ -1335,6 +1387,15 @@ Json Session::handle(const Json &operation) {
                                 : mode ? collect_mode_history(query, identity, left, runner)
                                        : collect_can_observation(query, identity, left, runner);
                 lock.lock();
+
+                if (ipk && observed.contains("navigation")) {
+                    if (epoch != navigation_epoch()) {
+                        throw VoyemuError("CAN_STALE",
+                                          "navigation epoch changed during observation");
+                    }
+
+                    observed.update(epoch);
+                }
 
                 if (generation != android_generation_ || pid != android_.pid() ||
                     !android_powered_ || !android_.owns_tcp_listener(port) ||
@@ -1477,6 +1538,10 @@ Json Session::handle(const Json &operation) {
                      {"guest_nonce_sha256", sha256_bytes(android_boot_nonce_)},
                      {"source", "owned Linux /proc/sys/kernel/random/boot_id"}};
             reply["owned_adb"] = android_spec_.at("owned_adb");
+
+            if (operation.value("navigation", false)) {
+                reply.update(navigation_epoch());
+            }
         } else if (op == "test_app_launch") {
             if (!operation.contains("ownership_id") || !operation.contains("session_id")) {
                 throw VoyemuError("TEST_OWNERSHIP", "app launch requires explicit owned session");

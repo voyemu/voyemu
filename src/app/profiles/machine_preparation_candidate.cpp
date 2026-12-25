@@ -3,6 +3,9 @@
 #include "machine_preparation_internal.hpp"
 #include "ordinary_path.hpp"
 #include "profile_originals.hpp"
+#include "qnx6_file.hpp"
+#include "qnx_navigation.hpp"
+#include "qnx_originals_directory.hpp"
 #include "ui_observer_diagnostics.hpp"
 #include "vehicle_services.hpp"
 #include <cstdio>
@@ -1608,6 +1611,29 @@ void configure_boot_properties(Candidate &c, const Json &profile,
 
 void install_vehicle_services(Candidate &c, std::string_view profile_name, const Json &profile,
                               std::vector<Installed> &installed) {
+    const auto qnx_definition = c.root / "profiles" / std::string(profile_name) /
+                                "profile-qnx.json";
+    std::error_code absent;
+
+    if (std::filesystem::exists(qnx_definition, absent)) {
+        const auto qnx = read_private_json(qnx_definition, 128 * 1024);
+
+        // One fact with the QNX side: the adapter registry the QNX preparation and the session
+        // gate on is generated from the same adapter member of profile-qnx.json.
+        if (qnx_hmi_navigation(qnx)) {
+            const auto original = qnx_originals_directory(c.root, profile_name) / "system_la.img";
+            const auto pin =
+                    qnx.at("originals").at("system_la.img").at("sha256").get<std::string>();
+            const auto input =
+                    navigation_video_input(read_qnx6_file(original, pin, "etc/hmimgr.conf"));
+            const auto target = c.stage / "nav-input";
+            write(target, input + "\n");
+            installed.push_back(
+                    install_file(c, {{"artifact", "navigation-video-input"}, {"mode", "0644"}},
+                                 target, sha256_file(target), "/system/etc/voyemu-nav-input"));
+        }
+    }
+
     for (const auto &service : android_vehicle_services(profile)) {
         const auto &original = profile.at("original").at(service.original);
         const auto source = profile_originals_directory(c.root, profile_name) /

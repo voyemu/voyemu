@@ -1,5 +1,7 @@
 #include "qnx6_file.hpp"
+#include "error.hpp"
 #include "process.hpp"
+#include "qnx_navigation.hpp"
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -380,6 +382,128 @@ void system_initialization_fixtures() {
 
     need(alias_rejected, "system seed alias accepted");
 }
+
+// The enabled chain of one hmi_navigation adapter fact on a minimal standalone QNX6 fixture of
+// the stock format: the pinned read of etc/hmimgr.conf, the surface contract of the cluster
+// navigation video input and the exported input of the guest runtime. No OEM bytes and no live
+// map: the fixture carries only the file and the markers the product functions read.
+void navigation_fixtures() {
+    const auto directory = std::filesystem::current_path() / ".local" / "build" / "tmp" /
+                           ("qnx6-navigation-" + random_token());
+
+    need(std::filesystem::create_directories(directory), "navigation fixture directory");
+    struct Cleanup {
+        std::filesystem::path directory;
+
+        ~Cleanup() {
+            std::error_code ec;
+            std::filesystem::remove_all(directory, ec);
+        }
+    } cleanup{directory};
+    const auto image = std::filesystem::absolute(directory / "system.img");
+
+    auto write = [&](const std::string &bytes) {
+        std::ofstream out(image, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), bytes.size());
+        out.close();
+        need(bool(out), "navigation fixture write");
+    };
+    // One etc directory with the HMI manager configuration of the pinned image.
+    auto volume = [](std::string_view configuration) {
+        auto data = fixture();
+
+        inode(data, 1, 0040755, 32, 1);
+        inode(data, 2, 0040755, 32, 2);
+        inode(data, 3, 0100644, configuration.size(), 8);
+        short_entry(data, data_start + blocksize, 2, "etc");
+        short_entry(data, data_start + 2 * blocksize, 3, "hmimgr.conf");
+        std::fill_n(data.begin() + static_cast<std::ptrdiff_t>(data_start + 8 * blocksize),
+                    blocksize, 0);
+        std::copy(configuration.begin(), configuration.end(),
+                  data.begin() + static_cast<std::ptrdiff_t>(data_start + 8 * blocksize));
+
+        return data;
+    };
+    constexpr std::string_view slot =
+            "[surface]\nname = SURFACE_CLUSTER_NAV\nid = 0x10201000\nvisibility = 0\n"
+            "opacity = 1.0\nposition = 0,0,888,432\n";
+    const auto configured = volume(slot);
+    write(configured);
+    validate_qnx6_image(image);
+
+    // The chained product path of a build that opens its cluster HMI: the real pinned read, the
+    // surface contract and the runtime export of the video input, without OEM bytes.
+    const auto pin = sha256_bytes(configured);
+    const auto configuration = read_qnx6_file(image, pin, "etc/hmimgr.conf");
+    need(configuration == slot, "hmimgr.conf bytes differ");
+    const auto input = navigation_video_input(configuration);
+    need(input == "888x432", "NAV video input geometry");
+    std::string runtime = "qm_export_screen() {\n    "
+                          "LD_PRELOAD=/proc/boot/bin/qditest /usr/bin/hmimgr\n}\n";
+    navigation_runtime(runtime, input);
+    need(runtime.find("    export QGFX_NAV_INPUT=888x432\n") != runtime.npos &&
+                 runtime.find("QGFX_IVICAST=1 LD_PRELOAD=/proc/boot/bin/qditest "
+                              "/usr/bin/hmimgr 3>&2 ") != runtime.npos,
+         "NAV video input not exported to the cluster HMI");
+
+    // A substituted image of another build never reads under the pin of this profile.
+    auto foreign = std::string(slot);
+    foreign.replace(foreign.find("0,0,888,432"), 11, "0,0,800,480");
+    write(volume(foreign));
+    bool substituted = false;
+    try {
+        (void)read_qnx6_file(image, pin, "etc/hmimgr.conf");
+    } catch (...) {
+        substituted = true;
+    }
+
+    need(substituted, "substituted NAV image accepted under the profile pin");
+
+    // A mutated byte of the pinned image never reads.
+    auto changed = configured;
+    changed[data_start + 8 * blocksize + 40] ^= 1;
+    write(changed);
+    bool mutated = false;
+    try {
+        (void)read_qnx6_file(image, pin, "etc/hmimgr.conf");
+    } catch (...) {
+        mutated = true;
+    }
+
+    need(mutated, "mutated NAV image accepted under the profile pin");
+
+    // The surface contract refuses a genuine read whose geometry fits: only the OEM identity
+    // of the one slot admits, so a single size match never proves the input.
+    auto contract_rejects = [&](std::string_view text) {
+        const auto data = volume(text);
+        write(data);
+        need(read_qnx6_file(image, sha256_bytes(data), "etc/hmimgr.conf") == text,
+             "mutated hmimgr.conf bytes differ");
+        bool failed = false;
+        try {
+            (void)navigation_video_input(text);
+        } catch (const VoyemuError &error) {
+            failed = error.code() == "QNX_NAV_INPUT";
+        }
+
+        need(failed, "mutated NAV surface contract accepted");
+    };
+    auto wrong_id = std::string(slot);
+    wrong_id.replace(wrong_id.find("0x10201000"), 10, "0x10200000");
+    contract_rejects(wrong_id);
+    auto off_origin = std::string(slot);
+    off_origin.replace(off_origin.find("0,0,888"), 3, "16,16");
+    contract_rejects(off_origin);
+    auto translucent = std::string(slot);
+    translucent.replace(translucent.find("1.0"), 3, "0.5");
+    contract_rejects(translucent);
+    auto visible = std::string(slot);
+    visible.replace(visible.find("visibility = 0"), 14, "visibility = 1");
+    contract_rejects(visible);
+    auto foreign_name = std::string(slot);
+    foreign_name.replace(foreign_name.find("SURFACE_CLUSTER_NAV"), 19, "SURFACE_CLUSTER_NAV2");
+    contract_rejects(foreign_name);
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -393,6 +517,7 @@ int main(int argc, char **argv) {
 
         fixtures();
         system_initialization_fixtures();
+        navigation_fixtures();
 
         if (argc == 4 && std::string_view(argv[1]) == "--qinggan11-731-themes") {
             const auto image = std::filesystem::canonical(argv[2]),

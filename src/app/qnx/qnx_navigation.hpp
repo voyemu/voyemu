@@ -1,10 +1,35 @@
 #pragma once
 #include "error.hpp"
 #include <map>
+#include <nlohmann/json.hpp>
 #include <regex>
 #include <sstream>
 
 namespace voyemu {
+// The single OEM fact that both preparation sides gate the cluster navigation video input on:
+// the generated adapter registry is built from the same adapter member of profile-qnx.json
+// (qnx_adapter_registry.cmake reads it at configure time), and the Android preparation reads it
+// through this function at run time. A fact outside the adapter block never half-enables it.
+inline bool qnx_hmi_navigation(const nlohmann::json &profile_qnx) {
+    const auto adapter = profile_qnx.find("adapter");
+
+    if (adapter == profile_qnx.end() || !adapter->is_object()) {
+        return false;
+    }
+
+    const auto fact = adapter->find("hmi_navigation");
+
+    if (fact == adapter->end()) {
+        return false;
+    }
+
+    if (!fact->is_boolean()) {
+        throw VoyemuError("QNX_NAV_FACT", "adapter hmi_navigation needs a boolean");
+    }
+
+    return fact->get<bool>();
+}
+
 // A video input, not a rectangle for drawing a map in the cluster. The only
 // supported mode is a whole, unrotated, opaque input at the origin. Both
 // guests must use the very same slot from this release's pinned system image.

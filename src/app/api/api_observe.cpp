@@ -1,5 +1,7 @@
 #include "api_internal.hpp"
 #include "error.hpp"
+#include "media_rpc.hpp"
+#include "navigation_observation.hpp"
 
 namespace voyemu::api {
 using namespace detail;
@@ -297,7 +299,7 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
         Json query{{"schema", 1}};
 
         for (const auto &[key, value] : request.items()) {
-            if (key == "cursor" || key == "limit") {
+            if (key == "cursor" || key == "limit" || key == "navigation") {
                 query[key] = value;
             } else if (key != "schema" && key != "request_id" && key != "operation_id" &&
                        key != "op" && key != "profile" && key != "session" && key != "machine" &&
@@ -310,10 +312,84 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
         validate_ipk_request(query);
         const auto timeout = number(request, "timeout_ms", 5000, 1, 10000);
 
-        return control(request,
-                       {{"op", "test_ipk_history"}, {"query", query}, {"timeout_ms", timeout}},
-                       false, static_cast<int>(timeout + 250))
-                .at("observation");
+        const auto deadline = Clock::now() + std::chrono::milliseconds(timeout);
+        auto observed =
+                control(request,
+                        {{"op", "test_ipk_history"}, {"query", query}, {"timeout_ms", timeout}},
+                        false, static_cast<int>(timeout + 250))
+                        .at("observation");
+
+        if (query.contains("navigation") && observed.contains("navigation")) {
+            auto &inventory = observed["navigation"]["sdk_inventory"];
+            inventory = nullptr;
+            const auto remaining = [&] {
+                const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(deadline -
+                                                                                      Clock::now())
+                                        .count();
+
+                if (ms < 1) {
+                    throw VoyemuError("MEDIA_TIMEOUT", "inventory deadline");
+                }
+
+                return static_cast<int>(ms);
+            };
+            // Independent, read-only inventory. Never try a logical Android ID as a channel.
+            try {
+                const auto record = session_record(request, false);
+                const std::filesystem::path directory(record.at("directory").get<std::string>());
+                const auto path = directory / "media-connection.json";
+                const auto descriptor = read_private_json(path, 4096);
+                const auto fence = [&] {
+                    const auto live = control(request,
+                                              {{"op", "test_boot_identity"}, {"navigation", true}},
+                                              false, remaining());
+                    const auto connection = media::read_connection(
+                            path, record.at("session_id").get<std::string>());
+
+                    if (!navigation_inventory_current(observed, live, descriptor) ||
+                        connection.vm_pid != live.at("android_pid") ||
+                        connection.serial_port != live.at("serial_port") ||
+                        connection.port != live.at("grpc_port") ||
+                        read_private_json(path, 4096) != descriptor ||
+                        session_record(request, false) != record) {
+                        throw VoyemuError("CAN_STALE", "navigation SDK identity changed");
+                    }
+
+                    return connection;
+                };
+                const auto connection = fence();
+                const auto start = Clock::now();
+                const auto displays = media::display_configurations(connection, remaining());
+                const auto end = Clock::now();
+                const auto final_connection = fence();
+
+                if (connection.bearer == final_connection.bearer && !displays.empty() &&
+                    Clock::now() <= deadline) {
+                    auto ns = [](auto time) {
+                        return std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                       time.time_since_epoch())
+                                .count();
+                    };
+                    inventory = {{"start_ns", ns(start)},
+                                 {"end_ns", ns(end)},
+                                 {"channels", Json::array()}};
+
+                    for (auto display : displays) {
+                        inventory["channels"].push_back({{"id", display.id},
+                                                         {"width", display.width},
+                                                         {"height", display.height}});
+                    }
+                }
+            } catch (const Json::exception &) {
+                // An incomplete descriptor or IPC identity is not SDK evidence.
+                inventory = nullptr;
+            } catch (const std::runtime_error &) {
+                // Optional SDK discovery must not discard the independently fenced provider data.
+                inventory = nullptr;
+            }
+        }
+
+        return observed;
     }
 
     if (op == "vehicle.mode.history") {

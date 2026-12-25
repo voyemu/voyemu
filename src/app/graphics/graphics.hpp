@@ -32,6 +32,9 @@ struct Options {
     std::uint64_t generation = 0, worker_nonce = 0;
     std::uint64_t guest_pid = 0, producer_incarnation = 0;
     std::string session_id;
+    // Navigation transport backing of this cluster generation. Empty by default:
+    // the underlay path only exists for an explicitly admitted, measured show.
+    std::filesystem::path navigation;
     // hardware_adapter of a qinggan11 cluster, which names the MCU layout of its requests.
     std::string mcu_adapter;
 };
@@ -101,12 +104,15 @@ struct RpcProfileSnapshot {
     std::vector<std::pair<std::uint32_t, std::uint64_t>> api;
     std::uint64_t unknown_api_calls = 0;
 };
+struct ScreenNavigation;
 class Backend {
 public:
     explicit Backend(Options);
     ~Backend();
     Backend(const Backend &) = delete;
     Backend &operator=(const Backend &) = delete;
+    // Called on the worker thread, never from a guest packet.
+    void set_screen_navigation(ScreenNavigation);
     Reply dispatch(std::uint32_t, const Arguments &, std::span<const std::byte>);
     bool service(); // false means no pending packet; finished() distinguishes producer exit.
     bool finished() const;
