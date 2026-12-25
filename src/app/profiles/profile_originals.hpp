@@ -24,8 +24,11 @@ inline bool profile_originals_relative(const std::filesystem::path &relative) {
 }
 
 // A verified read-only originals view of the pinned fetch library of one profile, when the
-// operator explicitly selects it with VOYEMU_ORIGINALS_DIR. The directory must be the ordinary
-// payload/originals directory of the same profile, and its fetch manifest must declare exactly the
+// operator explicitly selects it with VOYEMU_ORIGINALS_DIR. The operator-selected root is
+// canonicalized once before the ordinary-tree checks, so an ancestor link above the kit, such as
+// /data, is accepted. Inside that canonical tree nothing is relaxed: the directory must be the
+// ordinary payload/originals directory of the same profile with no symbolic links at any level
+// below the selected root, and its fetch manifest must declare exactly the
 // original paths and pins of the profile definition. All files stay in place; no managed path or
 // Storage confinement is widened.
 inline std::filesystem::path external_profile_originals_directory(const std::filesystem::path &root,
@@ -41,11 +44,21 @@ inline std::filesystem::path external_profile_originals_directory(const std::fil
         throw VoyemuError("PROFILE_ORIGINALS_ARGUMENT", "absolute root and valid profile required");
     }
 
-    const auto external = std::filesystem::path(configured);
+    const auto requested = std::filesystem::path(configured);
 
-    if (!external.is_absolute() || external.lexically_normal() != external) {
+    if (!requested.is_absolute() || requested.lexically_normal() != requested) {
         throw VoyemuError("PROFILE_ORIGINALS_ARGUMENT",
                           "normalized absolute originals directory required");
+    }
+
+    // Resolve the operator-selected root once: the canonical directory keeps its exact
+    // payload/originals shape, and the ordinary checks below then cover the canonical tree
+    // itself, not the ancestors above it.
+    std::error_code resolved;
+    const auto external = std::filesystem::canonical(requested, resolved);
+
+    if (resolved) {
+        throw VoyemuError("PROFILE_ORIGINALS_MISSING", "fetch originals directory missing");
     }
 
     if (external.filename() != "originals" || external.parent_path().filename() != "payload" ||
@@ -54,11 +67,11 @@ inline std::filesystem::path external_profile_originals_directory(const std::fil
                           "exact payload originals directory of the selected profile required");
     }
 
-    profile_originals_ordinary(external);
-
     if (!std::filesystem::is_directory(external)) {
         throw VoyemuError("PROFILE_ORIGINALS_MISSING", "fetch originals directory missing");
     }
+
+    profile_originals_ordinary(external);
 
     const auto fetch_file = external.parent_path().parent_path() / "fetch.json";
     profile_originals_ordinary(fetch_file);

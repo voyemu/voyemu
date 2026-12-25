@@ -72,11 +72,18 @@ public final class CanbusApiParity {
     /**
      * The explicit external originals directory of the operator-selected fetch kit, or null for the
      * imported profile originals. An explicit directory is bound in place, never replaced by a
-     * fallback to the imported copies, and follows the preparation rule for it: an ordinary
-     * directory with the exact name {@code originals}, no symbolic links at any level.
+     * fallback to the imported copies, and follows the preparation rule for it: the selected root
+     * is canonicalized once before the checks, so ordinary ancestor links above the kit, such as
+     * /data, are accepted, while the canonical original tree — the exact ordinary directory named
+     * {@code originals} and everything inside it — must stay free of symbolic links.
      */
     static Path externalOriginals(String configured) {
-        Path requested = Path.of(configured).toAbsolutePath().normalize();
+        Path requested =
+                Storage.canonicalRoot(
+                        Path.of(configured),
+                        "INPUT_ORIGINALS",
+                        "Missing external originals directory",
+                        "Unresolved external originals directory");
 
         Failure.require(
                 !Files.isSymbolicLink(requested)

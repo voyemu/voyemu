@@ -66,6 +66,26 @@ public final class StorageJsonTest {
             rejected(() -> Storage.confined(temp, "link/file"));
             rejected(() -> Storage.confined(link.resolve("managed"), "file"));
             Files.delete(link);
+            // An operator-selected originals root canonicalizes once before the ancestor checks:
+            // an ordinary link above the root is accepted, a link inside the originals tree is not.
+            Path kit = temp.resolve("kit");
+            Files.createDirectories(kit.resolve("payload/originals"));
+            Path kitLink = temp.resolve("kit-link");
+            Files.createSymbolicLink(kitLink, kit);
+            Path originals =
+                    Storage.canonicalRoot(
+                            kitLink.resolve("payload/originals"),
+                            "INPUT_ORIGINALS",
+                            "Missing external originals directory",
+                            "Unresolved external originals directory");
+            check(originals.equals(kit.resolve("payload/originals")));
+            check(
+                    Storage.confined(originals.getParent(), "originals")
+                            .equals(kit.resolve("payload/originals")));
+            Files.createSymbolicLink(originals.resolve("Navi.bin"), originals.resolve("missing"));
+            rejected(() -> Storage.confined(originals, "Navi.bin"));
+            Files.delete(originals.resolve("Navi.bin"));
+            Files.delete(kitLink);
             Storage.atomic(temp.resolve("value.json"), Json.write(sample) + "\n");
             check(Json.parse(Files.readString(temp.resolve("value.json"))).equals(sample));
         } finally {

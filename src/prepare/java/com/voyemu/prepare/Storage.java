@@ -86,6 +86,16 @@ record Storage(Path data, Path config, Path cache, Path state, Path run, Path lo
 
     /** Canonicalize the user-selected root before creating managed descendants. */
     private static Path canonicalRoot(Path input) {
+        return canonicalRoot(
+                input, "HOME_INVALID", "No existing root directory", "Could not resolve data root");
+    }
+
+    /**
+     * Canonicalize an operator-selected root once before any ancestor checks: the existing prefix
+     * resolves to its real path, so ancestor links above the selected tree are ordinary after it,
+     * while the selected tree itself keeps every Name-checked entry real.
+     */
+    static Path canonicalRoot(Path input, String code, String missing, String unresolved) {
         Path selected = input.toAbsolutePath().normalize();
         Path existing = selected;
 
@@ -94,13 +104,13 @@ record Storage(Path data, Path config, Path cache, Path state, Path run, Path lo
         }
 
         if (existing == null) {
-            throw new Failure("HOME_INVALID", "No existing root directory", 2);
+            throw new Failure(code, missing, 2);
         }
 
         try {
             return existing.toRealPath().resolve(existing.relativize(selected));
         } catch (IOException e) {
-            throw new Failure("HOME_INVALID", "Could not resolve data root", 2);
+            throw new Failure(code, unresolved, 2);
         }
     }
 

@@ -4033,18 +4033,33 @@ int main(int argc, char **argv) {
                 if (selected.parent_path().parent_path().filename() != name) {
                     if (fetch && *fetch) {
                         // Resolve each kit through the same single-profile validator as
-                        // preparation.
-                        ProcessSpec child;
-                        child.executable = std::filesystem::canonical(argv[0]);
-                        child.arguments = {"--original-navi-kit"};
-                        child.directory = root;
-                        const auto path = std::filesystem::path(fetch) / name / "payload/originals";
-                        child.environment = {{"VOYEMU_ORIGINALS_DIR", path.string()}};
-                        const auto result = execute(child, 140000, 16384);
-                        std::cout << result.output;
-                        check(!result.timed_out &&
-                              (result.exit_code == 0 || result.exit_code == 77));
-                        missing |= result.exit_code == 77;
+                        // preparation — also through an ordinary ancestor link of the kit, the
+                        // way an operator's /data path reaches the same canonical originals.
+                        const auto kit = std::filesystem::path(fetch) / name;
+                        const auto linked_kit = std::filesystem::temp_directory_path() /
+                                                ("voyemu-kit-link-" + random_token());
+                        std::error_code link_error;
+                        std::filesystem::create_symlink(kit, linked_kit, link_error);
+
+                        if (link_error) {
+                            throw std::runtime_error("cannot link the fetched kit");
+                        }
+
+                        for (const auto &directory :
+                             {kit / "payload/originals", linked_kit / "payload/originals"}) {
+                            ProcessSpec child;
+                            child.executable = std::filesystem::canonical(argv[0]);
+                            child.arguments = {"--original-navi-kit"};
+                            child.directory = root;
+                            child.environment = {{"VOYEMU_ORIGINALS_DIR", directory.string()}};
+                            const auto result = execute(child, 140000, 16384);
+                            std::cout << result.output;
+                            check(!result.timed_out &&
+                                  (result.exit_code == 0 || result.exit_code == 77));
+                            missing |= result.exit_code == 77;
+                        }
+
+                        std::filesystem::remove(linked_kit, link_error);
                         continue;
                     }
 

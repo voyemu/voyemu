@@ -426,11 +426,33 @@ static void external_originals_checks() {
     const auto no_fetch = fixture("nofetch", hash, std::nullopt, {});
     rejected(no_fetch, "nofetch", "PROFILE_ORIGINALS_MISSING");
 
+    // An ancestor link above the operator-selected kit canonicalizes away before the ordinary
+    // checks: the same accepted kit reads through the link, never a renamed one.
     const auto linked = fixture("linked", hash, hash, {});
-    const auto linked_real = scratch / "linked-real";
-    std::filesystem::rename(linked, linked_real);
-    std::filesystem::create_symlink(linked_real, linked);
-    rejected(linked, "linked", "PROFILE_ORIGINALS_LINK");
+    const auto linked_real_parent = scratch / "linked-real-parent";
+    ensure_private_directory(linked_real_parent);
+    std::filesystem::rename(scratch / "linked", linked_real_parent / "linked");
+    std::filesystem::create_symlink(linked_real_parent / "linked", scratch / "linked");
+    const auto linked_originals = linked_real_parent / "linked" / "payload" / "originals";
+
+    if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", linked.string())) {
+        fail("cannot set originals environment");
+    }
+
+    if (profile_originals_directory(root, "linked") != linked_originals) {
+        fail("canonical external originals path through an ancestor link differs");
+    }
+
+    if (external_profile_originals_directory(root, "linked", nullptr) != linked_originals) {
+        fail("canonical external originals definition through a link differs");
+    }
+
+    // A renamed kit behind the link stays a substitution, not a source of this profile.
+    const auto renamed = fixture("renamed", hash, hash, {});
+    const auto renamed_real = scratch / "renamed-real";
+    std::filesystem::rename(renamed, renamed_real);
+    std::filesystem::create_symlink(renamed_real, renamed);
+    rejected(renamed, "renamed", "PROFILE_ORIGINALS_PATH");
 
     const auto link_file = fixture("linkfile", hash, hash, ext / "Navi.bin");
     rejected(link_file, "linkfile", "PROFILE_ORIGINALS_LINK");

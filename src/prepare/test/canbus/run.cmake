@@ -8,8 +8,11 @@ include("${CMAKE_CURRENT_LIST_DIR}/../java_source_dependencies.cmake")
 # tools and as the OEM preparation cases of src/prepare/test/java/oem/run.cmake:
 # VOYEMU_ORIGINALS_DIR - the exact payload originals directory of one fetched profile, or
 # VOYEMU_FETCH_ROOT - the fetched kit library holding <profile>/payload/originals.
-# An explicit selection is bound in place, never replaced by a fallback to the imported copies, and
-# every selected kit must carry a matching fetch manifest; the executed tests verify the pins.
+# The operator-selected root canonicalizes once before the ordinary-tree checks in the validators,
+# so an ancestor link above the kit, such as /data, is accepted; inside the canonical originals
+# tree symbolic links stay rejected. An explicit selection is bound in place, never replaced by a
+# fallback to the imported copies, and every selected kit must carry a matching fetch manifest; the
+# executed tests verify the pins.
 # Without either selection the checks keep using the imported local originals of CI.
 set(FETCH_ROOT "$ENV{VOYEMU_FETCH_ROOT}")
 set(EXTERNAL)
