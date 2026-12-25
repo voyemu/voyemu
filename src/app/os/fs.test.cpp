@@ -199,6 +199,48 @@ void exclusive_files() {
     std::filesystem::remove_all(directory);
 }
 
+// The helper opens a binary stream for reading or writing and truncates on write, as fopen does.
+void shared_streams() {
+    const auto directory =
+            std::filesystem::temp_directory_path() /
+            ("voyemu-fs-stream-" +
+             std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+
+    std::filesystem::create_directory(directory);
+    const auto path = directory / "file";
+    const auto check = [](bool actual, const char *what) {
+        if (!actual) {
+            std::fprintf(stderr, "open_shared_read_stream: %s\n", what);
+            ++failures;
+        }
+    };
+    std::FILE *writer = voyemu::os::open_shared_read_stream(path, true);
+    check(writer != nullptr && std::fputs("long", writer) >= 0 && std::fclose(writer) == 0,
+          "writing must create the file");
+    writer = voyemu::os::open_shared_read_stream(path, true);
+    check(writer != nullptr && std::fputs("x", writer) >= 0 && std::fclose(writer) == 0,
+          "writing must truncate the file");
+    std::FILE *reader = voyemu::os::open_shared_read_stream(path, false);
+    char bytes[8] = {};
+    const auto count = reader ? std::fread(bytes, 1, sizeof bytes, reader) : 0;
+    check(reader != nullptr && std::fclose(reader) == 0 && count == 1 && bytes[0] == 'x',
+          "reading must return the written bytes");
+#ifdef _WIN32
+    // Windows denies another writer while the stream is open.
+    reader = voyemu::os::open_shared_read_stream(path, false);
+    std::FILE *other = reader ? voyemu::os::open_shared_read_stream(path, true) : nullptr;
+    check(reader != nullptr && other == nullptr && std::fclose(reader) == 0,
+          "an open stream must deny another writer");
+
+    if (other) {
+        std::fclose(other);
+    }
+#endif
+    check(voyemu::os::open_shared_read_stream(directory / "absent", false) == nullptr,
+          "an absent file must not open");
+    std::filesystem::remove_all(directory);
+}
+
 // Sizes past 2 GiB and 4 GiB keep all 64 bits: a 32-bit size fails above 2 GiB and wraps a
 // multiple of 4 GiB to zero. Growth keeps the content and reads back zeros in the hole.
 void resized_files() {
@@ -249,6 +291,7 @@ int main() {
         directory_locks();
 #endif
         exclusive_files();
+        shared_streams();
         resized_files();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "FileLock: %s\n", error.what());

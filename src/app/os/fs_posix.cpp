@@ -142,6 +142,10 @@ std::FILE *open_exclusive_stream(const std::filesystem::path &path) {
     return stream;
 }
 
+std::FILE *open_shared_read_stream(const std::filesystem::path &path, bool writable) {
+    return std::fopen(path.string().c_str(), writable ? "wb" : "rb");
+}
+
 bool truncate_stream(std::FILE *stream, std::uint64_t bytes) {
     return ::ftruncate(::fileno(stream), static_cast<off_t>(bytes)) == 0;
 }

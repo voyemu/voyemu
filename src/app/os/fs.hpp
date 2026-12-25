@@ -121,6 +121,9 @@ bool create_private_file(const std::filesystem::path &path);
 // Opens a new private file for reading and writing as a binary stdio stream; null when path
 // already exists or cannot be created.
 std::FILE *open_exclusive_stream(const std::filesystem::path &path);
+// Opens path as a binary stdio stream for reading or for writing (writable); Windows shares read
+// and denies other writers while the stream is open, POSIX stdio has no sharing mode.
+std::FILE *open_shared_read_stream(const std::filesystem::path &path, bool writable);
 // Sets the size of the file behind stream, whose buffer the caller flushed; false on failure.
 bool truncate_stream(std::FILE *stream, std::uint64_t bytes);
 // Flushes the file behind stream, whose buffer the caller flushed, to the device; false on failure.

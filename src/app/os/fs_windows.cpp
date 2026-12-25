@@ -18,6 +18,8 @@
 
 #include <io.h>
 
+#include <share.h>
+
 #include <sys/stat.h>
 #include <system_error>
 #include <winioctl.h>
@@ -127,6 +129,10 @@ std::FILE *open_exclusive_stream(const std::filesystem::path &path) {
     }
 
     return stream;
+}
+
+std::FILE *open_shared_read_stream(const std::filesystem::path &path, bool writable) {
+    return _wfsopen(path.c_str(), writable ? L"wb" : L"rb", _SH_DENYWR);
 }
 
 bool truncate_stream(std::FILE *stream, std::uint64_t bytes) {

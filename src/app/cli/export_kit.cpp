@@ -38,13 +38,7 @@ std::string copy_digest(const std::filesystem::path &source, const std::filesyst
         throw cli::LocalizedError("SOURCE_SPACE", "error.space_reserve");
     }
 
-    std::FILE *input = nullptr;
-
-#ifdef _WIN32
-    input = _wfsopen(source.wstring().c_str(), L"rb", _SH_DENYWR);
-#else
-    input = std::fopen(source.string().c_str(), "rb");
-#endif
+    std::FILE *input = os::open_shared_read_stream(source, false);
 
     if (!input) {
         throw VoyemuError("EXPORT_OUTPUT", "export source read failed");
@@ -58,13 +52,7 @@ std::string copy_digest(const std::filesystem::path &source, const std::filesyst
         }
     } closed_input{input};
 
-    std::FILE *output = nullptr;
-
-#ifdef _WIN32
-    output = _wfsopen(target.wstring().c_str(), L"wb", _SH_DENYWR);
-#else
-    output = std::fopen(target.string().c_str(), "wb");
-#endif
+    std::FILE *output = os::open_shared_read_stream(target, true);
 
     if (!output) {
         throw VoyemuError("EXPORT_OUTPUT", "export output write failed");
