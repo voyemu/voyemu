@@ -34,4 +34,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                          bool offline = false, const std::string &serial = "",
                          std::uint64_t reserve_bytes = 20ULL << 30,
                          const std::filesystem::path &update = {}, std::string_view target = {});
+// The adb of the platform tools that deps installed, offline; vehicle sources use it read-only.
+std::filesystem::path vehicle_adb_tool(const std::filesystem::path &root,
+                                       std::uint64_t reserve_bytes, std::string_view profile);
 } // namespace voyemu

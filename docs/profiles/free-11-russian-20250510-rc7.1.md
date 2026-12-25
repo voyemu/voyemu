@@ -20,12 +20,11 @@ The profile declares the `arm` and `x86` [build targets](../how/profiles-machine
 
 ## OEM inputs
 
-Import the pinned inner firmware archive `update.zip` from a local path. `fetch` extracts the Android originals declared in `profile.json` and the QNX images `hyp_la.img`, `ifs2_la.img` and `system_la.img` from it.
+Import the pinned inner firmware archive `update.zip` from a local path. `build --source` extracts the Android originals declared in `profile.json` and the QNX images `hyp_la.img`, `ifs2_la.img` and `system_la.img` from it.
 
 ```sh
 ./voyemu deps free-11-russian-20250510-rc7.1
-./voyemu fetch free-11-russian-20250510-rc7.1 --source=path/to/update.zip
-./voyemu build free-11-russian-20250510-rc7.1
+./voyemu build free-11-russian-20250510-rc7.1 --source=path/to/update.zip
 ```
 
 ## Notes

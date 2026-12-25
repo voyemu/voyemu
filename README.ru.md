@@ -31,12 +31,11 @@ Voyemu работает на macOS 15+ с Apple Silicon, на Windows x64 и н�
 
 ## Быстрый старт
 
-Команды выполняются из корня установки, см. [релиз](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md#корень-установки); на Windows вместо `./voyemu` запускается `.\voyemu.exe` в PowerShell с теми же аргументами. `deps` устанавливает закреплённые инструменты, `fetch` импортирует архив прошивки, `build` подготавливает машину, а `start` открывает её окно.
+Команды выполняются из корня установки, см. [релиз](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md#корень-установки); на Windows вместо `./voyemu` запускается `.\voyemu.exe` в PowerShell с теми же аргументами. `deps` устанавливает закреплённые инструменты, `build --source` за один шаг импортирует архив прошивки и подготавливает машину, а `start` открывает её окно.
 
 ```sh
 ./voyemu deps free-09-chinese-20260106-6.0.3
-./voyemu fetch free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
-./voyemu build free-09-chinese-20260106-6.0.3
+./voyemu build free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
 ./voyemu start machines/free-09-chinese-20260106-6.0.3
 ```
 
@@ -45,7 +44,7 @@ Voyemu работает на macOS 15+ с Apple Silicon, на Windows x64 и н�
 ## Документация
 
 - [Запуск и сеансы](https://github.com/voyemu/voyemu/blob/main/docs/how/launch.ru.md): команды жизненного цикла, подсистемы, параметры запуска и кадры QNX по gRPC.
-- [Подготовка](https://github.com/voyemu/voyemu/blob/main/docs/how/preparation.ru.md): `deps`, `fetch` и `build`, а также способ импорта каждого [профиля](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.ru.md).
+- [Подготовка](https://github.com/voyemu/voyemu/blob/main/docs/how/preparation.ru.md): `deps`, `build --source` и `export`, а также способ импорта каждого [профиля](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.ru.md).
 - [Профили и машины](https://github.com/voyemu/voyemu/blob/main/docs/how/profiles-machines.ru.md) и [корни `.local`](https://github.com/voyemu/voyemu/blob/main/docs/how/local-roots.ru.md): где что хранится, постоянные данные гостей и копирование машины.
 - [Voyemu API](https://github.com/voyemu/voyemu/blob/main/docs/how/api.ru.md): запросы, владение, квитанции и справочник всех операций.
 - [Сборка](https://github.com/voyemu/voyemu/blob/main/docs/dev/build.ru.md), [тесты](https://github.com/voyemu/voyemu/blob/main/docs/dev/tests.ru.md) и [CI](https://github.com/voyemu/voyemu/blob/main/docs/dev/ci.ru.md): сборка и проверка Voyemu из исходников.

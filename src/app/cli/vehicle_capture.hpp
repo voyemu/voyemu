@@ -13,7 +13,7 @@ void run_vehicle_capture_helper(const ProcessSpec &command, const std::filesyste
 // until the adapter is contributed. Anything but a
 // regular file stays declared, so the checks of the cluster reject it.
 bool profile_declares_cluster(const std::filesystem::path &directory);
-// Whether fetch --source=adb captures the inputs that capture.json lists instead of pulling the
+// Whether build --source=adb captures the inputs that capture.json lists instead of pulling the
 // pinned originals: the profile is incomplete, or capture.json declares a qnx section for a profile
 // that declares no cluster yet.
 bool vehicle_capture_selected(const std::filesystem::path &directory);

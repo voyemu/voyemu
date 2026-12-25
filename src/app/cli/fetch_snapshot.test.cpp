@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "ext4_fixture.hpp"
 #include "fetch.hpp"
+#include "import_scope.hpp"
 #include "process.hpp"
 #include "startup_animation_fixture.hpp"
 #include <fstream>
@@ -72,8 +73,29 @@ int main(int argc, char **argv) try {
                                  {"vendor", image("vendor", vendor)},
                                  {"vbmeta", image("vbmeta", vbmeta)}}}}}};
     write_private_json(directory / "profile.json", definition);
-    const auto imported = import_owner_profile_inputs(root, profile, snapshot, 0);
     const auto originals = root / ".local/profiles" / profile / "originals";
+    const auto pin = originals / "One.apk", nested = originals / "vendor/one.xml";
+
+    try {
+        const cli::ImportIntermediates owner(root, profile);
+        import_owner_profile_inputs(root, profile, snapshot, 0);
+        check(std::filesystem::exists(pin) && std::filesystem::exists(nested), "missing import");
+        throw VoyemuError("FIXTURE", "failure after import");
+    } catch (const VoyemuError &error) {
+        check(error.code() == "FIXTURE", "owner could not import under its own lock");
+    }
+
+    check(!std::filesystem::exists(pin) && !std::filesystem::exists(nested),
+          "exception left imported pins");
+    {
+        const cli::ImportIntermediates owner(root, profile);
+        import_owner_profile_inputs(root, profile, snapshot, 0);
+        std::filesystem::rename(pin, root / "old.apk");
+        std::ofstream(pin) << package;
+    }
+    check(sha256_file(pin) == sha256_bytes(package) && !std::filesystem::exists(nested),
+          "same-byte replacement lost or nested import retained");
+    const auto imported = import_owner_profile_inputs(root, profile, snapshot, 0);
     check(imported.at("source") == "partition-snapshot" && imported.at("cached") == false &&
                   !imported.contains("qnx"),
           "snapshot import result differs");

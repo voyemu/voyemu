@@ -3,6 +3,7 @@
 #include "deps.hpp"
 #include "fetch_internal.hpp"
 #include "fetch_segmented.hpp"
+#include "import_scope.hpp"
 #include "os/https.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
@@ -15,6 +16,7 @@
 #include <array>
 #include <csignal>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <sstream>
@@ -238,6 +240,12 @@ static void companion_inputs(const std::filesystem::path &root) {
     ensure_private_directory(cache);
     std::ofstream(cache / "asset.bin") << "native";
     prepare_sdk_companion(root, resolved, {}, true, 0);
+    {
+        const cli::ImportIntermediates owner(root, "companion");
+        prepare_sdk_companion(root, resolved, {}, true, 0);
+        check(!os::FileLock(root / ".local/profiles/companion.fetch.lock", true).held(),
+              "SDK preparation released the command lock");
+    }
     std::ofstream(cache / "asset.bin") << "stale!";
     rejected_prepare("DOWNLOAD_OFFLINE:", "Android SDK companion");
     check(!std::filesystem::exists(cache), "a cache file that fails its pin is rebuilt");
@@ -347,6 +355,15 @@ static void flat_owner_payload(const std::filesystem::path &project) {
         write_private_json(root / "profiles" / id / "profile-qnx.json", qnx);
     }
 
+    const auto temporary = root / ".local/profiles/archive-owner";
+    {
+        const cli::ImportIntermediates owner(root, "archive-owner");
+        import_owner_profile_inputs(root, "archive-owner", zip, 0);
+        check(std::filesystem::exists(temporary / "owner-inputs.json") &&
+                      std::filesystem::exists(temporary / "qnx/role.img"),
+              "temporary archive publication missing");
+    }
+    check(!std::filesystem::exists(temporary), "temporary profile receipts or pins survived");
     const auto archived = import_owner_profile_inputs(root, "archive-owner", zip, 0);
     const auto flat_destination = root / ".local/profiles/flat-owner";
     const auto flat_result = import_owner_profile_inputs(root, "flat-owner", flat, 0);
@@ -409,6 +426,107 @@ static void flat_owner_payload(const std::filesystem::path &project) {
     reject("flat-owner", "FETCH_PIN:");
     check(sha256_file(flat_destination / "owner-inputs.json") == owner_pin,
           "cached flat import rechecks the source and preserves the retained receipt on failure");
+
+    // A repeated scatter import after the cleanup of its temporary originals publishes each
+    // verified input beside the standing derived companion cache, keeps foreign data and
+    // replaces no present directory. The main receipt lands last and the directory verifies.
+    const auto repeat_id = "repeat-owner";
+    auto repeat_definition = definition;
+    repeat_definition["recipe"] = Json{{"companion", Json::object()}};
+    write_private_json(root / "profiles" / repeat_id / "profile.json", repeat_definition);
+    write_private_json(root / "profiles" / repeat_id / "profile-qnx.json", qnx);
+    const auto repeat_destination = root / ".local/profiles" / repeat_id;
+    const auto standing_cache = repeat_destination / "sdk-companion" / "standing";
+    ensure_private_directory(standing_cache);
+    std::ofstream(standing_cache / "asset.bin") << "native";
+
+    {
+        const cli::ImportIntermediates owner(root, repeat_id);
+        const auto first = import_owner_profile_inputs(root, repeat_id, zip, 0);
+        check(!first.contains("cached") &&
+                      contents(repeat_destination / "originals/own.jar") == "native" &&
+                      contents(repeat_destination / "qnx/role.img") == "raw",
+              "standing companion cache accepted a first full verified import beside it");
+    }
+
+    check(!std::filesystem::exists(repeat_destination / "owner-inputs.json") &&
+                  !std::filesystem::exists(repeat_destination / "originals") &&
+                  contents(standing_cache / "asset.bin") == "native",
+          "temporary cleanup removed the imported originals and kept the companion cache");
+
+    {
+        const cli::ImportIntermediates owner(root, repeat_id);
+        const auto second = import_owner_profile_inputs(root, repeat_id, zip, 0);
+        check(!second.contains("cached") &&
+                      contents(repeat_destination / "originals/LY_Multimedia.apk") == "music" &&
+                      contents(repeat_destination / "qnx/role.img") == "raw" &&
+                      contents(standing_cache / "asset.bin") == "native",
+              "second consecutive import republished the verified inputs beside the kept cache");
+    }
+
+    check(!std::filesystem::exists(repeat_destination / "originals") &&
+                  contents(standing_cache / "asset.bin") == "native",
+          "the second cleanup kept the companion cache again");
+
+    // A foreign file, a link or a substituted directory in the standing directory fails the
+    // import before anything publishes, keeping every object it found there.
+    const auto standing_guard = [&](const std::function<void()> &plant) {
+        std::ofstream(standing_cache / "asset.bin") << "native";
+        ensure_private_directory(repeat_destination);
+        plant();
+        bool denied = false;
+
+        try {
+            const cli::ImportIntermediates owner(root, repeat_id);
+            (void)import_owner_profile_inputs(root, repeat_id, zip, 0);
+        } catch (const std::exception &error) {
+            denied = std::string_view(error.what()).starts_with("FETCH_UPDATE:");
+        }
+
+        check(denied, "a standing directory did not refuse a foreign object");
+    };
+
+    standing_guard([&] {
+        std::ofstream(repeat_destination / "stray.bin") << "foreign";
+    });
+    check(contents(repeat_destination / "stray.bin") == "foreign",
+          "a refused standing import preserved the foreign file");
+    std::filesystem::remove(repeat_destination / "stray.bin");
+
+    standing_guard([&] {
+        std::filesystem::create_directory_symlink(root / "profiles", repeat_destination / "linked");
+    });
+    check(std::filesystem::is_symlink(repeat_destination / "linked"),
+          "a refused standing import preserved the link untouched");
+    std::filesystem::remove(repeat_destination / "linked");
+
+    standing_guard([&] {
+        ensure_private_directory(repeat_destination / "originals");
+        std::ofstream(repeat_destination / "originals" / "own.jar") << "tampered";
+    });
+    check(contents(repeat_destination / "originals" / "own.jar") == "tampered",
+          "a refused standing import preserved the substituted directory");
+    std::filesystem::remove_all(repeat_destination / "originals");
+
+    // An incomplete standing receipt names the retained cache it cannot verify: the import
+    // refuses it with the standing data intact, and never takes it for a companion-only
+    // directory that a full import would refill.
+    ensure_private_directory(repeat_destination);
+    write_private_json(repeat_destination / "owner-inputs.json",
+                       {{"schema", 1}, {"profile", repeat_id}, {"source", "owner-update"}});
+    bool refused = false;
+
+    try {
+        (void)import_owner_profile_inputs(root, repeat_id, zip, 0);
+    } catch (const std::exception &error) {
+        refused = std::string_view(error.what()).starts_with("FETCH_UPDATE:");
+    }
+
+    check(refused &&
+                  read_private_json(repeat_destination / "owner-inputs.json")
+                                  .value("source", std::string{}) == "owner-update" &&
+                  contents(standing_cache / "asset.bin") == "native",
+          "an incomplete retained receipt was refused with its data and the cache preserved");
 }
 
 #ifdef __APPLE__
@@ -2396,9 +2514,11 @@ int main(int argc, char **argv) {
             command.arguments = {"fetch", "fixture", "--offline"};
             command.directory = root;
             command.output = root / "fetch.log";
-            const auto reply = execute(command, 10000);
-            check(reply.exit_code != 0 && reply.output.find("FETCH_SHA") != std::string::npos,
-                  "native CLI dispatches fetch before any guest startup");
+            const auto removed = execute(command, 10000);
+            check(removed.exit_code != 0 &&
+                          removed.output.find("FETCH_REMOVED") != std::string::npos &&
+                          removed.output.find("voyemu build") != std::string::npos,
+                  "the removed fetch reports its build replacement");
         }
 
         std::cout

@@ -51,8 +51,7 @@ firmware=/path/to/OIB_8155_H53Y3632802AW.zip
 machine=machines/${profile}
 
 ./voyemu deps "$profile"
-./voyemu fetch "$profile" --source="$firmware"
-./voyemu build "$profile"
+./voyemu build "$profile" --source="$firmware"
 ./voyemu check "$machine"
 ./voyemu start "$machine"
 ./voyemu status "$machine"
@@ -66,14 +65,14 @@ machine=machines/${profile}
 
 ## Оригиналы
 
-`fetch` импортирует закреплённый архив прошивки `OIB_8155_H53Y3632802AW.zip` по локальному пути, читает пакет OTA внутри него и извлекает общие оригиналы для обеих целей. Внутренний TGZ также можно передать напрямую под именем из манифеста обновления. Команда сверяет размер и SHA-256 файла. Если TGZ уже распакован, передайте [`fetch --source`](../how/preparation.ru.md#fetch) каталог `otaPack`, где лежат файлы с `system_1.img` по `system_18.img`, с `vendor_1.img` по `vendor_29.img` и пять образов QNX из `profile-qnx.json`. Машина Android устанавливает файлы SELinux разделов system, system_ext, product и vendor без изменений, как в автомобиле.
+`build --source` импортирует закреплённый архив прошивки `OIB_8155_H53Y3632802AW.zip` по локальному пути, читает пакет OTA внутри него и извлекает общие оригиналы для обеих целей. Внутренний TGZ также можно передать напрямую под именем из манифеста обновления. Команда сверяет размер и SHA-256 файла. Распакованный каталог `otaPack` источником не является: передайте внешний ZIP или внутренний TGZ. Машина Android устанавливает файлы SELinux разделов system, system_ext, product и vendor без изменений, как в автомобиле.
 
-При обновлении перенесите прежний каталог импорта `.local/profiles/passion-11-russian-20260403-2.1.4.80` в отдельное место и повторите `fetch` с исходным архивом. Файлы клавиатуры, звука и SELinux меняют квитанцию импорта. Если хотите и дальше запускать прежнюю машину, подготовьте новую в другом каталоге.
+При обновлении перенесите прежний каталог импорта `.local/profiles/passion-11-russian-20260403-2.1.4.80` в отдельное место и повторите `build --source` с исходным архивом. Файлы клавиатуры, звука и SELinux меняют квитанцию импорта. Если хотите и дальше запускать прежнюю машину, подготовьте новую в другом каталоге.
 
 Цель `arm` готовится по [общей инструкции](../how/preparation.ru.md). На Apple Silicon она выбирается по умолчанию, а машина создаётся в `machines/passion-11-russian-20260403-2.1.4.80`. На хосте с процессором x86_64 закреплённый эмулятор Android её не загружает. `--cluster=off` готовит только мультимедиа.
 
 ```sh
-./voyemu build passion-11-russian-20260403-2.1.4.80 --cluster=off
+./voyemu build passion-11-russian-20260403-2.1.4.80 --source=path/to/OIB_8155_H53Y3632802AW.zip --cluster=off
 ```
 
 ## Замечания

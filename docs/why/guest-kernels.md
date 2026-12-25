@@ -2,7 +2,7 @@
 
 ## Decision
 
-The Free 6.0.3, Free NXP RC45, Free 6.11.1 and 7.3.1 profiles boot the Android guest with a development kernel instead of the `kernel-ranchu` of the emulator system image. Each kernel is a recipe in `profiles/common-qinggan-09/components/kernel/` or `profiles/common-qinggan-11/components/kernel/`: the pinned emulator kernel source of its Android generation, a few patches and the CAN driver `cis_can_dev`. The Passion 2.1.4.80 profile boots with `profiles/common-passion/components/kernel/`, a variant of the `qinggan-11` recipe with 802.1Q VLAN support. The `kernels` workflow builds the recipe, checks the image against the toolchain pin and publishes it as a release asset; `fetch` downloads it like any other pinned input. [Components and recipes](../how/components.md#development-kernels) describes how a profile consumes the kernel.
+The Free 6.0.3, Free NXP RC45, Free 6.11.1 and 7.3.1 profiles boot the Android guest with a development kernel instead of the `kernel-ranchu` of the emulator system image. Each kernel is a recipe in `profiles/common-qinggan-09/components/kernel/` or `profiles/common-qinggan-11/components/kernel/`: the pinned emulator kernel source of its Android generation, a few patches and the CAN driver `cis_can_dev`. The Passion 2.1.4.80 profile boots with `profiles/common-passion/components/kernel/`, a variant of the `qinggan-11` recipe with 802.1Q VLAN support. The `kernels` workflow builds the recipe, checks the image against the toolchain pin and publishes it as a release asset; `build` and `export` download it like any other pinned input. [Components and recipes](../how/components.md#development-kernels) describes how a profile consumes the kernel.
 
 ## Context
 

@@ -8,8 +8,8 @@ project(voyemu_native LANGUAGES C CXX)
 # The release version and date, the only place that names them; src/dev/release/version.sh sets them for a
 # release, core/version.cpp and src/dev/release/archive.sh read them. An undated version is a release in
 # preparation: VOYEMU_RELEASE_DATE is empty until version.sh dates the changelog heading.
-set(VOYEMU_VERSION "1.0.0-beta7")
-set(VOYEMU_RELEASE_DATE "2026-12-16")
+set(VOYEMU_VERSION "1.0.0-beta8")
+set(VOYEMU_RELEASE_DATE "")
 # Release optimizes for size: outside the per-frame window path the launcher waits on I/O, Java and the
 # guests. Sources that touch every pixel or byte of a frame take -O2 (voyemu_frame_path_sources and the
 # SDL3 pixel sources below). Own sections let ld.lld and lld-link drop unreferenced code and data; the
@@ -166,7 +166,7 @@ if(VOYEMU_LINUX)
 endif()
 target_compile_options(voyemu_core PRIVATE -Wall -Wextra -Wpedantic)
 # Archive preparation must not add dependencies to the window/graphics runtime.
-add_library(voyemu_zip STATIC qnx/qnx_update.cpp qnx/qnx_update_import.cpp cli/vehicle_capture.cpp profiles/profile_build.cpp profiles/profile_build_validate.cpp profiles/profile_build_finalize.cpp profiles/portable_fonts.cpp profiles/profile_preparation.cpp profiles/machine_preparation.cpp profiles/machine_preparation_candidate.cpp profiles/machine_preparation_verify.cpp profiles/machine_preparation_build.cpp profiles/machine_preparation_selinux.cpp prepare/java_toolchain.cpp prepare/java_toolchain_identity_${voyemu_host_backend}.cpp prepare/java_runtime.cpp prepare/android_java.cpp profiles/machine_snapshot.cpp profiles/portable_runtime.cpp profiles/portable_runtime_bind.cpp profiles/portable_runtime_publish.cpp profiles/portable_runtime_activate.cpp prepare/java_preparation.cpp profiles/profile_file_nodes.cpp profiles/profile_step_inputs.cpp prepare/source_edits.cpp prepare/ext4_image.cpp prepare/init_service.cpp prepare/update_image.cpp prepare/lp_image.cpp prepare/android_vbmeta.cpp prepare/native_bridge.cpp prepare/offline_system.cpp prepare/base_image.cpp prepare/native_component.cpp prepare/zip_layout.cpp cli/fetch.cpp cli/fetch_segmented.cpp cli/fetch_system_base.cpp cli/fetch_snapshot.cpp prepare/pinned_update_source.cpp cli/deps.cpp cli/deps_metadata_${voyemu_host_backend}.cpp qnx/qnx_host.cpp prepare/sdk_archive.cpp prepare/zip_archive.cpp)
+add_library(voyemu_zip STATIC qnx/qnx_update.cpp qnx/qnx_update_import.cpp cli/vehicle_capture.cpp profiles/profile_build.cpp profiles/profile_build_validate.cpp profiles/profile_build_finalize.cpp profiles/portable_fonts.cpp profiles/profile_preparation.cpp profiles/machine_preparation.cpp profiles/machine_preparation_candidate.cpp profiles/machine_preparation_verify.cpp profiles/machine_preparation_build.cpp profiles/machine_preparation_selinux.cpp prepare/java_toolchain.cpp prepare/java_toolchain_identity_${voyemu_host_backend}.cpp prepare/java_runtime.cpp prepare/android_java.cpp profiles/machine_snapshot.cpp profiles/portable_runtime.cpp profiles/portable_runtime_bind.cpp profiles/portable_runtime_publish.cpp profiles/portable_runtime_activate.cpp prepare/java_preparation.cpp profiles/profile_file_nodes.cpp profiles/profile_step_inputs.cpp prepare/source_edits.cpp prepare/ext4_image.cpp prepare/init_service.cpp prepare/update_image.cpp prepare/lp_image.cpp prepare/android_vbmeta.cpp prepare/native_bridge.cpp prepare/offline_system.cpp prepare/base_image.cpp prepare/native_component.cpp prepare/zip_layout.cpp cli/fetch.cpp cli/fetch_segmented.cpp cli/fetch_system_base.cpp cli/fetch_snapshot.cpp prepare/pinned_update_source.cpp cli/source_selection.cpp cli/export_kit.cpp cli/import_scope.cpp cli/deps.cpp cli/deps_metadata_${voyemu_host_backend}.cpp qnx/qnx_host.cpp prepare/sdk_archive.cpp prepare/zip_archive.cpp)
 target_link_libraries(voyemu_zip PUBLIC voyemu_core)
 target_sources(voyemu_zip PRIVATE prepare/owner_update_archive.cpp prepare/sdk_companion.cpp)
 # The OEM startup videos decode at preparation through the host's own H.264 decoder.
@@ -916,7 +916,7 @@ if(BUILD_TESTING)
     add_executable(runtime_fixture runtime/runtime_fixture.cpp runtime/runtime_fixture_media_${voyemu_host_backend}.cpp)
     target_link_libraries(runtime_fixture PRIVATE voyemu_core)
     add_executable(build_cli_test cli/build_cli.test.cpp cli/build_cli_${voyemu_host_backend}.test.cpp)
-    target_link_libraries(build_cli_test PRIVATE voyemu_core)
+    target_link_libraries(build_cli_test PRIVATE voyemu_core voyemu_zip)
     voyemu_add_test(build_cli_preparation LABELS host TIMEOUT 60 COMMAND build_cli_test $<TARGET_FILE:voyemu>)
     add_executable(launch_audit_test cli/launch_audit.test.cpp)
     target_link_libraries(launch_audit_test PRIVATE voyemu_core)
@@ -924,6 +924,12 @@ if(BUILD_TESTING)
     add_executable(cli_arguments_test cli/cli_arguments.test.cpp)
     target_link_libraries(cli_arguments_test PRIVATE voyemu_core)
     voyemu_add_test(cli_arguments_contract LABELS host TIMEOUT 60 COMMAND cli_arguments_test "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+    add_executable(source_selection_test cli/source_selection.test.cpp)
+    target_link_libraries(source_selection_test PRIVATE voyemu_core voyemu_zip)
+    voyemu_add_test(source_selection LABELS host TIMEOUT 60 COMMAND source_selection_test)
+    add_executable(import_scope_test cli/import_scope.test.cpp)
+    target_link_libraries(import_scope_test PRIVATE voyemu_core voyemu_zip)
+    voyemu_add_test(import_scope LABELS host TIMEOUT 60 COMMAND import_scope_test)
     add_executable(human_output_test cli/human_output.test.cpp)
     target_link_libraries(human_output_test PRIVATE voyemu_core)
     voyemu_add_test(human_output LABELS host TIMEOUT 60 COMMAND human_output_test)

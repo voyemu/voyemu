@@ -4,7 +4,7 @@ Everything Voyemu keeps locally, apart from machines, lives in five roots under 
 
 | Root | Content | Deleting it |
 | --- | --- | --- |
-| `.local/profiles/` | OEM inputs per profile and shared immutable inputs | Requires importing the OEM inputs again with `fetch` |
+| `.local/profiles/` | OEM inputs per profile and shared immutable inputs | Requires importing the OEM inputs again with `build --source` or `export` |
 | `.local/toolchains/` | Downloads, installed tools, the Android SDK, the QNX engine and `installed.json` | Restore with `deps` |
 | `.local/build/` | Build trees, temporary jobs and automation receipts | Safe when no build, preparation, session or automation uses it; outputs are rebuilt and saved receipts are lost |
 | `.local/machines/<name>/` | Session state of one machine | Safe when the machine has no session; the next start recreates it and cold-boots Android |
@@ -12,9 +12,9 @@ Everything Voyemu keeps locally, apart from machines, lives in five roots under 
 
 ## .local/profiles
 
-`fetch` publishes the verified inputs of a profile into `.local/profiles/<profile>/`, together with the import receipts. `build` stores verified companion files in `.local/profiles/<profile>/sdk-companion/<key>/`. The key identifies the resolved recipe and its output pins. Inputs shared by several profiles, such as the base Android system images, live in `.local/profiles/common/`. Published inputs stay immutable.
+`build --source` and `export` publish the verified inputs of a profile into `.local/profiles/<profile>/` for the command, together with the import receipts, and remove their own imports when it ends; a kit selected with `--source=DIR` is read in place. Retained inputs of earlier imports stay. `build` stores verified companion files in `.local/profiles/<profile>/sdk-companion/<key>/`. The key identifies the resolved recipe and its output pins. Inputs shared by several profiles, such as the base Android system images, live in `.local/profiles/common/`. Published inputs stay immutable.
 
-A profile with `android.system_base` keeps the image of the vehicle system partition in `.local/profiles/<profile>/system-base/`: `system.img`, its manifest `manifest.tsv` and `receipt.json` with the SHA-256 and size of the image and the manifest pin of the profile. `build` uses the image only while the receipt matches the pin of the profile and the size of the image; otherwise `build` stops, and `fetch` imports the image again.
+A profile with `android.system_base` keeps the image of the vehicle system partition in `.local/profiles/<profile>/system-base/`: `system.img`, its manifest `manifest.tsv` and `receipt.json` with the SHA-256 and size of the image and the manifest pin of the profile. `build` uses the image only while the receipt matches the pin of the profile and the size of the image; otherwise `build` stops instead of using an unverified base.
 
 ## .local/toolchains
 

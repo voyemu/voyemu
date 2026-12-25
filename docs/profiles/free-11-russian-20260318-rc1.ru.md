@@ -27,19 +27,18 @@
 
 ## Входы OEM
 
-Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `fetch` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`. Android-машина устанавливает файлы SELinux разделов system, system_ext, product и vendor без изменений, поэтому `su` ограничен как в машине.
+Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `build --source` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`. Android-машина устанавливает файлы SELinux разделов system, system_ext, product и vendor без изменений, поэтому `su` ограничен как в машине.
 
 ```sh
 ./voyemu deps free-11-russian-20260318-rc1
-./voyemu fetch free-11-russian-20260318-rc1 --source=path/to/update.zip
-./voyemu build free-11-russian-20260318-rc1
+./voyemu build free-11-russian-20260318-rc1 --source=path/to/update.zip
 ```
 
 ## Заметки
 
 Отпечаток прошивки — `qti/msmnile_gvmq/msmnile_gvmq:11/RQ3A.211001.001/47:user`, патч безопасности 2022-10-05. Профиль не импортирует раздел rescue из архива, поэтому тема OEM и навигационное приложение Dueros из китайских профилей в этот профиль не входят.
 
-Приборки в машине нет, поэтому `start` запускает только мультимедиа, см. [запуск и сеансы](../how/launch.ru.md). Профиль закрепляет QNX-образы архива и их аппаратный адаптер; приборка появится, когда машина с ней пройдёт холодный старт. `capture.json` объявляет службу qconn приборки по адресу `172.16.100.22:8000`, как у других автомобилей Free на плате 8155, и образы `hyp_la.img`, `ifs2_la.img` и `system_la.img` из `/dev/disk/hyp_a`, `/dev/disk/ifs2_a` и `/dev/disk/system_a`. `voyemu fetch free-11-russian-20260318-rc1 --source=adb --serial SERIAL` читает их вместе с Android-оригиналами, см. [профили и машины](../how/profiles-machines.ru.md). На автомобиле с RC1 съёмка ещё не запускалась.
+Приборки в машине нет, поэтому `start` запускает только мультимедиа, см. [запуск и сеансы](../how/launch.ru.md). Профиль закрепляет QNX-образы архива и их аппаратный адаптер; приборка появится, когда машина с ней пройдёт холодный старт. `capture.json` объявляет службу qconn приборки по адресу `172.16.100.22:8000`, как у других автомобилей Free на плате 8155, и образы `hyp_la.img`, `ifs2_la.img` и `system_la.img` из `/dev/disk/hyp_a`, `/dev/disk/ifs2_a` и `/dev/disk/system_a`. `voyemu build free-11-russian-20260318-rc1 --source=adb` читает их вместе с Android-оригиналами, см. [профили и машины](../how/profiles-machines.ru.md). На автомобиле с RC1 съёмка ещё не запускалась.
 
 Плитка Camera открывает обычную камеру с виртуальной камерой; как в автомобиле, в списке приложений нет плитки DVR, см. [камера и DVR](../how/camera.ru.md).
 

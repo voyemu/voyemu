@@ -103,8 +103,7 @@ int main(int argc, char **argv) try {
     reject({"stop", machine.string(), "--verbose"}, "CLI_ARGUMENT:");
     assert(parse({"restart", machine.string(), "--verbose"}).verbose);
     assert(parse({"deps", "--verbose"}).verbose);
-    assert(parse({"fetch", profile, "--verbose"}).verbose);
-    assert(parse({"build", profile, "--verbose"}).verbose);
+    assert(parse({"build", profile, "--verbose", "--source=update.zip"}).verbose);
     const auto selected = parse({"start", variant.string(), "--cluster=on", "--multimedia=off"});
     assert(selected.machine.name == "variant" && selected.cluster && !selected.multimedia);
     const auto media = parse({"restart", machine.string(), "--cluster=off", "--multimedia=on"});
@@ -138,35 +137,57 @@ int main(int argc, char **argv) try {
     const auto silent_microphone = parse({"start", machine.string(), "--microphone=no"});
     assert(silent_microphone.microphone_explicit && !silent_microphone.microphone);
 
-    for (const auto *command : {"fetch", "build"}) {
-        const auto result = parse({command, profile, "--offline"});
-        assert(result.profile == profile && result.profile_explicit && result.offline);
+    for (const auto *command : {"build", "export"}) {
+        if (std::string(command) == "export") {
+            assert(parse({command, profile, "--source=adb", "--offline",
+                          "--output=" + root.string()})
+                           .offline);
+        } else {
+            assert(parse({command, profile, "--source=adb", "--offline"}).offline);
+        }
+
         reject({command}, "PROFILE_NAME:");
+        reject({command, profile}, "CLI_ARGUMENT:");
         reject({command, profile, "machines/nested/second"}, "CLI_ARGUMENT:");
+        reject({command, profile, "--source=adb", "--serial", "vehicle-123"}, "CLI_ARGUMENT:");
+        reject({"build", profile, "--source=adb", "--output", root.string()}, "CLI_ARGUMENT:");
+        reject({"export", profile, "--source=adb"}, "CLI_ARGUMENT:");
     }
+
+    // The removed fetch takes any arguments and validates nothing; main reports its
+    // replacement and imports or builds nothing.
+    assert(parse({"fetch"}).command == "fetch");
+    assert(parse({"fetch", profile}).command == "fetch");
+    assert(parse({"fetch", profile, "--source=adb"}).command == "fetch");
+    assert(parse({"fetch", profile, "--serial", "vehicle-123"}).command == "fetch");
+    assert(parse({"fetch", profile, "--bogus"}).command == "fetch");
+    assert(parse({"fetch", "--help"}).command == "fetch");
 
     const auto archive = root / "owner update.zip";
     const auto source = "--source=" + archive.string();
-    const auto retained = parse({"fetch", profile});
-    assert(retained.update.empty() && retained.serial.empty());
-    const auto local = parse({"fetch", profile, source, "--offline"});
-    assert(local.update == archive && local.serial.empty() && local.offline);
-    const auto device = parse({"fetch", profile, "--serial", "vehicle-123", "--source=adb"});
-    assert(device.update.empty() && device.serial == "vehicle-123");
-    // A relative path starts at the current directory, ~/ at the home directory, and links
-    // resolve, so the archive reaches fetch as its real absolute path.
+    // --source stays the raw text the user gave: relative paths, home shorthand and links
+    // resolve when the command reads its source, not while parsing.
     const auto fetched = [&](const std::string &value) {
-        return parse({"fetch", profile, "--source=" + value}).update;
+        return parse({"build", profile, "--source=" + value}).source;
     };
     const auto saved_directory = std::filesystem::current_path();
     ensure_private_directory(root / "downloads");
     std::filesystem::current_path(root / "downloads");
-    assert(fetched("owner update.zip") == root / "downloads/owner update.zip");
-    assert(fetched("../owner update.zip") == archive);
-    assert(fetched("nested/../owner.zip") == root / "downloads/owner.zip");
+    assert(fetched("owner update.zip") == "owner update.zip");
+    assert(fetched("../owner update.zip") == "../owner update.zip");
+    assert(fetched("nested/../owner.zip") == "nested/../owner.zip");
+    assert(parse({"build", profile, "--source=adb"}).source == "adb");
+    reject({"build", profile, "--source="}, "CLI_ARGUMENT:");
+    reject({"build", profile, "--source", "adb"}, "CLI_ARGUMENT:");
+    reject({"build", profile, source, "--source=adb"}, "CLI_ARGUMENT:");
+    assert(parse({"build", profile, source}).source == archive.string());
+    assert(parse({"export", profile, source, "--output=" + root.string()}).export_output == root);
+    reject({"build", profile, source, "--output=" + root.string()}, "CLI_ARGUMENT:");
+    reject({"export", profile, "--source=adb"}, "CLI_ARGUMENT:");
+    reject({"export", profile, source}, "CLI_ARGUMENT:");
     const auto relative_tools =
             parse({"build", "free-11-chinese-20260731-7.3.1", "--reuse-qnx", "../acceptance.json",
-                   "--reuse-qnx-sha256", std::string(64, 'a')});
+                   "--reuse-qnx-sha256", std::string(64, 'a'), "--source=update.zip"});
     assert(relative_tools.reuse_qnx == root / "acceptance.json");
     assert(parse({"start", machine.string(), "--provider", "provider.json"}).providers ==
            std::vector<std::filesystem::path>{root / "downloads/provider.json"});
@@ -181,36 +202,39 @@ int main(int argc, char **argv) try {
         voyemu::os::set_environment_variable(home_variable, value);
     };
     set_home(root.string());
-    assert(fetched("~/owner update.zip") == archive);
+    assert(parse({"build", profile, "--source=~/owner update.zip"}).source == "~/owner update.zip");
     set_home("relative-home");
-    reject({"fetch", profile, "--source=~/owner update.zip"}, "USER_HOME:");
+    // A relative home keeps --source as its raw text; the source resolution reports it.
+    assert(parse({"build", profile, "--source=~/owner update.zip"}).source == "~/owner update.zip");
     set_home(previous_home);
     const auto real = root / "real";
     ensure_private_directory(real);
     write_private_json(real / "owner.zip", Json::object());
     std::filesystem::create_directory_symlink(real, root / "linked");
-    assert(fetched((root / "linked").string()) == root / "linked");
-    assert(fetched((root / "linked/owner.zip").string()) == real / "owner.zip");
-    assert(fetched((root / "linked/absent.zip").string()) == real / "absent.zip");
+    assert(parse({"build", profile, "--source=" + (root / "linked").string(), "--target=x86"})
+                   .source == (root / "linked").string());
+    // The kit classification below exercises the same path semantics without --source.
+
+    const auto nested_source = [&](const std::string &value) {
+        return parse({"build", profile, "--source=" + value}).source;
+    };
+    assert(nested_source((root / "linked/owner.zip").string()) ==
+           (root / "linked/owner.zip").string());
+    assert(nested_source((root / "linked/absent.zip").string()) ==
+           (root / "linked/absent.zip").string());
 
     // Creating a file symbolic link needs a privilege on Windows.
     if (!voyemu::os::host_windows) {
         std::filesystem::create_symlink(real / "owner.zip", root / "linked.zip");
-        assert(fetched((root / "linked.zip").string()) == real / "owner.zip");
+        assert(nested_source((root / "linked.zip").string()) == (root / "linked.zip").string());
     }
 
     for (const auto &options : std::vector<std::vector<std::string>>{
-                 {"fetch", profile, "--source=adb"},
-                 {"fetch", profile, "--source=adb", "--serial", ""},
-                 {"fetch", profile, "--source="},
-                 {"fetch", profile, "--source", "adb"},
-                 {"fetch", profile, "--serial", "vehicle-123"},
-                 {"fetch", profile, source, "--serial", "vehicle-123"},
-                 {"fetch", profile, source, "--source=adb", "--serial", "vehicle-123"},
-                 {"fetch", profile, "--source=adb", "--serial", "vehicle-123", "--serial", "other"},
-                 {"fetch", profile, "--update", archive.string()},
                  {"deps", profile, source},
-                 {"deps", profile, "--source=adb", "--serial", "vehicle-123"},
+                 {"deps", profile, "--source=adb"},
+                 {"start", machine.string(), "--source=adb"},
+                 {"build", profile, "--output", root.string()},
+                 {"export", profile, source, "--output"},
          }) {
         reject(options, "CLI_ARGUMENT:");
     }
@@ -218,43 +242,49 @@ int main(int argc, char **argv) try {
     const auto destination = root / "machines/second-build";
 
     for (const auto &path : {std::string("machines/second-build"), destination.string()}) {
-        const auto result = parse({"build", profile, path, "--cluster=off", "--offline"});
+        const auto result = parse(
+                {"build", profile, path, "--cluster=off", "--offline", "--source=update.zip"});
         assert(result.profile == profile && result.machine.name == "second-build" &&
                result.machine_path.empty() && !result.cluster && result.offline);
     }
 
-    const auto unnamed_build = parse({"build", profile});
+    const auto unnamed_build = parse({"build", profile, "--source=update.zip"});
     assert(unnamed_build.machine.name == profile && !unnamed_build.machine.selected &&
            unnamed_build.machine.selector().empty());
-    assert(parse({"build", profile, "--target=x86"}).build_target == "x86");
-    assert(parse({"build", "--target=arm", profile, "machines/second-build"}).build_target ==
-           "arm");
+    assert(parse({"build", profile, "--target=x86", "--source=update.zip"}).build_target == "x86");
+    assert(parse({"build", "--target=arm", profile, "machines/second-build", "--source=update.zip"})
+                   .build_target == "arm");
     // Any name the profile declares selects a target; the profile decides which exist.
     assert(parse({"deps", profile, "--target=synthetic-target"}).build_target ==
            "synthetic-target");
     reject({"build", profile, "--target="}, "CLI_ARGUMENT:");
     reject({"build", profile, "--target=../escape"}, "CLI_ARGUMENT:");
     reject({"build", profile, "--target=x86", "--target=arm"}, "CLI_ARGUMENT:");
-    reject({"fetch", profile, "--target=x86"}, "CLI_ARGUMENT:");
+    // The removed fetch accepts any option and validates nothing.
+    assert(parse({"fetch", profile, "--target=x86"}).command == "fetch");
 
     for (const auto &path : {machine.string(), variant.string(), (root / "outside-new").string(),
                              std::string("machines/nested/new"), std::string("machines/../escape"),
                              std::string("machines/second-build/")}) {
-        reject({"build", profile, path}, "CLI_ARGUMENT:");
+        reject({"build", profile, path, "--source=update.zip"}, "CLI_ARGUMENT:");
     }
 
     // An existing machine is named as such; only build --force selects it.
-    reject({"build", profile, variant.string()},
+    reject({"build", profile, variant.string(), "--source=update.zip"},
            ("CLI_ARGUMENT: machine " + progress::path_text(variant) + " already exists.").c_str());
-    const auto update = parse({"build", profile, variant.string(), "--force", "--cluster=off"});
+    const auto update = parse({"build", profile, variant.string(), "--force", "--cluster=off",
+                               "--source=update.zip"});
     assert(update.force_existing && update.machine.name == "variant" &&
-           !parse({"build", profile}).force_existing);
+           !parse({"build", profile, "--source=update.zip"}).force_existing);
     reject({"start", machine.string(), "--force"}, "CLI_ARGUMENT:");
-    reject({"build", profile, destination.string(), "machines/third-build"}, "CLI_ARGUMENT:");
-    reject({"build", profile, destination.string(), "--machine", "second-build"}, "CLI_ARGUMENT:");
+    reject({"build", profile, destination.string(), "machines/third-build", "--source=update.zip"},
+           "CLI_ARGUMENT:");
+    reject({"build", profile, destination.string(), "--machine", "second-build",
+            "--source=update.zip"},
+           "CLI_ARGUMENT:");
     const auto linked_destination = root / "machines/linked-build";
     std::filesystem::create_directory_symlink(external, linked_destination);
-    reject({"build", profile, linked_destination.string()}, "CLI_ARGUMENT:");
+    reject({"build", profile, linked_destination.string(), "--source=update.zip"}, "CLI_ARGUMENT:");
     std::filesystem::remove(linked_destination);
     const auto saved_machines = root / "saved-machines";
     std::filesystem::rename(root / "machines", saved_machines);
@@ -287,21 +317,23 @@ int main(int argc, char **argv) try {
         reject({"build", "passion-11-russian-20260403-2.1.4.80", option}, "CLI_ARGUMENT:");
     }
 
-    const auto full_build = parse({"build", "free-11-chinese-20260731-7.3.1"});
+    const auto full_build =
+            parse({"build", "free-11-chinese-20260731-7.3.1", "--source=update.zip"});
     assert(full_build.cluster && full_build.multimedia);
-    const auto android_build =
-            parse({"build", "free-11-chinese-20260731-7.3.1", "--cluster=off", "--multimedia=on"});
+    const auto android_build = parse({"build", "free-11-chinese-20260731-7.3.1", "--cluster=off",
+                                      "--multimedia=on", "--source=update.zip"});
     assert(!android_build.cluster && android_build.multimedia);
-    const auto qnx_build =
-            parse({"build", "passion-11-russian-20260403-2.1.4.80", "--multimedia=off"});
+    const auto qnx_build = parse({"build", "passion-11-russian-20260403-2.1.4.80",
+                                  "--multimedia=off", "--source=update.zip"});
     assert(qnx_build.cluster && !qnx_build.multimedia);
     reject({"build", profile, "--cluster=off", "--multimedia=off"}, "CLI_ARGUMENT:");
     reject({"build", profile, "--background"}, "CLI_ARGUMENT:");
     reject({"build", profile, "--seconds", "1"}, "CLI_ARGUMENT:");
     const auto accepted = root / ".local/build/accepted/acceptance.json";
     const std::string accepted_pin(64, 'a');
-    const auto reuse = parse({"build", "free-11-chinese-20260731-7.3.1", "--reuse-qnx",
-                              accepted.string(), "--reuse-qnx-sha256", accepted_pin});
+    const auto reuse =
+            parse({"build", "free-11-chinese-20260731-7.3.1", "--reuse-qnx", accepted.string(),
+                   "--reuse-qnx-sha256", accepted_pin, "--source=update.zip"});
     assert(reuse.reuse_qnx == accepted && reuse.reuse_qnx_sha256 == accepted_pin && reuse.cluster &&
            reuse.multimedia);
     reject({"build", profile, "--reuse-qnx", accepted.string()}, "CLI_ARGUMENT:");
@@ -313,7 +345,8 @@ int main(int argc, char **argv) try {
            "CLI_ARGUMENT:");
     const auto source_reuse =
             parse({"build", "free-11-chinese-20260731-7.3.1", "--reuse-qnx", accepted.string(),
-                   "--reuse-qnx-sha256", accepted_pin, "--reuse-qnx-source", machine.string()});
+                   "--reuse-qnx-sha256", accepted_pin, "--reuse-qnx-source", machine.string(),
+                   "--source=update.zip"});
     assert(source_reuse.reuse_qnx_source == machine);
     reject({"build", profile, "--reuse-qnx-source", machine.string()}, "CLI_ARGUMENT:");
     const auto private_start =

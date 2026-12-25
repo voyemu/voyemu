@@ -16,9 +16,14 @@ namespace voyemu::cli {
 struct Arguments {
     // Empty until a positional profile, a machine path or the internal --profile names one.
     std::string command = "help", profile;
-    std::filesystem::path root, session, request_file, update, machine_path, build_destination,
-            reuse_qnx, reuse_qnx_source;
-    std::string ownership_id, serial, refresh_session, reuse_qnx_sha256, build_target;
+    std::filesystem::path root, session, request_file, machine_path, build_destination, reuse_qnx,
+            reuse_qnx_source;
+    std::string ownership_id, refresh_session, reuse_qnx_sha256, build_target;
+    // The explicit input of build and export: an OTA archive path, a fetch kit or library
+    // directory, or a vehicle selector (adb, SERIAL, IP:PORT).
+    std::string source;
+    // The output root of export; the portable kit lands in <output>/<profile>.
+    std::filesystem::path export_output;
     // Normalized at the end of parse; a positional machine directory, a build destination or the
     // internal --machine selects it.
     voyemu::MachineIdentity machine;
@@ -116,9 +121,15 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         first_option = 3;
     }
 
-    const std::set<std::string> commands{"help",   "--help", "--version", "test",  "list",
-                                         "fetch",  "deps",   "build",     "check", "restart",
-                                         "status", "stop",   "patch",     "start", "_supervise"};
+    const std::set<std::string> commands{
+            "help",  "--help", "--version", "test",   "list", "fetch", "export", "deps",
+            "build", "check",  "restart",   "status", "stop", "patch", "start",  "_supervise"};
+
+    // The removed fetch accepts any arguments without validating them, so every legacy spelling
+    // reaches the same replacement notice in main and nothing is imported or built.
+    if (result.command == "fetch") {
+        return result;
+    }
 
     if (!snapshot_command && !commands.contains(result.command)) {
         throw LocalizedError("CLI_COMMAND", "error.unknown_command", {{"command", result.command}});
@@ -133,9 +144,8 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                            result.command == "restart" || result.command == "status" ||
                            result.command == "stop" || result.command == "check" ||
                            result.command == "patch";
-    const bool preparation = result.command == "deps" || result.command == "fetch" ||
-                             result.command == "build";
-    bool adb_source = false;
+    const bool preparation = result.command == "deps" || result.command == "build" ||
+                             result.command == "export";
     std::set<std::string> seen;
 
     for (int i = first_option; i < argc; ++i) {
@@ -195,19 +205,33 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         }
 
         if (option.starts_with("--source=")) {
-            if (result.command != "fetch") {
-                throw LocalizedError("CLI_ARGUMENT", "error.source_requires_fetch");
+            if (result.command != "build" && result.command != "export") {
+                throw LocalizedError("CLI_ARGUMENT", "error.source_scope");
             }
 
             const auto source = option.substr(9);
 
-            if (source == "adb") {
-                adb_source = true;
-            } else if (source.empty()) {
+            if (source.empty()) {
                 throw LocalizedError("CLI_ARGUMENT", "error.source_value");
-            } else {
-                result.update = user_path(source, true);
             }
+
+            result.source = source;
+
+            continue;
+        }
+
+        if (option.starts_with("--output=")) {
+            if (result.command != "export") {
+                throw LocalizedError("CLI_ARGUMENT", "error.output_scope");
+            }
+
+            const auto value = option.substr(9);
+
+            if (value.empty()) {
+                throw LocalizedError("CLI_ARGUMENT", "error.empty_value", {{"option", "--output"}});
+            }
+
+            result.export_output = user_path(value, true);
 
             continue;
         }
@@ -263,7 +287,8 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         } else if (option == "--reuse-qnx-sha256") {
             result.reuse_qnx_sha256 = next();
         } else if (option == "--serial") {
-            result.serial = next();
+            // The device selector moved into --source; no command keeps --serial.
+            throw LocalizedError("CLI_ARGUMENT", "error.serial_removed");
         } else if (option == "--verbose") {
             result.verbose = true;
         } else if (option == "--offline") {
@@ -451,17 +476,20 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         }
     }
 
-    if (result.offline && result.command != "deps" && result.command != "fetch" &&
-        result.command != "build") {
+    if (result.offline && result.command != "deps" && result.command != "build" &&
+        result.command != "export") {
         throw LocalizedError("CLI_ARGUMENT", "error.offline_scope");
     }
 
-    if (adb_source && result.serial.empty()) {
-        throw LocalizedError("CLI_ARGUMENT", "error.adb_serial");
+    // build and export read their OEM inputs only from the explicit --source: no environment,
+    // cache or retained originals replace the missing option.
+    if (result.source.empty() && (result.command == "build" || result.command == "export")) {
+        throw LocalizedError("CLI_ARGUMENT", "error.source_required",
+                             {{"command", result.command}});
     }
 
-    if (!adb_source && !result.serial.empty()) {
-        throw LocalizedError("CLI_ARGUMENT", "error.serial_scope");
+    if (result.command == "export" && result.export_output.empty()) {
+        throw LocalizedError("CLI_ARGUMENT", "error.export_output_required");
     }
 
     if ((result.exclusive || !result.ownership_id.empty()) && result.command != "start") {

@@ -2,6 +2,14 @@
 
 English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
+## 1.0.0-beta8
+
+### Preparation source rework
+
+- `fetch` is removed: whatever its arguments, it only reports its replacement. `build PROFILE --source` imports the OEM inputs and prepares the machine in one step, and `export PROFILE --source=... --output=ROOT` writes the same portable kit that `build --source=DIR` reads back in place.
+- `--source` is required for `build` and `export` and takes one explicit source: the profile kit or its library directory, the owner OTA archive or a vehicle (`adb`, `SERIAL`, `IP:PORT`). No environment, cache or another profile replaces it.
+- `--serial` is removed: adb resolves the single connected vehicle, and several vehicles list each one with its exact `--source`. A wrong local path stays a local error and never connects to a vehicle.
+
 ## 1.0.0-beta7 — 2026-12-16
 
 ### Upgrading from beta6

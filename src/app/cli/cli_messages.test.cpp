@@ -208,10 +208,11 @@ void help() {
         rendered.insert(text);
 
         for (const auto *syntax :
-             {"start MACHINE_PATH", "build PROFILE [MACHINE_PATH] [--target=TARGET]",
-              "--cluster=on|off", "--multimedia=on|off", "--network=yes|no", "--lang=en|ru|zh",
-              "fetch PROFILE --source=DIR", "fetch PROFILE --source=adb --serial SERIAL",
-              R"('{"speed":80}')", "voyemu test --request request.json"}) {
+             {"start MACHINE_PATH",
+              "build PROFILE [MACHINE_PATH] --source=SOURCE [--target=TARGET]",
+              "export PROFILE --source=SOURCE --output=ROOT", "--cluster=on|off",
+              "--multimedia=on|off", "--network=yes|no", "--lang=en|ru|zh", R"('{"speed":80}')",
+              "voyemu test --request request.json"}) {
             check(text.find(syntax) != std::string::npos,
                   std::string(tag(language)) + " help keeps " + syntax);
         }
@@ -229,11 +230,14 @@ void help() {
                               "machine\n  start MACHINE_PATH     Launch the selected machine "
                               "directory\n"),
           "English help keeps its layout");
-    check(english.find("  build PROFILE [MACHINE_PATH] [--target=TARGET]\n"
-                       "                         Prepare a new machine. The default path is "
-                       "machines/PROFILE; a build target for another processor than that of this "
-                       "host uses machines/PROFILE-TARGET.\n") != std::string::npos,
+    check(english.find("  build PROFILE [MACHINE_PATH] --source=SOURCE [--target=TARGET]\n"
+                       "                         Prepare a new machine from "
+                       "the explicit --source. The default path is machines/PROFILE; a build "
+                       "target for another processor than that of this host uses "
+                       "machines/PROFILE-TARGET.\n") != std::string::npos,
           "long syntax moves its description to the next line");
+    check(english.find("  export PROFILE --source=SOURCE --output=ROOT") != std::string::npos,
+          "help keeps the export row");
     const auto names = embedded_profile_names();
     check(std::any_of(names.begin(), names.end(),
                       [&](const std::string &name) {
@@ -243,7 +247,8 @@ void help() {
                   std::any_of(names.begin(), names.end(),
                               [&](const std::string &name) {
                                   return english.find("  voyemu build " + name +
-                                                      " --cluster=off\n") != std::string::npos;
+                                                      " --cluster=off --source=update.zip\n") !=
+                                         std::string::npos;
                               }),
           "help examples name bundled profiles");
     check(cli_help(Language::russian).starts_with("Использование: voyemu COMMAND [OPTIONS]\n"),

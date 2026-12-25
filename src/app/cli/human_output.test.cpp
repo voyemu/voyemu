@@ -38,16 +38,19 @@ int main() try {
     plain(stopped);
     assert(stopped.find("stopped") != std::string::npos);
 
-    for (const auto *command : {"restart", "stop", "patch", "fetch"}) {
+    for (const auto *command : {"restart", "stop", "patch", "export"}) {
         plain(human_cli_output(command, {{"ok", true}, {"with_cluster", true}}, "free-profile"));
     }
 
-    // fetch names the profile by its title and gives the next command.
-    assert(human_cli_output("fetch", {{"profile_name", "Free 7.3.1"}}, "free-profile") ==
-           "Free 7.3.1 originals are ready.\nNext: voyemu build free-profile\n");
-    assert(human_cli_output("fetch", {{"profile_name", "Free 7.3.1"}}, "free-profile", {}, false,
-                            cli::Language::russian) ==
-           "Оригиналы Free 7.3.1 готовы.\nДальше: voyemu build free-profile\n");
+    // export names the kit by its path, the profile by its title and the build that reads it.
+    assert(human_cli_output("export", {{"profile_name", "Free 7.3.1"}, {"kit", "out/free-profile"}},
+                            "free-profile") ==
+           "Free 7.3.1 kit exported to out/free-profile.\nNext: voyemu build free-profile "
+           "--source=out/free-profile\n");
+    assert(human_cli_output("export", {{"profile_name", "Free 7.3.1"}, {"kit", "out/free-profile"}},
+                            "free-profile", {}, false, cli::Language::russian) ==
+           "Комплект Free 7.3.1 выгружен в out/free-profile.\nДальше: voyemu build free-profile "
+           "--source=out/free-profile\n");
 
     const auto recovered = human_cli_output("status",
                                             {{"stopped", true},

@@ -263,7 +263,7 @@ int main(int argc, char **argv) {
             // The error names the profile and the fetch that imports its update archive.
             failed = std::string(error.what()) ==
                      "QNX_ORIGINALS_MISSING: fixture originals are not imported yet.\nGive the "
-                     "update archive: voyemu fetch fixture --source=PATH/update.zip";
+                     "update archive: voyemu build fixture --source=PATH/update.zip";
         }
 
         if (!failed) {

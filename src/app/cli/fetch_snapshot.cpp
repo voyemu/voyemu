@@ -3,6 +3,7 @@
 #include "error.hpp"
 #include "ext4_image.hpp"
 #include "fetch.hpp"
+#include "import_scope.hpp"
 #include "ordinary_path.hpp"
 #include "os/fs.hpp"
 #include "pinned_update_source.hpp"
@@ -38,7 +39,7 @@ bool matches(const std::filesystem::path &file, const std::string &pin, std::uin
 }
 
 void publish(const std::filesystem::path &from, const std::filesystem::path &to) {
-    need(os::rename_exclusive(from, to), "exclusive publication failed");
+    need(cli::ImportIntermediates::publish(from, to), "exclusive publication failed");
 }
 
 struct Input {
@@ -256,7 +257,6 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
             const auto target = destination / "originals" / input.file;
             ordinary(target);
             need(!std::filesystem::exists(target), "input appeared during acquisition");
-            ensure_private_directory(target.parent_path());
             publish(from, target);
             moved[target] = cache_file_identity(target);
         }
@@ -268,6 +268,10 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
 
         unchanged();
     } catch (...) {
+        if (cli::ImportIntermediates::active(root, profile)) {
+            throw;
+        }
+
         for (const auto &[file, identity] : moved) {
             try {
                 if (cache_file_identity(file) == identity) {

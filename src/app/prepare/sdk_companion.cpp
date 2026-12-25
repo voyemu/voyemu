@@ -3,6 +3,7 @@
 #include "download.hpp"
 #include "ext4_image.hpp"
 #include "fetch.hpp"
+#include "import_scope.hpp"
 #include "ordinary_path.hpp"
 #include "os/platform.hpp"
 #include "owner_lock.hpp"
@@ -175,8 +176,12 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
     ordinary(originals);
     need(std::filesystem::is_directory(originals), "owner firmware directory required");
     ordinary(output);
-    const auto lock = owner_lock(originals.parent_path().parent_path() / (name + ".fetch.lock"));
-    need(lock->held(), "owner inputs are being imported");
+    // A direct build still owns the import lock while it derives the companion.
+    const auto lock =
+            cli::ImportIntermediates::active(root, name)
+                    ? nullptr
+                    : owner_lock(originals.parent_path().parent_path() / (name + ".fetch.lock"));
+    need(!lock || lock->held(), "owner inputs are being imported");
 
     // Validate the relative owner input paths with the same rules as fetch.
     (void)original_input_plan(profile);

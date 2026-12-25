@@ -26,8 +26,8 @@ std::filesystem::path cached_native_android_inputs(const std::filesystem::path &
 // Real artifact preparation only. Uses the Java runtime, the pinned Java helper and android-java
 // asset and the native producers; never launches a VM, installs APKs or declares a prepared machine
 // ready.
-ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::path &root,
-                                                      std::string_view profile,
-                                                      bool offline = false,
-                                                      std::string_view target = {});
+ProfilePreparationArtifacts
+prepare_profile_artifacts(const std::filesystem::path &root, std::string_view profile,
+                          bool offline = false, std::string_view target = {},
+                          const std::filesystem::path &update = {}, const std::string &serial = {});
 } // namespace voyemu

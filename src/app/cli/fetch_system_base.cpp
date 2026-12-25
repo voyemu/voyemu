@@ -2,6 +2,7 @@
 #include "cli_messages.hpp"
 #include "error.hpp"
 #include "ext4_image.hpp"
+#include "import_scope.hpp"
 #include "os/fs.hpp"
 #include "process.hpp"
 #include "progress.hpp"
@@ -93,6 +94,15 @@ void publish_system_base(const std::filesystem::path &root, std::string_view pro
         if (std::filesystem::is_symlink(std::filesystem::symlink_status(at))) {
             fail("linked system base rejected");
         }
+    }
+
+    if (cli::ImportIntermediates::active(root, profile)) {
+        if (!cli::ImportIntermediates::publish(staged, target) ||
+            !resolve_android_system_base(root, profile, definition)) {
+            fail("exclusive system base publication failed");
+        }
+
+        return;
     }
 
     const bool retained = std::filesystem::exists(target);

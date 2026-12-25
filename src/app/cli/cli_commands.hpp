@@ -60,7 +60,7 @@ extern std::atomic<bool> interrupted;
 using Emit = std::function<void(const Json &)>;
 int test_command(const Arguments &args);
 int list_command(const Arguments &args, const Emit &emit);
-int fetch_command(const Arguments &args, const Emit &emit);
+int export_command(const Arguments &args, const Emit &emit);
 int deps_command(const Arguments &args, const Emit &emit);
 int build_command(const Arguments &args, const Emit &emit);
 int check_command(const Arguments &args, const Emit &emit);

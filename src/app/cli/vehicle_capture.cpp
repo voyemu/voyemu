@@ -4,6 +4,7 @@
 #include "deps.hpp"
 #include "error.hpp"
 #include "fetch.hpp"
+#include "import_scope.hpp"
 #include "java_toolchain.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
@@ -63,7 +64,6 @@ Json native_qnx_originals(const std::filesystem::path &root, std::string_view pr
 
     const auto directory = root / ".local/profiles" / std::string(profile) / "qnx";
     ordinary_qnx(directory);
-    ensure_private_directory(directory);
     std::vector<std::string> missing;
 
     for (auto it = config.at("originals").begin(); it != config.at("originals").end(); ++it) {
@@ -88,12 +88,21 @@ Json native_qnx_originals(const std::filesystem::path &root, std::string_view pr
     std::vector<std::string> moved;
     try {
         for (const auto &name : missing) {
-            std::filesystem::rename(stage / name, directory / name);
+            if (!cli::ImportIntermediates::publish(stage / name, directory / name)) {
+                throw VoyemuError("QNX_ORIGINALS_CHANGED", "new original appeared during import");
+            }
+
             moved.push_back(name);
         }
 
-        write_private_json(directory / ("update-import-" + random_token() + ".json"), receipt);
+        if (!cli::ImportIntermediates::active(root, profile)) {
+            write_private_json(directory / ("update-import-" + random_token() + ".json"), receipt);
+        }
     } catch (...) {
+        if (cli::ImportIntermediates::active(root, profile)) {
+            throw;
+        }
+
         for (auto at = moved.rbegin(); at != moved.rend(); ++at) {
             std::error_code ignored;
 
@@ -209,8 +218,10 @@ Json materialize_qnx_originals(const std::filesystem::path &root, std::string_vi
         const auto definition_pin = sha256_file(definition);
         Json epochs = Json::object();
 
+        const auto directory = qnx_originals_directory(root, profile);
+
         for (auto it = originals.begin(); it != originals.end(); ++it) {
-            const auto file = root / ".local/profiles" / std::string(profile) / "qnx" / it.key();
+            const auto file = directory / it.key();
             ordinary_qnx(file);
 
             if (!std::filesystem::exists(file)) {

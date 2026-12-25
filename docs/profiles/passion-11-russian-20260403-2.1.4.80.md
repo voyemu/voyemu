@@ -51,8 +51,7 @@ firmware=/path/to/OIB_8155_H53Y3632802AW.zip
 machine=machines/${profile}
 
 ./voyemu deps "$profile"
-./voyemu fetch "$profile" --source="$firmware"
-./voyemu build "$profile"
+./voyemu build "$profile" --source="$firmware"
 ./voyemu check "$machine"
 ./voyemu start "$machine"
 ./voyemu status "$machine"
@@ -66,14 +65,14 @@ Repeat `status` to watch Android boot. Stop the session when finished. The machi
 
 ## OEM inputs
 
-Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `fetch` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. If you already unpacked the TGZ, point [`fetch --source`](../how/preparation.md#fetch) at its `otaPack` directory, with `system_1.img` through `system_18.img`, `vendor_1.img` through `vendor_29.img`, and the five QNX images declared in `profile-qnx.json`. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, as in the vehicle.
+Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `build --source` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. An unpacked `otaPack` directory is not a source; pass the outer ZIP or the inner TGZ file. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, as in the vehicle.
 
-When updating an existing import, move `.local/profiles/passion-11-russian-20260403-2.1.4.80` aside and rerun `fetch` with the original archive. The keyboard, audio and SELinux files change the receipt for the import. Use a new machine directory if you want to keep running the previous machine.
+When updating an existing import, move `.local/profiles/passion-11-russian-20260403-2.1.4.80` aside and rerun `build --source` with the original archive. The keyboard, audio and SELinux files change the receipt for the import. Use a new machine directory if you want to keep running the previous machine.
 
 The `arm` target follows the [common preparation steps](../how/preparation.md). On Apple Silicon it is the default target, and the machine goes to `machines/passion-11-russian-20260403-2.1.4.80`. The pinned Android Emulator does not boot it on a host with an x86_64 processor. `--cluster=off` prepares only multimedia.
 
 ```sh
-./voyemu build passion-11-russian-20260403-2.1.4.80 --cluster=off
+./voyemu build passion-11-russian-20260403-2.1.4.80 --source=path/to/OIB_8155_H53Y3632802AW.zip --cluster=off
 ```
 
 ## Notes

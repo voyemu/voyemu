@@ -57,13 +57,11 @@ inline std::string cli_help(cli::Language language = cli::Language::english) {
     heading("help.prepare");
     entries({{"list", "help.list", {}},
              {"deps [PROFILE]", "help.deps", {}},
-             {"fetch PROFILE", "help.fetch", {}},
-             {"fetch PROFILE --source=FILE", "help.fetch_archive", {}},
-             {"fetch PROFILE --source=DIR", "help.fetch_directory", {}},
-             {"fetch PROFILE --source=adb --serial SERIAL", "help.fetch_adb", {}},
-             {"build PROFILE [MACHINE_PATH] [--target=TARGET]",
+             {"build PROFILE [MACHINE_PATH] --source=SOURCE [--target=TARGET]",
               "help.build",
-              {{"default", "machines/PROFILE"}, {"other", "machines/PROFILE-TARGET"}}}});
+              {{"default", "machines/PROFILE"}, {"other", "machines/PROFILE-TARGET"}}},
+             {"export PROFILE --source=SOURCE --output=ROOT", "help.export", {}}});
+    note("help.source", "  ");
     heading("help.subsystems");
     entries({{"--cluster=on|off", "help.cluster", {}},
              {"--multimedia=on|off", "help.multimedia", {}}});
@@ -101,10 +99,10 @@ inline std::string cli_help(cli::Language language = cli::Language::english) {
     for (const auto &example :
          {"start machines/" + machine, "start machines/" + machine + " --cluster=off",
           "start machines/" + machine + " --multimedia=off", "status machines/" + machine,
-          "build " + profile + " --cluster=off",
-          "build " + profile + " machines/" + profile + "-new --cluster=off",
-          "fetch " + profile + " --source=update.zip",
-          "fetch " + profile + " --source=adb --serial SERIAL",
+          "build " + profile + " --cluster=off --source=update.zip",
+          "build " + profile + " machines/" + profile + "-new --cluster=off --source=update.zip",
+          "build " + profile + " --source=fetch-library/" + profile,
+          "export " + profile + " --source=update.zip --output=fetch-library",
           std::string("test --request request.json")}) {
         out += "  voyemu " + example + '\n';
     }

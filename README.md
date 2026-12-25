@@ -31,12 +31,11 @@ Each [profile page](https://github.com/voyemu/voyemu/blob/main/docs/profiles/ind
 
 ## Quick start
 
-Run the commands from the installation root, see [release](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md#installation-root); on Windows run `.\voyemu.exe` in PowerShell with the same arguments. `deps` installs the pinned tools, `fetch` imports the OEM firmware archive, `build` prepares the machine and `start` opens its window.
+Run the commands from the installation root, see [release](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md#installation-root); on Windows run `.\voyemu.exe` in PowerShell with the same arguments. `deps` installs the pinned tools, `build --source` imports the OEM firmware archive and prepares the machine in one step, and `start` opens its window.
 
 ```sh
 ./voyemu deps free-09-chinese-20260106-6.0.3
-./voyemu fetch free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
-./voyemu build free-09-chinese-20260106-6.0.3
+./voyemu build free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
 ./voyemu start machines/free-09-chinese-20260106-6.0.3
 ```
 
@@ -45,7 +44,7 @@ Run the commands from the installation root, see [release](https://github.com/vo
 ## Documentation
 
 - [Launch and sessions](https://github.com/voyemu/voyemu/blob/main/docs/how/launch.md): lifecycle commands, subsystems, launch options and QNX frames over gRPC.
-- [Preparation](https://github.com/voyemu/voyemu/blob/main/docs/how/preparation.md): `deps`, `fetch` and `build`, with the input route of each [profile](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.md).
+- [Preparation](https://github.com/voyemu/voyemu/blob/main/docs/how/preparation.md): `deps`, `build --source` and `export`, with the input route of each [profile](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.md).
 - [Profiles and machines](https://github.com/voyemu/voyemu/blob/main/docs/how/profiles-machines.md) and [local roots](https://github.com/voyemu/voyemu/blob/main/docs/how/local-roots.md): where everything is stored, persistent guest data and copying a machine.
 - [Voyemu API](https://github.com/voyemu/voyemu/blob/main/docs/how/api.md): requests, ownership, receipts and the reference of every operation.
 - [Build](https://github.com/voyemu/voyemu/blob/main/docs/dev/build.md), [tests](https://github.com/voyemu/voyemu/blob/main/docs/dev/tests.md) and [CI](https://github.com/voyemu/voyemu/blob/main/docs/dev/ci.md): building and checking Voyemu from source.

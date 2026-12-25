@@ -6,7 +6,7 @@ This section explains the concepts behind Voyemu: what a profile and a machine a
 
 - [Profiles and machines](profiles-machines.md) — the authoring source and the prepared result.
 - [Components and recipes](components.md) — adaptations of OEM inputs and their guards.
-- [Preparation](preparation.md) — `deps`, `fetch` and `build`.
+- [Preparation](preparation.md) — `deps`, `build --source` and `export`.
 - [Local roots](local-roots.md) — where inputs, tools, outputs, session state and machine snapshots live.
 
 ## Running

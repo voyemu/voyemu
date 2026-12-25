@@ -48,7 +48,7 @@ OEM inputs and images derived from them are never part of a release.
 
 ## Installation root
 
-The extracted directory is the installation root: `deps`, `fetch` and `build` create `.local/` and `machines/` in it, see [local roots](../how/local-roots.md). The launcher selects the root from its own location, so commands need no root option. It takes the first of:
+The extracted directory is the installation root: `deps`, `build` and `export` create `.local/` in it, and `build` creates `machines/`, see [local roots](../how/local-roots.md). The launcher selects the root from its own location, so commands need no root option. It takes the first of:
 
 1. The directory of the launcher when it holds `profiles/` or `.local/`, as an extracted archive does.
 2. The nearest directory above the launcher that holds `profiles/` and `src/app/`, a source checkout.
@@ -57,7 +57,7 @@ The extracted directory is the installation root: `deps`, `fetch` and `build` cr
 
 ## Project files
 
-`deps`, `fetch`, `build` and `check` read the content of a few files of the source tree: the pins of `src/app/toolchain.json` and `src/prepare/`, the QNX guest scripts, screen configuration and MCU layouts of `src/guest/qnx/`, the steering-wheel routes and the splash image. `src/app/project_files.cmake` embeds copies of exactly these files in the launcher at build time; a root with `src/` reads its tree, an installation without `src/` reads the copies. During a session the cluster adapter takes the MCU layouts from the copies in both cases. The Java helper takes the toolchain manifest from its request and the AudioPolicy helper sources from its own JAR.
+`deps`, `build`, `export` and `check` read the content of a few files of the source tree: the pins of `src/app/toolchain.json` and `src/prepare/`, the QNX guest scripts, screen configuration and MCU layouts of `src/guest/qnx/`, the steering-wheel routes and the splash image. `src/app/project_files.cmake` embeds copies of exactly these files in the launcher at build time; a root with `src/` reads its tree, an installation without `src/` reads the copies. During a session the cluster adapter takes the MCU layouts from the copies in both cases. The Java helper takes the toolchain manifest from its request and the AudioPolicy helper sources from its own JAR.
 
 Preparation uses the pinned Java helper and guest Java assets even in a source checkout. An unpublished asset stops preparation with `ASSET_MISSING` and starts no source build, see [installing release assets](ci.md#installing-release-assets). Prepared machines keep checksums of their embedded files, not compatibility checks against the current authoring sources. Preparation still detects changes to inputs during the operation and verifies external pins and output artifacts. Recipes that build CI assets from source run in a source checkout.
 

@@ -9,6 +9,7 @@
 #include "fetch_segmented.hpp"
 #include "fetch_snapshot.hpp"
 #include "fetch_system_base.hpp"
+#include "import_scope.hpp"
 #include "os/fs.hpp"
 #include "owner_update_archive.hpp"
 #include "pinned_asset.hpp"
@@ -31,6 +32,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <regex>
 #include <set>
@@ -86,6 +88,37 @@ void ordinary_ancestors(const std::filesystem::path &path) {
     }
 }
 
+// One command verifies the same pinned input again and again: the import of a source, its reused
+// receipt, the ordinary checks and the kit verification of the same run. A memo of the file
+// identity keeps the first full hash the only one, while a file that changed in any visible way
+// still hashes again and fails on its own.
+std::mutex &verified_guard() {
+    static std::mutex mutex;
+
+    return mutex;
+}
+
+std::map<std::string, std::pair<Json, std::string>> &verified_memo() {
+    static std::map<std::string, std::pair<Json, std::string>> memo;
+
+    return memo;
+}
+
+bool verified_before(const std::filesystem::path &file, const Json &epoch, const std::string &sha) {
+    const std::lock_guard lock(verified_guard());
+    const auto found = verified_memo().find(file.string());
+
+    return found != verified_memo().end() && found->second.first == epoch &&
+           found->second.second == sha;
+}
+
+void remember_verified(const std::filesystem::path &file, const Json &epoch,
+                       const std::string &sha) {
+    const std::lock_guard lock(verified_guard());
+
+    verified_memo()[file.string()] = {epoch, sha};
+}
+
 // advance receives the byte count of each hashed block, for a progress meter.
 std::uint64_t verify_file(const std::filesystem::path &file, const std::string &sha,
                           std::uint64_t maximum,
@@ -99,12 +132,19 @@ std::uint64_t verify_file(const std::filesystem::path &file, const std::string &
 
     const auto epoch = cache_file_identity(file);
 
-    if (sha256_file(file, advance) != sha) {
-        throw VoyemuError("FETCH_SHA", "input differs from declared profile SHA256");
-    }
+    if (!verified_before(file, epoch, sha)) {
+        if (sha256_file(file, advance) != sha) {
+            throw VoyemuError("FETCH_SHA", "input differs from declared profile SHA256");
+        }
 
-    if (cache_file_identity(file) != epoch) {
-        throw VoyemuError("FETCH_CHANGED", "input changed during verification");
+        if (cache_file_identity(file) != epoch) {
+            throw VoyemuError("FETCH_CHANGED", "input changed during verification");
+        }
+
+        remember_verified(file, epoch, sha);
+    } else if (advance) {
+        // A repeated check of an unchanged file still shows its whole extent.
+        advance(std::filesystem::file_size(file));
     }
 
     return std::filesystem::file_size(file);
@@ -635,7 +675,6 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
     }
 
     stable();
-    ensure_private_directory(originals);
     std::vector<std::pair<std::filesystem::path, Json>> published;
     published.reserve(missing.size());
     Json receipt;
@@ -643,14 +682,13 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
     try {
         for (const auto &input : missing) {
             const auto target = originals / input.file;
-            ensure_private_directory(target.parent_path());
             ordinary_ancestors(target);
             const auto extracted_file = extracted_input(input);
             const auto epoch = cache_file_identity(extracted_file);
 
             published.emplace_back(target, epoch);
 
-            if (!os::rename_exclusive(extracted_file, target)) {
+            if (!cli::ImportIntermediates::publish(extracted_file, target)) {
                 published.pop_back();
                 throw VoyemuError("FETCH_NXP", "exclusive original publication failed");
             }
@@ -679,8 +717,14 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
                                 stage / "retained-system-base");
         }
 
-        write_private_json(destination / "nxp-owner-inputs.json", receipt);
+        if (!cli::ImportIntermediates::active(root, profile)) {
+            write_private_json(destination / "nxp-owner-inputs.json", receipt);
+        }
     } catch (...) {
+        if (cli::ImportIntermediates::active(root, profile)) {
+            throw;
+        }
+
         for (const auto &[file, identity] : published) {
             try {
                 ordinary_ancestors(file);
@@ -966,8 +1010,31 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
         return receipt;
     };
 
-    if (std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
+    // A standing directory without its receipt is the companion cache that a derived SDK
+    // companion kept after the cleanup of the temporary originals of its finished import, or a
+    // directory with foreign data: the import below verifies its inputs fully and publishes them
+    // beside what stands there, keeping present objects and replacing no directory.
+    const bool standing = std::filesystem::exists(destination) ||
+                          std::filesystem::is_symlink(destination);
+    const bool standing_receipt =
+            standing && std::filesystem::is_regular_file(destination / "owner-inputs.json");
+
+    if (standing && !standing_receipt) {
+        ordinary_ancestors(destination);
+
+        if (!std::filesystem::is_directory(std::filesystem::symlink_status(destination))) {
+            throw VoyemuError("FETCH_UPDATE", "ordinary retained import directory required");
+        }
+    }
+
+    if (standing_receipt) {
         const auto retained = read_private_json(destination / "owner-inputs.json", 256 * 1024);
+
+        for (const auto *item : {"schema", "profile", "source", "acquisition_sha256"}) {
+            if (!retained.contains(item)) {
+                throw VoyemuError("FETCH_UPDATE", "incomplete retained receipt");
+            }
+        }
 
         if (retained.at("acquisition_sha256") == acquisition_sha) {
             auto result = verify(destination, definition, acquisition_sha);
@@ -979,6 +1046,10 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             }
 
             return result;
+        }
+
+        if (cli::ImportIntermediates::active(root, profile)) {
+            throw VoyemuError("FETCH_UPDATE", "temporary import cannot migrate a retained cache");
         }
 
         // Only reviewed finite role extensions may migrate a retained cache.
@@ -1624,8 +1695,48 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
     verify(pending, definition, acquisition_sha);
     unchanged();
 
-    if (!os::rename_exclusive(pending, destination)) {
-        throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
+    if (!standing || standing_receipt) {
+        if (!cli::ImportIntermediates::publish(pending, destination)) {
+            throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
+        }
+    } else {
+        // No foreign object may stand in the directory: everything beside the derived companion
+        // cache and the paths this import owns fails it before any staged object lands.
+        for (const auto &entry : std::filesystem::directory_iterator(destination)) {
+            const auto name = entry.path().filename().string();
+            const bool known = (entry.is_directory() && (name == "originals" || name == "qnx" ||
+                                                         name == sdk_companion_directory)) ||
+                               name == "owner-inputs.json" || name == "owner-update.json" ||
+                               name == "ext4-extraction.json";
+
+            if (!known) {
+                throw VoyemuError("FETCH_UPDATE", "retained input inventory differs: " + name);
+            }
+        }
+
+        // Beside the standing objects of the profile, each verified input lands only where its
+        // own path is still absent; a present path, such as a companion cache the owner kept,
+        // keeps its data and fails the import. The main receipt lands last, and the whole
+        // directory is verified again just as an ordinary cached import would be.
+        for (const auto *item : {"originals", "qnx"}) {
+            if (std::filesystem::exists(pending / item) &&
+                !cli::ImportIntermediates::publish(pending / item, destination / item)) {
+                throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
+            }
+        }
+
+        for (const auto *item : {"owner-update.json", "ext4-extraction.json"}) {
+            if (!cli::ImportIntermediates::publish(pending / item, destination / item)) {
+                throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
+            }
+        }
+
+        if (!cli::ImportIntermediates::publish(pending / "owner-inputs.json",
+                                               destination / "owner-inputs.json")) {
+            throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
+        }
+
+        verify(destination, definition, acquisition_sha);
     }
 
     meter.reset();
@@ -1819,14 +1930,7 @@ Json import_owner_profile_inputs(const std::filesystem::path &root, std::string_
             root / "profiles" / std::string(profile) / "profile.json", 512 * 1024);
     const auto format =
             definition.value("acquisition", Json::object()).value("format", std::string{});
-    const auto cache = root / ".local/profiles";
-    ordinary_ancestors(cache);
-    ensure_private_directory(cache);
-    const os::FileLock writer(cache / (std::string(profile) + ".fetch.lock"), true);
-
-    if (!writer.held()) {
-        throw VoyemuError("FETCH_BUSY", "another owner update is importing into this profile");
-    }
+    const auto writer = cli::ImportIntermediates::writer(root, profile);
 
     if (format == "pinned-zip-zero-base-zstd-segments") {
         return import_segmented_profile_inputs(root, profile, update, reserve);
@@ -2110,6 +2214,27 @@ Json verify_original_inputs(const std::filesystem::path &root, std::string_view 
             {"verified", true}};
 }
 
+std::filesystem::path vehicle_adb_tool(const std::filesystem::path &root, std::uint64_t reserve,
+                                       std::string_view profile) {
+    try {
+        install_native_dependencies(root, true, reserve);
+    } catch (const std::runtime_error &error) {
+        if (message_code(error.what()) != "DOWNLOAD_OFFLINE") {
+            throw;
+        }
+
+        throw cli::LocalizedError("DOWNLOAD_OFFLINE", "error.deps_missing",
+                                  {{"profile", std::string(profile)}});
+    }
+
+    return root / ".local/toolchains/native-sdk/platform-tools" /
+#ifdef _WIN32
+           "adb.exe";
+#else
+           "adb";
+#endif
+}
+
 Json fetch_native_inputs(const std::filesystem::path &root, std::string_view profile, bool offline,
                          const std::string &serial, std::uint64_t reserve,
                          const std::filesystem::path &update, std::string_view target) {
@@ -2133,11 +2258,15 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
     if (!serial.empty() &&
         (offline || serial.starts_with("emulator-") ||
          !std::regex_match(serial, std::regex(R"(^[A-Za-z0-9][A-Za-z0-9_.:-]*$)")))) {
-        throw VoyemuError("FETCH_SERIAL",
-                          "a valid physical serial and online mode are required for --source=adb");
+        throw cli::LocalizedError("FETCH_SERIAL", "error.source_offline_vehicle");
     }
 
     const auto profile_directory = root / "profiles" / std::string(profile);
+
+    const auto vehicle_writer = serial.empty() ? nullptr
+                                               : cli::ImportIntermediates::writer(root, profile);
+    const bool command = cli::ImportIntermediates::active(root, profile);
+    const bool kit = command && serial.empty() && update.empty();
 
     // A vehicle captures an incomplete profile, and the cluster that capture.json declares for a
     // profile without one; other vehicle imports pull the pinned originals below.
@@ -2154,7 +2283,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
         if (retained.empty()) {
             throw VoyemuError(
                     "FETCH_MISSING",
-                    "incomplete profile requires retained pinned original inputs or --source=adb --serial SERIAL");
+                    "incomplete profile requires retained pinned original inputs or a vehicle --source");
         }
 
         verify_original_inputs(root, profile, retained);
@@ -2230,23 +2359,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
     // The physical device is read with the adb that deps installed.
     const auto vehicle_adb = [&] {
-        try {
-            install_native_dependencies(root, true, reserve);
-        } catch (const std::runtime_error &error) {
-            if (message_code(error.what()) != "DOWNLOAD_OFFLINE") {
-                throw;
-            }
-
-            throw cli::LocalizedError("DOWNLOAD_OFFLINE", "error.deps_missing",
-                                      {{"profile", std::string(profile)}});
-        }
-
-        return root / ".local/toolchains/native-sdk/platform-tools" /
-#ifdef _WIN32
-               "adb.exe";
-#else
-               "adb";
-#endif
+        return vehicle_adb_tool(root, reserve, profile);
     };
 
     if (!missing.empty()) {
@@ -2335,23 +2448,23 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
         for (const auto &input : missing) {
             const auto destination = own_originals / input.file;
-            ensure_private_directory(destination.parent_path());
+            ordinary_ancestors(destination);
 
-            if (std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
+            if (!cli::ImportIntermediates::publish(stage / "originals" / input.file, destination)) {
                 throw VoyemuError("FETCH_OUTPUT", "input appeared during acquisition");
             }
-
-            std::filesystem::rename(stage / "originals" / input.file, destination);
         }
 
-        write_private_json(root / ".local/profiles" / std::string(profile) /
-                                   ("fetch-" + random_token() + ".json"),
-                           {{"schema", 1},
-                            {"profile", profile},
-                            {"source", "vehicle"},
-                            {"vehicle_modified", false},
-                            {"files", missing.size()},
-                            {"checked_at", utc_now()}});
+        if (!command) {
+            write_private_json(root / ".local/profiles" / std::string(profile) /
+                                       ("fetch-" + random_token() + ".json"),
+                               {{"schema", 1},
+                                {"profile", profile},
+                                {"source", "vehicle"},
+                                {"vehicle_modified", false},
+                                {"files", missing.size()},
+                                {"checked_at", utc_now()}});
+        }
     }
 
     // A profile on the vehicle system base reads it from the vehicle after the originals.
@@ -2592,7 +2705,9 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                                   {"pins_sha256", sha256_bytes(source_pins.dump())},
                                   {"verified", true}};
 
-    fetch_detail::bind_owner_inputs(root, input_profile, input_definition, imported, result);
+    if (!kit) {
+        fetch_detail::bind_owner_inputs(root, input_profile, input_definition, imported, result);
+    }
 
     if (!imported.is_null()) {
         result["owner_update"] = imported;
@@ -2600,7 +2715,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
     // Only the shared original declarations and Android base belong in the shared
     // receipt.
-    if (target.empty() || !definition.at("target").contains("androidBase")) {
+    if (!command && (target.empty() || !definition.at("target").contains("androidBase"))) {
         write_private_json(root / ".local/profiles" / std::string(profile) / "native-inputs.json",
                            result);
     }

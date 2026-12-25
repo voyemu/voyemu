@@ -20,12 +20,11 @@
 
 ## Входы OEM
 
-Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `fetch` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`.
+Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `build --source` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`.
 
 ```sh
 ./voyemu deps free-11-russian-20251113-rc13.1
-./voyemu fetch free-11-russian-20251113-rc13.1 --source=path/to/update.zip
-./voyemu build free-11-russian-20251113-rc13.1
+./voyemu build free-11-russian-20251113-rc13.1 --source=path/to/update.zip
 ```
 
 ## Заметки

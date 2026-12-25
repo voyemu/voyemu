@@ -1,5 +1,9 @@
 #include "cli_commands.hpp"
 #include "base_image.hpp"
+#include "export_kit.hpp"
+#include "fetch.hpp"
+#include "import_scope.hpp"
+#include "source_selection.hpp"
 #include "vehicle_capture.hpp"
 
 namespace voyemu::cli {
@@ -79,17 +83,6 @@ ProfileTargetSelection build_target_for(const Arguments &args) {
     return selection;
 }
 } // namespace
-
-int fetch_command(const Arguments &args, const Emit &emit) {
-    auto result = voyemu::fetch_native_inputs(args.root, args.profile, args.offline, args.serial,
-                                              preparation_margin, args.update);
-
-    // The summary names the profile by its title.
-    result["profile_name"] = voyemu::profile_display_name(args.root, args.profile);
-    emit(result);
-
-    return 0;
-}
 
 int deps_command(const Arguments &args, const Emit &emit) {
     // An unknown profile fails as in fetch, before any download.
@@ -233,8 +226,96 @@ int deps_command(const Arguments &args, const Emit &emit) {
     return 0;
 }
 
+int export_command(const Arguments &args, const Emit &emit) {
+    // An unknown profile fails as build does, before any work.
+    if (!std::filesystem::exists(args.root / "profiles" / args.profile / "profile.json")) {
+        (void)voyemu::embedded_profile(args.profile);
+    }
+
+    // export starts from the original inputs: an owner update archive or a vehicle, never a
+    // machine or another kit.
+    const auto source = cli::select_command_source(args.source, false);
+    const ImportIntermediates intermediates(args.root, args.profile);
+    // The kit destination of this profile is checked before the vehicle tools: a command that
+    // cannot write its output makes no adb call at all.
+    const auto destination = args.export_output / args.profile;
+
+    if (!std::filesystem::is_directory(args.export_output)) {
+        throw LocalizedError("EXPORT_OUTPUT", "error.export_parent",
+                             {{"path", progress::path_text(args.export_output)}});
+    }
+
+    if (std::filesystem::exists(std::filesystem::symlink_status(destination))) {
+        throw LocalizedError("EXPORT_OUTPUT", "error.export_exists",
+                             {{"kit", progress::path_text(destination)}});
+    }
+
+    // Offline mode never reaches adb: the mode is reported before any tool, without a call.
+    std::string serial;
+
+    if (source.kind == cli::SourceSelection::Kind::Device) {
+        if (args.offline) {
+            throw LocalizedError("FETCH_SERIAL", "error.source_offline_vehicle");
+        }
+
+        const auto adb = voyemu::vehicle_adb_tool(args.root, preparation_margin, args.profile);
+        serial = cli::resolve_command_device(adb, args.root, source.device);
+    }
+
+    auto imported = voyemu::fetch_native_inputs(
+            args.root, args.profile, args.offline, serial, preparation_margin,
+            source.kind == cli::SourceSelection::Kind::UpdateArchive ? source.path
+                                                                     : std::filesystem::path{});
+
+    // The kit is written from the imports of this command before the intermediates go: the
+    // exported directory stands alone, and this build removes only the imports it created.
+    imported["kit"] = voyemu::write_exported_kit(args.root, args.profile, destination)
+                              .at("kit")
+                              .get<std::string>();
+
+    // The summary names the profile by its title and the kit that its command wrote.
+    imported["profile_name"] = voyemu::profile_display_name(args.root, args.profile);
+    emit(imported);
+
+    return 0;
+}
+
 int build_command(const Arguments &args, const Emit &emit) {
+    // An unknown profile fails before any source resolution or work.
+    if (!std::filesystem::exists(args.root / "profiles" / args.profile / "profile.json")) {
+        (void)voyemu::embedded_profile(args.profile);
+    }
+
+    // The target report and its warnings come first; the source resolves after them and before
+    // any preparation.
     const auto selection = build_target_for(args);
+
+    // The one explicit source of the build: a fetch kit read in place, a local owner update
+    // archive, or a vehicle over adb. A missing or wrong source stops before any preparation;
+    // nothing falls back to the environment, retained imports or another profile.
+    const auto source = cli::select_command_source(args.source, true);
+    std::filesystem::path update;
+    std::string serial;
+    const auto kit = source.kind == SourceSelection::Kind::FetchKit
+                             ? resolve_fetch_kit(source.path, args.profile)
+                             : std::filesystem::path{};
+    const ImportIntermediates intermediates(args.root, args.profile, kit);
+
+    switch (source.kind) {
+    case cli::SourceSelection::Kind::FetchKit:
+        break;
+    case cli::SourceSelection::Kind::UpdateArchive:
+        update = source.path;
+        break;
+    case cli::SourceSelection::Kind::Device:
+        // Offline mode never reaches adb: the mode is reported before any tool, without a call.
+        if (args.offline) {
+            throw LocalizedError("FETCH_SERIAL", "error.source_offline_vehicle");
+        }
+
+        break;
+    }
+
     const auto &selected = selection.name;
     const auto definition = authoring_profile(args.root, args.profile, selected);
 
@@ -250,11 +331,6 @@ int build_command(const Arguments &args, const Emit &emit) {
                          unavailable.empty();
     const auto started = std::chrono::steady_clock::now();
 
-    // An unknown profile fails as in fetch, before any line of the build.
-    if (!std::filesystem::exists(args.root / "profiles" / args.profile / "profile.json")) {
-        (void)voyemu::embedded_profile(args.profile);
-    }
-
     const auto default_name = profile_target_machine_name(args.profile, selection);
     const auto identity = args.machine.selected || default_name == args.profile
                                   ? args.machine
@@ -269,6 +345,12 @@ int build_command(const Arguments &args, const Emit &emit) {
         }
 
         throw LocalizedError("PROFILE_BUILD", "error.machine_exists", {{"machine", machine}});
+    }
+
+    if (source.kind == cli::SourceSelection::Kind::Device) {
+        serial = cli::resolve_command_device(
+                voyemu::vehicle_adb_tool(args.root, build_margin, args.profile), args.root,
+                source.device);
     }
 
     // The header names the machine, its subsystems and the space that preparation keeps free.
@@ -301,7 +383,7 @@ int build_command(const Arguments &args, const Emit &emit) {
                 return interrupted.load();
             },
             cluster, args.multimedia, voyemu::os::executable_path(), args.reuse_qnx,
-            args.reuse_qnx_sha256, args.reuse_qnx_source, selected);
+            args.reuse_qnx_sha256, args.reuse_qnx_source, selected, update, serial);
 
     if (!unavailable.empty()) {
         result["qnx_host"] = {{"status", "unavailable"},

@@ -15,4 +15,4 @@ Each page describes one published [profile](../how/profiles-machines.md): the fi
 
 A profile name gives the vehicle line, the Android generation, the firmware language, the firmware date and its version. Every profile runs the multimedia on two screens of 1920×720 and draws its own steering wheel in the [window](../how/window.md).
 
-Preparation of any profile follows the [common procedure](../how/preparation.md): `deps PROFILE`, then `fetch` with the input route of the profile, then `build`.
+Preparation of any profile follows the [common procedure](../how/preparation.md): `deps PROFILE`, then `build PROFILE --source=SOURCE` with the input route of the profile.

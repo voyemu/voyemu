@@ -1,11 +1,10 @@
 # Preparation
 
-Preparation turns a [profile](profiles-machines.md) and its OEM inputs into a machine in three commands: `deps` installs pinned tools, `fetch` imports and verifies OEM inputs, and `build` prepares the machine. Each step checks the [pins](../why/pins.md) of what it uses and stops on a mismatch.
+Preparation turns a [profile](profiles-machines.md) and its OEM inputs into a machine in two commands: `deps` installs pinned tools, and `build --source` imports the OEM inputs and prepares the machine in one step. Each step checks the [pins](../why/pins.md) of what it uses and stops on a mismatch.
 
 ```sh
 ./voyemu deps free-09-chinese-20260106-6.0.3
-./voyemu fetch free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
-./voyemu build free-09-chinese-20260106-6.0.3
+./voyemu build free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
 ```
 
 Run the launcher from the installation root; on Windows the launcher is `voyemu.exe`. The installation root holds the launcher and `profiles/`; the default preparation path needs no `src/`, see [release](../dev/release.md#project-files). The launcher comes from a release archive or is built from source in the project root, see [build](../dev/build.md). Preparation of a QNX machine needs a launcher built with the graphics worker; the release archives have it.
@@ -20,7 +19,7 @@ A guest whose ABI is that of the host processor runs with hardware acceleration.
 
 Downloads go over HTTPS through the curl and Mbed TLS built into the launcher, the same on every host; see [Linux x64 as a host](../why/linux-target.md). They trust the root certificate authorities of the host: the ROOT certificate store on Windows, the system, admin and user trust settings on macOS, and the CA bundle of the distribution on Linux, such as `/etc/ssl/certs/ca-certificates.crt`. A host without them stops downloads with `DOWNLOAD_TRUST`. A proxy comes from the `https_proxy`, `all_proxy` and `no_proxy` environment variables on every host, not from the proxy settings of the system. APKs are signed by the [Java helper](../why/java-preparation.md). When a server answers HTTP 429 or a server error from 500, such as the HTTP 618 of busy GitHub release downloads, Voyemu repeats the request after its `Retry-After` delay (at most five minutes) or after a backoff from 2 to 64 seconds, up to seven attempts; files already downloaded stay in the cache, so a repeated command continues where it stopped.
 
-On stderr each command names every download with its size and source host, shows the bytes received, percent, rate and remaining time, and reports each extraction and each step that was already installed. A terminal shows one status line updated in place; other output gets a status line at each further 10% or after 30 seconds without one. An empty line separates each download and each step, and sizes, rates and times follow the language of the command output. A transfer fails after 60 seconds without a received byte, however long it runs in all. A failed download says whether the host could not be reached, the transfer stalled, the server answered an HTTP status or the file differs from its pin; `--offline` without a cached file names that file. `deps` and `fetch` need the size of each download or extraction plus 2 GiB free on the volume of the installation root, and `build` keeps 20 GiB free for machine preparation. When space is short, the error names the free and required space in whole GiB, how much to free and the installation root, which can also move to another disk, see [installation root](../dev/release.md#installation-root).
+On stderr each command names every download with its size and source host, shows the bytes received, percent, rate and remaining time, and reports each extraction and each step that was already installed. A terminal shows one status line updated in place; other output gets a status line at each further 10% or after 30 seconds without one. An empty line separates each download and each step, and sizes, rates and times follow the language of the command output. A transfer fails after 60 seconds without a received byte, however long it runs in all. A failed download says whether the host could not be reached, the transfer stalled, the server answered an HTTP status or the file differs from its pin; `--offline` without a cached file names that file. `deps`, `build` and `export` need the size of each download or extraction plus 2 GiB free on the volume of the installation root, and `build` keeps 20 GiB free for machine preparation. When space is short, the error names the free and required space in whole GiB, how much to free and the installation root, which can also move to another disk, see [installation root](../dev/release.md#installation-root).
 
 `build` checks the cold boot of each prepared guest without a time limit: it waits for the first cluster frame and for the Android boot, reports the elapsed time once a minute and stops with an error when the guest process exits.
 
@@ -30,41 +29,58 @@ The records of each command, including those of the cold boot check, go to its [
 
 `deps` installs the QNX engine from its pinned CI-built asset, see [the qnx-host workflow](../dev/ci.md#the-qnx-host-workflow); the launcher never builds the engine, so no compiler or Python is needed. The engine is installed by the same [asset installer](../dev/ci.md#installing-release-assets) as the other assets. While its `qnxEngines` pin is pending, `deps` reports the engine unavailable with `QNX_HOST_ASSET_MISSING`, and while its asset is not published, with `ASSET_MISSING`; machines then run without the cluster. Developers build an unpublished engine with the recipe of the workflow and list it among the [local assets](../dev/ci.md#installing-release-assets) like any other asset. An installed engine of the same recipe and asset is reused. On Windows `build` formats the cache image of a machine with `mke2fs.exe` and `mke2fs.conf` of Platform Tools, and the prepared machine carries the formatted `cache.img`.
 
-## fetch
+## --source
 
-`fetch PROFILE` imports or verifies the OEM inputs of a profile in `.local/profiles/<profile>/`.
+Both `build` and `export` take the OEM inputs from one explicit `--source`; without it a command stops before any work, and nothing falls back to the environment, a cache or another profile.
 
 | Form | Effect |
 | --- | --- |
-| `fetch PROFILE` | Verifies the inputs already retained for the profile |
-| `fetch PROFILE --source=FILE` | Imports a pinned firmware archive from a local path |
-| `fetch PROFILE --source=DIR` | Imports pinned files from an unpacked firmware update |
-| `fetch PROFILE --source=adb --serial SERIAL` | Reads the Android files declared in `original` of `profile.json` from a physical vehicle over authorized ADB; a profile with `status` `incomplete`, or one whose `capture.json` declares a cluster that the profile does not declare yet, reads them and the cluster images by `capture.json`; a profile whose `capture.json` declares a survey also records it read-only beside the imported originals |
+| `--source=FILE` | Imports the pinned firmware archive from a local path |
+| `--source=DIR` | Reads the fetch kit of the profile in place: either the `<library>/PROFILE` directory itself or the library root that holds it, each with `fetch.json` and `payload/originals` (and `payload/qnx` for the cluster); such a kit is also what `export` writes, and a wrong file or directory is a local error that never connects to a vehicle |
+| `--source=adb` | Reads the device from a physical vehicle over authorized ADB; with several connected vehicles the error lists each one with its exact `--source` |
+| `--source=SERIAL` | Reads that device of a physical vehicle over authorized ADB; a serial that names no authorized device is an error that lists the connected ones |
+| `--source=IP:PORT` | Connects the network address of a vehicle over ADB and reads it |
+
+`voyemu fetch` is removed: whatever its arguments, it only prints the `build --source` replacement and changes nothing. Direct `build` and `export` import the same OEM inputs the removed `fetch` did, verify them against the sizes and SHA-256 of the profile, keep their own intermediate files and remove them after the command; the retained inputs of earlier imports stay.
 
 The archive and the files are checked against the sizes and SHA-256 in the profile before anything is published. Each [profile page](../profiles/index.md) names its input route and OEM file names. The launcher imports an archive itself, and an import from a vehicle uses the pinned SDK `adb`; a capture by `capture.json` runs on the Java runtime and Java helper that `deps` installs from their release assets, so an installed release captures without a source checkout or JDK. The cluster images are read over qconn through `nc` of the Android system of the car.
 
-Pass the directory with the layout below and keep the exact names of its files and subdirectories. The path can be on a mounted filesystem, such as a readable SSHFS mount. Voyemu reads the recipe's exact members and verifies the size and SHA-256 of each before retaining any originals. Extra files are ignored and links in selected paths are rejected. With `--source=FILE`, Voyemu verifies the size and SHA-256 of the whole archive.
+With `--source=FILE`, pass the pinned firmware archive. The source below with a `DIR` kit keeps the exact layout that `export` writes.
 
 | Firmware input | Files expected under DIR |
 | --- | --- |
-| Free 6.0.3, 6.11.1 and 7.3.1 | The pinned patch fragments and raw images at their original paths under `android/` and `qnx/` |
-| Free NXP | The pinned `system_raw.img0`, `system_raw.img1`, `resource.img` and `vendor_raw.img` under `factory_image/` |
-| Free RC1 | The pinned `system.img`, `vendor.img` and, where declared, `vbmeta.img` from the snapshot |
-| Passion | The pinned inner TGZ at the top level of the extracted ZIP, or the `otaPack` directory extracted from that TGZ |
+| Free 6.0.3, 6.11.1 and 7.3.1 | The pinned patch fragments and raw images at their original paths under `originals/` and `qnx/` |
+| Free NXP | The pinned `system_raw.img0`, `system_raw.img1`, `resource.img` and `vendor_raw.img` under `originals/` |
+| Free RC1 | The pinned `system.img`, `vendor.img` and, where declared, `vbmeta.img` from the snapshot under `originals/` |
+| Passion | The pinned inner TGZ named by the update, verified through the kit of the exported profile |
 
-Allow space for intermediate images on the Voyemu volume. When the directory supplies the inner TGZ, Voyemu also stages that archive. With an extracted `otaPack`, the receipt records the digest of the verified member pins. Verification of the ZIP or TGZ itself requires the corresponding archive file.
+Allow space for intermediate images on the Voyemu volume. A direct `build` or `export` stages the same intermediate files the removed `fetch` did and removes them when the command ends, so only the retained inputs and, for `export`, the written kit stay.
 
-For a profile with build targets, `fetch` imports the shared OEM inputs once. `deps PROFILE` uses the default target of the current host, and `build` ensures the dependencies of its selected target.
+For a profile with build targets, the shared OEM inputs are imported once. `deps PROFILE` uses the default target of the current host, and `build` ensures the dependencies of its selected target.
 
-On stderr `fetch` names the archive and its size and shows the bytes of the archive check, of each Android image it unpacks and of the QNX images, the number of files extracted from each image and the time the import took. A repeated `fetch` checks the archive and the retained originals and reports them as already imported. A missing file or an archive of another size names the expected update and, when the size matches the update of another profile, that profile. The summary ends with the next command, `voyemu build PROFILE`.
+On stderr the import names the archive and its size and shows the bytes of the archive check, of each Android image it unpacks and of the QNX images, the number of files extracted from each image and the time the import took. A repeated command checks the archive and the retained originals and reports them as already imported. A missing file or an archive of another size names the expected update and, when the size matches the update of another profile, that profile.
 
 ### Vehicle survey
 
-The `survey` section of `capture.json` declares what a read-only survey records about the link between the multimedia and the cluster of a car whose cluster images are not readable over qconn. For a published profile, `fetch PROFILE --source=adb --serial SERIAL` imports the pinned Android originals as usual and records the survey beside them; it changes neither `profile.json` nor `profile-qnx.json`, so a survey leaves a published profile unchanged. Each entry selects a read-only probe: `commands` names fixed commands (`properties`, `processes`, `services`, `ip-address`, `ip-rule`, `ip-route`, `ip-neighbour`, `kernel-log`), `files` and `listings` name files and directories under `/proc`, `/sys`, `/dev` and the Android partitions, `trees` names directories that are pulled whole, such as the device tree, `endpoints` names cluster addresses and TCP ports that the car connects to through the `nc` of the `netcat` binary without sending data, and `packages` names directories whose files with a given name prefix are pulled, such as cluster update packages and the cluster APKs kept only for research. A probe that fails on the car is recorded with its exit code and error output and does not stop the survey. The survey writes the outputs and `survey.json` with the exit code and SHA-256 of each probe to `.local/profiles/PROFILE/survey-TOKEN/` and the pulled files with their SHA-256 to `.local/profiles/PROFILE/cluster/`. A survey records only what the car exposes for later cluster research; it adds no cluster to the machine.
+The `survey` section of `capture.json` declares what a read-only survey records about the link between the multimedia and the cluster of a car whose cluster images are not readable over qconn. For a published profile, `build PROFILE --source=adb` and `export PROFILE --source=adb` import the pinned Android originals as usual and record the survey beside them; they change neither `profile.json` nor `profile-qnx.json`, so a survey leaves a published profile unchanged. Each entry selects a read-only probe: `commands` names fixed commands (`properties`, `processes`, `services`, `ip-address`, `ip-rule`, `ip-route`, `ip-neighbour`, `kernel-log`), `files` and `listings` name files and directories under `/proc`, `/sys`, `/dev` and the Android partitions, `trees` names directories that are pulled whole, such as the device tree, `endpoints` names cluster addresses and TCP ports that the car connects to through the `nc` of the `netcat` binary without sending data, and `packages` names directories whose files with a given name prefix are pulled, such as cluster update packages and the cluster APKs kept only for research. A probe that fails on the car is recorded with its exit code and error output and does not stop the survey. The survey writes the outputs and `survey.json` with the exit code and SHA-256 of each probe to `.local/profiles/PROFILE/survey-TOKEN/` and the pulled files with their SHA-256 to `.local/profiles/PROFILE/cluster/`. A survey records only what the car exposes for later cluster research; it adds no cluster to the machine.
+
+## fetch
+
+The `fetch` command is removed: whatever its arguments, it only names its replacement and imports nothing. The OEM inputs of the profile come from the explicit `--source` of `build` and `export`, and the retained inputs of earlier imports stay in place.
+
+## export
+
+`export PROFILE --source=SOURCE --output=ROOT` reads the OEM inputs of the profile from an owner update archive or a vehicle and writes a portable kit to `ROOT/PROFILE`: `fetch.json` and `payload/originals/` with, for a machine profile, `payload/qnx/`. Build reads that kit back through `--source=DIR` in place, with no copy of its own. `export` starts from the original inputs only: a machine or an existing kit is not its source, and it refuses an existing `ROOT/PROFILE` before any work. Its layout:
+
+```
+ROOT/PROFILE/fetch.json
+ROOT/PROFILE/payload/originals/...
+ROOT/PROFILE/payload/qnx/...
+```
 
 ## build
 
-`build PROFILE [MACHINE_PATH]` prepares a new machine, `machines/PROFILE` by default. It applies [components and recipes](components.md), builds the guest images, boots the guests for verification and writes `runtime.json` last. A failed verification boot of QNX ends the QEMU and graphics processes that `build` started and removes their RAM and image copies.
+`build PROFILE [MACHINE_PATH] --source=SOURCE` prepares a new machine, `machines/PROFILE` by default; the required `--source` names the OEM inputs, see [--source](#--source). It applies [components and recipes](components.md), builds the guest images, boots the guests for verification and writes `runtime.json` last. A failed verification boot of QNX ends the QEMU and graphics processes that `build` started and removes their RAM and image copies.
 
 For a profile with [build targets](profiles-machines.md#build-targets), `build` selects the target before preparing any inputs and prints the target, Android ABI and machine path. By default it takes the only target whose guest ABI is that of the host processor; `--target=TARGET` selects any declared target and warns that a guest of another ABI runs in software translation. A missing, ambiguous or undeclared target stops preparation with `PROFILE_TARGET` and lists the targets of the profile. The default output is `machines/PROFILE` for the target of the host ABI and `machines/PROFILE-TARGET` for another one; an explicit path takes precedence.
 
@@ -92,4 +108,4 @@ Profiles using `qg-runtime` keep emulated NVRAM in `/data/user_de/0/com.voyemu/n
 
 ## Offline preparation
 
-`--offline` on `deps`, `fetch` and `build` uses only files already in the `.local` roots and fails when a pinned input is missing. Successful preparation does not prove that every OEM application works; that is checked by acceptance on a running machine.
+`--offline` on `deps`, `build` and `export` uses only files already in the `.local` roots and fails when a pinned input is missing. Successful preparation does not prove that every OEM application works; that is checked by acceptance on a running machine.

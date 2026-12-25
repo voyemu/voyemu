@@ -1,3 +1,4 @@
+#include "fetch.hpp"
 #include "java_toolchain.hpp"
 #include "native_bridge.hpp"
 #include "ordinary_path.hpp"
@@ -929,7 +930,8 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
                    const MachineIdentity &machine, bool offline, std::function<bool()> cancelled,
                    bool cluster, bool multimedia, const std::filesystem::path &current_program,
                    const std::filesystem::path &reuse_qnx, const std::string &reuse_qnx_pin,
-                   const std::filesystem::path &reuse_qnx_source, std::string_view selected) {
+                   const std::filesystem::path &reuse_qnx_source, std::string_view selected,
+                   const std::filesystem::path &update, const std::string &serial) {
     need(reuse_qnx_source.empty() || !reuse_qnx.empty(),
          "QNX payload source requires pinned accepted receipt");
     need(reuse_qnx.empty() == reuse_qnx_pin.empty(), "paired QNX reuse receipt and pin required");
@@ -938,11 +940,23 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     const auto definition = authoring_profile(root, profile, selected);
     require_java_helper_target(embedded_toolchain_manifest().at("javaHelper"), !selected.empty());
 
+    // A kit source reads its pinned originals in place, so the command verifies the owner plan of
+    // the profile under its scope before it depends on Java or the SDK tools and before anything
+    // derives outputs: a tampered kit fails on its own bytes and a valid one reaches its later
+    // stages unchanged, without copies or records in the kit.
+    if (const char *const kit_originals = std::getenv("VOYEMU_ORIGINALS_DIR");
+        kit_originals && *kit_originals) {
+        (void)verify_original_inputs(
+                root, profile,
+                original_input_plan(authoring_profile(root, profile, std::string_view{})));
+    }
+
     if (std::filesystem::exists(build_target(root, profile, machine)) &&
         profile_feature(definition, "system_upgrade") && !cluster) {
         need(multimedia, "system upgrade requires Android subsystem");
         const auto candidate = build_profile_android(root, profile, machine, offline,
-                                                     std::move(cancelled), {}, {}, selected);
+                                                     std::move(cancelled), {}, {}, selected, update,
+                                                     serial);
         const std::filesystem::path android = candidate.at("candidate").get<std::string>();
 
         return release_build_generation(
@@ -971,7 +985,8 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
 
         validate_accepted_qnx_reuse(root, profile, reuse_qnx, reuse_qnx_pin, reuse_qnx_source);
         const auto android = build_profile_android(root, profile, machine, offline,
-                                                   std::move(cancelled), {}, {}, selected);
+                                                   std::move(cancelled), {}, {}, selected, update,
+                                                   serial);
         const std::filesystem::path candidate = android.at("candidate").get<std::string>();
 
         return release_build_generation(root,
@@ -986,7 +1001,8 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
 
     if (!cluster) {
         const auto android = build_profile_android(root, profile, machine, offline,
-                                                   std::move(cancelled), {}, {}, selected);
+                                                   std::move(cancelled), {}, {}, selected, update,
+                                                   serial);
 
         const std::filesystem::path candidate = android.at("candidate").get<std::string>();
 
@@ -1044,6 +1060,16 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     need(pins.contains(qemu.string()) && pins.contains(graphics.string()),
          "local QNX executable pins missing");
     install_native_dependencies(root, offline);
+
+    // The one explicitly selected OTA imports the pinned originals of the profile before the
+    // first QNX consumer, through the same import, writer and command scope that the Android
+    // stage reuses; a full retained cache makes its cached verification, and the cluster checks
+    // the originals of that update instead of a local update.zip.
+    if (!update.empty()) {
+        // The receipt binds through the ordinary fetch of the Android stage below.
+        (void)import_owner_profile_inputs(root, profile, update);
+    }
+
     materialize_qnx_originals(root, profile, offline);
     checking.done();
     const auto authoring_unchanged = capture_authoring_inputs(root, profile);
@@ -1119,7 +1145,8 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     }
 
     const auto android = build_profile_android(root, profile, machine, offline,
-                                               std::move(cancelled), {}, {}, selected);
+                                               std::move(cancelled), {}, {}, selected, update,
+                                               serial);
     authoring_unchanged();
     const std::filesystem::path candidate = android.at("candidate").get<std::string>();
 
@@ -1134,7 +1161,8 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
                            const MachineIdentity &machine, bool offline,
                            std::function<bool()> cancelled,
                            const std::filesystem::path &artifact_receipt,
-                           const std::string &artifact_receipt_pin, std::string_view selected) {
+                           const std::string &artifact_receipt_pin, std::string_view selected,
+                           const std::filesystem::path &update, const std::string &serial) {
     root_profile(root, profile);
     const auto definition = authoring_profile(root, profile, selected);
     const auto target = build_target(root, profile, machine);
@@ -1160,7 +1188,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
         if (artifact_receipt.empty()) {
             need(artifact_receipt_pin.empty(), "artifact receipt pin requires receipt");
 
-            return prepare_profile_artifacts(root, profile, offline, selected);
+            return prepare_profile_artifacts(root, profile, offline, selected, update, serial);
         }
 
         const auto receipt = validate_profile_artifact_resume(root, profile, artifact_receipt,

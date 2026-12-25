@@ -402,7 +402,9 @@ std::uint64_t native_profile_executable_reserve(const Json &profile, std::string
 
 ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::path &root,
                                                       std::string_view name, bool offline,
-                                                      std::string_view target) {
+                                                      std::string_view target,
+                                                      const std::filesystem::path &update,
+                                                      const std::string &serial) {
     const auto profile = profile_definition(root, name, target);
 
     const auto &helper_pin = embedded_toolchain_manifest().at("javaHelper");
@@ -450,7 +452,8 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     const auto dependencies = install_native_dependencies(root, offline);
     const auto tools = ensure_java_preparation_tools(
             root, offline, android_candidate_reserve_bytes(profile, name));
-    const auto fetched = fetch_native_inputs(root, name, offline, "", 20ULL << 30, {}, target);
+    const auto fetched = fetch_native_inputs(root, name, offline, serial, 20ULL << 30, update,
+                                             target);
     prepare_sdk_companion(root, profile, tools.runtime, offline,
                           android_candidate_reserve_bytes(profile, name));
     ProfilePreparationArtifacts output;

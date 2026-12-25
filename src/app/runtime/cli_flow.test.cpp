@@ -1,8 +1,11 @@
 #include "android_engine.hpp"
 #include "android_port_lease.hpp"
 #include "android_reboot.hpp"
+#include "archive_fixture.hpp"
 #include "cli_flow_test_host.hpp"
 #include "ext4_fixture.hpp"
+#include "fetch.hpp"
+#include "import_scope.hpp"
 #include "machine_path.hpp"
 #include "machine_snapshot.hpp"
 #include "os/platform.hpp"
@@ -372,7 +375,7 @@ int main(int argc, char **argv) try {
                 }
             }
 
-            if (command == "fetch" || command == "build") {
+            if (command == "build" || command == "export") {
                 args.insert(args.begin() + 1, qinggan09_profile());
             }
 
@@ -395,6 +398,10 @@ int main(int argc, char **argv) try {
             spec.arguments.insert(spec.arguments.begin(), {"-c", "exec voyemu \"$@\"", "voyemu"});
             spec.environment["PATH"] = linked_bin.string() + ":/usr/bin:/bin";
             spec.directory = root;
+        }
+
+        if (arguments_only && (command == "export" || command == "build")) {
+            spec.environment["VOYEMU_ORIGINALS_DIR"] = (root / "broken-source").string();
         }
 
         spec.environment["ADB_TRACE"] = "transport,packets,sockets";
@@ -619,59 +626,86 @@ int main(int argc, char **argv) try {
             require(denied, "linked machine directory accepted");
             std::filesystem::remove(linked);
             remove_fixture_tree(root / "outside machines");
-            require(help.output.find("fetch PROFILE --source=FILE") != std::string::npos &&
-                            help.output.find("fetch PROFILE --source=adb --serial SERIAL") !=
+            require(help.output.find(
+                            "build PROFILE [MACHINE_PATH] --source=SOURCE [--target=TARGET]") !=
                                     std::string::npos &&
+                            help.output.find("export PROFILE --source=SOURCE --output=ROOT") !=
+                                    std::string::npos &&
+                            help.output.find("--serial") == std::string::npos &&
                             help.output.find("--update") == std::string::npos &&
                             help.output.find("build-finalize") == std::string::npos,
-                    "complete help differs from fetch/build options");
+                    "complete help differs from the build/export source options");
             require(run({"--help"}).output == help.output, "--help differs from complete help");
             const auto archive = (root / "missing-update.zip").string();
             const auto source = "--source=" + archive;
 
+            // The removed fetch only reports its replacement; its arguments import nothing.
+            for (const auto &options :
+                 std::vector<std::vector<std::string>>{{"fetch"},
+                                                       {"fetch", "--source=adb"},
+                                                       {"fetch", "--serial", "physical-fixture"},
+                                                       {"fetch", archive, source},
+                                                       {"fetch", "--update", archive},
+                                                       {"fetch", "--help"}}) {
+                auto removed = run(options);
+                require(removed.exit_code != 0 &&
+                                removed.output.find("FETCH_REMOVED") != std::string::npos &&
+                                removed.output.find("voyemu build") != std::string::npos,
+                        "the removed fetch accepted arguments outside its notice: " +
+                                removed.output);
+            }
+
+            // --source keeps its scope: check takes none, --serial exists nowhere and export
+            // needs both --source and --output.
             for (const auto &options : std::vector<std::vector<std::string>>{
                          {"check", source},
-                         {"fetch", source, "--serial", "physical-fixture"},
-                         {"fetch", source, source},
-                         {"fetch", "--source=adb"},
-                         {"fetch", "--serial", "physical-fixture"},
-                         {"fetch", "--update", archive},
+                         {"build", "--serial", "physical-fixture"},
+                         {"build", source, source},
+                         {"export", source, "--output=" + root.string(), "--offline", "--offline"},
+                         {"export", "--source=adb"},
+                         {"export", source},
+                         {"build", "--source="},
                  }) {
                 auto denied = run(options);
                 require(denied.exit_code != 0 &&
                                 denied.output.find("CLI_ARGUMENT") != std::string::npos,
-                        "fetch arguments accepted outside their declared scope");
+                        "source arguments accepted outside their declared scope");
             }
 
-            for (const auto &options : std::vector<std::vector<std::string>>{
-                         {"fetch", "--source=adb", "--serial", "emulator-5554"},
-                         {"fetch", "--source=adb", "--serial", "invalid serial"},
-                         {"fetch", "--offline", "--source=adb", "--serial", "physical-fixture"},
-                 }) {
-                auto denied = run(options);
-                require(denied.exit_code != 0 &&
-                                denied.output.find("FETCH_SERIAL") != std::string::npos,
-                        "ADB fetch accepted an invalid or offline device");
+            // build without --source stops before any work or preparation.
+            {
+                auto missing = run({"build"});
+                require(missing.exit_code != 0 &&
+                                missing.output.find("the required --source is missing") !=
+                                        std::string::npos,
+                        "build without --source did not name the missing option: " +
+                                missing.output);
             }
 
             const auto cache = root / ".local/profiles", machines = root / ".local/machines";
             require((!std::filesystem::exists(cache) || std::filesystem::is_empty(cache)) &&
                             std::filesystem::is_empty(machines),
-                    "invalid fetch arguments changed inputs or started a session");
+                    "invalid arguments changed inputs or started a session");
 
-            auto accepted = run({"fetch", "--offline", source});
+            // A local archive that matches no pin stays a local source error, without adb.
+            auto accepted = run({"build", "--offline", source});
             require(accepted.exit_code != 0 &&
-                            accepted.output.find("PIN_PATH") != std::string::npos,
-                    "local archive source did not reach owner profile validation");
+                            accepted.output.find("SOURCE_") != std::string::npos &&
+                            accepted.output.find("adb") == std::string::npos,
+                    "missing local archive did not fail as a local source: " + accepted.output);
             auto incomplete = read_private_json(profile / "profile.json");
             incomplete["status"] = "incomplete";
             write_private_json(profile / "profile.json", incomplete);
             write_private_json(profile / "capture.json",
                                {{"oversized", std::string(128 * 1024, 'x')}}, 256 * 1024);
-            const auto device = run({"fetch", "--source=adb", "--serial", "physical-fixture"});
+            // A bare word that no local file or kit matches is a vehicle serial: offline mode
+            // reports itself before the vehicle tools, so no adb runs at all.
+            const auto device = run(
+                    {"export", "--source=bogus-vehicle", "--output=" + root.string(), "--offline"});
             require(device.exit_code != 0 &&
-                            device.output.find("VEHICLE_CAPTURE_PROFILE") != std::string::npos,
-                    "explicit physical serial did not reach capture profile validation");
+                            device.output.find("FETCH_SERIAL") != std::string::npos &&
+                            device.output.find("--source=adb") != std::string::npos,
+                    "vehicle export did not stop at offline mode: " + device.output);
             // A parsed owner source may take the persistent import lock before recipe
             // validation. Failed imports must leave the profile's retained inputs untouched.
             const auto retained = cache / qinggan09_profile();
@@ -714,23 +748,187 @@ int main(int argc, char **argv) try {
             };
             write_member("system.img", image);
             write_member("vendor.img", std::string(image.size(), 'x'));
+            // An unpacked update directory is not a fetch kit: build --source=DIR reads the
+            // kit of the profile in place and stops without copying or importing anything.
             const auto directory_source = "--source=" + unpacked.string();
-            const auto corrupt = run({"fetch", "--offline", directory_source});
             const auto original = retained / "originals/One.apk";
-            require(corrupt.exit_code != 0 &&
-                            logged_error(corrupt.output,
-                                         "FETCH_PIN: unpacked update member SHA256 differs:") &&
+            const auto rejected = run({"build", "--offline", directory_source});
+            require(rejected.exit_code != 0 &&
+                            rejected.output.find("SOURCE_KIT") != std::string::npos &&
                             !std::filesystem::exists(retained) &&
-                            std::filesystem::is_empty(root / ".local/build/tmp") &&
+                            (!std::filesystem::exists(root / ".local/build/tmp") ||
+                             std::filesystem::is_empty(root / ".local/build/tmp")) &&
                             std::filesystem::is_empty(machines),
-                    "late directory member failure published inputs or kept staged data: " +
-                            corrupt.output);
+                    "an unpacked update directory was not rejected as a kit source: " +
+                            rejected.output);
 
-            write_member("vendor.img", image);
-            const auto imported = run({"fetch", "--offline", directory_source});
-            require(imported.exit_code == 0 && sha256_file(original) == sha256_bytes(package) &&
+            // A genuine profile kit of the fixture original verifies in place, both as the
+            // single kit directory and as the library root that holds it; the build then keeps
+            // going only far enough to stop at the pinned inputs it still needs offline.
+            const auto library = root / "fetch-library";
+            ensure_private_directory(library / qinggan09_profile() / "payload" / "originals");
+            const std::string member = "pinned original bytes";
+            {
+                std::ofstream kit_original(library / qinggan09_profile() / "payload" / "originals" /
+                                                   "One.apk",
+                                           std::ios::binary);
+                kit_original << member;
+            }
+            incomplete["original"] = {
+                    {"One",
+                     {{"file", "One.apk"},
+                      {"bytes", member.size()},
+                      {"sha256", sha256_bytes(member)},
+                      {"acquisition",
+                       {{"image", "system"}, {"path", "/system/priv-app/One/One.apk"}}}}}};
+            incomplete.erase("status");
+            write_private_json(profile / "profile.json", incomplete);
+            write_private_json(library / qinggan09_profile() / "fetch.json",
+                               {{"schema", 1},
+                                {"profile", qinggan09_profile()},
+                                {"format", "voyemu-prepared-profile"},
+                                {"files", Json::array({Json{{"path", "originals/One.apk"},
+                                                            {"sha256", sha256_bytes(member)},
+                                                            {"bytes", member.size()},
+                                                            {"role", "android-original"}}})}});
+            require(std::filesystem::exists(library / qinggan09_profile() / "fetch.json") &&
+                            sha256_file(library / qinggan09_profile() / "payload" / "originals" /
+                                        "One.apk") == sha256_bytes(member),
+                    "kit fixture was not written");
+
+            for (const auto &kit :
+                 {library / qinggan09_profile(), library, std::filesystem::path(unpacked)}) {
+                const auto selected = run({"build", "--offline", "--source=" + kit.string()});
+                require(selected.exit_code != 0 &&
+                                (kit == unpacked
+                                         ? selected.output.find("SOURCE_KIT") != std::string::npos
+                                         : selected.output.find("SOURCE_KIT") == std::string::npos),
+                        "the source " + kit.string() +
+                                " did not react to its own kind: " + selected.output);
+            }
+
+            // A local export source that is a directory never becomes a vehicle operation.
+            const auto exported =
+                    run({"export", "--offline", directory_source, "--output=" + root.string()});
+            require(exported.exit_code != 0 &&
+                            exported.output.find("EXPORT_SOURCE") != std::string::npos,
+                    "export accepted a directory as its source: " + exported.output);
+
+            require(!std::filesystem::exists(retained) &&
+                            (!std::filesystem::exists(root / ".local/build/tmp") ||
+                             std::filesystem::is_empty(root / ".local/build/tmp")) &&
                             std::filesystem::is_empty(machines),
-                    "valid directory source did not retain the original: " + imported.output);
+                    "kit sources copied data or published inputs: " + exported.output);
+
+            // export writes the same kit from a real owner update archive and build reads it
+            // back in place: the kit keeps the pinned original, the fixture stays untouched and
+            // the command removes only its own intermediate imports.
+            {
+                const auto snapshot = root / "snapshot-fixture.zip";
+                const auto vendor = ext4_fixture::build({{"/vendor/etc/one.xml", "<vendor/>"}});
+                write_archive_fixture(snapshot, {{"system.img", image}, {"vendor.img", vendor}},
+                                      true);
+                auto exported_recipe = incomplete;
+                exported_recipe["acquisition"]["archive"] = {
+                        {"file", "snapshot.zip"},
+                        {"bytes", std::filesystem::file_size(snapshot)},
+                        {"sha256", sha256_file(snapshot)}};
+                exported_recipe["acquisition"]["images"]["vendor"] = {
+                        {"file", "vendor.img"},
+                        {"bytes", vendor.size()},
+                        {"sha256", sha256_bytes(vendor)}};
+                exported_recipe["original"]["One"]["bytes"] = package.size();
+                exported_recipe["original"]["One"]["sha256"] = sha256_bytes(package);
+                write_private_json(profile / "profile.json", exported_recipe);
+
+                const auto output = root / "export-library";
+                ensure_private_directory(output);
+                // Another process cannot enter while the first command consumes its import.
+                {
+                    const cli::ImportIntermediates first(root, qinggan09_profile());
+                    import_owner_profile_inputs(root, qinggan09_profile(), snapshot, 0);
+
+                    for (const auto &second : std::vector<std::vector<std::string>>{
+                                 {"export", "--offline", "--source=" + snapshot.string(),
+                                  "--output=" + output.string()},
+                                 {"build", "--offline", "--source=adb"}}) {
+                        const auto overlap = run(second);
+                        require(overlap.exit_code != 0 &&
+                                        overlap.output.find("FETCH_BUSY") != std::string::npos &&
+                                        std::filesystem::is_empty(output) &&
+                                        sha256_file(original) == sha256_bytes(package),
+                                "concurrent command entered the same profile: " + overlap.output);
+                    }
+                }
+
+                // A failure after the pinned original was imported must release it too.
+                write_private_json(profile / "profile-qnx.json",
+                                   {{"originals", {{"missing.img", {{"file", "missing.img"}}}}}});
+                const auto failed = run({"export", "--offline", "--source=" + snapshot.string(),
+                                         "--output=" + output.string()});
+                require(failed.exit_code != 0 &&
+                                failed.output.find("EXPORT_SOURCE") != std::string::npos &&
+                                !std::filesystem::exists(original) &&
+                                std::filesystem::is_empty(output),
+                        "failed export left imports or used the wrong source: " + failed.output);
+                std::filesystem::remove(profile / "profile-qnx.json");
+                const auto round = run({"export", "--offline", "--source=" + snapshot.string(),
+                                        "--output=" + output.string()});
+                require(round.exit_code == 0 &&
+                                round.output.find("kit exported to") != std::string::npos,
+                        "fixture export did not write its kit: " + round.output);
+
+                const auto kit = output / qinggan09_profile();
+                const auto manifest = read_private_json(kit / "fetch.json");
+                require(manifest.at("profile") == qinggan09_profile() &&
+                                manifest.at("files").size() == 1 &&
+                                manifest.at("files").at(0).at("sha256") == sha256_bytes(package) &&
+                                manifest.at("files").at(0).at("bytes") == package.size(),
+                        "exported kit manifest differs from the profile pins");
+                require(sha256_file(kit / "payload" / "originals" / "One.apk") ==
+                                sha256_bytes(package),
+                        "exported kit original differs from its pin");
+                require(sha256_file(snapshot) == exported_recipe.at("acquisition")
+                                                         .at("archive")
+                                                         .at("sha256")
+                                                         .get<std::string>(),
+                        "export changed its update source");
+
+                // The command removed only the intermediate imports it created: nothing of this
+                // export stayed retained, and the empty directories it could not leave behind
+                // are the read-only lock root, not imported data.
+                {
+                    std::size_t retained_files = 0;
+
+                    if (std::filesystem::exists(retained)) {
+                        for (const auto &entry :
+                             std::filesystem::recursive_directory_iterator(retained)) {
+                            retained_files += entry.is_regular_file() ? 1 : 0;
+                        }
+                    }
+
+                    require(retained_files == 0,
+                            "successful export retained its intermediate imports");
+                }
+
+                // build reads the exported library root back in place, accepts the kit without a
+                // SOURCE_* error and keeps going into its preparation until its offline limit.
+                remove_fixture_tree(root / "machines" / qinggan09_profile());
+                const auto nested = retained / "survey/owner-inputs.json";
+                write_private_json(nested, {{"foreign", true}});
+
+                for (const auto &path : {output, snapshot}) {
+                    const auto back = run({"build", "--offline", "--source=" + path.string()});
+                    require(back.exit_code != 0 &&
+                                    back.output.find("DOWNLOAD_OFFLINE") != std::string::npos &&
+                                    read_private_json(nested).at("foreign") == true,
+                            "explicit source did not reach offline preparation: " + back.output);
+                }
+
+                require(sha256_file(kit / "payload" / "originals" / "One.apk") ==
+                                sha256_bytes(package),
+                        "the build that read the kit changed it");
+            }
 
             if (os::host_windows) {
                 // A scanner reading a just written file must not keep its directory in place.
@@ -754,8 +952,9 @@ int main(int argc, char **argv) try {
 
         auto build_parse = run({"build", "--offline"});
         require(build_parse.exit_code != 0 &&
-                        build_parse.output.find("CLI_ARGUMENT") == std::string::npos,
-                "offline build option rejected before source profile validation");
+                        build_parse.output.find("CLI_ARGUMENT") != std::string::npos &&
+                        build_parse.output.find("--source") != std::string::npos,
+                "build without a profile and --source rejected on its own options");
         require(!std::filesystem::exists(root / ".local/machines" / qinggan09_profile() /
                                          "sessions"),
                 "invalid source build launched a session");

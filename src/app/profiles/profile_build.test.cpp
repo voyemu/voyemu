@@ -4959,9 +4959,12 @@ int main(int argc, char **argv) {
         const auto canonical = isolated / "machines" / qinggan09_profile() / "runtime.json";
         const auto canonical_pin = sha256_file(canonical);
         const std::string alternate = "qinggan09-portable-second";
-        std::vector<std::string> build_words{
-                (isolated / "voyemu").string(), "build", qinggan09_profile(),
-                (isolated / "machines" / alternate).string(), "--cluster=off"};
+        std::vector<std::string> build_words{(isolated / "voyemu").string(),
+                                             "build",
+                                             qinggan09_profile(),
+                                             (isolated / "machines" / alternate).string(),
+                                             "--cluster=off",
+                                             "--source=update.zip"};
         std::vector<char *> build_argv;
 
         for (auto &word : build_words) {

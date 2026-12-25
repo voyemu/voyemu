@@ -325,11 +325,24 @@ inline std::string human_cli_output(std::string_view command, const Json &result
         return out.str();
     }
 
-    // fetch names the profile by the profile_name that its command adds for the console.
-    if (command == "fetch") {
-        return text("output.fetch",
+    // export names the kit that its command wrote and the build that reads it back.
+    if (command == "export") {
+        const auto kit = result.value("kit", Json::object());
+
+        if (kit.is_string()) {
+            const auto path = kit.get<std::string>();
+
+            return text("output.export",
+                        {{"kit", path},
+                         {"profile_name", result.value("profile_name", std::string(profile))}}) +
+                   "\n" +
+                   text("output.next", {{"command", "voyemu build " + std::string(profile) +
+                                                            " --source=" + path}}) +
+                   "\n";
+        }
+
+        return text("output.export_failed",
                     {{"profile_name", result.value("profile_name", std::string(profile))}}) +
-               "\n" + text("output.next", {{"command", "voyemu build " + std::string(profile)}}) +
                "\n";
     }
 

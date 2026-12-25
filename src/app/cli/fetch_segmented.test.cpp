@@ -2,6 +2,7 @@
 #include "cli_messages.hpp"
 #include "ext4_fixture.hpp"
 #include "ext4_image.hpp"
+#include "import_scope.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
 #include "progress.hpp"
@@ -391,6 +392,15 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
             return result;
         };
         std::string text;
+        const auto temporary = android_system_base_directory(root, base_profile);
+        {
+            const cli::ImportIntermediates owner(root, base_profile);
+            run(text);
+            check(std::filesystem::exists(temporary / "system.img"), "temporary base missing");
+        }
+        check(!std::filesystem::exists(temporary) &&
+                      !std::filesystem::exists(temporary.parent_path() / "qnx"),
+              "temporary base or QNX pins survived");
         const auto fresh = run(text);
         const auto published = resolve_android_system_base(root, base_profile, based);
         check(fresh.at("cached") == false && published &&

@@ -4,7 +4,8 @@
 #include "version.hpp"
 
 namespace {
-// Whether the command stops at the interruption checks of its preparation work: deps, fetch, build.
+// Whether the command stops at the interruption checks of its preparation work: deps, build,
+// export.
 std::atomic<bool> preparation = false;
 
 void interrupt(int) {
@@ -57,7 +58,14 @@ int main(int argc, char **argv) {
         }
 
         const auto public_command = args.command;
-        preparation = args.command == "deps" || args.command == "fetch" || args.command == "build";
+        preparation = args.command == "deps" || args.command == "build" || args.command == "export";
+
+        // The removed fetch reports its replacement before anything else, whatever its
+        // arguments were; it imports and builds nothing.
+        if (args.command == "fetch") {
+            throw voyemu::cli::LocalizedError("FETCH_REMOVED", "error.fetch_removed");
+        }
+
         const auto emit = [&](const Json &value) {
             if (args.private_start) {
                 std::cout << value.dump(2) << '\n';
@@ -87,7 +95,7 @@ int main(int argc, char **argv) {
         // Commands that change state or run long keep a log; the read-only list, status and check
         // create nothing, so their records go nowhere and their errors are shown in full.
         if (!args.private_start && !args.root.empty() &&
-            (args.command == "deps" || args.command == "fetch" || args.command == "build" ||
+            (args.command == "deps" || args.command == "build" || args.command == "export" ||
              args.command == "start" || args.command == "restart" || args.command == "stop" ||
              args.command == "patch" || args.command == "snapshot" || args.command == "restore")) {
             log_file = voyemu::logging::open_file(args.root / ".local/build/logs", args.command);
@@ -108,13 +116,13 @@ int main(int argc, char **argv) {
         }
 
         // A deleted .local root, such as .local/build, comes back on the next command that writes.
-        if (args.command == "deps" || args.command == "fetch" || args.command == "build" ||
+        if (args.command == "deps" || args.command == "build" || args.command == "export" ||
             args.command == "start" || args.command == "restart") {
             voyemu::ensure_local_roots(args.root);
         }
 
-        if (args.command == "fetch") {
-            return voyemu::cli::fetch_command(args, emit);
+        if (args.command == "export") {
+            return voyemu::cli::export_command(args, emit);
         }
 
         if (args.command == "deps") {

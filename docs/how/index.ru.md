@@ -6,7 +6,7 @@
 
 - [Профили и машины](profiles-machines.ru.md) — авторский источник и подготовленный результат.
 - [Компоненты и рецепты](components.ru.md) — адаптации оригиналов и их guard.
-- [Подготовка](preparation.ru.md) — `deps`, `fetch` и `build`.
+- [Подготовка](preparation.ru.md) — `deps`, `build --source` и `export`.
 - [Корни `.local`](local-roots.ru.md) — где лежат оригиналы, инструменты, результаты сборки, состояние сеансов и снимки машин.
 
 ## Запуск
