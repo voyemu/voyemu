@@ -396,6 +396,26 @@ static void external_originals_checks() {
         fail("valid external originals path differs");
     }
 
+    const auto fixture_definition =
+            read_private_json(root / "profiles" / "fixture" / "profile.json", 1 << 20);
+
+    if (external_profile_originals_directory(root, "fixture", &fixture_definition) != ext) {
+        fail("valid external originals definition differs");
+    }
+
+    auto wrong_id = fixture_definition;
+    wrong_id["id"] = "other";
+    bool rejected_id = false;
+    try {
+        (void)external_profile_originals_directory(root, "fixture", &wrong_id);
+    } catch (const VoyemuError &error) {
+        rejected_id = error.code() == "PROFILE_ORIGINALS_MANIFEST";
+    }
+
+    if (!rejected_id) {
+        fail("external originals with another profile id accepted");
+    }
+
     rejected(ext, "other", "PROFILE_ORIGINALS_PATH");
     rejected(scratch / "fixture" / "payload" / "originals" / ".." / "originals", "fixture",
              "PROFILE_ORIGINALS_ARGUMENT");

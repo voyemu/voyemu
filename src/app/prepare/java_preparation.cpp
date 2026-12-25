@@ -229,7 +229,7 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
     const auto originals = external_profile_originals_directory(root, request.profile, &profile);
 
     if (!originals.empty()) {
-        validate_external_original_coverage(root, profile, result.at("artifacts"));
+        validate_external_original_coverage(root, request.profile, profile, result.at("artifacts"));
     }
 
     if (request.build) {

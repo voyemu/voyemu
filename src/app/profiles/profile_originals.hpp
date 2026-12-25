@@ -82,7 +82,7 @@ inline std::filesystem::path external_profile_originals_directory(const std::fil
         !fetch.contains("files") || !fetch.at("files").is_array() ||
         fetch.at("files").size() > 4096 || !definition.contains("original") ||
         !definition.at("original").is_object() || definition.at("original").size() > 4096 ||
-        (selected && (selected->value("id", std::string{}) != profile ||
+        (selected && ((selected->contains("id") && selected->at("id") != profile) ||
                       selected->at("original") != definition.at("original")))) {
         throw VoyemuError("PROFILE_ORIGINALS_MANIFEST",
                           "matching prepared-profile fetch manifest required");
@@ -190,7 +190,8 @@ inline std::filesystem::path external_profile_originals_directory(const std::fil
 }
 
 // Require the fetch inputs reached by the install plan, including those behind built outputs.
-void validate_external_original_coverage(const std::filesystem::path &root, const Json &profile,
+void validate_external_original_coverage(const std::filesystem::path &root,
+                                         std::string_view profile_name, const Json &profile,
                                          const Json &artifacts);
 
 // Only the directory returned by external_profile_originals_directory for this profile is trusted.

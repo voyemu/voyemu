@@ -428,7 +428,8 @@ static void validate_qinggan09_equipment_artifact(const std::filesystem::path &r
          "derived equipment output differs from exact simulation seed/layout");
 }
 
-void validate_external_original_coverage(const std::filesystem::path &root, const Json &profile,
+void validate_external_original_coverage(const std::filesystem::path &root,
+                                         std::string_view profile_name, const Json &profile,
                                          const Json &artifacts) {
     // Follow Artifacts.build/resolve, not every original declared for acquisition or UI resources.
     std::vector<std::string> pending;
@@ -459,8 +460,7 @@ void validate_external_original_coverage(const std::filesystem::path &root, cons
             }
         } else if (ref.starts_with("component:")) {
             const auto &directory = profile.at("components").at(ref.substr(10));
-            const auto file = profile_path(root, profile.at("id").get<std::string>(),
-                                           ProfileSection::components,
+            const auto file = profile_path(root, profile_name, ProfileSection::components,
                                            directory.get<std::string>()) /
                               "component.json";
             ordinary(file);
@@ -619,7 +619,7 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
          "pinned preparation invocation required");
 
     if (!originals.empty()) {
-        validate_external_original_coverage(root, definition, result.at("artifacts"));
+        validate_external_original_coverage(root, profile, definition, result.at("artifacts"));
     }
 
     if (receipt.contains("android_inputs")) {
