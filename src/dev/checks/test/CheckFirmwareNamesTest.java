@@ -108,7 +108,7 @@ public final class CheckFirmwareNamesTest {
 
         files = valid();
         files.put(FIRST + "/patches/disable-rild-a9.json", "{}\n");
-        files.put(SECOND + "/components/bluetooth-611/src/Peer.java", "class Peer {}\n");
+        files.put(SECOND + "/components/phone-peer-611/src/Peer.java", "class Peer {}\n");
         expect(
                 "step file name",
                 files,
@@ -119,7 +119,7 @@ public final class CheckFirmwareNamesTest {
                 files,
                 1,
                 SECOND
-                        + "/components/bluetooth-611/src/Peer.java: firmware token 611 in 611 in"
+                        + "/components/phone-peer-611/src/Peer.java: firmware token 611 in 611 in"
                         + " the file name");
 
         files = valid();
