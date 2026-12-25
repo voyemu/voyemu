@@ -4,13 +4,42 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ## 1.0.0-beta8
 
+### Profiles and cluster navigation
+
+- Passion 2.1.4.80: duplicate class names in separate original MonzaDVR DEX files no longer cause `DEX_CLASS_COLLISION` during multimedia preparation. Voyemu still rejects conflicts involving added classes ([#53](https://github.com/voyemu/voyemu/pull/53)).
+- Free 7.3.1: if the emulator cannot provide 4× MSAA for the map, Android retries without multisampling. The original Baidu Navi APK stays unchanged.
+- Free 7.3.1: Voyemu now reads the cluster navigation video input from the pinned QNX image during preparation.
+
+### Launch and automation
+
+- Linux: [background sessions](docs/how/launch.md) can run without an X11 or Wayland display server. Run `voyemu deps` to install Android Emulator 37.4.4, then start the machine with `--background`.
+- When two clients start different machines in the same installation, `session.start` now waits up to three seconds for the shared lock. If the lock is still busy, it returns `TEST_BUSY` with `outcome: not_started`.
+- On Passion, Voyemu checks that both Android displays are on before sending a gesture. The [`session.wait` predicate](docs/how/api.md) `android.displays_on` waits for fresh confirmation without turning on the displays or sending input.
+
 ### Preparation source rework
 
 - `fetch` is removed: whatever its arguments, it only reports its replacement. `build PROFILE --source` imports the OEM inputs and prepares the machine in one step, and `export PROFILE --source=... --output=ROOT` writes the same portable kit that `build --source=DIR` reads back in place.
 - `--source` is required for `build` and `export` and takes one explicit source: the profile kit or its library directory, the owner OTA archive or a vehicle (`adb`, `SERIAL`, `IP:PORT`). No environment, cache or another profile replaces it.
 - `--serial` is removed: adb resolves the single connected vehicle, and several vehicles list each one with its exact `--source`. A wrong local path stays a local error and never connects to a vehicle.
 
+### Limitations in beta8
+
+- Live display of the small and full-screen maps on the cluster remains unverified.
+- On Linux, the SDK still requires X11 libraries. `gpuMode: host` requires a working Vulkan driver.
+- See also the [beta7 limitations](#known-limitations) and [known issues](#known-issues). The display server requirement no longer applies to background sessions on Linux.
+
 ## 1.0.0-beta7 — 2026-12-16
+
+### Profile support
+
+| Status | Profiles |
+| --- | --- |
+| Tested and working | Free 6.0.3 — full profile: Android ARM64 and the QNX instrument cluster |
+| Partially working | Free 6.11.1 and 7.3.1 |
+| No instrument cluster | Free NXP RC45 and Passion 2.1.4.80 |
+| Not working | Free Sport RC7.1; Free Sport+ RC1 and RC13.1 — the full profile does not work, multimedia is experimental and the instrument cluster is unavailable |
+
+Limitations for x64 hosts and `x86` guests are listed below.
 
 ### Upgrading from beta6
 
