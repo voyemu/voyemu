@@ -55,6 +55,8 @@
 - Test machine portability in CI by starting a copied, stopped machine in a clean compatible installation with only destination host dependencies; verify every enabled guest reaches readiness
 - Enable the [pre-commit hook](CONTRIBUTING.md#checks-before-commit); fix its [lint findings](docs/dev/checks.md) or document a specific reason for suppression
 - Serialize builds that share a build directory
+- If a destructive operation ends without a clear result, check what changed before retrying
+- Reclaim only reproducible test outputs with no active or pending consumers. Preserve diagnostics and check shared backing files first
 
 # Releases
 
