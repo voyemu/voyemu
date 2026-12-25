@@ -2,7 +2,7 @@
 
 English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
-## 1.0.0-beta8
+## 1.0.0-beta8 — 2026-12-31
 
 ### Profiles and cluster navigation
 

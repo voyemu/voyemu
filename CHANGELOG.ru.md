@@ -2,7 +2,7 @@
 
 [English](CHANGELOG.md) | Русский | [README](README.ru.md)
 
-## 1.0.0-beta8
+## 1.0.0-beta8 — 2026-12-31
 
 ### Профили и навигация на приборке
 
