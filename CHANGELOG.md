@@ -8,6 +8,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 - Passion 2.1.4.80: duplicate class names in separate original MonzaDVR DEX files no longer cause `DEX_CLASS_COLLISION` during multimedia preparation. Voyemu still rejects conflicts involving added classes ([#53](https://github.com/voyemu/voyemu/pull/53)).
 - Free 7.3.1: if the emulator cannot provide 4× MSAA for the map, Android retries without multisampling. The original Baidu Navi APK stays unchanged.
+- Free 6.11.1: the OEM Baidu Maps application no longer stops at launch. Its firmware keeps the car type reader inside the APK, so preparation now routes the key-43 read through the NVRAM wrapper of `QGAPI.jar` to the `qg.canbus` service, as on Free 7.3.1; the patched jar gives the application its vehicle type.
 - Free 7.3.1: Voyemu now reads the cluster navigation video input from the pinned QNX image during preparation.
 - Voyemu now matches navigation readiness replies to the active cluster request. It ignores duplicate replies and replies from a previous connection.
 - To trace a navigation request, pass `"navigation": true` to `cluster.ipk.history`. When `status` is `observed`, the response includes a separate log of requests and replies, Android window and layer details, and the list of emulator display channels when available.
