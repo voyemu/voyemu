@@ -77,20 +77,43 @@ public final class VinIdentityProvider extends ContentProvider {
 
     private Bundle readIdentity(String method) throws ReflectiveOperationException {
         if ("getVehicleType".equals(method)) {
-            ClassLoader loader =
-                    new dalvik.system.PathClassLoader(
-                            "/system/framework/QGVehicle.jar", getContext().getClassLoader());
-            Class<?> c = Class.forName("com.qinggan.vehicle.VehicleConfigHelper", true, loader);
+            Object type = null;
 
-            if (c.getClassLoader() != loader) {
+            try {
+                ClassLoader loader =
+                        new dalvik.system.PathClassLoader(
+                                "/system/framework/QGVehicle.jar", getContext().getClassLoader());
+                Class<?> c = Class.forName("com.qinggan.vehicle.VehicleConfigHelper", true, loader);
+
+                if (c.getClassLoader() != loader) {
+                    return new Bundle();
+                }
+
+                type = c.getMethod("getVehicleTypeID").invoke(null);
+            } catch (ClassNotFoundException e) {
+                // This firmware ships no QGVehicle JAR: its Navi APK carries the car type
+                // reader itself. Answer from the system-uid key store behind the same OEM
+                // wrapper the reader uses; no other NVRAM key is ever returned.
+                type =
+                        Class.forName("com.qinggan.os.SystemProperties")
+                                .getMethod("nvramRead", int.class)
+                                .invoke(null, 43);
+
+                if (!(type instanceof String) || ((String) type).isEmpty()) {
+                    return new Bundle();
+                }
+            }
+
+            if (!(type instanceof Integer) && !(type instanceof String)) {
                 return new Bundle();
             }
 
-            Object type = c.getMethod("getVehicleTypeID").invoke(null);
+            int vehicle =
+                    type instanceof Integer ? (Integer) type : parseVehicleType((String) type);
             Bundle result = new Bundle();
 
-            if (type instanceof Integer && ((Integer) type) == 134) {
-                result.putInt("vehicle_type", (Integer) type);
+            if (vehicle == 134) {
+                result.putInt("vehicle_type", vehicle);
             }
 
             return result;
@@ -107,6 +130,20 @@ public final class VinIdentityProvider extends ContentProvider {
         }
 
         return result;
+    }
+
+    private static int parseVehicleType(String raw) {
+        String digits = raw.replaceAll("[^0-9]", "").trim();
+
+        if (digits.isEmpty()) {
+            return 0;
+        }
+
+        try {
+            return Integer.parseInt(digits);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     @Override

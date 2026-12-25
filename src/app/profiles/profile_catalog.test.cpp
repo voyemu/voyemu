@@ -953,6 +953,25 @@ static void verify_qinggan11_resolved_targets(const std::filesystem::path &profi
         check(qinggan11_startup_android(arm) && qinggan11_startup_android(x86),
               "both resolved targets satisfy the SDK startup capabilities");
 
+        // The vehicle guard of an Original Navi profile follows the QGVehicle JAR of the
+        // firmware that ships one, and rides the QGAPI JAR of the firmware that keeps the car
+        // type reader inside its Navi APK.
+        if (arm.at("original").contains("QGVehicle")) {
+            check(arm.at("patches").at("original-navi-vehicle") ==
+                          Json{{"type", "jar"},
+                               {"input", "original:QGVehicle"},
+                               {"steps", Json::array({"original-navi-vehicle.json"})}},
+                  "the vehicle guard follows the shipped QGVehicle JAR");
+        } else {
+            const auto &steps = arm.at("patches").at("QGAPI").at("steps");
+
+            check(!arm.at("patches").contains("original-navi-vehicle") &&
+                          arm.at("patches").at("QGAPI").at("input") == "original:QGAPI" &&
+                          std::find(steps.begin(), steps.end(),
+                                    Json("original-navi-vehicle.json")) != steps.end(),
+                  "the vehicle guard rides the QGAPI JAR");
+        }
+
         auto authoring_x86 = arm;
         authoring_x86["android"] = x86.at("android");
         check(!qinggan11_startup_android(authoring_x86),

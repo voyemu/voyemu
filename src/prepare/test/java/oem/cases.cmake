@@ -58,6 +58,7 @@ set(CASES_qinggan11_611
     "UsbServicesGraphTest ROOT PLATFORM ${F611} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "OriginalNaviMatrixTest ROOT PLATFORM ${F611} arm ANDROID:${F611}/system/system/framework/framework.jar ANDROID:${F611}/system/system/framework/services.jar NEW"
     "OriginalNaviMatrixTest ROOT PLATFORM ${F611} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/framework.jar ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
+    "OriginalNaviVehicleGuardTest ROOT ${F611} ORIGINAL:${F611}/framework/QGAPI.jar WORK"
     "OriginalNaviOemRecipesTest ROOT PLATFORM ${F611} ORIGINAL:${F611}/framework/QGAPI.jar WORK")
 set(CASES_qinggan11_731
     "AudioPolicyGuardTest ${F731} ORIGINAL:${F731}/AudioPolicy-release.apk WORK ORIGINAL:${F611}/AudioPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar profiles/${F731}/patches/api30-audio-policy.json"
@@ -95,6 +96,7 @@ set(CASES_qinggan11_731
     "UsbServicesGraphTest ROOT PLATFORM ${F731} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "OriginalNaviMatrixTest ROOT PLATFORM ${F731} arm ANDROID:${F731}/system/system/framework/framework.jar ANDROID:${F731}/system/system/framework/services.jar NEW"
     "OriginalNaviMatrixTest ROOT PLATFORM ${F731} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/framework.jar ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
+    "OriginalNaviVehicleGuardTest ROOT ${F731} ORIGINAL:${F731}/framework/QGVehicle.jar WORK"
     "OriginalNaviOemRecipesTest ROOT PLATFORM ${F731} ORIGINAL:${F731}/framework/QGAPI.jar ORIGINAL:${F731}/framework/QGVehicle.jar WORK")
 set(CASES_launcher_apps
     "LauncherDvrArtifactTest ROOT WORK ${F611} ${F731}"

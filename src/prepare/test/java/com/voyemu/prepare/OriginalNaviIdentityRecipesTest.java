@@ -103,6 +103,12 @@ public final class OriginalNaviIdentityRecipesTest {
         }
     }
 
+    static void check(boolean b, String why) {
+        if (!b) {
+            throw new AssertionError(why);
+        }
+    }
+
     static void reject(String n, Map<String, Object> m, Target t) throws Exception {
         try {
             Recipes.apply(n, m, t);
@@ -115,10 +121,33 @@ public final class OriginalNaviIdentityRecipesTest {
     public static void main(String[] args) throws Exception {
         for (String profile :
                 List.of("free-11-chinese-20250710-6.11.1", "free-11-chinese-20260731-7.3.1")) {
-            for (String name :
-                    profile.equals("free-11-chinese-20250710-6.11.1")
-                            ? List.of("original-navi-vin.json")
-                            : List.of("original-navi-vin.json", "original-navi-vehicle.json")) {
+            // The vehicle guard follows the QGVehicle JAR of the profile that ships one and rides
+            // the QGAPI JAR otherwise; the VIN guard always rides the QGAPI JAR.
+            var definition =
+                    Json.object(
+                            Json.parse(
+                                    Files.readString(
+                                            Path.of("profiles", profile, "profile.json"))));
+            boolean external = Json.obj(definition, "original").containsKey("QGVehicle");
+            var patches = Json.obj(definition, "patches");
+
+            if (external) {
+                check(
+                        Json.obj(patches, "original-navi-vehicle")
+                                .equals(
+                                        Map.of(
+                                                "input", "original:QGVehicle",
+                                                "type", "jar",
+                                                "steps", List.of("original-navi-vehicle.json"))),
+                        "vehicle patch input differs");
+            } else {
+                check(
+                        Json.list(Json.obj(patches, "QGAPI").get("steps"))
+                                .contains("original-navi-vehicle.json"),
+                        "QGAPI vehicle step missing");
+            }
+
+            for (String name : List.of("original-navi-vin.json", "original-navi-vehicle.json")) {
                 Path p = Path.of("profiles", profile, "patches", name);
                 Map<String, Object> m = new HashMap<>(Json.object(Json.parse(Files.readString(p))));
                 m.put("sourceSha256", "a".repeat(64));

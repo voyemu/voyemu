@@ -830,9 +830,7 @@ final class RecipesApi30 {
             case "guardOriginalNaviVehicle" -> {
                 require(
                         name.equals("original-navi-vehicle.json")
-                                && pins.equals(
-                                        List.of(
-                                                "d95d1b05418660d278fbaf2e6e390f8849d3dd23555a38d8d1965efb85cccede"))
+                                && pins.equals(List.of(target.originalPin()))
                                 && args.isEmpty()
                                 && calls.size() == 1
                                 && "api30-original-navi-identity/vehicle-src/com/voyemu/qgapi/VehicleBroker.java"

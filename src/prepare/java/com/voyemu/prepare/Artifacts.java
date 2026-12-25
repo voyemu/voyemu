@@ -1190,6 +1190,7 @@ final class Artifacts {
 
                 if (step.equals(IVOKA_BOOT)
                         || step.equals("original-navi-vin.json")
+                        || step.equals("original-navi-vehicle.json")
                         || step.equals(NavigationOwnerGuard.NAME + ".json")) {
                     // OEM pins are profile-local, the helpers belong to the shared tree.
                     stepRoot = Storage.confined(recipe.getParent(), "common-qinggan-11/patches");

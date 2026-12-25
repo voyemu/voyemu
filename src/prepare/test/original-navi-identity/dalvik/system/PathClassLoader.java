@@ -16,6 +16,12 @@ public class PathClassLoader extends URLClassLoader {
     }
 
     private static URL[] urls() {
+        // A null fixture models the firmware that ships no QGVehicle JAR: the class loader
+        // opens fine and every class lookup misses.
+        if (fixture == null) {
+            return new URL[0];
+        }
+
         try {
             return new URL[] {Path.of(fixture).toUri().toURL()};
         } catch (Exception e) {

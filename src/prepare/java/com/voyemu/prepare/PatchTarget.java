@@ -526,13 +526,15 @@ final class PatchTarget implements Recipes.Target {
         var files = FilesSupport.tree(source);
 
         Failure.require(
-                files.keySet().equals(Set.of(relative)) && originalNaviOemJar("original:QGVehicle"),
+                files.keySet().equals(Set.of(relative))
+                        && (originalNaviOemJar("original:QGVehicle")
+                                || originalNaviOemJar("original:QGAPI")),
                 "ORIGINAL_NAVI_VEHICLE",
                 "Exact helper required",
                 3);
         byte[] result =
                 OriginalNaviVehicleGuard.apply(
-                        profile.referenceProfile(), api, abi, input, entries.get("classes.dex"));
+                        reference, originalPin(), api, abi, input, entries.get("classes.dex"));
 
         if (apply) {
             entries.put("classes.dex", result);

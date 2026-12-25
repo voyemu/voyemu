@@ -69,6 +69,12 @@ inline Json original_navi_services_steps(const Json &definition) {
 inline Json original_navi_qgapi_steps(const Json &definition) {
     auto steps = Json::array({"api30-audio-consumer.json", "original-navi-vin.json"});
 
+    // The vehicle guard rides the QGVehicle JAR when the firmware ships one; a firmware that
+    // keeps the car type reader in its own Navi APK needs the same broker from the QGAPI JAR.
+    if (!original_navi_external_vehicle(definition)) {
+        steps.push_back("original-navi-vehicle.json");
+    }
+
     if (free731_usb_test_volume_visibility(definition)) {
         steps.push_back("usb-port-metadata.json");
     }

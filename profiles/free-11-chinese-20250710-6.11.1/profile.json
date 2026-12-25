@@ -1576,6 +1576,7 @@
       "steps": [
         "api30-audio-consumer.json",
         "original-navi-vin.json",
+        "original-navi-vehicle.json",
         "usb-port-metadata.json"
       ]
     },

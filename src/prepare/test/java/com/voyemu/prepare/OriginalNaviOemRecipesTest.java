@@ -15,8 +15,9 @@ import java.util.TreeSet;
 
 /**
  * The Original Navi OEM preparation recipes on real payload JARs, read in place: QGAPI
- * audio-consumer then the profile's VIN guard, and the separate QGVehicle guard, for both resolved
- * Android 11 targets. A foreign pin or ABI is rejected before rebuilding.
+ * audio-consumer, then the profile's VIN guard and, for a QGAPI-routed profile, the embedded
+ * vehicle guard; the separate QGVehicle guard runs for the profile that ships one, for both
+ * resolved Android 11 targets. A foreign pin or ABI is rejected before rebuilding.
  */
 public final class OriginalNaviOemRecipesTest {
     interface Action {
@@ -131,7 +132,7 @@ public final class OriginalNaviOemRecipesTest {
             throws Exception {
         Map<String, Object> metadata = Json.object(ctx.metadata().get(step));
         Path stepRoot =
-                step.equals("original-navi-vin.json")
+                step.equals("original-navi-vin.json") || step.equals("original-navi-vehicle.json")
                         ? Storage.confined(
                                 ctx.recipeRoot().getParent(), "common-qinggan-11/patches")
                         : ProfileRegistry.path(ctx.recipeRoot(), "patches", step).getParent();
@@ -141,9 +142,9 @@ public final class OriginalNaviOemRecipesTest {
                         added,
                         dir,
                         step.equals("original-navi-vehicle.json")
-                                ? "original:QGVehicle"
+                                ? vehicleInput(ctx)
                                 : "original:QGAPI",
-                        step.equals("original-navi-vehicle.json") ? ctx.vehicle() : ctx.qgapi());
+                        step.equals("original-navi-vehicle.json") ? vehicleJar(ctx) : ctx.qgapi());
         Map<String, Object> constants = Json.object(metadata.get("constants"));
         var target = new PatchTarget(patch, stepRoot, constants, true);
 
@@ -155,7 +156,7 @@ public final class OriginalNaviOemRecipesTest {
             throws Exception {
         Map<String, Object> metadata = Json.object(ctx.metadata().get(step));
         Path stepRoot =
-                step.equals("original-navi-vin.json")
+                step.equals("original-navi-vin.json") || step.equals("original-navi-vehicle.json")
                         ? Storage.confined(
                                 ctx.recipeRoot().getParent(), "common-qinggan-11/patches")
                         : ProfileRegistry.path(ctx.recipeRoot(), "patches", step).getParent();
@@ -165,13 +166,27 @@ public final class OriginalNaviOemRecipesTest {
                         added,
                         dir,
                         step.equals("original-navi-vehicle.json")
-                                ? "original:QGVehicle"
+                                ? vehicleInput(ctx)
                                 : "original:QGAPI",
-                        step.equals("original-navi-vehicle.json") ? ctx.vehicle() : ctx.qgapi());
+                        step.equals("original-navi-vehicle.json") ? vehicleJar(ctx) : ctx.qgapi());
         Map<String, Object> constants = Json.object(metadata.get("constants"));
         var target = new PatchTarget(patch, stepRoot, constants, false);
 
         Recipes.apply(step, metadata, target);
+    }
+
+    // The vehicle guard follows the QGVehicle JAR of the profile that ships one, and rides the
+    // QGAPI JAR otherwise.
+    private static boolean vehicleExternal(Context ctx) {
+        return Json.obj(ctx.data(), "original").containsKey("QGVehicle");
+    }
+
+    private static String vehicleInput(Context ctx) {
+        return vehicleExternal(ctx) ? "original:QGVehicle" : "original:QGAPI";
+    }
+
+    private static Path vehicleJar(Context ctx) {
+        return vehicleExternal(ctx) ? ctx.vehicle() : ctx.qgapi();
     }
 
     private static void runQapi(Context ctx, String target, Path work) throws Exception {
@@ -181,7 +196,14 @@ public final class OriginalNaviOemRecipesTest {
         var entries = NativeCore.entries(ctx.qgapi());
         var before = NativeCore.hash(entries.get("classes.dex"));
         var added = new ArrayList<Path>();
-        List<String> steps = List.of("api30-audio-consumer.json", "original-navi-vin.json");
+        boolean external = vehicleExternal(ctx);
+        List<String> steps =
+                external
+                        ? List.of("api30-audio-consumer.json", "original-navi-vin.json")
+                        : List.of(
+                                "api30-audio-consumer.json",
+                                "original-navi-vin.json",
+                                "original-navi-vehicle.json");
 
         for (String step : steps) {
             validateStep(ctx, step, entries, added, dir);
@@ -201,8 +223,19 @@ public final class OriginalNaviOemRecipesTest {
         Set<String> helpers = helperClasses(added);
         check(
                 helpers.contains("Lcom/voyemu/qgapi/BrokerVin;")
-                        && !helpers.contains("Lcom/voyemu/qgapi/VehicleBroker;"),
+                        && (external || helpers.contains("Lcom/voyemu/qgapi/VehicleBroker;"))
+                        && helpers.stream()
+                                .allMatch(h ->
+                                        h.equals("Lcom/voyemu/qgapi/BrokerVin;")
+                                                || h.equals("Lcom/voyemu/qgapi/VehicleBroker;")
+                                                || h.startsWith("Lcom/voyemu/qgapi/BrokerVin$")
+                                                || h.startsWith(
+                                                        "Lcom/voyemu/qgapi/VehicleBroker$")),
                 "VIN helper isolation differs: " + helpers);
+
+        if (!external) {
+            checkNvramPatched(ctx, entries.get("classes.dex"));
+        }
 
         var wrongPin = new HashMap<String, Object>(ctx.data());
         var originalMap = new HashMap<String, Object>(Json.obj(wrongPin, "original"));
@@ -269,6 +302,51 @@ public final class OriginalNaviOemRecipesTest {
                 "Wrong OEM recipe ABI accepted");
     }
 
+    // The embedded vehicle guard of a QGAPI-routed profile: the key-43 branch precedes the OEM
+    // product fork, and the guard never accepts its own output twice.
+    private static void checkNvramPatched(Context ctx, byte[] dex) throws Exception {
+        var ins = new ArrayList<org.jf.dexlib2.iface.instruction.Instruction>();
+
+        OriginalNaviVehicleGuard.nvramMethod(
+                        OriginalNaviVehicleGuard.classes(dex).get(OriginalNaviVehicleGuard.API))
+                .getImplementation()
+                .getInstructions()
+                .forEach(ins::add);
+
+        check(ins.size() == 22, "nvramRead size differs: " + ins.size());
+        check(
+                ins.get(0).getOpcode() == org.jf.dexlib2.Opcode.CONST_16
+                        && ((org.jf.dexlib2.iface.instruction.NarrowLiteralInstruction) ins.get(0))
+                                        .getNarrowLiteral()
+                                == 43
+                        && ins.get(1).getOpcode() == org.jf.dexlib2.Opcode.IF_NE
+                        && ins.get(2).getOpcode() == org.jf.dexlib2.Opcode.INVOKE_STATIC
+                        && ((org.jf.dexlib2.iface.instruction.ReferenceInstruction) ins.get(2))
+                                .getReference()
+                                .toString()
+                                .equals(OriginalNaviVehicleGuard.HELPER + "->lookup()I")
+                        && ins.get(3).getOpcode() == org.jf.dexlib2.Opcode.MOVE_RESULT
+                        && ins.get(4).getOpcode() == org.jf.dexlib2.Opcode.IF_EQZ
+                        && ins.get(5).getOpcode() == org.jf.dexlib2.Opcode.INVOKE_STATIC
+                        && ins.get(6).getOpcode() == org.jf.dexlib2.Opcode.MOVE_RESULT_OBJECT
+                        && ins.get(7).getOpcode() == org.jf.dexlib2.Opcode.RETURN_OBJECT
+                        && ins.get(8).getOpcode() == org.jf.dexlib2.Opcode.SGET_OBJECT,
+                "nvramRead guard prologue differs");
+
+        try {
+            OriginalNaviVehicleGuard.apply(
+                    "original:QGAPI",
+                    OriginalNaviVehicleGuard.hash(java.nio.file.Files.readAllBytes(ctx.qgapi())),
+                    30,
+                    "arm64-v8a",
+                    ctx.qgapi(),
+                    dex);
+            throw new AssertionError("patched wrapper accepted again");
+        } catch (Failure expected) {
+            // The pinned shape check rejects its own output.
+        }
+    }
+
     private static void runVehicle(Context ctx, String target, Path work) throws Exception {
         Path dir = work.resolve("vehicle-" + target);
 
@@ -279,7 +357,7 @@ public final class OriginalNaviOemRecipesTest {
         applyStep(ctx, "original-navi-vehicle.json", entries, added, dir);
         check(
                 OriginalNaviVehicleGuard.classes(entries.get("classes.dex"))
-                        .containsKey(OriginalNaviVehicleGuard.OWNER),
+                        .containsKey(OriginalNaviVehicleGuard.VEHICLE),
                 "vehicle owner class missing");
         Set<String> helpers = helperClasses(added);
         check(
