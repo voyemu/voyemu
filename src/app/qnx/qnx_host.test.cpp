@@ -1070,6 +1070,26 @@ int main(int argc, char **argv) {
                 rejects_windows(value);
             }
 
+            // install_native_dependencies of a newer pinned Emulator rewrites the installed ANGLE
+            // libraries after an earlier release pinned them: the refresh must take the pins of the
+            // installed libraries, which the QNX package acceptance rechecks.
+            write_private_json(binding, self_refreshed);
+            const auto pinned_egl = sha256_file(angle / "libEGL.dylib"),
+                       pinned_gles = sha256_file(angle / "libGLESv2.dylib");
+            write_private_json(angle / "libEGL.dylib", Json{{"installed", "later emulator"}});
+            write_private_json(angle / "libGLESv2.dylib", Json{{"installed", "later emulator"}});
+            const auto installed_libraries = ensure_qnx_host_bindings(root, true);
+            check(installed_libraries.at("pins").at(2).at("sha256") ==
+                                  sha256_file(angle / "libEGL.dylib") &&
+                          installed_libraries.at("pins").at(3).at("sha256") ==
+                                  sha256_file(angle / "libGLESv2.dylib") &&
+                          installed_libraries.at("pins").at(2).at("sha256") != pinned_egl &&
+                          installed_libraries.at("pins").at(3).at("sha256") != pinned_gles &&
+                          installed_libraries.at("qnx_qemu") == self_refreshed.at("qnx_qemu") &&
+                          installed_libraries.at("pins").at(0) == self_refreshed.at("pins").at(0) &&
+                          read_private_json(binding) == installed_libraries,
+                  "installed ANGLE replacement retained the earlier library pins");
+
             write_private_json(binding, explicit_binding);
             const auto custom_identity = cache_file_identity(binding);
             check(ensure_qnx_host_bindings(root, true) == explicit_binding &&

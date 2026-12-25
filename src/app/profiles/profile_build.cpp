@@ -1025,7 +1025,9 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     }
 
     progress::Phase checking("build_check");
-    // Check the configured local host before spending time preparing or booting Android.
+    // Install the pinned SDK tools before binding the host: the bindings pin the ANGLE libraries
+    // of the installed Emulator, which a pinned SDK replacement changes.
+    install_native_dependencies(root, offline);
     const auto binding_file = qnx_host_bindings_path(root);
     Json host_assets = Json::object();
     const auto bindings = [&] {
@@ -1059,7 +1061,6 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
 
     need(pins.contains(qemu.string()) && pins.contains(graphics.string()),
          "local QNX executable pins missing");
-    install_native_dependencies(root, offline);
 
     // The one explicitly selected OTA imports the pinned originals of the profile before the
     // first QNX consumer, through the same import, writer and command scope that the Android
