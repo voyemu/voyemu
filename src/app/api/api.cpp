@@ -1808,10 +1808,10 @@ Json Api::dispatch(const Json &request, Clock::time_point deadline) {
 
 Json Api::dispatch_catalog(const std::string &op, const Json &request, Clock::time_point deadline) {
     if (op == "info") {
-        return {{"api", "voyemu.test"},
+        Json info{
+                {"api", "voyemu.test"},
                 {"schema", 1},
                 {"version", std::string(version())},
-                {"release_date", std::string(release_date())},
                 {"platform", std::string(os::platform_name)},
                 {"windows_runtime_supported", os::platform_name == "Windows"},
                 {"mcp", false},
@@ -1852,13 +1852,21 @@ Json Api::dispatch_catalog(const std::string &op, const Json &request, Clock::ti
                  Json::array({"session.reachable", "android.ready", "android.displays_on",
                               "android.delivery", "qnx.delivery", "inputs.released"})},
                 {"frame_semantics",
-                 "selected original-screen captures; runtime and boot fenced; host receive skew bounded; guest scanout is not atomic"},
+                 "selected original-screen captures; runtime and boot fenced; host receive skew "
+                 "bounded; guest scanout is not atomic"},
                 {"unsupported",
                  Json::array({"text_injection", "current_windows", "editor_text", "scene_oracle",
                               "host_ui_capture", "atomic_capture", "video", "guest_shell",
                               "boot_cold_override", "boot_restore_required",
                               "automatic_mutation_retry", "android_positive_after_sequence",
                               "input.voice.text", "input.voice.audio"})}};
+
+        // A released version dates itself; a release in preparation carries no borrowed date.
+        if (const auto released = release_date(); !released.empty()) {
+            info["release_date"] = std::string(released);
+        }
+
+        return info;
     }
 
     if (op == "profile.list" || op == "profile.get") {

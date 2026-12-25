@@ -8,7 +8,7 @@ Scripts drive sessions through the Voyemu API, which exchanges JSON objects: eac
 JSON
 ```
 
-`--request FILE` reads the request from a file; `-` or no option reads it from `stdin`, up to 128 KiB. `info` returns the Voyemu version and release date, the schema, the operations of the installed version, the screens and the limits.
+`--request FILE` reads the request from a file; `-` or no option reads it from `stdin`, up to 128 KiB. `info` returns the Voyemu version and, for a released version, its release date, the schema, the operations of the installed version, the screens and the limits.
 
 ## Request and response
 

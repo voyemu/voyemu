@@ -1,7 +1,9 @@
 // Checks that the version of src/app/CMakeLists.txt is the version of the changelogs. The first
 // "## " heading of CHANGELOG.md and CHANGELOG.ru.md must be "## VERSION" or "## VERSION — DATE",
 // the same in both, with VERSION equal to VOYEMU_VERSION and, when the heading has a date, DATE
-// equal to VOYEMU_RELEASE_DATE. A heading without a date describes a release in preparation.
+// equal to VOYEMU_RELEASE_DATE. A heading without a date describes a release in preparation:
+// VOYEMU_RELEASE_DATE stays empty until src/dev/release/version.sh dates the heading, so a
+// version in preparation never inherits the date of the released one before it.
 // Usage: java src/dev/checks/CheckReleaseVersion.java [project-root]
 // Prints every mismatch and a summary; exits non-zero on any of them.
 
@@ -42,8 +44,8 @@ public final class CheckReleaseVersion {
         CheckReleaseVersion check =
                 new CheckReleaseVersion(Path.of(args.length == 1 ? args[0] : ".").toRealPath());
         String cmake = check.read(CMAKE);
-        String version = check.cmakeValue(cmake, "VOYEMU_VERSION", VERSION);
-        String date = check.cmakeValue(cmake, "VOYEMU_RELEASE_DATE", DATE);
+        String version = check.cmakeValue(cmake, "VOYEMU_VERSION", VERSION, false);
+        String date = check.cmakeValue(cmake, "VOYEMU_RELEASE_DATE", DATE, true);
         String first = null;
 
         for (String changelog : CHANGELOGS) {
@@ -73,15 +75,14 @@ public final class CheckReleaseVersion {
         System.out.println(
                 "Release version check: "
                         + version
-                        + " of "
-                        + date
+                        + (date == null || date.isEmpty() ? " in preparation" : " of " + date)
                         + ", "
                         + check.findings.size()
                         + " problems");
         System.exit(check.findings.isEmpty() ? 0 : 1);
     }
 
-    private String cmakeValue(String cmake, String name, Pattern format) {
+    private String cmakeValue(String cmake, String name, Pattern format, boolean allowEmpty) {
         Matcher set =
                 Pattern.compile("^set\\(" + name + " \"([^\"]*)\"\\)$", Pattern.MULTILINE)
                         .matcher(cmake);
@@ -93,6 +94,10 @@ public final class CheckReleaseVersion {
         }
 
         String value = set.group(1);
+
+        if (allowEmpty && value.isEmpty()) {
+            return value;
+        }
 
         if (!format.matcher(value).matches()) {
             findings.add(CMAKE + ": " + name + " \"" + value + "\" is malformed");
@@ -139,6 +144,9 @@ public final class CheckReleaseVersion {
                             + version);
         }
 
+        // The dated heading of a release requires its date; an undated heading marks a release in
+        // preparation, and its cmake date stays empty instead of inheriting the dated release
+        // before it.
         if (date != null && matcher.group(2) != null && !matcher.group(2).equals(date)) {
             findings.add(
                     changelog
@@ -147,6 +155,15 @@ public final class CheckReleaseVersion {
                             + ", "
                             + CMAKE
                             + " sets VOYEMU_RELEASE_DATE "
+                            + (date.isEmpty() ? "no date" : date));
+        }
+
+        if (date != null && !date.isEmpty() && matcher.group(2) == null) {
+            findings.add(
+                    changelog
+                            + ": the first heading names a release in preparation, but "
+                            + CMAKE
+                            + " still sets VOYEMU_RELEASE_DATE "
                             + date);
         }
     }

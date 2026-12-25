@@ -1735,9 +1735,13 @@ void Window::about() {
     const float left = origin.x + padding, right = end.x - padding, gap = .9f * f;
     float y = origin.y + title + padding;
     {
-        // The flat mark is as tall as the two text lines and centred on them.
+        // The flat mark is as tall as its text lines and centred on them. A released version
+        // dates itself; a release in preparation carries no borrowed date and shows the name
+        // alone.
         const float name = 1.7f * f, name_line = 1.1f * name, date_line = 1.3f * f,
-                    spacing = .5f * f, block = name_line + spacing + date_line;
+                    spacing = .5f * f;
+        const bool dated = !std::string(release_date()).empty();
+        const float block = dated ? name_line + spacing + date_line : name_line;
         artwork(ui::Resource::LogoFigure, {left, y, 2 * block, block},
                 control_ink(light_theme_ ? IM_COL32(37, 40, 43, 255)
                                          : IM_COL32(255, 255, 255, 255)));
@@ -1747,11 +1751,15 @@ void Window::about() {
         draw->AddText(ImVec2(text_x, y + (name_line - name) / 2), control_ink(palette.text),
                       title_text.c_str());
         ImGui::PopFont();
-        ImGui::PushFont(ui_text_font(UiFontRole::Body), f);
-        const auto release = ui::release_text(release_date());
-        draw->AddText(ImVec2(text_x, y + name_line + spacing + (date_line - f) / 2),
-                      control_ink(palette.secondary), release.c_str());
-        ImGui::PopFont();
+
+        if (dated) {
+            ImGui::PushFont(ui_text_font(UiFontRole::Body), f);
+            const auto release = ui::release_text(release_date());
+            draw->AddText(ImVec2(text_x, y + name_line + spacing + (date_line - f) / 2),
+                          control_ink(palette.secondary), release.c_str());
+            ImGui::PopFont();
+        }
+
         y += block + gap;
     }
     ImGui::PushFont(ui_text_font(UiFontRole::Body), f);

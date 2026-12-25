@@ -22,11 +22,16 @@ case "$host" in
     *) echo "Unknown host $host" >&2; exit 1 ;;
 esac
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-release_date=$(git -C "$project" show HEAD:src/app/CMakeLists.txt |
-    sed -n 's/^set(VOYEMU_RELEASE_DATE "\([0-9-]*\)")$/\1/p')
-[[ "$release_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
-    { echo "No VOYEMU_RELEASE_DATE in src/app/CMakeLists.txt" >&2; exit 1; }
-epoch=${SOURCE_DATE_EPOCH:-$(date -u -d "$release_date" +%s)}
+if [[ -n ${SOURCE_DATE_EPOCH:-} ]]; then
+    [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || { echo "Invalid SOURCE_DATE_EPOCH" >&2; exit 1; }
+    epoch=$((10#$SOURCE_DATE_EPOCH))
+else
+    release_date=$(git -C "$project" show HEAD:src/app/CMakeLists.txt |
+        sed -n 's/^set(VOYEMU_RELEASE_DATE "\([0-9-]*\)")$/\1/p')
+    [[ "$release_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] ||
+        { echo "No VOYEMU_RELEASE_DATE in src/app/CMakeLists.txt" >&2; exit 1; }
+    epoch=$(date -u -d "$release_date" +%s)
+fi
 name="voyemu-$version"
 file="voyemu-$version-$host.$extension"
 mkdir -p "$project/.local/build/jobs" "$output"

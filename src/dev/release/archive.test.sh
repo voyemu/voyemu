@@ -2,9 +2,10 @@
 # Builds the linux-x64 and windows-x64 release archives twice from the Runtime install of BUILD and
 # checks that the runs match byte for byte, the layout, the order, owners and times; then runs the
 # launcher of the extracted Linux archive, which has no src/, from another directory: --version, the
-# info operation with the version and release date, list, check of a fixture machine, deps --offline and
-# build --offline; then the archive times of the release date without SOURCE_DATE_EPOCH; last, the
-# Homebrew formula and the release notes of a beta and a stable version.
+# info operation with the version and, for a released version, its release date, list, check of a
+# fixture machine, deps --offline and build --offline from a local kit source; then the archive
+# times without SOURCE_DATE_EPOCH; last, the Homebrew formula and the release notes of a beta and a
+# stable version.
 # Usage: archive.test.sh CMAKE BUILD
 set -euo pipefail
 export CMAKE=${1:?cmake required}
@@ -71,9 +72,16 @@ cd "$work/elsewhere"
 [[ "$("$app/voyemu" --version)" == "Voyemu $version" ]] || fail "--version"
 info=$(printf '%s' '{"schema":1,"request_id":"release","op":"info"}' | "$app/voyemu" test)
 [[ "$info" == *"\"version\":\"$version\""* ]] || fail "info version: $info"
+tree_date=$(sed -n 's/^set(VOYEMU_RELEASE_DATE "\([0-9-]*\)")$/\1/p' \
+    "$project/src/app/CMakeLists.txt")
 release_date=$(sed -n 's/.*"release_date":"\([0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}\)".*/\1/p' \
     <<< "$info")
-[[ -n "$release_date" ]] || fail "info release date: $info"
+if [[ -n "$tree_date" ]]; then
+    [[ "$release_date" == "$tree_date" ]] ||
+        fail "info release date $release_date differs from CMake $tree_date: $info"
+else
+    [[ "$info" != *'"release_date"'* ]] || fail "in-preparation info invents a release date: $info"
+fi
 "$app/voyemu" list --lang=en | grep -qx '  free-09-chinese-20260106-6.0.3' || fail "list"
 [[ ! -e "$app/.local" ]] || fail "list created .local"
 machine="$app/machines/free-09-chinese-20260106-6.0.3"
@@ -87,16 +95,45 @@ checked=$("$app/voyemu" check "$machine" --lang=en 2>&1 || true)
 deps=$("$app/voyemu" deps --offline --lang=en 2>&1 || true)
 [[ "$deps" == "Voyemu: DOWNLOAD_OFFLINE: "* ]] || fail "deps --offline: $deps"
 [[ -d "$app/.local/toolchains" && ! -e "$app/src" ]] || fail "deps root"
-# Offline build reads the profile and stops at its first pinned download after its progress
-# lines, still without src/.
-built=$("$app/voyemu" build free-09-chinese-20260106-6.0.3 "$app/machines/release-build" --offline --lang=en 2>&1 || true)
-[[ "$built" == "Preparing machine "*$'\n\n'"Voyemu: DOWNLOAD_OFFLINE: "* && ! -e "$app/src" ]] ||
+# Offline build reads its --source: a reachable kit with a verified fetch.json drives the build
+# to its first pinned download after its progress lines, still without src/.
+kit="$app/release-kit"
+profile=release-fixture
+abi=x86_64
+if [[ $(uname -m) == arm64 ]]; then abi=arm64-v8a; fi
+mkdir -p "$kit/$profile/payload/originals" "$app/profiles/$profile"
+original="$kit/$profile/payload/originals/owner.jar"
+printf owner > "$original"
+pin=$(sha256sum "$original" | cut -d' ' -f1)
+cat > "$app/profiles/$profile/profile.json" <<EOF
+{"schema":1,"android":{"package":"system-images;android-30;default;$abi"},
+ "original":{"owner.jar":{"file":"owner.jar","bytes":5,"sha256":"$pin",
+ "acquisition":{"image":"system","path":"/system/own"}}}}
+EOF
+cat > "$kit/$profile/fetch.json" <<EOF
+{"schema":1,"profile":"$profile","format":"voyemu-prepared-profile",
+ "files":[{"path":"originals/owner.jar","bytes":5,"sha256":"$pin","role":"android-original"}]}
+EOF
+status=0
+built=$("$app/voyemu" build "$profile" "$app/machines/release-build" \
+    --offline --source="$kit" --lang=en 2>&1) || status=$?
+[[ $status == 4 && "$built" == "Preparing machine "*$'\n\n'"Voyemu: DOWNLOAD_OFFLINE: "* && ! -e "$app/src" ]] ||
     fail "build --offline: $built"
-# Without SOURCE_DATE_EPOCH every archive time is 00:00 UTC of the release date of the launcher.
-(unset SOURCE_DATE_EPOCH && "$script" "$version" linux-x64 "$work/stage" "$work/dated" > /dev/null)
-[[ "$(tar -tvJf "$work/dated/$linux.tar.xz" --full-time --utc |
-    awk '{print $4 " " $5}' | sort -u)" == "$release_date 00:00:00" ]] ||
-    fail "tar times without SOURCE_DATE_EPOCH"
+# Without SOURCE_DATE_EPOCH every archive time is 00:00 UTC of the VOYEMU_RELEASE_DATE of HEAD; a
+# development HEAD without that date must refuse the archive instead of inventing one.
+head_date=$(git -C "$project" show HEAD:src/app/CMakeLists.txt |
+    sed -n 's/^set(VOYEMU_RELEASE_DATE "\([0-9-]*\)")$/\1/p')
+if [[ "$head_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    (unset SOURCE_DATE_EPOCH && "$script" "$version" linux-x64 "$work/stage" "$work/dated" > /dev/null)
+    [[ "$(tar -tvJf "$work/dated/$linux.tar.xz" --full-time --utc |
+        awk '{print $4 " " $5}' | sort -u)" == "$head_date 00:00:00" ]] ||
+        fail "tar times without SOURCE_DATE_EPOCH"
+else
+    if (unset SOURCE_DATE_EPOCH && "$script" "$version" linux-x64 "$work/stage" "$work/dated" 2> "$work/error"); then
+        fail "archive of an undated HEAD was built without SOURCE_DATE_EPOCH"
+    fi
+    grep -qx 'No VOYEMU_RELEASE_DATE in src/app/CMakeLists.txt' "$work/error" || fail "missing date diagnostic"
+fi
 # The formula takes the version, the archive URLs and their SHA-256 from SHA256SUMS.
 sha=$(cut -d' ' -f1 "$work/first/$linux.tar.xz.sha256")
 printf '%s  %s\n' "$sha" "$linux.tar.xz" "${sha//[0-9]/0}" "voyemu-$version-macos-arm64.tar.xz" > "$work/SHA256SUMS"

@@ -101,7 +101,7 @@ java src/dev/checks/CheckPlatformMacros.java .
 
 ## Проверка версии релиза
 
-`CheckReleaseVersion` следит, чтобы версия лаунчера совпадала с версией в истории изменений, см. [релиз](release.ru.md#версия). Первый заголовок `## ` в `CHANGELOG.md` и `CHANGELOG.ru.md` должен иметь вид `## <version>` или `## <version> — <YYYY-MM-DD>` и совпадать в обоих файлах. `<version>` должна совпадать с `VOYEMU_VERSION` из `src/app/CMakeLists.txt`, а дата — с `VOYEMU_RELEASE_DATE`. Заголовок без даты означает релиз в подготовке, поэтому новый раздел истории изменений поднимает `VOYEMU_VERSION` в том же коммите. Собственный тест проверки на синтетических деревьях запускается в CTest.
+`CheckReleaseVersion` следит, чтобы версия лаунчера совпадала с версией в истории изменений, см. [релиз](release.ru.md#версия). Первый заголовок `## ` в `CHANGELOG.md` и `CHANGELOG.ru.md` должен иметь вид `## <version>` или `## <version> — <YYYY-MM-DD>` и совпадать в обоих файлах. `<version>` должна совпадать с `VOYEMU_VERSION` из `src/app/CMakeLists.txt`, а дата — с `VOYEMU_RELEASE_DATE`. Заголовок без даты означает релиз в подготовке и требует пустой `VOYEMU_RELEASE_DATE`, поэтому новый раздел истории изменений поднимает `VOYEMU_VERSION` в том же коммите; заголовок с датой при пустой или отличающейся дате в CMake завершается ошибкой. Собственный тест проверки на синтетических деревьях запускается в CTest.
 
 ```sh
 java src/dev/checks/CheckReleaseVersion.java .

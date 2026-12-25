@@ -4,11 +4,11 @@ A release is one version of the launcher, packed for each host together with the
 
 ## Version
 
-`src/app/CMakeLists.txt` is the only place that names the version and release date of the launcher: `VOYEMU_VERSION`, such as `1.0.0-beta1` or `1.0.0`, and `VOYEMU_RELEASE_DATE` as `YYYY-MM-DD`. The build takes neither from the commit or the build time. `voyemu --version`, the About panel of the [window](../how/window.md) and the `info` operation of the [Voyemu API](../how/api.md) report the version; About shows the release date in the interface language and `info` returns it as `release_date`. The archive names, the Homebrew formula and the release notes use the same version. The tag of a release is `v` and the same version, such as `v1.0.0-beta1`.
+`src/app/CMakeLists.txt` is the only place that names the version and release date of the launcher: `VOYEMU_VERSION`, such as `1.0.0-beta1` or `1.0.0`, and `VOYEMU_RELEASE_DATE` as `YYYY-MM-DD` of a released version, or empty for a release in preparation. The build takes neither from the commit or the build time. `voyemu --version`, the About panel of the [window](../how/window.md) and the `info` operation of the [Voyemu API](../how/api.md) report the version; for a released version About shows the release date in the interface language and `info` returns it as `release_date`, while a release in preparation shows the version alone and `info` omits `release_date`. The archive names, the Homebrew formula and the release notes use the same version. The tag of a release is `v` and the same version, such as `v1.0.0-beta1`.
 
 A version with a suffix after `-`, such as `1.0.0-beta1`, is a prerelease: the `release` workflow marks it as a GitHub prerelease. A version without a suffix, such as `1.0.0`, is a stable release. The release notes are the section of the version in `CHANGELOG.md` under the heading `## <version> — <date>`.
 
-The first heading of `CHANGELOG.md` and `CHANGELOG.ru.md` names the version of `VOYEMU_VERSION`, and a dated heading the date of `VOYEMU_RELEASE_DATE`; the [release version check](checks.md#release-version-check) fails otherwise. Open the section of the next version with the heading `## <version>` and raise `VOYEMU_VERSION` in the same commit.
+The first heading of `CHANGELOG.md` and `CHANGELOG.ru.md` names the version of `VOYEMU_VERSION`, and a dated heading the date of `VOYEMU_RELEASE_DATE`; the [release version check](checks.md#release-version-check) fails otherwise. An undated heading keeps `VOYEMU_RELEASE_DATE` empty until the release dates it. Open the section of the next version with the heading `## <version>` and raise `VOYEMU_VERSION` in the same commit, leaving `VOYEMU_RELEASE_DATE` empty.
 
 ## Releasing a version
 

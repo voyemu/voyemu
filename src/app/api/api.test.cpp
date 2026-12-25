@@ -1003,8 +1003,13 @@ int main(int argc, char **argv) try {
            capabilities.at("result").at("version") == std::string(version()) &&
            std::regex_match(std::string(version()),
                             std::regex("[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.]+)?")) &&
-           capabilities.at("result").at("release_date") == std::string(release_date()) &&
-           std::regex_match(std::string(release_date()), std::regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")));
+           // A released version dates itself; a release in preparation carries no date.
+           capabilities.at("result").contains("release_date") ==
+                   !std::string(release_date()).empty() &&
+           (std::string(release_date()).empty() ||
+            (capabilities.at("result").at("release_date") == std::string(release_date()) &&
+             std::regex_match(std::string(release_date()),
+                              std::regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")))));
     const auto &surfaces = capabilities.at("result").at("screens");
     assert(surfaces.at(0).at("positive_after_sequence_supported") == false &&
            surfaces.at(1).at("positive_after_sequence_supported") == false &&

@@ -101,7 +101,7 @@ Tool paths default to the pins in `src/app/toolchain.json`; `VOYEMU_CLANG_FORMAT
 
 ## Release version check
 
-`CheckReleaseVersion` keeps the version of the launcher equal to the version of the changelogs, see [release](release.md#version). The first `## ` heading of `CHANGELOG.md` and `CHANGELOG.ru.md` must be `## <version>` or `## <version> — <YYYY-MM-DD>`, the same in both files. `<version>` must equal `VOYEMU_VERSION` of `src/app/CMakeLists.txt`, and a date must equal its `VOYEMU_RELEASE_DATE`. A heading without a date is a release in preparation, so a new changelog section raises `VOYEMU_VERSION` in the same commit. Its own test on synthetic trees runs in CTest.
+`CheckReleaseVersion` keeps the version of the launcher equal to the version of the changelogs, see [release](release.md#version). The first `## ` heading of `CHANGELOG.md` and `CHANGELOG.ru.md` must be `## <version>` or `## <version> — <YYYY-MM-DD>`, the same in both files. `<version>` must equal `VOYEMU_VERSION` of `src/app/CMakeLists.txt`, and a date must equal its `VOYEMU_RELEASE_DATE`. A heading without a date is a release in preparation and requires `VOYEMU_RELEASE_DATE` to be empty, so a new changelog section raises `VOYEMU_VERSION` in the same commit; a dated heading with an empty or differing CMake date fails. Its own test on synthetic trees runs in CTest.
 
 ```sh
 java src/dev/checks/CheckReleaseVersion.java .

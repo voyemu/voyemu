@@ -6,7 +6,8 @@ endif()
 set(CMAKE_BUILD_TYPE Release CACHE STRING "Voyemu runtime build type" FORCE)
 project(voyemu_native LANGUAGES C CXX)
 # The release version and date, the only place that names them; src/dev/release/version.sh sets them for a
-# release, core/version.cpp and src/dev/release/archive.sh read them.
+# release, core/version.cpp and src/dev/release/archive.sh read them. An undated version is a release in
+# preparation: VOYEMU_RELEASE_DATE is empty until version.sh dates the changelog heading.
 set(VOYEMU_VERSION "1.0.0-beta7")
 set(VOYEMU_RELEASE_DATE "2026-12-16")
 # Release optimizes for size: outside the per-frame window path the launcher waits on I/O, Java and the

@@ -80,22 +80,22 @@ public final class CheckReleaseVersionTest {
                 0,
                 "Release version check: 1.0.0-beta8 of 2026-12-07, 0 problems");
         expect(
-                "release in preparation",
-                tree("1.0.0-beta8", "2026-12-06", "## 1.0.0-beta8"),
+                "release in preparation keeps no cmake date",
+                tree("1.0.0-beta8", "", "## 1.0.0-beta8"),
                 0,
-                "0 problems");
+                "Release version check: 1.0.0-beta8 in preparation, 0 problems");
         expect("stable release", tree("1.0.0", "2027-01-01", "## 1.0.0 — 2027-01-01"), 0, "");
 
         expect(
                 "version behind the changelog",
-                tree("1.0.0-beta7", "2026-12-06", "## 1.0.0-beta8"),
+                tree("1.0.0-beta7", "2026-12-06", "## 1.0.0-beta8 — 2026-12-06"),
                 1,
                 "CHANGELOG.md: first heading names 1.0.0-beta8, "
                         + CMAKE
                         + " sets VOYEMU_VERSION 1.0.0-beta7");
         expect(
                 "both changelogs",
-                tree("1.0.0-beta7", "2026-12-06", "## 1.0.0-beta8"),
+                tree("1.0.0-beta7", "2026-12-06", "## 1.0.0-beta8 — 2026-12-06"),
                 1,
                 "2 problems");
         expect(
@@ -105,6 +105,20 @@ public final class CheckReleaseVersionTest {
                 "CHANGELOG.ru.md: first heading dates 2026-12-06, "
                         + CMAKE
                         + " sets VOYEMU_RELEASE_DATE 2026-12-03");
+        expect(
+                "preparation that still dates itself",
+                tree("1.0.0-beta8", "2026-12-06", "## 1.0.0-beta8"),
+                1,
+                "CHANGELOG.md: the first heading names a release in preparation, but "
+                        + CMAKE
+                        + " still sets VOYEMU_RELEASE_DATE 2026-12-06");
+        expect(
+                "undated cmake release date",
+                tree("1.0.0-beta8", "", "## 1.0.0-beta8 — 2026-12-07"),
+                1,
+                "CHANGELOG.md: first heading dates 2026-12-07, "
+                        + CMAKE
+                        + " sets VOYEMU_RELEASE_DATE no date");
         expect(
                 "unversioned heading",
                 tree("1.0.0-beta8", "2026-12-06", "## Unreleased"),
