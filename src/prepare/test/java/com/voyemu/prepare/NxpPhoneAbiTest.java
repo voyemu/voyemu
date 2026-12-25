@@ -53,8 +53,8 @@ public final class NxpPhoneAbiTest {
                 ComponentTree.materialize(
                                 root,
                                 root.resolve(
-                                        "profiles/free-09-chinese-20221230-nxp-rc45/components/phone-bluetooth"),
-                                work.resolve("phone-bluetooth"))
+                                        "profiles/free-09-chinese-20221230-nxp-rc45/components/bluetooth"),
+                                work.resolve("bluetooth"))
                         .resolve("src");
         List<Path> own;
 

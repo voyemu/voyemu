@@ -81,7 +81,7 @@ inline Json phone_adapter_for_profile(const Json &definition,
         phone_patch_declared(definition, "BluetoothPhone",
                              Json::array({"systemservice-framework.json", "add-qg-runtime.json",
                                           "phone-provider.json"})) ||
-        (phone_component_declared(definition, "bluetooth", "components/phone-bluetooth") &&
+        (phone_component_declared(definition, "bluetooth", "components/bluetooth") &&
          phone_patch_declared(definition, "BluetoothPhone",
                               Json::array({"add-qg-runtime.json", "nxp-phone-provider.json"})))) {
         return synthetic_phone_adapter(family);

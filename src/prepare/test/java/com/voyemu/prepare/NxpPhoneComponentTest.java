@@ -15,7 +15,7 @@ public final class NxpPhoneComponentTest {
         Path recipe = root.resolve("profiles/" + id);
         var data = Json.object(Json.parse(Files.readString(recipe.resolve("profile.json"))));
         var components = Json.obj(data, "components");
-        components.put("bluetooth", "components/phone-bluetooth");
+        components.put("bluetooth", "components/bluetooth");
         data.put("components", components);
         var profile =
                 new ProfileRegistry.Profile(

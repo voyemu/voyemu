@@ -3889,7 +3889,7 @@
   "multidisplay-jni": "components/multidisplay-jni",
   "multidisplay-shim": "components/multidisplay-shim",
   "framework-qgapi": "components/framework-qgapi",
-  "bluetooth": "components/phone-bluetooth",
+  "bluetooth": "components/bluetooth",
   "audiopolicy": "components/audiopolicy",
   "qgsettings": "components/qgsettings",
   "launcher-routing": "components/launcher-routing",

@@ -82,10 +82,10 @@ int main() try {
         auto nxp = bluetooth_profile(
                 "synthetic-nxp", "55e7602d15f5d677a5ddeaaa44c0c04c355235c5322b51edefa3a6ef29636451",
                 Json::array({"add-qg-runtime.json", "nxp-phone-provider.json"}));
-        nxp["components"] = {{"bluetooth", "components/phone-bluetooth"}};
+        nxp["components"] = {{"bluetooth", "components/bluetooth"}};
         assert(phone_adapter_for_profile(nxp) == synthetic_phone_adapter("synthetic-nxp"));
         auto wrong = nxp;
-        wrong["components"]["bluetooth"] = "components/bluetooth";
+        wrong["components"]["bluetooth"] = "components/other";
         assert(phone_adapter_for_profile(wrong).empty());
         wrong = nxp;
         wrong.erase("components");

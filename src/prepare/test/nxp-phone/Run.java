@@ -319,13 +319,13 @@ class Run {
         String profile = "profiles/free-09-chinese-20221230-nxp-rc45/";
         String hcp = helperClasspath();
         // The adapter tests compile the component as the build materializes it.
-        Path component = work.resolve("phone-bluetooth"),
+        Path component = work.resolve("bluetooth"),
                 provider = source(profile + "patches/nxp-phone-provider");
         run(
                 hcp,
                 "com.voyemu.prepare.ComponentTree",
                 root.toString(),
-                source(profile + "components/phone-bluetooth").toString(),
+                source(profile + "components/bluetooth").toString(),
                 component.toString());
         Path adapterStubs = work.resolve("adapter-stubs");
         prepareAdapterStubs(adapterStubs);
