@@ -57,9 +57,11 @@ char **environment();
 bool process_exists(std::int64_t pid);
 // Parent of pid, or none when the process is not visible.
 std::optional<std::int64_t> parent_process(std::int64_t pid);
+#endif
 // Start of pid that tells it apart from a later process with the same id; none when no live
 // process has that id.
 std::optional<std::string> process_start_identity(std::int64_t pid);
+#ifndef _WIN32
 // Executable reported by the kernel for pid; empty when it cannot be inspected.
 std::filesystem::path process_executable(std::int64_t pid);
 // Command-line arguments of pid, program first; empty when they are not visible.
