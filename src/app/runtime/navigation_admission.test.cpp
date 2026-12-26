@@ -14,8 +14,13 @@ using media::NavigationView;
 using media::ReadClock;
 
 namespace {
-const std::string activity =
-        "com.baidu.naviauto/com.baidu.naviauto.instrument.InstrumentClusterActivity";
+const std::string &activity() {
+    static const std::string value =
+            "com.baidu.naviauto/com.baidu.naviauto.instrument.InstrumentClusterActivity";
+
+    return value;
+}
+
 // The stock projection of one show, reduced from the navigation_ipc fixtures.
 struct StorageFixture {
     Json projection;
@@ -95,7 +100,7 @@ struct Measured {
                                         10001,
                                         12,
                                         4,
-                                        {activity, navigation_test::window, activity + "#0",
+                                        {activity(), navigation_test::window(), activity() + "#0",
                                          "Cluster-Navi-Display/ImageReader", 77, 10004, 9, 123},
                                         60,
                                         5,
@@ -253,7 +258,7 @@ static void replay_navigation() {
     }
 }
 
-int main() {
+int main() try {
     replay_navigation();
     {
         // The entire after-fence plus Android residence must fit in the same 250 ms.
@@ -271,7 +276,7 @@ int main() {
         m.ivicast.reset();
         assert(!admission_from_measurement(m));
         m = Measured::make().all;
-        m.ivicast->show++;
+        m.ivicast.value().show++;
         assert(!admission_from_measurement(m));
 
         for (auto field : {"FLAG_PRIVATE", "FLAG_OWN_CONTENT_ONLY", "type VIRTUAL", "state ON",
@@ -342,7 +347,7 @@ int main() {
             assert(!feed.poll().show);
             auto m = Measured::make().all;
             const auto snapshot = StorageFixture::make(view, "1920 x 720").projection;
-            m.ivicast->view = view;
+            m.ivicast.value().view = view;
             auto sample = [&](unsigned number) {
                 m.history = snapshot;
                 std::string rows(1920 * 720 * 4, '\xff');
@@ -506,7 +511,7 @@ int main() {
         Measured measured = Measured::make();
         const StorageFixture small = StorageFixture::make(NavigationView::small);
         measured.all.history = small.projection;
-        measured.all.ivicast->view = NavigationView::small;
+        measured.all.ivicast.value().view = NavigationView::small;
         measured.all.history["session_id"] = "session";
         measured.all.first = frame("1 3 43 1 44 10001 4 7 2 11 9 2 2 101 1 200 260\n"
                                    "\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"
@@ -521,4 +526,8 @@ int main() {
     std::cout << "navigation_admission ok\n";
 
     return 0;
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }

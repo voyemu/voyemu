@@ -220,7 +220,7 @@ private:
 
         if (submitted && pull_.active() && sample) {
             if (auto frame = source_.latest(pull_.active()->key, sample, media::ReadClock::now())) {
-                writer_.publish(*pull_.active(), *frame, sample);
+                writer_.publish(*pull_.active(), frame, sample);
                 published_ = true;
 
                 return true;

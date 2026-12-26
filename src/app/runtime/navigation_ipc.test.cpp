@@ -8,6 +8,7 @@
 #include <iostream>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <utility>
 
 using namespace voyemu;
@@ -19,8 +20,6 @@ using media::PixelLayout;
 using media::ReadClock;
 
 namespace {
-const std::string activity =
-        "com.baidu.naviauto/com.baidu.naviauto.instrument.InstrumentClusterActivity";
 // The stock projection of one show: the live history of the CanBus exchange
 // next to its measured binding, in the shape the Session observe callback
 // receives from the fixed provider.
@@ -70,7 +69,8 @@ struct Fixture {
                 10001,
                 12,
                 4,
-                NavigationSurface{activity, navigation_test::window, activity + "#0",
+                NavigationSurface{navigation_test::activity(), navigation_test::window(),
+                                  navigation_test::activity() + "#0",
                                   "Cluster-Navi-Display/ImageReader", owner_pid, 10004, 9, 123},
                 60,
                 2,
@@ -130,7 +130,7 @@ struct FrameChannel {
 };
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
     if (argc != 2) {
         std::cerr << "usage: navigation_ipc_test TMP_DIRECTORY\n";
 
@@ -140,7 +140,11 @@ int main(int argc, char **argv) {
     const std::filesystem::path tmp = argv[1];
     std::filesystem::create_directories(tmp);
     const auto backing = tmp / "navigation-ipc-test.bin";
-    std::filesystem::remove(backing);
+
+    // A path cannot hold a mapped backing on Windows: stale state from an interrupted run
+    // is cleaned up best effort and never terminates the test that would recreate it anyway.
+    std::error_code stale;
+    std::filesystem::remove(backing, stale);
 
     // Production frame reader: shell v2 raw, a payload above the normal capture limit,
     // cancellation, diagnostics and device replacement while receiving the final chunk.
@@ -336,7 +340,8 @@ int main(int argc, char **argv) {
     // The stock chain: Session producer over the transport, reader in _graphics.
     {
         auto full = Fixture::make(NavigationView::full);
-        NavigationTransmitter transmitter(backing, "service");
+        std::optional<NavigationTransmitter> transmitter;
+        transmitter.emplace(backing, "service");
         FrameChannel channel;
         channel.pixels.assign(16, 'A');
         auto state = [&]() -> std::optional<std::pair<Json, NavigationBinding>> {
@@ -354,15 +359,16 @@ int main(int argc, char **argv) {
             const auto bound = navigation_binding(direct->first, "service", direct->second);
             assert(bound);
         }
-        assert(!transmitter.pull(channel, channel.lease, state, 500));
-        graphics::ScreenNavigationFeed feed(backing);
-        auto probe = feed.poll();
+        assert(!transmitter->pull(channel, channel.lease, state, 500));
+        std::optional<graphics::ScreenNavigationFeed> feed;
+        feed.emplace(backing);
+        auto probe = feed->poll();
         assert(!probe.revoked && !probe.show && !probe.frame);
 
         // First frame: the whole measured show reaches the reader intact.
         channel.frame_number = 1;
-        assert(transmitter.pull(channel, channel.lease, state, 500));
-        auto update = feed.poll();
+        assert(transmitter->pull(channel, channel.lease, state, 500));
+        auto update = feed->poll();
         assert(update.show && !update.revoked && update.frame);
         assert(update.show->key == full.measured.key);
         assert(update.show->geometry == full.measured.geometry);
@@ -381,8 +387,8 @@ int main(int argc, char **argv) {
         assert(served);
         // No new frame: nothing changes for the reader.
         channel.frame_number = 0;
-        assert(!transmitter.pull(channel, channel.lease, state, 500));
-        update = feed.poll();
+        assert(!transmitter->pull(channel, channel.lease, state, 500));
+        update = feed->poll();
         assert(!update.revoked && !update.show && !update.frame);
 
         // A new frame moves through the same show without rebinding it.
@@ -390,15 +396,15 @@ int main(int argc, char **argv) {
         channel.producer_ns += 10;
         channel.producer_now += 10;
         channel.pixels.assign(16, 'B');
-        assert(transmitter.pull(channel, channel.lease, state, 500));
-        update = feed.poll();
+        assert(transmitter->pull(channel, channel.lease, state, 500));
+        update = feed->poll();
         assert(update.frame && !update.show && !update.revoked);
 
         // A stale repeated frame retires the show for every reader instead of
         // renewing the previous pixels.
         channel.frame_number = 1;
-        assert(!transmitter.pull(channel, channel.lease, state, 500));
-        update = feed.poll();
+        assert(!transmitter->pull(channel, channel.lease, state, 500));
+        update = feed->poll();
         assert(update.revoked && !update.show);
 
         // The exchange restarts with a new show: a new observation, a new
@@ -418,29 +424,36 @@ int main(int argc, char **argv) {
         auto next_state = [&]() -> std::optional<std::pair<Json, NavigationBinding>> {
             return std::pair{next.projection, next.measured};
         };
-        assert(transmitter.pull(channel, channel.lease, next_state, 500));
-        update = feed.poll();
+        assert(transmitter->pull(channel, channel.lease, next_state, 500));
+        update = feed->poll();
         assert(update.show && update.show->key.ivc == 2 && update.show->key.show == 4 &&
                update.frame);
 
         // Loss of the owner lease: the revoke reaches the reader, the
         // instruments own the screen again and no composed frame survives.
         channel.owner_present = false;
-        assert(!transmitter.pull(channel, channel.lease, next_state, 500));
-        update = feed.poll();
+        assert(!transmitter->pull(channel, channel.lease, next_state, 500));
+        update = feed->poll();
         assert(update.revoked && !update.show);
 
-        // Cluster relaunch: the session replaces the backing of the show; the
-        // reader follows the replacement and never serves the retired record.
-        std::filesystem::remove(backing);
+        // Cluster relaunch: the session replaces the backing of the show and never serves the
+        // retired record. Windows cannot remove a backing that a live view still maps, so the
+        // exchange restart closes its retired writer and reader before the replacement, and the
+        // new feed opens the restarted backing by path, exactly as a relaunched worker does.
+        feed.reset();
+        transmitter.reset();
+        std::error_code replaced;
+        std::filesystem::remove(backing, replaced);
+        assert(!replaced);
         NavigationTransmitter fresh(backing, "service");
+        feed.emplace(backing);
         channel.owner_present = true;
         channel.frame_number = 4;
         channel.producer_ns += 200;
         channel.producer_now += 200;
         channel.pixels.assign(16, 'D');
         assert(fresh.pull(channel, channel.lease, next_state, 500));
-        update = feed.poll();
+        update = feed->poll();
         assert(update.show && update.frame);
         const auto resampled = update.show->source->with_current(
                 update.show->key, update.show->producer_now_ns, [](const auto &frame) {
@@ -463,7 +476,7 @@ int main(int argc, char **argv) {
         ++channel.producer_ns;
         ++channel.producer_now;
         assert(!fresh.pull(channel, channel.lease, relaunch, 500) && probes == 2);
-        update = feed.poll();
+        update = feed->poll();
         assert(update.revoked && !update.show && !update.frame);
     }
 
@@ -472,7 +485,8 @@ int main(int argc, char **argv) {
         auto small = Fixture::make(NavigationView::small);
         auto foreign = Fixture::make(NavigationView::small, 3, 11, 99);
         const auto second = tmp / "navigation-ipc-second.bin";
-        std::filesystem::remove(second);
+        std::error_code second_stale;
+        std::filesystem::remove(second, second_stale);
         NavigationTransmitter transmitter(second, "service");
         FrameChannel channel;
         channel.view = 1;
@@ -525,9 +539,16 @@ int main(int argc, char **argv) {
         assert(!idle.poll().frame);
     }
 
-    std::filesystem::remove(backing);
-    std::filesystem::remove(tmp / "navigation-ipc-second.bin");
-    std::filesystem::remove(tmp / "admission.json");
+    // Every consumer of this run is out of scope here; the final cleanup is best effort and
+    // never terminates a run that passed all of its assertions.
+    std::error_code cleanup;
+    std::filesystem::remove(backing, cleanup);
+    std::filesystem::remove(tmp / "navigation-ipc-second.bin", cleanup);
+    std::filesystem::remove(tmp / "admission.json", cleanup);
 
     return 0;
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }

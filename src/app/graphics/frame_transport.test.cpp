@@ -123,12 +123,12 @@ void underlay_control() {
 void mask_control() {
     using voyemu::graphics::screen_mask;
     constexpr unsigned pitch = stride + 64;
-    std::vector<std::byte> gl(pixel_bytes), screen(pitch * height, std::byte{77});
+    std::vector<std::byte> gl(pixel_bytes), screen(std::size_t(pitch) * height, std::byte{77});
 
     // Synthetic GL control only: asymmetric transparent, partial and opaque tiles.
     for (unsigned y = 0; y < height; ++y) {
         for (unsigned x = 0; x < width; ++x) {
-            auto *p = gl.data() + (height - 1 - y) * stride + x * 4;
+            auto *p = gl.data() + std::size_t(height - 1 - y) * stride + std::size_t(x) * 4;
             p[0] = std::byte{173};
             p[2] = std::byte{13};
             p[3] = std::byte(y < 120 && x < 160 ? 0 : x < 480 ? 128 : 255);
@@ -146,18 +146,21 @@ void mask_control() {
     auto raw = bmp(32, true);
 
     for (unsigned y = 0; y < height; ++y) {
-        std::memcpy(raw.data() + 54 + y * stride, screen.data() + y * pitch, stride);
+        std::memcpy(raw.data() + 54 + std::size_t(y) * stride,
+                    screen.data() + std::size_t(y) * pitch, stride);
     }
 
     const auto bytes = std::span<const std::byte>(raw).subspan(54);
     const auto mask = screen_mask(bytes, width, height, stride, false);
     assert(mask && mask->alpha_hash == source->alpha_hash && mask->signature == source->signature);
-    assert(screen_mask(bytes, width, height, stride, true)->alpha_hash != source->alpha_hash);
+    const auto inverted = screen_mask(bytes, width, height, stride, true);
+    assert(inverted && inverted->alpha_hash != source->alpha_hash);
     assert(!screen_mask(bytes.subspan(1), width, height, stride, false));
     assert(!screen_mask(bytes, width, height, stride - 1, false));
     const auto decoded = decode_screen_bmp(raw);
     assert(decoded[3] == std::byte{255} && raw[57] == std::byte{0});
-    assert(screen_mask(decoded, width, height, stride, false)->opaque[0] == 19200);
+    const auto checked = screen_mask(decoded, width, height, stride, false);
+    assert(checked && checked->opaque[0] == 19200);
 }
 } // namespace
 

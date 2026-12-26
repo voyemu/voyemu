@@ -120,6 +120,8 @@ public:
 
         auto take = [&](std::uint64_t &out, int radix) {
             const auto last = line.data() + line.size();
+            // from_chars parses [first, last) and needs no null terminator behind the passed range.
+            // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
             const auto field = std::from_chars(line.data(), last, out, radix);
 
             if (field.ec != std::errc{} || !out || (field.ptr != last && *field.ptr != ' ')) {

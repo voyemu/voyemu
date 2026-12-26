@@ -1,5 +1,6 @@
 #pragma once
 #include "screen_navigation.h"
+/* NOLINTBEGIN(modernize-use-nullptr): C source without nullptr, also included by C++ tests. */
 /* The caller owns three disjoint buffers. A null result always means publish
  * the original Screen, never reuse scratch. */
 typedef struct {
@@ -30,8 +31,8 @@ static inline const unsigned char *screen_underlay(const unsigned char *screen, 
         source.width != (swap ? region.height : region.width) ||
         source.height != (swap ? region.width : region.height) ||
         source.stride < source.width * 4 || source.stride > 65536 ||
-        source.bytes != (usize)source.height * source.stride || source.bytes > 64u * 1024 * 1024 ||
-        !current(ticket)) {
+        source.bytes != (usize)source.height * source.stride ||
+        source.bytes > (usize)64 * 1024 * 1024 || !current(ticket)) {
         return 0;
     }
 
@@ -47,8 +48,8 @@ static inline const unsigned char *screen_underlay(const unsigned char *screen, 
                                 : angle == 180 ? source.height - 1 - y
                                 : angle == 270 ? x
                                                : y;
-            const unsigned char *bottom = source.pixels + (usize)sy * source.stride + sx * 4;
-            unsigned char *out = scratch + ((region.y + y) * width + region.x + x) * 4;
+            const unsigned char *bottom = source.pixels + (usize)sy * source.stride + (usize)sx * 4;
+            unsigned char *out = scratch + (usize)((region.y + y) * width + region.x + x) * 4;
             const unsigned a = out[3];
 
             if (bottom[3] != 255) {
@@ -71,3 +72,5 @@ static inline const unsigned char *screen_underlay(const unsigned char *screen, 
 
     return current(ticket) ? scratch : 0;
 }
+
+/* NOLINTEND(modernize-use-nullptr) */

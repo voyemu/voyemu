@@ -748,7 +748,6 @@ int main(int argc, char **argv) {
         // needs an existing machine.
         {
             const std::string profile = "free-11-chinese-20260731-7.3.1";
-            const auto machine = (std::filesystem::path("machines") / profile).string();
             ensure_private_directory(root / "machines" / profile);
             ProcessSpec spec;
             spec.executable = installed;

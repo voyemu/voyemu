@@ -3850,9 +3850,10 @@ struct Backend::Impl {
 
         if (receipt_prev_native.size() == frames::pixel_bytes && sequence > receipt_prev_sequence) {
             native_valid = true;
-            native_delta = screen_rect_delta(receipt_prev_native.data(), pixels, frames::width * 4,
-                                             frames::width * 4, region.x, region.y, region.width,
-                                             region.height);
+            native_delta = screen_rect_delta(receipt_prev_native.data(), pixels,
+                                             static_cast<std::uint64_t>(frames::width) * 4,
+                                             static_cast<std::uint64_t>(frames::width) * 4,
+                                             region.x, region.y, region.width, region.height);
         }
 
         current_navigation([&](const auto &frame) {

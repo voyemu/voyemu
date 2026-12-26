@@ -63,6 +63,8 @@ inline std::optional<NavigationSurface> navigation_candidate(std::string_view wi
 
         unsigned result{};
         const auto end = value.data() + value.size();
+        // from_chars parses [first, last) and needs no null terminator behind the passed range.
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
         const auto parsed = std::from_chars(value.data(), end, result);
 
         return parsed.ec == std::errc{} && parsed.ptr != end &&
@@ -142,6 +144,7 @@ struct NavigationProbe {
 };
 
 enum class NavigationView : std::uint8_t {
+    unknown = 0,
     small = 1,
     full = 4
 };
@@ -164,6 +167,8 @@ inline std::optional<NavigationReply> navigation_reply(std::string_view data) {
 
     for (auto &field : out.fields) {
         const auto end = header.data() + header.size();
+        // from_chars parses [first, last) and needs no null terminator behind the passed range.
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
         const auto parsed = std::from_chars(header.data(), end, field);
 
         if (parsed.ec != std::errc{} || parsed.ptr == end ||
@@ -237,6 +242,7 @@ struct NavigationReceipt {
 // The measured QNX Screen layout of one show: a trusted integrator input, never
 // derived from an Android number. A region without its alpha proof is inert.
 enum class ScreenAlpha : std::uint8_t {
+    unknown = 0,
     straight = 1,
     premultiplied = 2
 };
@@ -325,7 +331,8 @@ public:
         const auto &b = *binding_;
 
         if (frame.geometry != b.geometry || frame.producer_clock != b.producer_clock ||
-            frame.pixels.size() != b.geometry.stride_bytes * b.geometry.height) {
+            frame.pixels.size() !=
+                    static_cast<std::size_t>(b.geometry.stride_bytes) * b.geometry.height) {
             reset();
 
             return false;
@@ -334,7 +341,7 @@ public:
         if (!frame.number || frame.producer_ns <= b.producer_floor_ns || frame.read < b.opened ||
             (frame_ && (frame.number <= frame_->number ||
                         frame.producer_ns <= frame_->producer_ns || frame.read < frame_->read)) ||
-            !fresh(frame, producer_now_ns, now)) {
+            !fresh(b, frame, producer_now_ns, now)) {
             return false;
         }
 
@@ -380,7 +387,11 @@ public:
             return false;
         }
 
-        return current_sample(sample, ReadClock::now()) && visit(std::as_const(*frame_));
+        // Hold the guarded frame across current_sample: a rejected sample never
+        // reaches the visitor, and current_sample keeps frame_ and binding_.
+        const NavigationFrame &frame = *frame_;
+
+        return current_sample(sample, ReadClock::now()) && visit(frame);
     }
 
     void clear() {
@@ -406,18 +417,19 @@ public:
     }
 
 private:
-    bool fresh(const NavigationFrame &frame, std::uint64_t producer_now_ns,
-               ReadClock::time_point now) const {
-        return now >= frame.read && now - frame.read <= binding_->max_age &&
+    bool fresh(const NavigationBinding &binding, const NavigationFrame &frame,
+               std::uint64_t producer_now_ns, ReadClock::time_point now) const {
+        return now >= frame.read && now - frame.read <= binding.max_age &&
                producer_now_ns >= frame.producer_ns &&
                producer_now_ns - frame.producer_ns <=
-                       static_cast<std::uint64_t>(binding_->max_age.count());
+                       static_cast<std::uint64_t>(binding.max_age.count());
     }
 
     std::uint64_t receiver_floor_{};
 
     bool current_sample(std::uint64_t sample, ReadClock::time_point now) {
-        if (sample < receiver_floor_ || !fresh(*frame_, sample, now)) {
+        if (!frame_ || !binding_ || sample < receiver_floor_ ||
+            !fresh(*binding_, *frame_, sample, now)) {
             reset(); // Retire this show even if the clock subsequently catches up.
 
             return false;
@@ -542,7 +554,7 @@ public:
             return false; // A hold is not another publication.
         }
 
-        if (start > read || !submit(data, start, read)) {
+        if (start > read || !submit(*active_, data, start, read)) {
             clear();
 
             return false;
@@ -552,8 +564,8 @@ public:
     }
 
 private:
-    bool submit(std::string_view data, ReadClock::time_point start, ReadClock::time_point read) {
-        const auto &b = *active_;
+    bool submit(const NavigationBinding &b, std::string_view data, ReadClock::time_point start,
+                ReadClock::time_point read) {
         const auto &k = b.key;
         const auto &g = b.geometry;
 
@@ -607,7 +619,7 @@ private:
             return false;
         }
 
-        if (data.size() != g.stride_bytes * g.height) {
+        if (data.size() != static_cast<std::size_t>(g.stride_bytes) * g.height) {
             return false;
         }
 

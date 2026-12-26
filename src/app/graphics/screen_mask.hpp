@@ -9,7 +9,7 @@ namespace voyemu::graphics {
 // Top-left origin, row-major tiles. RGB>A can falsify premultiplication, not prove it.
 struct ScreenMask {
     static constexpr unsigned columns = 12, rows = 6;
-    std::array<std::uint32_t, columns * rows> transparent{}, partial{}, opaque{};
+    std::array<std::uint32_t, std::size_t(columns) * rows> transparent{}, partial{}, opaque{};
     std::uint32_t rgb_above_alpha = 0, rgb_nonzero = 0;
     std::uint32_t signature = 2166136261u; // Same sparse signature as the guest.
     std::uint64_t alpha_hash = 14695981039346656037ULL, color_hash = 14695981039346656037ULL;
@@ -29,7 +29,7 @@ inline std::optional<ScreenMask> screen_mask(std::span<const std::byte> pixels, 
         const unsigned base = y * ScreenMask::rows / height * ScreenMask::columns;
 
         for (unsigned x = 0; x < width; ++x) {
-            const auto *p = row + x * 4;
+            const auto *p = row + std::size_t(x) * 4;
             const auto alpha = std::to_integer<unsigned>(p[3]);
             const auto tile = base + x * ScreenMask::columns / width;
             ++(alpha == 0     ? result.transparent

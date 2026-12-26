@@ -97,103 +97,121 @@ std::filesystem::path place(const char *root) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 2) {
-        std::cerr << "usage: navigation_transport_test TMP_DIRECTORY\n";
+    try {
+        if (argc != 2) {
+            std::cerr << "usage: navigation_transport_test TMP_DIRECTORY\n";
 
-        return 2;
+            return 2;
+        }
+
+        const auto path = place(argv[1]);
+
+        // A binding and its frame survive the round trip with byte-identical pixels.
+        auto first = binding();
+        {
+            navi::Writer writer(path);
+            rejects([&] {
+                navi::Writer second(path);
+            });
+            navi::Reader reader(path);
+            auto update = reader.latest();
+            assert(!update);
+            const auto initial = frame(1, 102);
+            writer.publish(first, initial, 105);
+            update = reader.latest();
+            assert(update && update->binding && update->frame && update->producer_now == 105 &&
+                   !update->revoked);
+            const auto &received = *update->binding;
+            assert(received == first);
+            assert(received.attachment.key == received.receipt.key);
+            assert(update->frame->pixels == initial.pixels);
+            assert(update->frame->number == 1 && update->frame->producer_ns == 102);
+            assert(reader.producer_sample() == 105);
+
+            // The same binding republished with a newer frame carries no identity change.
+            const auto next = frame(2, 106);
+            writer.publish(first, next, 108);
+            update = reader.latest();
+            assert(update && !update->binding && update->frame &&
+                   update->frame->pixels == next.pixels &&
+                   update->binding.value_or(first) == first);
+            assert(reader.producer_sample() == 108);
+
+            // A changed binding is reported exactly once, even without a frame.
+            auto replacement = first;
+            replacement.key.show = 9;
+            replacement.key.seq8 = 44;
+            replacement.attachment = {replacement.key, 13, 4};
+            replacement.receipt = {replacement.key, 13, 15, 4, true};
+            writer.publish(replacement, {}, 110);
+            update = reader.latest();
+            assert(update && update->binding && !update->frame && update->producer_now == 110);
+            assert(*update->binding == replacement);
+
+            // Revocation retires the show for every reader.
+            writer.revoke();
+            update = reader.latest();
+            assert(update && update->revoked && !update->binding && !update->frame);
+
+            // A later publish starts a fresh identity from the same writer.
+            writer.publish(replacement, frame(3, 120), 121);
+            update = reader.latest();
+            assert(update && update->binding && update->frame && update->frame->number == 3);
+
+            // Rejected extents never reach the backing.
+            rejects([&] {
+                auto oversized = frame(4, 130);
+                oversized.pixels.assign(navi::pixel_capacity + 1, 1);
+                writer.publish(first, oversized, 131);
+            });
+            rejects([&] {
+                writer.publish(first, {}, 0);
+            });
+            assert(!reader.latest());
+        }
+
+        // A reader with a retired writer drains every published record and then stays silent.
+        // Windows cannot remove a backing that a live view still maps, and no cleanup may
+        // throw out of the test: the retired reader closes before its file goes away, the
+        // replacement reopens by path like the production exchange restart does, and the
+        // cleanup uses the non-throwing overloads only.
+        {
+            navi::Reader reader(path);
+            const auto tail = reader.latest();
+            assert(tail && tail->frame && tail->frame->number == 3 && !tail->revoked);
+            assert(!reader.latest());
+        }
+        {
+            std::error_code retired;
+            std::filesystem::remove(path, retired);
+            assert(!retired);
+            navi::Writer writer(path);
+            auto renewed = binding();
+            renewed.key.show = 30;
+            renewed.attachment = {renewed.key, 17, 6};
+            renewed.receipt = {renewed.key, 17, 18, 6, true};
+            writer.publish(renewed, frame(5, 140), 141);
+
+            navi::Reader reader(path);
+            const auto update = reader.latest();
+            assert(update && update->binding && update->frame && update->frame->number == 5 &&
+                   *update->binding == renewed);
+        }
+
+        // A reader of an absent backing stays silent.
+        {
+            navi::Reader reader(std::filesystem::path(argv[1]) / "navigation-transport-absent.bin");
+            assert(!reader.latest());
+            assert(reader.producer_sample() == 0);
+        }
+
+        // The per-run directory of this test is its own private output: removal of the whole
+        // tree is best effort and never fails the run that already passed.
+        std::error_code cleanup;
+        std::filesystem::remove_all(path.parent_path(), cleanup);
+
+        return 0;
+    } catch (const std::exception &) {
+        return 1;
     }
-
-    const auto path = place(argv[1]);
-
-    // A binding and its frame survive the round trip with byte-identical pixels.
-    auto first = binding();
-    {
-        navi::Writer writer(path);
-        rejects([&] {
-            navi::Writer second(path);
-        });
-        navi::Reader reader(path);
-        auto update = reader.latest();
-        assert(!update);
-        const auto initial = frame(1, 102);
-        writer.publish(first, initial, 105);
-        update = reader.latest();
-        assert(update && update->binding && update->frame && update->producer_now == 105 &&
-               !update->revoked);
-        const auto &received = *update->binding;
-        assert(received == first);
-        assert(received.attachment.key == received.receipt.key);
-        assert(update->frame->pixels == initial.pixels);
-        assert(update->frame->number == 1 && update->frame->producer_ns == 102);
-        assert(reader.producer_sample() == 105);
-
-        // The same binding republished with a newer frame carries no identity change.
-        const auto next = frame(2, 106);
-        writer.publish(first, next, 108);
-        update = reader.latest();
-        assert(update && !update->binding && update->frame &&
-               update->frame->pixels == next.pixels && update->binding.value_or(first) == first);
-        assert(reader.producer_sample() == 108);
-
-        // A changed binding is reported exactly once, even without a frame.
-        auto replacement = first;
-        replacement.key.show = 9;
-        replacement.key.seq8 = 44;
-        replacement.attachment = {replacement.key, 13, 4};
-        replacement.receipt = {replacement.key, 13, 15, 4, true};
-        writer.publish(replacement, {}, 110);
-        update = reader.latest();
-        assert(update && update->binding && !update->frame && update->producer_now == 110);
-        assert(*update->binding == replacement);
-
-        // Revocation retires the show for every reader.
-        writer.revoke();
-        update = reader.latest();
-        assert(update && update->revoked && !update->binding && !update->frame);
-
-        // A later publish starts a fresh identity from the same writer.
-        writer.publish(replacement, frame(3, 120), 121);
-        update = reader.latest();
-        assert(update && update->binding && update->frame && update->frame->number == 3);
-
-        // Rejected extents never reach the backing.
-        rejects([&] {
-            auto oversized = frame(4, 130);
-            oversized.pixels.assign(navi::pixel_capacity + 1, 1);
-            writer.publish(first, oversized, 131);
-        });
-        rejects([&] {
-            writer.publish(first, {}, 0);
-        });
-        assert(!reader.latest());
-    }
-
-    // A reader with a retired writer drains every published record and then stays silent.
-    {
-        navi::Reader reader(path);
-        const auto tail = reader.latest();
-        assert(tail && tail->frame && tail->frame->number == 3 && !tail->revoked);
-        assert(!reader.latest());
-        std::filesystem::remove(path);
-        navi::Writer writer(path);
-        auto renewed = binding();
-        renewed.key.show = 30;
-        renewed.attachment = {renewed.key, 17, 6};
-        renewed.receipt = {renewed.key, 17, 18, 6, true};
-        writer.publish(renewed, frame(5, 140), 141);
-        const auto update = reader.latest();
-        assert(update && update->binding && update->frame && update->frame->number == 5 &&
-               *update->binding == renewed);
-    }
-
-    // A reader of an absent backing stays silent.
-    {
-        navi::Reader reader(std::filesystem::path(argv[1]) / "navigation-transport-absent.bin");
-        assert(!reader.latest());
-        assert(reader.producer_sample() == 0);
-    }
-
-    std::filesystem::remove_all(path.parent_path());
-
-    return 0;
 }

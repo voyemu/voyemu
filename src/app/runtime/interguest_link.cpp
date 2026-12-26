@@ -875,6 +875,8 @@ void InterguestLink::check() const {
     }
 }
 
+// publish_cast calls the watcher only after its own engagement check, so no callback escapes stop.
+// NOLINTNEXTLINE(bugprone-exception-escape)
 void InterguestLink::stop() noexcept {
     impl_->stopping = true;
 

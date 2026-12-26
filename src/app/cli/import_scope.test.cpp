@@ -12,7 +12,11 @@
 using namespace voyemu;
 
 namespace {
-const std::string profile = "test-import-scope";
+const std::string &profile() {
+    static const std::string value = "test-import-scope";
+
+    return value;
+}
 
 void require(bool value, const char *message) {
     if (!value) {
@@ -53,16 +57,16 @@ int main(int argc, char **argv) try {
             std::filesystem::remove_all(path, ignored);
         }
     } cleanup{root};
-    const auto cache = root / ".local/profiles", retained = cache / profile;
+    const auto cache = root / ".local/profiles", retained = cache / profile();
     const auto pin = retained / "originals/One.apk";
     const auto base = retained / "system-base/system.img";
     const auto receipt = retained / "owner-inputs.json";
     const auto nested = retained / "survey/owner-inputs.json";
     const auto prior = retained / "native-inputs.json";
-    const auto kit = root / "library" / profile / "payload/originals";
+    const auto kit = root / "library" / profile() / "payload/originals";
     const std::string bytes = "synthetic package";
     const auto sha = sha256_bytes(bytes);
-    write_private_json(root / "profiles" / profile / "profile.json",
+    write_private_json(root / "profiles" / profile() / "profile.json",
                        {{"schema", 1},
                         {"original",
                          {{"One",
@@ -72,12 +76,12 @@ int main(int argc, char **argv) try {
                             {"source", {{"package", "com.example.one"}}}}}}}});
     write(kit / "One.apk", bytes);
     write(kit.parent_path() / "qnx/test.img", bytes);
-    write_private_json(root / "profiles" / profile / "profile-qnx.json",
+    write_private_json(root / "profiles" / profile() / "profile-qnx.json",
                        {{"schema", 1},
                         {"originals", {{"test.img", {{"file", "test.img"}, {"sha256", sha}}}}}});
-    write_private_json(root / "library" / profile / "fetch.json",
+    write_private_json(root / "library" / profile() / "fetch.json",
                        {{"schema", 1},
-                        {"profile", profile},
+                        {"profile", profile()},
                         {"format", "voyemu-prepared-profile"},
                         {"files", Json::array({Json{{"path", "originals/One.apk"},
                                                     {"sha256", sha},
@@ -97,17 +101,17 @@ int main(int argc, char **argv) try {
         }
     };
     const auto program = std::filesystem::canonical(argv[0]);
-    const auto alternative = root / "other-library" / profile;
+    const auto alternative = root / "other-library" / profile();
     ensure_private_directory(alternative.parent_path());
-    std::filesystem::copy(root / "library" / profile, alternative,
+    std::filesystem::copy(root / "library" / profile(), alternative,
                           std::filesystem::copy_options::recursive);
 
     for (const auto &stale : {alternative / "payload/originals", root / "broken"}) {
         require(os::set_environment_variable("VOYEMU_ORIGINALS_DIR", stale.string()),
                 "set conflicting source");
         try {
-            const cli::ImportIntermediates owner(root, profile);
-            check(external_profile_originals_directory(root, profile).empty(),
+            const cli::ImportIntermediates owner(root, profile());
+            check(external_profile_originals_directory(root, profile()).empty(),
                   "local import read the environment");
             check(cli::resolve_command_device(program, root) == "test-device", "fake adb failed");
         } catch (const std::exception &error) {
@@ -115,8 +119,8 @@ int main(int argc, char **argv) try {
         }
 
         {
-            const cli::ImportIntermediates reader(root, profile, kit);
-            check(external_profile_originals_directory(root, profile) == kit, "kit not selected");
+            const cli::ImportIntermediates reader(root, profile(), kit);
+            check(external_profile_originals_directory(root, profile()) == kit, "kit not selected");
             ProcessSpec child;
             child.executable = program;
             child.arguments = {kit.string()};
@@ -131,17 +135,17 @@ int main(int argc, char **argv) try {
 
     require(os::set_environment_variable("VOYEMU_ORIGINALS_DIR", ""), "clear fixture environment");
     {
-        const cli::ImportIntermediates owner(root, profile);
+        const cli::ImportIntermediates owner(root, profile());
         // Another publisher wins the exact same names. None of these came from our importer.
         write(pin, bytes);
         write(receipt, "foreign");
         write(base, "foreign");
         write(retained / "fetch-foreign.json", "foreign");
-        check(!os::FileLock(cache / (profile + ".fetch.lock"), true).held(),
+        check(!os::FileLock(cache / (profile() + ".fetch.lock"), true).held(),
               "second writer entered during consumption");
         bool busy = false;
         try {
-            const cli::ImportIntermediates second(root, profile);
+            const cli::ImportIntermediates second(root, profile());
         } catch (const VoyemuError &error) {
             busy = error.code() == "FETCH_BUSY";
         }
@@ -154,7 +158,7 @@ int main(int argc, char **argv) try {
         check(std::filesystem::exists(path), path.string().c_str());
     }
 
-    check(os::FileLock(cache / (profile + ".fetch.lock"), true).held(), "lock not released");
+    check(os::FileLock(cache / (profile() + ".fetch.lock"), true).held(), "lock not released");
     const auto other = cache / "test-replacement";
     const auto stage = root / "publish";
     write(stage / "owner-inputs.json", "ours");

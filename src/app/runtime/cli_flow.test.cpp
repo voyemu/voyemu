@@ -752,7 +752,10 @@ int main(int argc, char **argv) try {
             // kit of the profile in place and stops without copying or importing anything.
             const auto directory_source = "--source=" + unpacked.string();
             const auto original = retained / "originals/One.apk";
-            const auto rejected = run({"build", "--offline", directory_source});
+            // The kit-source rejection is independent of the host processor: the fixture profile
+            // declares the single arm target, and the explicit --target selects it everywhere,
+            // so the x86_64 host never stops at PROFILE_TARGET before the source verdict.
+            const auto rejected = run({"build", "--offline", "--target=arm", directory_source});
             require(rejected.exit_code != 0 &&
                             rejected.output.find("SOURCE_KIT") != std::string::npos &&
                             !std::filesystem::exists(retained) &&
@@ -798,7 +801,8 @@ int main(int argc, char **argv) try {
 
             for (const auto &kit :
                  {library / qinggan09_profile(), library, std::filesystem::path(unpacked)}) {
-                const auto selected = run({"build", "--offline", "--source=" + kit.string()});
+                const auto selected =
+                        run({"build", "--offline", "--target=arm", "--source=" + kit.string()});
                 require(selected.exit_code != 0 &&
                                 (kit == unpacked
                                          ? selected.output.find("SOURCE_KIT") != std::string::npos
@@ -851,7 +855,7 @@ int main(int argc, char **argv) try {
                     for (const auto &second : std::vector<std::vector<std::string>>{
                                  {"export", "--offline", "--source=" + snapshot.string(),
                                   "--output=" + output.string()},
-                                 {"build", "--offline", "--source=adb"}}) {
+                                 {"build", "--offline", "--target=arm", "--source=adb"}}) {
                         const auto overlap = run(second);
                         require(overlap.exit_code != 0 &&
                                         overlap.output.find("FETCH_BUSY") != std::string::npos &&
@@ -918,7 +922,8 @@ int main(int argc, char **argv) try {
                 write_private_json(nested, {{"foreign", true}});
 
                 for (const auto &path : {output, snapshot}) {
-                    const auto back = run({"build", "--offline", "--source=" + path.string()});
+                    const auto back = run(
+                            {"build", "--offline", "--target=arm", "--source=" + path.string()});
                     require(back.exit_code != 0 &&
                                     back.output.find("DOWNLOAD_OFFLINE") != std::string::npos &&
                                     read_private_json(nested).at("foreign") == true,

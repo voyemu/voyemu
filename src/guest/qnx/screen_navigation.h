@@ -1,4 +1,5 @@
 #pragma once
+#include <stddef.h>
 /* Private little-endian Screen RPC. Only a successful sequenced 354 can invite
  * a pull on its next read. Never send a guest pointer or a public display ID. */
 enum {
@@ -22,7 +23,7 @@ static inline unsigned screen_nav_checksum(const unsigned char *pixels, unsigned
     unsigned checksum = 2166136261u;
 
     for (unsigned y = 0; y < height; ++y) {
-        const unsigned char *p = pixels + y * stride;
+        const unsigned char *p = pixels + (size_t)y * stride;
 
         for (unsigned x = 0; x < width; ++x, p += 4) {
             unsigned word = p[bgra ? 2 : 0] | ((unsigned)p[1] << 8) |
@@ -44,7 +45,7 @@ static inline int screen_nav_rows(unsigned char *out, unsigned stride, const uns
     }
 
     for (unsigned y = 0; y < height; ++y) {
-        unsigned char *p = out + y * stride;
+        unsigned char *p = out + (size_t)y * stride;
 
         for (unsigned x = 0; x < width; ++x, p += 4, rgba += 4) {
             if (rgba[3] != 255) {

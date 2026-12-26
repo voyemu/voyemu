@@ -382,7 +382,7 @@ public:
             }
         }
 
-        if (!admission_uniform_opaque(parsed->pixels) ||
+        if (!admission_uniform_opaque(parsed->pixels) || !sender_ ||
             !sender_->deliver(*binding_, frame.bytes, frame.start, frame.read)) {
             revoke();
 

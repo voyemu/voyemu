@@ -23,6 +23,8 @@ inline bool navigation_number(std::string_view line, std::string_view prefix, au
     line.remove_prefix(at + prefix.size());
     line = line.substr(0, line.find(' '));
     const auto last = line.data() + line.size();
+    // from_chars parses [first, last) and needs no null terminator behind the passed range.
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
     const auto parsed = std::from_chars(line.data(), last, value);
 
     return parsed.ec == std::errc{} && parsed.ptr == last;
@@ -41,6 +43,8 @@ inline bool navigation_record(std::string_view &line, std::int64_t &event, std::
         }
 
         const auto end = line.data() + line.size();
+        // from_chars parses [first, last) and needs no null terminator behind the passed range.
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage)
         const auto parsed = std::from_chars(line.data(), end, value);
 
         if (parsed.ec != std::errc{} || value <= 0 || parsed.ptr == end || *parsed.ptr != ' ') {

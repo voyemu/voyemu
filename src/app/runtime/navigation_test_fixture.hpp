@@ -2,18 +2,42 @@
 #include "navigation_observation.hpp"
 
 namespace voyemu::navigation_test {
-inline const std::string activity(media::instrument_activity);
-inline const std::string window = "a u0 " + activity + "}: task=41 surface=abc stack=23 vd=0";
-inline const std::string windows =
-        "Window #1 Window{a u0 " + activity +
-        "}:\n mDisplayId=9 rootTaskId=41 mSession=Session{b 77:u0a4}\n"
-        " mOwnerUid=10004 showForAllUsers=false package=com.baidu.naviauto appop=NONE\n"
-        " mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false\n"
-        " mSurface=Surface(name=" +
-        activity + ")/@0xabc\n mDrawState=HAS_DRAWN mLastHidden=false\n";
-inline const std::string layers = "+ BufferQueueLayer (" + activity + "#0)\nlayerStack=  23\n";
-inline const std::string processes =
-        "owner 77 10004 start_ticks 123\nowner 44 10001 start_ticks 12\n";
+inline const std::string &activity() {
+    static const std::string value(media::instrument_activity);
+
+    return value;
+}
+
+inline const std::string &window() {
+    static const std::string value = "a u0 " + activity() + "}: task=41 surface=abc stack=23 vd=0";
+
+    return value;
+}
+
+inline const std::string &windows() {
+    static const std::string value =
+            "Window #1 Window{a u0 " + activity() +
+            "}:\n mDisplayId=9 rootTaskId=41 mSession=Session{b 77:u0a4}\n"
+            " mOwnerUid=10004 showForAllUsers=false package=com.baidu.naviauto appop=NONE\n"
+            " mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false\n"
+            " mSurface=Surface(name=" +
+            activity() + ")/@0xabc\n mDrawState=HAS_DRAWN mLastHidden=false\n";
+
+    return value;
+}
+
+inline const std::string &layers() {
+    static const std::string value = "+ BufferQueueLayer (" + activity() + "#0)\nlayerStack=  23\n";
+
+    return value;
+}
+
+inline const std::string &processes() {
+    static const std::string value =
+            "owner 77 10004 start_ticks 123\nowner 44 10001 start_ticks 12\n";
+
+    return value;
+}
 
 inline std::string displays(std::string size = "2 x 2") {
     const std::string id = "virtual:com.qinggan.canbus.service,10001,Cluster-Navi-Display,0";
@@ -55,23 +79,23 @@ inline Json journal(const std::string &identity, const std::string &request,
 inline void evidence(Json &history, std::string identity, bool verified,
                      std::string size = "2 x 2") {
     history["navigation_local"] = "local task=41" + identity;
-    history["navigation_layers"] = layers;
+    history["navigation_layers"] = layers();
     auto &e = history["navigation"];
     e["local_after"] = history.at("navigation_local");
-    e["layers_after"] = layers;
+    e["layers_after"] = layers();
     e["presentation_after"] = history.at("presentation");
     e["attachment_verified"] = verified;
     e["link_after"] = history.at("link");
     e["samples"] = Json::array();
 
     for (std::string suffix : {"", "_after"}) {
-        e["samples"].push_back({{"probe", "windows" + suffix}, {"value", windows}});
+        e["samples"].push_back({{"probe", "windows" + suffix}, {"value", windows()}});
         e["samples"].push_back({{"probe", "virtual_display" + suffix}, {"value", displays(size)}});
-        e["samples"].push_back({{"probe", "processes" + suffix}, {"value", processes}});
+        e["samples"].push_back({{"probe", "processes" + suffix}, {"value", processes()}});
     }
 
-    e["candidate"] = {{"window", window}, {"layer", activity + "#0"},
-                      {"pid", 77},        {"start_ticks", 123},
-                      {"uid", 10004},     {"logical_display", 9}};
+    e["candidate"] = {{"window", window()}, {"layer", activity() + "#0"},
+                      {"pid", 77},          {"start_ticks", 123},
+                      {"uid", 10004},       {"logical_display", 9}};
 }
 } // namespace voyemu::navigation_test

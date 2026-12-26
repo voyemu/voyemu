@@ -523,7 +523,7 @@ std::optional<Reader::Update> Reader::latest() {
             const auto &g = binding.geometry;
 
             if (!copy.frame_number || !copy.producer_ns || !copy.read_ns ||
-                copy.frame_bytes != g.stride_bytes * g.height) {
+                copy.frame_bytes != static_cast<std::uint64_t>(g.stride_bytes) * g.height) {
                 throw VoyemuError("NAVIGATION_TRANSPORT", "record frame identity");
             }
 

@@ -237,14 +237,14 @@ int main() try {
                 "com.baidu.naviauto/com.baidu.naviauto.instrument.InstrumentClusterActivity";
         unsigned reads = 0;
         bool replaced = false, duplicate = false;
-        std::string process = navigation_test::processes;
+        std::string process = navigation_test::processes();
         const std::string sender = " sub=4 pid=44 uid=10001";
         const auto show = " ivc=1 show=3 seq8=43 category=qg.car.cluster.NAVI_FULL" + sender;
         const auto journal =
                 navigation_test::journal(show, " ivc=1 seq8=43 category=qg.car.cluster.NAVI_FULL",
                                          "qg.car.cluster.NAVI_FULL");
         bool reused = false, swap_surface = false;
-        std::string windows = navigation_test::windows;
+        std::string windows = navigation_test::windows();
         std::string display_size = "2 x 2";
         CanGuestRunner probes = [&](const std::vector<std::string> &args,
                                     int left) -> ProcessResult {
@@ -274,7 +274,7 @@ int main() try {
                         {"presentation", journal},
                         {"navigation_local", "local task=41" + show},
                         {"navigation_layers",
-                         navigation_test::layers + (duplicate ? navigation_test::layers : "")},
+                         navigation_test::layers() + (duplicate ? navigation_test::layers() : "")},
                         {"oldest_seq", "1"},
                         {"latest_seq", "0"},
                         {"events", Json::array()},
@@ -385,7 +385,7 @@ int main() try {
         key.subscriber_uid = 10001;
         key.subscriber_start = 12;
         key.surface = {activity,
-                       navigation_test::window,
+                       navigation_test::window(),
                        activity + "#0",
                        "Cluster-Navi-Display/ImageReader",
                        77,
@@ -553,7 +553,7 @@ int main() try {
                            residence + "\n" + pixels;
                 }};
                 auto pull = [&] {
-                    windows = navigation_test::windows;
+                    windows = navigation_test::windows();
                     std::string phase;
                     auto reason = navigation_cycle(
                             generation, m, generation.snapshot(), adb, 1, identity, 1000, inventory,
@@ -643,7 +643,7 @@ int main() try {
             std::filesystem::remove(path);
         }
 
-        windows = navigation_test::windows;
+        windows = navigation_test::windows();
         display_size = "2 x 2";
         reused = true;
         assert(!inspect().contains("candidate"));
@@ -658,7 +658,7 @@ int main() try {
             assert(!inspect().contains("candidate"));
         }
 
-        process = navigation_test::processes;
+        process = navigation_test::processes();
         assert(sample.at("candidate").at("start_ticks") == 123);
         duplicate = true;
         assert(!inspect().contains("candidate"));
