@@ -166,27 +166,27 @@
             "initialNativeState": {},
             "files": {
                 "front.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan09-front.so",
-                    "sha256": "0a8401e9f0c279ec4f0f2e22e3c535f125228a6ff45f1aa6d7d26f1fa7962fed"
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan09-front.so",
+                    "sha256": "23d89b1cf39137ddbc0d28a7065ce6451e994b3fab5b43fa17ee4b6942420c9b"
                 },
                 "observer.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan09-observer.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan09-observer.so",
                     "sha256": "d97a4eae9b1a890deecdb0758a9eebcee05e4039b85b005f80fd5c8186e93191"
                 },
                 "virtual_wfd.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan09-virtual_wfd.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan09-virtual_wfd.so",
                     "sha256": "4ed67a78be21cf4b0e2ba5aeec51f1dca95dfedf03c4eebe78cec8c5bbf5c787"
                 },
                 "readstub.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan09-readstub.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan09-readstub.bin",
                     "sha256": "9df19b08fdf35b39cd2e8f30cd4d678baa05946829130174a7c6d33de1069ff7"
                 },
                 "qnx-ipl-virt.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan09-qnx-ipl-virt.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan09-qnx-ipl-virt.bin",
                     "sha256": "923213787f5d049536bc7abf0fc3e57d9cf06acef7da6c26275266545224ad11"
                 },
                 "qnx-ifs2-restore.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan09-qnx-ifs2-restore.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan09-qnx-ifs2-restore.bin",
                     "sha256": "340d484fa81e7219b4905154df22255ed539567e8d730ce977ad9d40a8a3643a"
                 }
             }
@@ -197,31 +197,31 @@
             },
             "files": {
                 "front.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-front.so",
-                    "sha256": "8486ab6164428c6392aaa16100b97fc800bc587860490a67f8d94bed21ad7a83"
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-front.so",
+                    "sha256": "12a81358070f38ee51f2b37ef9bf237ab8fd316481f7adb1f744ce5132ed2222"
                 },
                 "observer.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-observer.so",
-                    "sha256": "1c78b42d7cb6b24ef99ad878a9cc77347af4e07c5792718aa7d416e28cb2e9bb"
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-observer.so",
+                    "sha256": "cf4b97b4ab15e15771cf5d008a799c7e06a289759abd895c8a115e4013e8f8dd"
                 },
                 "virtual_wfd.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-virtual_wfd.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-virtual_wfd.so",
                     "sha256": "4ed67a78be21cf4b0e2ba5aeec51f1dca95dfedf03c4eebe78cec8c5bbf5c787"
                 },
                 "readstub.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-readstub.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-readstub.bin",
                     "sha256": "9df19b08fdf35b39cd2e8f30cd4d678baa05946829130174a7c6d33de1069ff7"
                 },
                 "qnx-ipl-virt.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-qnx-ipl-virt.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-qnx-ipl-virt.bin",
                     "sha256": "dd529f8904c688c3acd1c20ac41189b3040038eb4ab16632beea8d813db494a4"
                 },
                 "qnx-ifs2-restore.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-qnx-ifs2-restore.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-qnx-ifs2-restore.bin",
                     "sha256": "40f1e305df9ab2642351b1cdd192d85c1e02d759d18482d27a85ef5c86d77f02"
                 },
                 "qnx-pl011-console.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11-qnx-pl011-console.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11-qnx-pl011-console.bin",
                     "sha256": "24afb56593764d8ba78de9c21a7faef4fcba39aeef6905009d6af777b2c6652e"
                 }
             }
@@ -232,31 +232,31 @@
             },
             "files": {
                 "front.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-front.so",
-                    "sha256": "c1c7c0a04dbd60adc0860043eae8dab66ecc395a84745b4c15dd88425385de72"
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-front.so",
+                    "sha256": "75c0839a7e682aca000e36afe191fa5161bfe22f99e353eb542055bcd38e7d3e"
                 },
                 "observer.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-observer.so",
-                    "sha256": "cb6957d80e18aae65cc884c02c2cc87f42594c34cc16a53e40218c066eea7d9e"
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-observer.so",
+                    "sha256": "cf4b97b4ab15e15771cf5d008a799c7e06a289759abd895c8a115e4013e8f8dd"
                 },
                 "virtual_wfd.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-virtual_wfd.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-virtual_wfd.so",
                     "sha256": "4ed67a78be21cf4b0e2ba5aeec51f1dca95dfedf03c4eebe78cec8c5bbf5c787"
                 },
                 "readstub.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-readstub.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-readstub.bin",
                     "sha256": "9df19b08fdf35b39cd2e8f30cd4d678baa05946829130174a7c6d33de1069ff7"
                 },
                 "qnx-ipl-virt.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-qnx-ipl-virt.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-qnx-ipl-virt.bin",
                     "sha256": "dd529f8904c688c3acd1c20ac41189b3040038eb4ab16632beea8d813db494a4"
                 },
                 "qnx-ifs2-restore.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-qnx-ifs2-restore.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-qnx-ifs2-restore.bin",
                     "sha256": "40f1e305df9ab2642351b1cdd192d85c1e02d759d18482d27a85ef5c86d77f02"
                 },
                 "qnx-pl011-console.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/qinggan11.theme-setters-qnx-pl011-console.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/qinggan11.theme-setters-qnx-pl011-console.bin",
                     "sha256": "24afb56593764d8ba78de9c21a7faef4fcba39aeef6905009d6af777b2c6652e"
                 }
             }
@@ -265,47 +265,47 @@
             "initialNativeState": {},
             "files": {
                 "front.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-front.so",
-                    "sha256": "7ca44e9b2972e5abb285d45e31f1b2f3c013eabe5923496378ca5e9ed54b59ea"
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-front.so",
+                    "sha256": "35d2cb5008b7104608fa7c016ba9e3ea90af1d6187ad4ac471cccad7dc11272e"
                 },
                 "bounded.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-bounded.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-bounded.so",
                     "sha256": "795c87375ee4c47b2be9b56224daa21b1f61cc97586ff65d51ec30a21c827eeb"
                 },
                 "ram64.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-ram64.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-ram64.so",
                     "sha256": "363b587a80d542ea43392ad29ebaf77f301a2d666b7b428299ff9d1bb730b93e"
                 },
                 "virtual_wfd.so": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-virtual_wfd.so",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-virtual_wfd.so",
                     "sha256": "4ed67a78be21cf4b0e2ba5aeec51f1dca95dfedf03c4eebe78cec8c5bbf5c787"
                 },
                 "readstub.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-readstub.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-readstub.bin",
                     "sha256": "f42193e05bce0086d1fa4ef8f7baacf1b01a60f8ca4afe6348e342661edd68cf"
                 },
                 "qnx-ipl-virt.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-qnx-ipl-virt.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-qnx-ipl-virt.bin",
                     "sha256": "2c556d75351c0bffd35038bf3b1cff019a165e967988839a63351bf55e0c76e7"
                 },
                 "qnx-ifs2-restore.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-qnx-ifs2-restore.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-qnx-ifs2-restore.bin",
                     "sha256": "40f1e305df9ab2642351b1cdd192d85c1e02d759d18482d27a85ef5c86d77f02"
                 },
                 "qnx-pl011-console.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-qnx-pl011-console.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-qnx-pl011-console.bin",
                     "sha256": "24afb56593764d8ba78de9c21a7faef4fcba39aeef6905009d6af777b2c6652e"
                 },
                 "qnx-passion-ifs2-copy.bin": {
-                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-3fae3b96/passion-qnx-passion-ifs2-copy.bin",
+                    "url": "https://github.com/voyemu/voyemu-deps/releases/download/qnx-guest-ca693794/passion-qnx-passion-ifs2-copy.bin",
                     "sha256": "c5fc787c631eb2a03376c4b759f22b7343f4de07700c114cb968d0bf1d61cc81"
                 }
             }
         }
     },
     "androidJava": {
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-43d0ce5e/android-java.zip",
-        "sha256": "33a1f8e0be3ef1593bcff6bc4efc6f4b60e5caa2849894a66a5b6cb535717e61",
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-e0827c81/android-java.zip",
+        "sha256": "6a7cfb0c18ffc46127579d4177cda83d40cf06958446a277327c625157ad0b6c",
         "originalNavi": true
     },
     "androidNativeComponents": {
@@ -559,8 +559,8 @@
         "release": 8
     },
     "javaHelper": {
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/java-helper-c8359bfe/java-helper.zip",
-        "sha256": "79dcb1d57691b7f58dbe1c41bf7a3196f97d52f31c19875b2ccc9d35b7cb0303",
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/java-helper-ccf4f17a/java-helper.zip",
+        "sha256": "b8e34d134e454f6654b4a772755b7d359041d492f1c5e8bb3293cdbf643f0ec7",
         "profileTargetSchema": 1,
         "signingIdentitySchema": 1,
         "legacyActivityResume": true,
