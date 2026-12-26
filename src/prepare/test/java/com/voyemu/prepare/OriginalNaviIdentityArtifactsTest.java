@@ -105,7 +105,7 @@ public final class OriginalNaviIdentityArtifactsTest {
                 "VIN DEX");
         check(
                 OriginalNaviVehicleGuard.classes(vehicle.get("classes.dex"))
-                        .containsKey(OriginalNaviVehicleGuard.OWNER),
+                        .containsKey(OriginalNaviVehicleGuard.VEHICLE),
                 "vehicle DEX");
         System.out.println(
                 "PASS actual inactive two-pass QGAPI audio→VIN and QGVehicle recipe adapters with"
