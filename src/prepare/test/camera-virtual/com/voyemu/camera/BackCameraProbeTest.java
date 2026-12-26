@@ -43,7 +43,7 @@ public class BackCameraProbeTest {
         return c;
     }
 
-    public static void main(String[] a) {
+    public static void main(String[] a) throws Exception {
         AppMain.context = new android.content.Context();
         CameraManager m = new CameraManager();
         AppMain.context.service = m;
@@ -90,6 +90,7 @@ public class BackCameraProbeTest {
         CamcorderProfile.fhd = false;
         CamcorderProfile.hd = false;
         check(BackCameraProbe.preferredQuality(Quality.FHD) == Quality.FHD);
+        DvrPreviewTest.run(m);
         System.out.println(
                 "PASS BACK availability, scoped limiter, default, selector and supported quality");
     }

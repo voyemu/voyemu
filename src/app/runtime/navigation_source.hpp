@@ -43,10 +43,11 @@ struct NavigationSurface {
     }
 };
 
-// A single drawn Window + layer is a candidate, not proof of its output. Never pick
+// A single drawn Window and its layers are a candidate, not proof of its output. Never pick
 // the first match during transitions. PID incarnation and channel still need independent evidence.
 inline std::optional<NavigationSurface> navigation_candidate(std::string_view windows,
-                                                             std::string_view layers) {
+                                                             std::string_view layers,
+                                                             std::string_view child = {}) {
     auto unique = [&](std::string_view marker) -> std::string_view {
         const auto pos = windows.find(marker);
 
@@ -117,6 +118,16 @@ inline std::optional<NavigationSurface> navigation_candidate(std::string_view wi
     result.window = std::string(title) + " task=" + std::to_string(task) +
                     " surface=" + std::string(surface);
     result.layer = layers;
+
+    if (!child.empty()) {
+        if (child != "SurfaceView - " + result.layer) {
+            return {};
+        }
+
+        // Keep both names in the key so losing the child revokes the observation.
+        result.layer = std::string(child) + " | " + result.layer;
+    }
+
     result.owner_pid = number(session.substr(space + 1), ":");
     result.owner_uid = number(unique("mOwnerUid="), " \n");
     result.logical_display = number(unique("mDisplayId="), " \n");

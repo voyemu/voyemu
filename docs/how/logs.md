@@ -21,9 +21,15 @@ Ordinary commands print no records: their console shows only steps, progress, th
 
 ## Command log
 
-`deps`, `build`, `export`, `start`, `restart`, `stop`, `patch`, `machine snapshot` and `machine restore` write their records to a new file `.local/build/logs/<command>-<YYYYMMDD-HHMMSS>.log` with the local time of the start, one JSON record per line and debug records included; see [local roots](local-roots.md). If that filename is taken, Voyemu adds a number before `.log`, for example `-1`. A new command keeps the newest 20 log files and removes older ones that have finished writing. Logs still being written can temporarily raise the count above 20. A failed or interrupted command prints the path of its log on its last line when a log is available. An error without a localized text prints only its code and the path of the log, which keeps the full English message, the text to attach to a problem report. `list`, `status` and `check` only read the installation and keep no log, so they print such an error in full.
+`deps`, `build`, `export`, `start`, `restart`, `stop`, `patch`, `machine snapshot` and `machine restore` write their records to a new file `.local/build/logs/<command>-<YYYYMMDD-HHMMSS>.log` with the local time of the start, one JSON record per line and debug records included; see [local roots](local-roots.md). If that filename is taken, Voyemu adds a number before `.log`, for example `-1`. A new command keeps the newest 20 log files and removes older ones that have finished writing. Logs still being written can temporarily raise the count above 20. A failed or interrupted command prints the path of its log on its last line when a log is available. For errors without a translation, the code identifies the failure. The command log records the code instead of the full exception text. `list`, `status` and `check` only read the installation and keep no log.
 
-`--verbose` on `deps`, `build`, `export`, `start` and `restart` also prints the `info` and `error` records on `stderr` as text: the component, the message and the simple fields as `key=value`.
+`--verbose` on `deps`, `build`, `export`, `start` and `restart` also prints `info` and `error` records on `stderr` as text. The command log and these lines use the same event names and selected `key=value` fields. For example, `candidate command end` can show `operation=adb`, `exit_code`, `timed_out`, `elapsed_ms` and `output_bytes`, not the command line or its output. Local hints, such as the path to a log, are separate from these records.
+
+## Reporting a problem
+
+Do not attach logs, console output, API responses or receipts. None of these is guaranteed to be anonymous. Session files can contain raw guest output, and local hints can include paths and device identifiers.
+
+Report only the error code and the step that failed. If needed, manually check and copy the operation category and numeric or Boolean measurements. Omit unfamiliar fields, free text, command arguments, paths, ADB serial numbers and tokens.
 
 ## Debug level
 

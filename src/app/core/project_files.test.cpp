@@ -107,6 +107,8 @@ int main(int argc, char **argv) {
               "Java helper inputs of an installation and of its checkout");
 
         const auto metadata = root / "metadata-fixture";
+        ensure_private_directory(metadata / "profiles");
+        ensure_private_directory(metadata / "src/app");
         const auto libraries_file = metadata / "src/prepare/libraries.json",
                    tools_file = metadata / "src/prepare/toolchain.json";
         auto libraries = project_file_json(root, "src/prepare/libraries.json", 256 * 1024);
@@ -135,7 +137,15 @@ int main(int argc, char **argv) {
               }).starts_with("JAVA_TOOLCHAIN:"),
               "malformed external dependency pins remain rejected");
 
-        // A root with src/ reads its own tree.
+        ensure_private_directory(root / "src");
+        ensure_private_directory(root / "profiles");
+        check(!project_source_checkout(root) &&
+                      project_file_bytes(root, "src/guest/qnx/qnx-runtime.sh", 1 << 20) == runtime,
+              "an unrelated src directory does not hide embedded files");
+        std::filesystem::create_directory_symlink(metadata, root / "src/app");
+        check(!project_source_checkout(root), "linked src/app is not a checkout");
+        std::filesystem::remove(root / "src/app");
+        ensure_private_directory(root / "src/app");
         put(root / "src/a/b.json", R"({"x":1})");
         put(root / "src/a/c.txt", "c");
         put(root / "src/a/d/e.txt", "e");

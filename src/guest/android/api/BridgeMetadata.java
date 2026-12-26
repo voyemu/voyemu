@@ -5,6 +5,53 @@ import java.util.Map;
 
 /** Closed field map for the pinned ViewDumpBridge v1; legacy text never passes this gate. */
 final class BridgeMetadata {
+    // The pinned writer replaces the property list; it never appends verdicts to stock fields.
+    private static final String[] HEADER = {
+        "voyemu:bridge_version",
+        "voyemu:sensitive",
+        "voyemu:editable",
+        "voyemu:password",
+        "voyemu:input_type",
+        "voyemu:text_status",
+        "voyemu:resource_name",
+        "mID",
+        "layout:mLeft"
+    };
+
+    static boolean writerRecord(ViewDump.Node node) {
+        java.util.Iterator<String> keys = node.properties.keySet().iterator();
+
+        for (String key : HEADER) {
+            if (!keys.hasNext() || !key.equals(keys.next())) {
+                return false;
+            }
+        }
+
+        String resource = ViewProperties.value(node, "voyemu:resource_name");
+        String shortName = ViewProperties.value(node, "mID");
+        boolean consistent =
+                "unknown".equals(resource)
+                        ? "NO_ID".equals(shortName)
+                        : resourceId(node) != null && resource.endsWith(":" + shortName);
+
+        return consistent && privacyKnown(node) && consistentPrivacy(node);
+    }
+
+    private static boolean consistentPrivacy(ViewDump.Node node) {
+        String status = ViewProperties.value(node, "voyemu:text_status");
+        boolean sensitive = ViewProperties.bool(node, "voyemu:sensitive");
+        boolean password = ViewProperties.bool(node, "voyemu:password");
+
+        if ("none".equals(status)) {
+            return !sensitive
+                    && !password
+                    && !ViewProperties.bool(node, "voyemu:editable")
+                    && "unknown".equals(ViewProperties.value(node, "voyemu:input_type"));
+        }
+
+        return sensitive ? "redacted".equals(status) : textAllowed(node);
+    }
+
     static boolean present(ViewDump.Node node) {
         return "1".equals(ViewProperties.value(node, "voyemu:bridge_version"));
     }

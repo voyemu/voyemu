@@ -31,6 +31,8 @@ ProfileTargetSelection select_profile_target(const Json &definition, std::string
 std::string profile_target_machine_name(std::string_view profile,
                                         const ProfileTargetSelection &selection);
 Json profile_target_identity(const Json &definition);
+// Only the resolved companion recipes and their output pins identify this cache.
+std::string profile_companion_key(const Json &companion, const Json &originals);
 // The authoring directory profiles/PROFILE of a valid profile id.
 std::filesystem::path authoring_directory(const std::filesystem::path &root,
                                           std::string_view profile);
@@ -50,6 +52,8 @@ std::filesystem::path profile_path(const std::filesystem::path &root, std::strin
 // Every bundled definition declares a valid platform, board and title.
 const Json &embedded_profile_catalog();
 const Json &embedded_profile(std::string_view id);
+Json dependency_profile(const std::filesystem::path &root, std::string_view id,
+                        std::string_view target);
 std::vector<std::string> embedded_profile_names();
 // The bundled profiles that declare this platform and board, in catalog order.
 std::vector<std::string> embedded_profile_names(ProfilePlatform platform, ProfileBoard board);

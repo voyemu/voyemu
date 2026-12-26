@@ -1,8 +1,10 @@
 #include "android_engine.hpp"
+#include "android_adb_route.hpp"
 #include "os/android_offscreen.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
 #include <algorithm>
+#include <cassert>
 #include <iostream>
 #include <stdexcept>
 #include <type_traits>
@@ -60,6 +62,80 @@ int main() {
             }
 
             set(display, "");
+        }
+
+        // Only model display addresses. No authority file or compositor is needed.
+        const auto session = [](const std::map<std::string, std::string> &env = {}) {
+            ProcessSpec child;
+            child.environment = env;
+            const std::filesystem::path root("fixture-session");
+            android_session_environment(child, root);
+            assert(child.environment.at("HOME") == (root / "emulator-home").string());
+            assert(child.environment.at("XDG_RUNTIME_DIR") == (root / "tmp").string());
+
+            return child.environment;
+        };
+        set("HOME", "/fixture/user");
+        set("XDG_RUNTIME_DIR", "/fixture/runtime");
+        set("XAUTHORITY", "");
+        const auto isolated = session();
+        assert(!isolated.contains("XAUTHORITY") && !isolated.contains("WAYLAND_DISPLAY"));
+        set("DISPLAY", ":42");
+        set("WAYLAND_DISPLAY", "wayland-7");
+
+        if (os::platform_name == "Linux") {
+            const auto desktop = session({{"HOME", "/other"}, {"XDG_RUNTIME_DIR", "/other"}});
+            assert(desktop.contains("XAUTHORITY") &&
+                   desktop.at("XAUTHORITY") == "/fixture/user/.Xauthority");
+            assert(desktop.contains("WAYLAND_DISPLAY") &&
+                   desktop.at("WAYLAND_DISPLAY") == "/fixture/runtime/wayland-7");
+
+            // The test helper unsets empty values; POSIX can export an empty string.
+            for (const auto *key : {"XAUTHORITY", "WAYLAND_SOCKET"}) {
+                assert(!std::getenv(key));
+
+                if (!os::export_empty_for_test(key)) {
+                    throw std::runtime_error("cannot export empty display setting");
+                }
+
+                auto expected = desktop;
+                expected.erase(std::string_view(key) == "XAUTHORITY" ? "XAUTHORITY"
+                                                                     : "WAYLAND_DISPLAY");
+                assert(session() == expected);
+                const auto *value = std::getenv(key);
+                assert(value && !*value);
+                set(key, "");
+                assert(!std::getenv(key));
+            }
+
+            assert(!session({{"DISPLAY", ":43"}}).contains("XAUTHORITY"));
+            assert(session({{"XAUTHORITY", ""}}).at("XAUTHORITY").empty());
+            assert(session({{"WAYLAND_DISPLAY", "other"}}).at("WAYLAND_DISPLAY") == "other");
+            assert(!session({{"WAYLAND_SOCKET", "5"}}).contains("WAYLAND_DISPLAY"));
+            set("WAYLAND_DISPLAY", "");
+            assert(session().at("XAUTHORITY") == desktop.at("XAUTHORITY"));
+            set("XAUTHORITY", "/fixture/explicit");
+            assert(session() == isolated);
+            set("DISPLAY", "");
+            set("XAUTHORITY", "");
+            set("WAYLAND_DISPLAY", "/fixture/absolute");
+            assert(session() == isolated);
+            set("WAYLAND_DISPLAY", "../other");
+            assert(session() == isolated);
+            set("WAYLAND_DISPLAY", "wayland-7");
+            assert(session().at("WAYLAND_DISPLAY") == desktop.at("WAYLAND_DISPLAY"));
+            set("WAYLAND_SOCKET", "5");
+            assert(session() == isolated);
+            set("WAYLAND_SOCKET", "");
+            set("DISPLAY", ":42");
+
+            for (const auto *base : {"relative", ""}) {
+                set("HOME", base);
+                set("XDG_RUNTIME_DIR", base);
+                assert(session() == isolated);
+            }
+        } else {
+            assert(session() == isolated);
         }
 
         const auto empty_trace = android_boot_trace_arguments(nullptr);

@@ -1,5 +1,6 @@
 #include "error.hpp"
 #include "field_delivery.hpp"
+#include "os/path_encoding.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
@@ -93,7 +94,7 @@ Session::Session(std::filesystem::path directory, std::string session_id,
     auto owner_path = directory_ / "session-owner.json";
     Json owner{{"schema", 1},
                {"session_id", session_id_},
-               {"directory", std::filesystem::absolute(directory_).lexically_normal().string()},
+               {"directory", path_utf8(std::filesystem::absolute(directory_).lexically_normal())},
                {"origin", "voyemu-native-supervisor"},
                {"creator_pid", creator}};
 
@@ -120,10 +121,18 @@ Session::~Session() {
                 interguest_link_->clear_ram();
             }
 
-            qnx_.detach();
+            const auto detach = [](ChildProcess &process) {
+                try {
+                    process.detach();
+                } catch (const std::exception &failure) {
+                    logging::try_write(logging::Level::error, "session", "terminal.stop_failed",
+                                       "error", failure.what());
+                }
+            };
+            detach(qnx_);
 
             for (auto &process : graphics_) {
-                process.detach();
+                detach(process);
             }
         }
     }
@@ -138,6 +147,10 @@ Session::~Session() {
         logging::try_write(logging::Level::error, "session", "terminal.frame_grpc_close_failed",
                            "error", error.what());
     }
+}
+
+std::vector<std::string> Session::diagnostic_secrets() const {
+    return {guest_auth_token_, android_boot_nonce_, session_id_, sdk_descriptor_.bearer()};
 }
 
 Json Session::snapshot() const {
@@ -204,6 +217,7 @@ Json Session::snapshot() const {
     }
 
     add_interguest_delivery(observed_deliveries["android"]);
+    redact_delivery_diagnostics(observed_deliveries, diagnostic_secrets(), stopped_);
 
     return {{"ok", true},
             {"schema", 1},
@@ -219,7 +233,9 @@ Json Session::snapshot() const {
                                                          : Json(nullptr))},
             {"held_buttons", events_.held()},
             {"screens", android_spec_.contains("screens") ? android_spec_.at("screens") : Json()},
-            {"endpoint", endpoint_.string()},
+            {"endpoint", path_utf8(endpoint_)},
+            {"network",
+             android_spec_.empty() ? Json(nullptr) : Json(android_spec_.contains("network"))},
             {"android_pid", android_.pid()},
             {"qnx_pid", qnx_.pid()},
             {"stopped", stopped_}};
@@ -472,10 +488,10 @@ bool Session::read_owned_qnx_ram(std::uint64_t physical, std::span<std::byte> ou
         return false;
     }
 
-    const auto read_file =
-            owned_ram_reader(expand_session_path(cluster_spec_.at("ram").get<std::string>(),
-                                                 directory_, session_id_),
-                             qnx_ram_binding(cluster_spec_).ram_bytes());
+    const auto read_file = owned_ram_reader(
+            path_from_utf8(expand_session_path(cluster_spec_.at("ram").get<std::string>(),
+                                               directory_, session_id_)),
+            qnx_ram_binding(cluster_spec_).ram_bytes());
 
     return read_file && read_file(physical - base, output);
 }
@@ -523,6 +539,11 @@ void Session::tick() {
         } catch (const std::exception &error) {
             deliveries_["qnx"]["last_error"] = error.what();
         }
+
+        // A terminal cold-loader failure must escape the retryable poll error handler.
+        if (qnx_serial_.loader_failed()) {
+            throw VoyemuError("QNX_PACKAGE_ACCEPTANCE", "startup manager: IFS2 loading failed");
+        }
     }
 
     bool wrapper_alive = android_spec_.empty() ? false : android_.alive();
@@ -543,7 +564,7 @@ void Session::tick() {
             android_.terminate(1000);
             stop_owned_android_adb();
             verify_android_avd_storage_impl(
-                    android_home_, android_spec_.at("machine").get<std::string>(),
+                    android_home_, path_from_utf8(android_spec_.at("machine").get<std::string>()),
                     android_spec_.at("avd_name").get<std::string>(), machine_start_,
                     android_spec_.contains("diagnostic_native"), android_spec_);
             android_guest_possible = false;
@@ -559,7 +580,7 @@ void Session::tick() {
                 write_private_json(directory_ / "runtime.json",
                                    {{"schema", 1},
                                     {"session_id", session_id_},
-                                    {"endpoint", endpoint_.string()},
+                                    {"endpoint", path_utf8(endpoint_)},
                                     {"android_pid", android_.pid()},
                                     {"qnx_pid", qnx_.pid()},
                                     {"revision", model_.state()["sequence"]},
@@ -592,7 +613,7 @@ void Session::tick() {
     poll_passion_display_power();
     Json record{{"schema", 1},
                 {"session_id", session_id_},
-                {"endpoint", endpoint_.string()},
+                {"endpoint", path_utf8(endpoint_)},
                 {"android_pid", android_.pid()},
                 {"qnx_pid", qnx_.pid()},
                 {"revision", model_.state()["sequence"]},
@@ -690,7 +711,7 @@ void Session::stop() {
         deliveries_["qnx"]["status"] = "stopped";
         write_private_json(directory_ / "runtime.json", {{"schema", 1},
                                                          {"session_id", session_id_},
-                                                         {"endpoint", endpoint_.string()},
+                                                         {"endpoint", path_utf8(endpoint_)},
                                                          {"android_pid", android_.pid()},
                                                          {"qnx_pid", qnx_.pid()},
                                                          {"revision", model_.state()["sequence"]},

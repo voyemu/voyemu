@@ -14,6 +14,9 @@ int main() try {
 
     plain(names);
     assert(names == "Profiles\n  free-profile\n  passion-profile\n");
+    const std::filesystem::path seed = u8"Путь 中文 🚗/machines/car";
+    const auto unicode_start = human_cli_output("start", Json::object(), "free-profile", seed);
+    assert(unicode_start.find("Путь 中文 🚗/machines/car") != std::string::npos);
     const auto status = human_cli_output("status",
                                          {{"stopped", false},
                                           {"machine_seed", "/machines/My car"},
@@ -22,6 +25,14 @@ int main() try {
                                             {"qnx", {{"status", "not_started"}}}}}},
                                          "free-profile");
     plain(status);
+    assert(status.find("--network=") == std::string::npos);
+
+    for (bool enabled : {false, true}) {
+        const Json current{{"stopped", false}, {"network", enabled}};
+        const auto shown = human_cli_output("status", current, "free-profile");
+        assert(shown.find(enabled ? "--network=yes" : "--network=no") != std::string::npos);
+    }
+
     assert(status.find("/machines/My car") != std::string::npos &&
            status.find("ready") != std::string::npos && status.find("off") != std::string::npos);
     const Json grpc{{"status", "listening"},
@@ -126,6 +137,8 @@ int main() try {
            "Session active: /machines/car\nCluster: on\nMultimedia: on\n");
     assert(human_cli_output("start", {{"ok", false}, {"error", "launch failed"}}, "free-profile") ==
            "Voyemu: launch failed\n");
+    assert(human_cli_output("start", {{"ok", false}, {"error", {{"message", "PRIVATE"}}}},
+                            "free-profile", {}, true) == "Voyemu: operation failed\n");
     const auto check = human_cli_output("check",
                                         {{"root", "/host installation"},
                                          {"android_launch_spec", false},
@@ -139,8 +152,7 @@ int main() try {
     plain(deps);
     assert(deps.find("not downloaded") != std::string::npos &&
            deps.find("QNX") == std::string::npos);
-    // build names the machine, its build time and how to start it; the configuration file only
-    // with --verbose.
+    // Even with --verbose, build keeps the launch hint without adding the configuration path.
     const Json ready{{"android_ready", true},
                      {"machine_ready", true},
                      {"build_seconds", 845},
@@ -161,8 +173,7 @@ int main() try {
     updated["build_seconds"] = 180;
     assert(human_cli_output("build", updated, "free-profile") ==
            "Machine updated in 3 min: machines/car\nStart it: voyemu start machines/car\n");
-    assert(human_cli_output("build", ready, "free-profile", {}, true)
-                   .ends_with("Runtime: /machines/car/runtime.json\n"));
+    assert(human_cli_output("build", ready, "free-profile", {}, true) == built);
     assert(human_cli_output("build", {{"android_ready", true}, {"machine_seed", "machines/car"}},
                             "free-profile") == "Build incomplete: machines/car\n");
     // deps, check and build name a QNX engine that this host cannot install.

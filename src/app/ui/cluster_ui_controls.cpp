@@ -1587,13 +1587,26 @@ void Window::wheel_controls() {
     lifecycle("##media_restart", column.media_restart, true, true);
 
     if (android.value("lifecycle_supported", false)) {
-        const bool attached = android.value("usb_drive", Json::object()).value("attached", false);
+        const auto drive = android.value("usb_drive", Json());
+        const auto attached = drive.contains("attached") ? drive.at("attached") : Json();
+        const bool unknown = drive.contains("attached") && attached.is_null();
+        const bool available = view_.ready && android.value("powered", false) &&
+                               (attached.is_boolean() || unknown);
+        const auto &bounds = column.usb_toggle;
 
-        if (icon_toggle("usb", ui::Resource::UsbIcon, column.usb_toggle, column.button_hit_radius,
-                        attached,
-                        view_.ready && android.value("powered", false) &&
-                                android.contains("usb_drive"))) {
-            client_.usb_drive(!attached);
+        if (icon_toggle("usb", ui::Resource::UsbIcon, bounds, column.button_hit_radius,
+                        attached == true, available)) {
+            client_.usb_drive(unknown ? std::nullopt : std::optional(attached == false));
+        }
+
+        if (unknown) {
+            const float size = bounds.width * .45f;
+            draw->AddText(ImGui::GetFont(), size, ImVec2(bounds.right() - size / 2, bounds.y),
+                          glyph_ink(light_theme_, false, true), "?");
+
+            if (!options_.capture_ui.empty()) {
+                inspection_["fields"].back()["selected"] = nullptr;
+            }
         }
     }
 

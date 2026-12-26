@@ -146,17 +146,41 @@ public class CanBusStubService extends ICanBusService.Stub {
             query.remove("navigation");
         }
 
+        String challenge = null;
+
+        if (navigation && query.has("stream_v1")) {
+            Object value = query.remove("stream_v1");
+
+            if (!(value instanceof String) || !((String) value).matches("[0-9a-f]{32}")) {
+                throw new IllegalArgumentException("invalid stream challenge");
+            }
+
+            challenge = (String) value;
+        }
+
         int limit = ipkLimit(query);
         org.json.JSONObject cursor = query.has("cursor") ? ipkCursor(query) : null;
+
+        return ipkHistoryWindow(limit, cursor, navigation, challenge);
+    }
+
+    private org.json.JSONObject ipkHistoryWindow(
+            int limit, org.json.JSONObject cursor, boolean navigation, String challenge)
+            throws org.json.JSONException {
         IpkLink link = mState.ipk().link();
         String instance = mState.sourceInstance();
         long after = 0;
         String gap = null;
         org.json.JSONArray events = new org.json.JSONArray();
-        long oldest, latest;
+        long oldest, latest, connection;
+        String status;
+        long[] witness;
 
         // One window of the journal: the link appends under its own lock.
         synchronized (link) {
+            status = link.status();
+            connection = link.connection();
+            witness = challenge == null ? null : link.streamWitness();
             oldest = link.oldest();
             latest = link.latest();
 
@@ -189,7 +213,7 @@ public class CanBusStubService extends ICanBusService.Stub {
                         .put("status", "observed")
                         .put("boot_id", bootId == null ? org.json.JSONObject.NULL : bootId)
                         .put("source_instance", instance)
-                        .put("link", new org.json.JSONObject(link.status()))
+                        .put("link", new org.json.JSONObject(status))
                         .put("oldest_seq", Long.toString(oldest))
                         .put("latest_seq", Long.toString(latest))
                         .put("gap", gap == null ? org.json.JSONObject.NULL : gap)
@@ -202,6 +226,16 @@ public class CanBusStubService extends ICanBusService.Stub {
 
         if (navigation) {
             navigationView(link, result);
+
+            if (challenge != null) {
+                org.json.JSONArray proof = new org.json.JSONArray().put(challenge);
+
+                if (connection != 0 && link.connection() == connection) {
+                    proof.put(new org.json.JSONArray(witness));
+                }
+
+                result.put("stream_v1", proof);
+            }
         }
 
         return result;

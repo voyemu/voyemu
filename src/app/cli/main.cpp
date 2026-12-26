@@ -19,8 +19,7 @@ void interrupt(int) {
 
 std::atomic<bool> voyemu::cli::interrupted = false;
 
-// NOLINTNEXTLINE(bugprone-exception-escape): only unreachable nlohmann::json invariants escape.
-int main(int argc, char **argv) {
+int voyemu::cli::dispatch(int argc, char **argv) {
     if (const auto result = voyemu::cli::host_command(argc, argv)) {
         return *result;
     }
@@ -47,6 +46,7 @@ int main(int argc, char **argv) {
             voyemu::os::user_interface_language);
     // The log file of an ordinary command in its installation, named on failure.
     std::filesystem::path log_file;
+    bool command_log = false;
     try {
         auto args = voyemu::cli::parse(argc, argv, voyemu::os::executable_path());
         using voyemu::Json;
@@ -98,9 +98,10 @@ int main(int argc, char **argv) {
             (args.command == "deps" || args.command == "build" || args.command == "export" ||
              args.command == "start" || args.command == "restart" || args.command == "stop" ||
              args.command == "patch" || args.command == "snapshot" || args.command == "restore")) {
+            command_log = true;
             log_file = voyemu::logging::open_file(args.root / ".local/build/logs", args.command);
             voyemu::logging::write(voyemu::logging::Level::info, "cli", "command.started",
-                                   {{"command", args.command}, {"version", voyemu::version()}});
+                                   {{"operation", args.command}});
         }
 
         if (args.command == "list") {
@@ -171,13 +172,11 @@ int main(int argc, char **argv) {
 
         throw voyemu::cli::LocalizedError("CLI_COMMAND", "error.unknown_command_generic");
     } catch (const std::exception &error) {
-        if (!log_file.empty()) {
-            // The log keeps the English text that the console replaces by the log path.
-            voyemu::logging::write(voyemu::logging::Level::error, "cli",
-                                   std::string(error.what()).substr(0, 4096));
+        if (command_log) {
+            voyemu::logging::command_failed(std::current_exception());
         }
 
-        if (argc > 1 && std::string_view(argv[1]) == "test") {
+        if (voyemu::cli::invoked_command(argc, argv) == "test") {
             std::string message = error.what(), code(voyemu::message_code(message));
 
             if (code.empty()) {
@@ -199,8 +198,12 @@ int main(int argc, char **argv) {
             return 4;
         }
 
-        if (argc > 1 &&
-            (std::string_view(argv[1]) == "_start" || std::string_view(argv[1]) == "_supervise")) {
+        if (argc > 1 && std::string_view(argv[1]) == "_supervise") {
+            const auto code = voyemu::logging::diagnostic_code(std::current_exception());
+            std::cerr << voyemu::Json{{"ok", false}, {"error", code + ": supervisor failed"}}.dump()
+                      << '\n';
+        } else if (argc > 1 && std::string_view(argv[1]) == "_start") {
+            // Private reply to the automation API, not a log record.
             std::cerr << voyemu::Json{{"ok", false}, {"error", error.what()}}.dump() << '\n';
         } else if (voyemu::reports_interruption(voyemu::cli::interrupted, error)) {
             // Ctrl+C ends a command with the shell code of SIGINT, whichever step it stopped.
@@ -214,7 +217,8 @@ int main(int argc, char **argv) {
         } else {
             // An empty line separates the error from the progress before it.
             voyemu::progress::separate();
-            std::cerr << voyemu::human_cli_error(std::current_exception(), language, log_file);
+            std::cerr << voyemu::human_cli_error(std::current_exception(), language, log_file,
+                                                 command_log);
         }
 
         return 4;

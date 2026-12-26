@@ -1,6 +1,7 @@
 #pragma once
 #include "error.hpp"
 #include "model.hpp"
+#include "os/path_encoding.hpp"
 #include "owner_lock.hpp"
 #include "qnx_host_prebuilt.hpp"
 #include "quickboot.hpp"
@@ -94,8 +95,8 @@ inline Json install_cached_windows_qnx_host(const std::filesystem::path &root,
         return Json{{"schema", 1},
                     {"ready", true},
                     {"cached", cached},
-                    {"directory", target.string()},
-                    {"executable", (target / "qemu-system-aarch64.exe").string()},
+                    {"directory", path_utf8(target)},
+                    {"executable", path_utf8(target / "qemu-system-aarch64.exe")},
                     {"version", version},
                     {"qnx_file_backend", capability},
                     {"guest_verified", false}};

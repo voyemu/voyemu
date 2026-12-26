@@ -93,6 +93,10 @@ void qinggan11_dma_fixture(std::string_view original, std::string_view stub,
     const auto old = synchronous_dma_completion(original, payload, 0);
     dma_need(!old.complete && old.interrupt_wait == 1 && old.output == payload,
              "old real copy must precede modeled IRQ stall");
+    dma_need(dma_word(output, 0xf334) == 0x1400000a && dma_word(output, 0xf35c) == 0xf0000180 &&
+                     dma_word(output, 0xfb60) == 0x14000002 &&
+                     dma_word(output, 0xfb68) == 0xb9469a60,
+             "RAM loader still attaches or detaches a hardware IRQ");
     const auto completed = synchronous_dma_completion(output, payload, 0);
     dma_need(completed.complete && completed.interrupt_wait == 0 && completed.output == payload,
              "own RAM copy complete but OEM IRQ wait stalled");
@@ -112,12 +116,14 @@ void qinggan11_dma_fixture(std::string_view original, std::string_view stub,
 
     for (std::size_t i = 0; i < output.size(); ++i) {
         if ((i < 0xfa2c || i >= 0xfa30) && (i < 0x86e8 || i >= 0x86f0) &&
-            (i < 0x8898 || i >= 0x88a0)) {
+            (i < 0x8898 || i >= 0x88a0) && (i < 0xf334 || i >= 0xf338) &&
+            (i < 0xfb60 || i >= 0xfb64)) {
             dma_need(output[i] == baseline[i], "unrelated prepared byte changed");
         }
     }
 
-    for (const auto at : {0xfa28, 0xfa2c, 0xfa78, 0xfa94, 0x141dc, 0x143ec}) {
+    for (const auto at : {0xf334, 0xf348, 0xf35c, 0xfa28, 0xfa2c, 0xfa78, 0xfa94, 0xfb60, 0xfb64,
+                          0xfb68, 0x141dc, 0x143ec}) {
         auto bad = std::string(original);
         bad[at] ^= 1;
         bool refused = false;
@@ -226,7 +232,8 @@ void qinggan11_boot_fixture(std::string_view script, std::string_view manager,
              "empty vector/original Screen reference");
 
     for (std::size_t i = 0; i < patched.size(); ++i) {
-        if ((i < 0x86e8 || i >= 0x86f0) && (i < 0x8898 || i >= 0x88a0)) {
+        if ((i < 0x86e8 || i >= 0x86f0) && (i < 0x8898 || i >= 0x88a0) &&
+            (i < 0xf334 || i >= 0xf338) && (i < 0xfb60 || i >= 0xfb64)) {
             dma_need(patched[i] == old_manager[i],
                      "OEM worker/error/sentinel or unrelated manager byte changed");
         }
@@ -361,7 +368,9 @@ int main(int argc, char **argv) {
                     bool allowed = dispatch[at] != original[at] || gpt[at] != original[at];
 
                     for (const auto &[lo, hi] :
-                         std::array<std::pair<std::size_t, std::size_t>, 16>{{{0x86e8, 0x86f0},
+                         std::array<std::pair<std::size_t, std::size_t>, 18>{{{0x86e8, 0x86f0},
+                                                                              {0xf334, 0xf338},
+                                                                              {0xfb60, 0xfb64},
                                                                               {0x8898, 0x88a0},
                                                                               {0xfa2c, 0xfa30},
                                                                               {0xf148, 0xf14c},

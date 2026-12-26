@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <stdexcept>
@@ -37,6 +38,8 @@ struct Options {
     std::filesystem::path navigation;
     // hardware_adapter of a qinggan11 cluster, which names the MCU layout of its requests.
     std::string mcu_adapter;
+    // Called after the private report is closed, before its name is published.
+    std::function<void(const std::filesystem::path &)> owner_receipt_staged;
 };
 inline constexpr int rpc_channel_invalidated_exit_code = 70;
 inline constexpr std::uint32_t owner_liveness_request_opcode = 367,

@@ -8,6 +8,7 @@
 #include "image_clone.hpp"
 #include "machine_host_ports.hpp"
 #include "machine_preparation.hpp"
+#include "machine_snapshot.hpp"
 #include "nxp_presentation.hpp"
 #include "os/platform.hpp"
 #include "passion_mcu_prepared.hpp"
@@ -468,6 +469,162 @@ Json resource_fixture(const std::filesystem::path &seed) {
     }
 
     return resources;
+}
+
+void snapshot_state_checks(const std::filesystem::path &app, const std::filesystem::path &source,
+                           const std::filesystem::path &program, Json manifest) {
+    namespace fs = std::filesystem;
+    const auto profile = manifest.at("profile").get<std::string>();
+    const auto machine = machine_identity(profile, "snapshot-state");
+    const auto seed = source.parent_path() / machine.name, data = seed / "android";
+    const auto scope = native_machine_directory(app, profile, machine);
+    const auto activation = scope / "activation.json", content = scope / "android";
+    const auto user = data / "userdata-qemu.img.qcow2", vendor = data / "vendor.img.qcow2";
+    const auto local_cache = content / "cache.img";
+    fs::copy(source, seed, fs::copy_options::recursive);
+    cache(data / "cache.img");
+    auto &images = manifest["android"]["images"];
+    images["cache.img"] = {{"file", "android/cache.img"}, {"bytes", 69206016}};
+
+    for (auto &[role, image] : images.items()) {
+        image["sha256"] = sha256_file(data / role);
+    }
+
+    const auto layout = qnx_runtime_layout(profile);
+    auto &qnx = manifest["qnx"];
+    qnx["guest_arch"] = "aarch64";
+    qnx_runtime_metadata(qnx, layout);
+
+    for (const auto &name : layout.images) {
+        put(seed / "qnx" / name, name);
+        qnx["images"][name] = {
+                {"file", "qnx/" + name}, {"bytes", name.size()}, {"sha256", sha256_bytes(name)}};
+    }
+
+    write_private_json(seed / "runtime.json", manifest);
+    ensure_private_directory(scope / "active");
+    const auto bind = [&] {
+        return bind_machine_configuration(app, profile, machine, seed, program, true, false);
+    };
+    const auto save = [&](const char *name) {
+        return machine_snapshot(app, machine, seed, name, false);
+    };
+    bool staged = false;
+    const auto restore = [&](const char *name) {
+        staged = false;
+
+        return machine_snapshot(app, machine, seed, name, true, {}, {}, [&] {
+            staged = true;
+        });
+    };
+    const auto refused = [](auto operation) {
+        try {
+            operation();
+        } catch (const VoyemuError &) {
+            return true;
+        }
+
+        return false;
+    };
+    check(save("initial").at("status") == "saved" && bind() == scope, "initial Android bind");
+    const auto overlay = [](const fs::path &path, char marker) {
+        const char header[24] = {'Q', 'F', 'I', static_cast<char>(0xfb), 0, 0, 0, 3};
+        put(path, std::string(header, sizeof(header)) + marker);
+    };
+
+    for (const auto *name : portable_detail::android_names) {
+        overlay(data / (std::string(name) + ".qcow2"), 'a');
+    }
+
+    put(local_cache, "local cache");
+    overlay(content / "cache.img.qcow2", 'a');
+    check(save("running-disks").at("status") == "saved", "complete Android snapshot");
+    overlay(user, 'b');
+    const auto disk_hashes = [&] {
+        std::map<fs::path, std::string> hashes;
+
+        for (const auto &dir : {data, content}) {
+            if (fs::exists(dir)) {
+                for (const auto &entry : fs::directory_iterator(dir)) {
+                    const auto ext = entry.path().extension();
+
+                    if (ext == ".img" || ext == ".qcow2") {
+                        hashes[entry.path()] = sha256_file(entry.path());
+                    }
+                }
+            }
+        }
+
+        return hashes;
+    };
+    const auto preserved = [&](const auto &before) {
+        return disk_hashes() == before && !fs::exists(seed / ".voyemu-restore.json") &&
+               !machine_restore_cold(seed, MachineGuest::android) &&
+               !machine_restore_cold(seed, MachineGuest::qnx);
+    };
+    const auto held = seed.parent_path() / "held-configuration";
+    fs::rename(scope, held);
+    auto before = disk_hashes();
+    ensure_private_directory(scope / "active");
+    check(refused([&] {
+              restore("running-disks");
+          }) && !staged &&
+                  preserved(before) && !fs::exists(content) && !fs::exists(activation),
+          "restore without activation published local cache or changed disks");
+    fs::remove(scope / "active");
+    fs::remove(scope);
+    fs::rename(held, scope);
+    fs::remove(vendor);
+    before = disk_hashes();
+    check(refused(bind) && refused([&] {
+              save("partial");
+          }) && preserved(before),
+          "cached launch accepted or replaced a lost Android layer");
+    fs::rename(scope, held);
+    before = disk_hashes();
+    check(refused(bind) && preserved(before), "fresh bind replaced a lost layer");
+    fs::rename(held, scope);
+    overlay(vendor, 'b');
+    before = disk_hashes();
+    const auto set = app / ".local/snapshots" / machine.name / "running-disks.snapshot";
+    const auto original = read_private_json(set / "manifest.json");
+    auto record = original;
+    record["files"][vendor.filename().string()] = nullptr;
+    fs::remove(set / vendor.filename());
+    write_private_json(set / "manifest.json", record);
+    check(refused([&] {
+              restore("running-disks");
+          }) && !staged &&
+                  preserved(before),
+          "partial snapshot changed previous Android data");
+    overlay(set / vendor.filename(), 'a');
+    write_private_json(set / "manifest.json", original);
+    put(local_cache, "new cache");
+    check(restore("running-disks").at("status") == "restored" && staged &&
+                  sha256_file(local_cache) == sha256_bytes("local cache") &&
+                  sha256_file(user) == sha256_file(set / user.filename()) && bind() == scope,
+          "activated installation did not restore cache and Android layers together");
+    check(restore("initial").at("status") == "restored" && !fs::exists(user) &&
+                  !fs::exists(local_cache) && bind() == scope,
+          "restoring the initial Android state did not rebind");
+
+    for (const auto *name : portable_detail::android_names) {
+        check(fs::is_regular_file(data / (std::string(name) + ".qcow2")),
+              "cached launch returned without creating initial Android layers");
+    }
+
+    consume_machine_restore_cold(seed, MachineGuest::android);
+    consume_machine_restore_cold(seed, MachineGuest::qnx);
+
+    for (const auto *name : portable_detail::android_names) {
+        fs::remove(data / (std::string(name) + ".qcow2"));
+    }
+
+    before = disk_hashes();
+    check(refused(bind) && refused([&] {
+              save("lost");
+          }) && preserved(before),
+          "loss of every configured layer was mistaken for an initial state");
 }
 
 void observer_configuration_checks(const std::filesystem::path &stage, bool a9 = false,
@@ -3927,6 +4084,9 @@ int main(int argc, char **argv) {
         const auto fixture = scratch / ("pr-" + random_token().substr(0, 16));
         const auto root = fixture / "project";
         ensure_private_directory(root);
+        ensure_private_directory(root / "profiles");
+        ensure_private_directory(root / "src");
+        ensure_private_directory(root / "src/app");
         struct Cleanup {
             std::filesystem::path root;
 
@@ -4183,6 +4343,7 @@ int main(int argc, char **argv) {
                 return 0;
             }
 #endif
+            snapshot_state_checks(app, external, program, portable);
             // Development kernels are bound from the embedded machine and fenced in cached
             // launches.
             {
@@ -6177,7 +6338,15 @@ int main(int argc, char **argv) {
             auto race_launch30 = refreshed30;
             race_launch30["base"] = clean30.string();
             write_private_json(bound30 / "android-launch.json", race_launch30);
-            std::filesystem::remove(seed30 / "android/userdata-qemu.img.qcow2");
+
+            // Only a restore to the pre-bind state can legitimately recreate the layers.
+            for (const auto *name : portable_detail::android_names) {
+                std::filesystem::remove(seed30 / "android" / (std::string(name) + ".qcow2"));
+            }
+
+            write_private_json(
+                    seed30 / ".voyemu-cold-android",
+                    {{"schema", 1}, {"restore", random_token()}, {"android_initial", true}});
             const auto foreign_path = (bound30 / "android-launch.json").string();
 #ifdef _WIN32
             _putenv_s("VOYEMU_BINDER_FIXTURE_REPLACE", foreign_path.c_str());
@@ -7193,6 +7362,15 @@ int main(int argc, char **argv) {
 #endif
         check(!std::filesystem::exists(launch_machine) && !std::filesystem::exists(launch_base),
               "launch assembly mutated guest images");
+        const auto installed_root = fixture / "installed-project";
+        write_private_json(installed_root / "src/app/android-wheel-routes.json",
+                           {{"routes", Json::array({{{"id", "volume-up"}, {"qg_code", 7}}})}});
+        const auto installed_launch = portable_android_launch(
+                installed_root, launch_host, launch_machine, launch_base, launch_config,
+                "voyemu-fixture", launch_pins, Json{{"title", "Synthetic Free 1.0"}});
+        check(installed_launch.at("wheel_adapter").at("routes").contains("volume_up") &&
+                      !installed_launch.at("wheel_adapter").at("routes").contains("volume-up"),
+              "a tree without ordinary profiles must use the embedded wheel routes");
         const auto definition = root / "profiles" / profile / "profile.json";
         write_private_json(
                 definition,

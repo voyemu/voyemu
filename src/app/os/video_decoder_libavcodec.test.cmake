@@ -1,0 +1,48 @@
+if(NOT DEFINED BINARY OR NOT DEFINED ROOT OR NOT DEFINED FAKE_ROOT)
+    message(FATAL_ERROR "video_decoder_libavcodec.test.cmake needs BINARY, ROOT and FAKE_ROOT")
+endif()
+set(shadow "${FAKE_ROOT}/shadow/libvoyemu-libavcodec-shadow.so")
+if(NOT EXISTS "${shadow}")
+    message(FATAL_ERROR "missing stand-in shadow library: ${shadow}")
+endif()
+# Runs one case with the stand-in directory on the library search path. Newer sonames that the
+# stand-in directory lacks are unloadable shadows, so an installed libavcodec.so.63 cannot change
+# which stand-in the backend selects.
+function(run_case label directory expected)
+    string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef token)
+    set(work "${ROOT}/.local/build/tmp/video-decoder-libavcodec-${token}")
+    file(MAKE_DIRECTORY "${work}")
+    file(COPY "${FAKE_ROOT}/${directory}/" DESTINATION "${work}")
+    foreach(soname IN ITEMS 59 60 61 62 63)
+        if(NOT EXISTS "${work}/libavcodec.so.${soname}")
+            file(COPY_FILE "${shadow}" "${work}/libavcodec.so.${soname}")
+        endif()
+    endforeach()
+    execute_process(
+        COMMAND "${CMAKE_COMMAND}" -E env "LD_LIBRARY_PATH=${work}" "DYLD_LIBRARY_PATH=${work}"
+                "${BINARY}" "${ROOT}" ${ARGN}
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    file(REMOVE_RECURSE "${work}")
+    if(NOT "${result}" STREQUAL "${expected}")
+        message(FATAL_ERROR "${label}: expected exit ${expected}, got ${result}\n${output}${error}")
+    endif()
+    message(STATUS "${label}: exit ${result} (expected ${expected})")
+endfunction()
+run_case("working decode (required)" working 0 --decode --required)
+run_case("working animation" working 0 --animation)
+run_case("newest soname selected" newest 0 --decode --required)
+run_case("absent decode skips" absent 77 --decode)
+run_case("absent required fails" absent 1 --decode --required)
+run_case("absent animation skips" absent 77 --animation)
+run_case("incomplete library fails" incomplete 1 --decode)
+run_case("incomplete animation fails" incomplete 1 --animation)
+run_case("open failure fails" open-failure 1 --decode)
+run_case("decode failure fails" decode-failure 1 --decode)
+run_case("decode failure animation fails" decode-failure 1 --animation)
+# The requested library that exists but is damaged: the loader rejects it with a cause other than
+# the missing-file report, so it must fail instead of skipping.
+file(WRITE "${FAKE_ROOT}/corrupt/libavcodec.so.58" "not an ELF shared object, damaged on purpose\n")
+run_case("corrupt library fails" corrupt 1 --decode)
+run_case("corrupt animation fails" corrupt 1 --animation)
+run_case("unloadable library fails" unloadable 1 --decode)
+run_case("unloadable animation fails" unloadable 1 --animation)

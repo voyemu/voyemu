@@ -1,5 +1,6 @@
 #include "error.hpp"
 #include "os/android_offscreen.hpp"
+#include "os/path_encoding.hpp"
 #include "profile_catalog.hpp"
 #include "session_internal.hpp"
 
@@ -11,8 +12,8 @@ void Session::attach_frontend(const Json &input, bool cluster_panel, bool backgr
 
     if (machine_start_ && !machine_program_.empty() &&
         (specification.value("backend", std::string{}) == "voyemu" ||
-         builtin_program_name(specification.at("executable").get<std::string>()))) {
-        specification["executable"] = machine_program_.string();
+         builtin_program_name(path_from_utf8(specification.at("executable").get<std::string>())))) {
+        specification["executable"] = path_utf8(machine_program_);
     }
 
     std::lock_guard lifecycle(lifecycle_mutex_);
@@ -24,10 +25,8 @@ void Session::attach_frontend(const Json &input, bool cluster_panel, bool backgr
     }
 
     if (android_spec_.contains("sdk_control")) {
-        specification["discovery_root"] =
-                session_sdk_registration_directory(directory_,
-                                                   android_spec_.contains("diagnostic_native"))
-                        .string();
+        specification["discovery_root"] = path_utf8(session_sdk_registration_directory(
+                directory_, android_spec_.contains("diagnostic_native")));
     }
 
     const auto grpc = specification.at("grpc_port").get<unsigned>();
@@ -36,7 +35,7 @@ void Session::attach_frontend(const Json &input, bool cluster_panel, bool backgr
         throw VoyemuError("FRONTEND_GRPC", "invalid prepared port");
     }
 
-    auto runtime = std::filesystem::path(specification.at("discovery_root").get<std::string>());
+    auto runtime = path_from_utf8(specification.at("discovery_root").get<std::string>());
 
     if (!runtime.is_absolute()) {
         throw VoyemuError("FRONTEND_DISCOVERY", "absolute SDK registration source required");
@@ -48,14 +47,14 @@ void Session::attach_frontend(const Json &input, bool cluster_panel, bool backgr
     write_private_json(directory_ / "media-view-owner.json",
                        media::readiness_owner(session_id_, android_spec_));
     ProcessSpec process;
-    process.executable = specification.at("executable").get<std::string>();
+    process.executable = path_from_utf8(specification.at("executable").get<std::string>());
     process.directory = directory_;
     process.output = directory_ / "native-window.log";
     process.arguments = {
             "--session",
-            directory_.string(),
+            path_utf8(directory_),
             "--endpoint",
-            endpoint_.string(),
+            path_utf8(endpoint_),
             "--profile",
             android_spec_.value("profile_title",
                                 directory_.parent_path().parent_path().filename().string()),
@@ -197,7 +196,7 @@ void Session::poll_frontend() {
             android_spec_.contains("sdk_control")
                     ? session_sdk_registration_directory(
                               directory_, android_spec_.contains("diagnostic_native"))
-                    : std::filesystem::path(control.at("discovery_root").get<std::string>());
+                    : path_from_utf8(control.at("discovery_root").get<std::string>());
     const auto copied = sdk_descriptor_.resolve(
             directory_ / "android.log", discovery, directory_ / "sdk-metadata",
             static_cast<unsigned>(android_.pid()), serial, grpc, android_identity_,
@@ -213,7 +212,7 @@ void Session::poll_frontend() {
                        {{"schema", 1},
                         {"session_id", session_id_},
                         {"vm_pid", android_.pid()},
-                        {"discovery", copied->string()},
+                        {"discovery", path_utf8(*copied)},
                         {"grpc_port", grpc},
                         {"serial_port", android_spec_.at("port")}});
     media_connection_written_ = true;
@@ -255,14 +254,11 @@ void Session::stop_frontend() {
     }
 }
 
-void Session::set_ui(const std::filesystem::path &executable, const std::filesystem::path &assets,
-                     std::string profile_title) {
+void Session::set_ui(ProcessSpec window) {
     std::lock_guard lifecycle(lifecycle_mutex_);
     std::lock_guard lock(mutex_);
 
-    ui_executable_ = executable;
-    assets_ = assets;
-    ui_profile_title_ = std::move(profile_title);
+    cluster_window_ = std::move(window);
 }
 
 bool Session::fallback_cluster(std::string_view reason) {

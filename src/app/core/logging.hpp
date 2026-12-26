@@ -2,6 +2,7 @@
 #include "model.hpp"
 #include <chrono>
 #include <cstddef>
+#include <exception>
 #include <filesystem>
 #include <string_view>
 namespace voyemu::logging {
@@ -32,6 +33,9 @@ void console_line(std::string_view text, bool live);
 void console_blank();
 void write(Level, std::string_view component, std::string_view message,
            Json fields = Json::object());
+// Keep the classified failure, never the exception text, in command and supervisor diagnostics.
+std::string diagnostic_code(const std::exception_ptr &failure);
+void command_failed(const std::exception_ptr &failure);
 // write() for destructors and cleanup paths: a record that cannot be written is dropped, never
 // thrown.
 void try_write(Level, std::string_view component, std::string_view message,

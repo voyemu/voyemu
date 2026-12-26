@@ -2,6 +2,8 @@
 #include "e2fs_helper.hpp"
 #include "os/https.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
+#include <fstream>
 #include <iostream>
 #include <memory>
 #include <miniz.h>
@@ -37,6 +39,12 @@ std::string runtime_archive(std::string_view java_name) {
                   mz_zip_writer_add_mem(&archive, "java-runtime/release", release.data(),
                                         release.size(), MZ_DEFAULT_COMPRESSION),
           "runtime fixture ZIP entries");
+
+    for (const char *file : {"java-runtime/lib/modules", "java-runtime/lib/server/libjvm.so"}) {
+        check(mz_zip_writer_add_mem(&archive, file, runtime.data(), runtime.size(),
+                                    MZ_DEFAULT_COMPRESSION),
+              "runtime fixture libraries");
+    }
 
     void *data = nullptr;
     std::size_t size = 0;
@@ -126,7 +134,43 @@ int main(int argc, char **) {
               "the runtime tree is extracted below its root folder");
         check(install_java_runtime(downloaded, pins, true, 0, missing) == java && served == 1,
               "an installed runtime is reused offline");
-        std::cout << "PASS download\n";
+        const auto home = java.parent_path().parent_path();
+        auto reuse = [&] {
+            return install_java_runtime(downloaded, pins, true, 0, missing);
+        };
+
+        for (const auto &file : {java, home / "lib/modules", home / "lib/server/libjvm.so"}) {
+            std::ofstream(file, std::ios::binary) << "changed\n";
+            check(failure(reuse).starts_with("SDK_CACHE:"), "changed Java payload rejected");
+            std::ofstream(file, std::ios::binary) << "runtime\n";
+        }
+
+        std::filesystem::remove(home / "lib/modules");
+        check(failure(reuse).starts_with("SDK_CACHE:"), "missing Java modules rejected");
+        std::ofstream(home / "lib/modules", std::ios::binary) << "runtime\n";
+        const auto extra = home / "lib/extra.dll";
+        std::ofstream(extra) << "unexpected";
+        check(failure(reuse).starts_with("SDK_CACHE:"), "extra Java library rejected");
+        std::filesystem::remove(extra);
+        check(reuse() == java, "restored Java tree works offline");
+        const auto blob = pinned_asset_cache(downloaded) / (sha + ".blob");
+        std::filesystem::remove(blob);
+        check(failure(reuse).starts_with("DOWNLOAD_OFFLINE:") && std::filesystem::exists(java),
+              "an installed tree without the archive is unavailable offline");
+        std::ofstream(blob, std::ios::binary) << bytes;
+
+        if (!os::host_windows) {
+            const auto mode = std::filesystem::status(java).permissions();
+            std::filesystem::permissions(java, std::filesystem::perms::owner_read |
+                                                       std::filesystem::perms::owner_write);
+            check(failure(reuse).starts_with("JAVA_RUNTIME:"), "non-executable Java accepted");
+            std::filesystem::permissions(java, mode);
+            check(reuse() == java, "restored executable Java rejected");
+        }
+
+        std::ofstream(blob, std::ios::binary) << "bad";
+        check(!failure(reuse).empty(), "a substituted archive cannot authorize reuse");
+        std::cout << "PASS download and pinned offline reuse\n";
 
         const auto offline = scratch / "offline";
         ensure_private_directory(offline);

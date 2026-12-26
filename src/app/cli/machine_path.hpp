@@ -2,6 +2,7 @@
 #include "cli_messages.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 namespace voyemu {
 struct MachinePathSelection {
@@ -44,7 +45,7 @@ inline MachinePathSelection inspect_machine_path(const std::filesystem::path &va
 inline std::string machine_path_name(const std::filesystem::path &root,
                                      const MachinePathSelection &selected) {
     (void)root;
-    const auto name = selected.seed.filename().string();
+    const auto name = path_utf8(selected.seed.filename());
 
     if (!valid_profile_name(name)) {
         throw cli::LocalizedError("MACHINE_NAME", "error.machine_name");
@@ -64,7 +65,7 @@ inline bool machine_session_matches(const std::filesystem::path &root,
                                     const MachinePathSelection &selected, const Json &status) {
     if (status.contains("machine_seed")) {
         return status.at("machine_seed").is_string() &&
-               std::filesystem::path(status.at("machine_seed").get<std::string>()) == selected.seed;
+               path_from_utf8(status.at("machine_seed").get<std::string>()) == selected.seed;
     }
 
     return !status.contains("machine") && selected.seed == root / "machines" / selected.profile;

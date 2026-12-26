@@ -1,7 +1,10 @@
 #include "ext4_image.hpp"
 #include "error.hpp"
+#include "ext4_fixture.hpp"
+#include "extraction_stage.hpp"
 #include "lp_image_fixture.hpp"
 #include "process.hpp"
+#include "profile_preparation.hpp"
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -287,6 +290,57 @@ int main(int argc, char **argv) {
                           !std::filesystem::exists(output),
                   "a batch accepted an image changed since its verification");
         }
+
+        // The receipt writer must not replace an extracted member or consume it as a pending file.
+        const auto cache = root / "extractions";
+        ensure_private_directory(cache);
+
+        for (const auto *name : {"/receipt.json", "/receipt.json.pending"}) {
+            const auto data = ext4_fixture::build({{"/own", "abc"}, {name, "payload"}});
+            const auto collision = store("collision.img", data);
+            check(code([&] {
+                      extract_pinned_ext4_files(collision, sha256_bytes(data), {"/own", name},
+                                                cache / "collision", 0);
+                  }) == "EXT4_IMAGE" &&
+                          std::filesystem::is_empty(cache),
+                  "receipt collision published an incomplete extraction");
+        }
+
+        const auto pin = sha256_bytes(good);
+        const std::vector<std::string> paths = {"/own"};
+        const auto key = cache / sha256_bytes(Json{{"image_sha256", pin}, {"paths", paths}}.dump());
+        const auto abandoned = ExtractionStage::sibling(key);
+        ensure_private_directory(abandoned);
+        {
+            ExtractionStage stage(abandoned, {"EXT4_IMAGE"});
+            std::filesystem::rename(abandoned, root / "displaced");
+            ensure_private_directory(abandoned);
+            std::ofstream(abandoned / "other") << "unknown";
+            check(code([&] {
+                      stage.publish(key, "receipt.json", result);
+                  }) == "EXT4_IMAGE",
+                  "replaced stage accepted");
+        }
+        check(!std::filesystem::exists(abandoned / "receipt.json") &&
+                      sha256_file(abandoned / "other") == sha256_bytes("unknown"),
+              "replacement was changed or removed");
+        std::ofstream(abandoned / "receipt.json") << "incomplete";
+        check(cached_native_android_inputs(cache, pin, paths).empty(), "stale stage selected");
+        const auto loser = ExtractionStage::sibling(key);
+        ensure_private_directory(loser);
+        {
+            ExtractionStage stage(loser, {"EXT4_IMAGE"});
+            const auto published = extract_pinned_ext4_files(file, pin, paths, key, 0);
+            check(code([&] {
+                      stage.publish(key, "receipt.json", result);
+                  }) == "EXT4_IMAGE" &&
+                          read_private_json(key / "receipt.json") == published,
+                  "concurrent extraction replaced");
+        }
+        check(!std::filesystem::exists(loser) &&
+                      cached_native_android_inputs(cache, pin, paths) == key &&
+                      sha256_file(abandoned / "receipt.json") == sha256_bytes("incomplete"),
+              "retry did not publish a verified extraction alongside unknown state");
 
         // The inode of each requested path carries its permission bits and full owner ids.
         auto owned = good;

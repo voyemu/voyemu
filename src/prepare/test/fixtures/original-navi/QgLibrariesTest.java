@@ -5,6 +5,7 @@ import com.android.server.pm.parsing.pkg.ParsedPackage;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 public class QgLibrariesTest {
     static void ok(boolean x) {
@@ -55,35 +56,46 @@ public class QgLibrariesTest {
         }
     }
 
-    public static void main(String[] x) {
-        QgLibraries.apply(null);
-        P p = new P("com.baidu.naviauto");
-        p.req.add("existing");
-        p.opt.addAll(List.of("optional", "QGAPI", "QGAPI"));
-        QgLibraries.apply(p);
-        ok(
-                p.req.containsAll(List.of("existing", "QGMOD", "QGVehicle"))
-                        && !p.req.contains("QGAPI")
-                        && p.opt.equals(List.of("optional", "QGAPI", "QGAPI")));
-        int n = p.calls;
-        QgLibraries.apply(p);
-        ok(p.calls == n);
+    static void verify(Consumer<ParsedPackage> apply, List<String> required) {
+        apply.accept(null);
         P other = new P("other");
         other.req.add("existing");
-        QgLibraries.apply(other);
+        apply.accept(other);
         ok(other.req.equals(List.of("existing")) && other.calls == 0);
+
+        for (var optional : List.of(List.of("optional"), List.of("optional", "QGAPI", "QGAPI"))) {
+            P p = new P("com.baidu.naviauto");
+            p.req.add("existing");
+            p.opt.addAll(optional);
+            var expected = new ArrayList<>(required);
+            expected.removeAll(optional);
+            expected.add("existing");
+
+            for (int pass = 0; pass < 2; pass++) {
+                apply.accept(p);
+                ok(
+                        p.req.equals(expected)
+                                && p.opt.equals(optional)
+                                && p.calls == expected.size() - 1);
+            }
+        }
+
         P fail = new P("com.baidu.naviauto");
         fail.fail = 1;
 
         try {
-            QgLibraries.apply(fail);
+            apply.accept(fail);
             throw new AssertionError("exception swallowed");
         } catch (IllegalStateException expected) {
-            ok(fail.req.size() == 1);
+            ok(fail.req.equals(List.of(required.getLast())) && fail.calls == 2);
         }
+    }
 
+    public static void main(String[] x) {
+        verify(QgLibraries::apply, List.of("QGAPI", "QGMOD", "QGVehicle"));
+        verify(QgLibraries::applyEmbedded, List.of("QGAPI", "QGMOD"));
         System.out.println(
-                "PASS scope, preserve, preserve explicit optional, idempotence, failure propagates"
-                        + " (partial mutation documented)");
+                "PASS external and embedded libraries, order, scope, optional, idempotence,"
+                        + " failure");
     }
 }

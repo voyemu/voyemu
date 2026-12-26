@@ -14,7 +14,7 @@ Every record follows the same template: **Decision → Context → Alternatives 
 - [Release only](release-only.md) — no debug builds, diagnosis from logs
 - [Size-optimized Release](size-optimized-release.md) — `-Os` for the launcher, `-O2` for the per-frame path of the window
 - [Single implementation](single-implementation.md) — shared C++ with thin host backends
-- [Linux x64 as a host](linux-target.md) — Linux as a host with the system TLS and cryptography
+- [Linux x64 as a host](linux-target.md) — a pinned HTTPS stack and the host’s trusted roots
 - [SDL3 window](sdl3-window.md) — one window on static SDL3 and Dear ImGui
 - [Host video decoders](host-video-decoders.md) — the OEM startup videos decode with the decoder of the host operating system
 - [Own LZO1X packer](lzo-packer.md) — the QNX boot stream packs with Voyemu's own code and unpacks with lzokay, without the GPL liblzo2
@@ -29,7 +29,7 @@ Every record follows the same template: **Decision → Context → Alternatives 
 - [Profiles as sources, machines as results](profiles-machines.md) — direct profile reads, self-contained machines
 - [Five `.local` roots](local-roots.md) — one rule per kind of local data
 - [Private state files](state-files.md) — one directory lock for readers and writers on every host
-- [Offline system image](offline-system.md) — the system partition written on the host with deduplicated blocks kept
+- [Offline system image](offline-system.md) — editing ext4 on the host while preserving shared blocks
 
 ## Runtime and API
 

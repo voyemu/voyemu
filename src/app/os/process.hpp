@@ -28,6 +28,8 @@ std::vector<std::pair<std::string, std::string>> environment_variables();
 bool set_environment_variable(const std::string &name, const std::string &value);
 // Keeps standard output from translating LF to CRLF: binary mode on Windows, nothing elsewhere.
 void binary_standard_output();
+// An explicitly empty variable for desktop environment tests, where supported.
+bool export_empty_for_test(const char *name);
 // A file or pipe of the host: a descriptor on POSIX, a HANDLE on Windows; no_file when absent.
 using FileHandle = std::intptr_t;
 inline constexpr FileHandle no_file = -1;

@@ -1,6 +1,7 @@
 #include "base_image.hpp"
 #include "check.hpp"
 #include "error.hpp"
+#include "extraction_stage.hpp"
 #include "os/fs.hpp"
 #include "process.hpp"
 #include "quickboot.hpp"
@@ -230,34 +231,17 @@ Json prepare_native_base_image(const Json &descriptor, const std::filesystem::pa
     const auto identity = native_base_identity(descriptor);
 
     if (!archive.is_absolute() || !destination.is_absolute() ||
+        destination.lexically_normal() != destination || !destination.has_filename() ||
         std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
         throw VoyemuError("BASE_PATH", "absolute archive and fresh cache destination required");
     }
 
-    const auto extraction = extract_sdk_archive(archive, sha, destination, reserve, 8ULL << 30);
+    const auto receipt_pin = native_clean_base(descriptor).receipt_sha256;
+    const auto directory = ExtractionStage::sibling(destination);
     // The image ZIP contains no host tools. SDK extraction omits only interpreter/JAR paths.
-    const auto marker = destination / ".base-owner.json";
-    const auto token = random_token();
-    write_private_json(marker, {{"token", token}});
-    struct Cleanup {
-        std::filesystem::path directory;
-        std::string token;
-        bool published = false;
-
-        ~Cleanup() {
-            if (published) {
-                return;
-            }
-
-            try {
-                if (read_private_json(directory / ".base-owner.json").at("token") == token) {
-                    std::filesystem::remove_all(directory);
-                }
-            } catch (...) { /* Ignored: cleanup of owned temporary state is best-effort. */
-            }
-        }
-    } cleanup{destination, token};
-    std::ifstream metadata(destination / "source.properties");
+    extract_sdk_archive(archive, sha, directory, reserve, 8ULL << 30);
+    ExtractionStage stage(directory, {"BASE_CACHE"});
+    std::ifstream metadata(directory / "source.properties");
 
     if (!metadata) {
         throw VoyemuError("BASE_META", "image source.properties required");
@@ -281,6 +265,8 @@ Json prepare_native_base_image(const Json &descriptor, const std::filesystem::pa
         }
     }
 
+    metadata.close();
+
     if (values["AndroidVersion.ApiLevel"] != std::to_string(identity.api) ||
         values["SystemImage.Abi"] != identity.abi || values["Pkg.Revision"] != revision ||
         values["SystemImage.TagId"] != "default") {
@@ -291,8 +277,8 @@ Json prepare_native_base_image(const Json &descriptor, const std::filesystem::pa
          {"system.img", "vendor.img", "userdata.img", "encryptionkey.img", "kernel-ranchu",
           "ramdisk.img", "advancedFeatures.ini", "build.prop"}) {
         if (!std::filesystem::is_regular_file(
-                    std::filesystem::symlink_status(destination / required)) ||
-            !std::filesystem::file_size(destination / required)) {
+                    std::filesystem::symlink_status(directory / required)) ||
+            !std::filesystem::file_size(directory / required)) {
             throw VoyemuError("BASE_FILES", "required clean image payload missing");
         }
     }
@@ -300,12 +286,12 @@ Json prepare_native_base_image(const Json &descriptor, const std::filesystem::pa
     Json files = Json::object();
     std::uint64_t bytes = 0;
 
-    for (const auto &entry : std::filesystem::recursive_directory_iterator(destination)) {
+    for (const auto &entry : std::filesystem::recursive_directory_iterator(directory)) {
         if (entry.is_symlink() || (!entry.is_directory() && !entry.is_regular_file())) {
             throw VoyemuError("BASE_FILES", "ordinary image payload required");
         }
 
-        if (!entry.is_regular_file() || entry.path() == marker) {
+        if (!entry.is_regular_file()) {
             continue;
         }
 
@@ -316,7 +302,7 @@ Json prepare_native_base_image(const Json &descriptor, const std::filesystem::pa
             throw VoyemuError("BASE_CHANGED", "clean image changed during hashing");
         }
 
-        const auto path = entry.path().lexically_relative(destination).generic_string();
+        const auto path = entry.path().lexically_relative(directory).generic_string();
         files[path] = {{"sha256", hash}, {"bytes", entry.file_size()}};
         bytes += entry.file_size();
     }
@@ -324,9 +310,7 @@ Json prepare_native_base_image(const Json &descriptor, const std::filesystem::pa
     const Json receipt = {{"schema", 1},           {"package", package},  {"revision", revision},
                           {"archive_sha256", sha}, {"files", files},      {"bytes", bytes},
                           {"native", true},        {"prepared_VM", false}};
-    write_private_json(destination / "base.json", receipt);
-    std::filesystem::remove(marker);
-    cleanup.published = true;
+    stage.publish(destination, "base.json", receipt, receipt_pin);
 
     return receipt;
 }

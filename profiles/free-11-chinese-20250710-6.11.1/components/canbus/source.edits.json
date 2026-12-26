@@ -9,6 +9,15 @@
           "after": ""
         }
       ]
+    },
+    {
+      "path": "src/com/qinggan/canbus/service/VinIdentityProvider.java",
+      "replacements": [
+        {
+          "before": "private static final boolean EMBEDDED_VEHICLE = false;",
+          "after": "private static final boolean EMBEDDED_VEHICLE = true;"
+        }
+      ]
     }
   ]
 }

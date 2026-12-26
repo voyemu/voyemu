@@ -2,6 +2,8 @@
 
 The Russian Voyah Passion firmware 2.1.4.80 of 3 April 2026 on Android 11. Multimedia is supported, the cluster is experimental.
 
+Preparation with `--source` is unverified for both `arm` and `x86`. It requires a published, pinned Java helper that supports external OEM inputs and verification on both targets. `sdkCompanionInputs: true` alone is insufficient.
+
 The profile declares two [build targets](../how/profiles-machines.md#build-targets) that use the same H53 firmware originals and shared recipes.
 
 ## Guests
@@ -33,25 +35,18 @@ The `x86` target runs the multimedia in an x86_64 guest with hardware accelerati
 
 Android plays sound through the host audio output, see [audio](../how/launch.md#audio).
 
-The target uses API 30 `default` x86_64 r11 and prepares it like the `arm` target on its running guest. The first-stage mount of r11 verifies the vbmeta chain, so the machine boots with its own boot parameters, and dm-verity stays off; see [preparation](../how/preparation.md#build). The ARM code of the firmware runs through the pinned Native Bridge from Google APIs r16: `MonzaCarService` needs its ARM64 JNI library to register the service that both OEM home screens use. See [profiles as sources, machines as results](../why/profiles-machines.md).
+The target uses API 30 `default` x86_64 (`r11` archive, revision `10`) and prepares it like the `arm` target on its running guest. The first-stage mount of r11 verifies the vbmeta chain, so the machine boots with its own boot parameters, and dm-verity stays off; see [preparation](../how/preparation.md#build). The ARM code of the firmware runs through the pinned Native Bridge from Google APIs r16: `MonzaCarService` needs its ARM64 JNI library to register the service that both OEM home screens use. See [profiles as sources, machines as results](../why/profiles-machines.md).
 
 The two OEM home activities share an Android process. On x86, preparation adapts the legacy resume policy so the first activity stays resumed when focus moves to the second. Preparing this target requires a pinned [Java helper](../dev/ci.md#the-java-helper-asset) that declares `legacyActivityResume: true`. A pin without that capability stops artifact preparation with `JAVA_HELPER_ASSET_MISSING`.
 
 The x86 target uses the original CarAudio service for per-UID audio zones. The r11 audio policy normally reapplies every active output patch after a UID affinity change. Each reapplication waits for part of the output latency, and the waits add up across BUS and Bluetooth outputs. During guest preparation, the target adapts the pinned SDK library so affinity changes reuse existing patches when their devices are unchanged. New or changed routes and audio-policy checks still run. Preparation checks the original SHA-256, the exact instruction bytes, the installed SHA-256 and the file after a cold boot.
 
-### Prepare and run
+### Starting a prepared machine
 
-[Build the launcher from source](../dev/build.md) with the pinned Linux build tools, including JDK 25. Run the commands from the checkout root in a hardware-accelerated graphical session with access to `/dev/kvm` and the GPU render device. The SDK Emulator needs the Qt/X11 runtime libraries, including `libxkbfile.so.1`, `libSM.so.6` and `libICE.so.6`.
-
-Use the local path to `OIB_8155_H53Y3632802AW.zip`. On an x86_64 host `x86` is the default target, and the machine goes to `machines/PROFILE`.
+Use the directory of an already prepared machine. Linux requires a graphical session with access to `/dev/kvm` and the GPU render device.
 
 ```sh
-profile=passion-11-russian-20260403-2.1.4.80
-firmware=/path/to/OIB_8155_H53Y3632802AW.zip
-machine=machines/${profile}
-
-./voyemu deps "$profile"
-./voyemu build "$profile" --source="$firmware"
+machine=machines/passion-11-russian-20260403-2.1.4.80
 ./voyemu check "$machine"
 ./voyemu start "$machine"
 ./voyemu status "$machine"
@@ -65,19 +60,9 @@ Repeat `status` to watch Android boot. Stop the session when finished. The machi
 
 ## OEM inputs
 
-Import the pinned firmware archive `OIB_8155_H53Y3632802AW.zip` from a local path. `build --source` reads the OTA package inside it and extracts the shared OEM inputs for both targets. The inner TGZ can also be supplied directly under the filename in the update manifest. The command verifies its byte count and SHA-256. An unpacked `otaPack` directory is not a source; pass the outer ZIP or the inner TGZ file. The Android machine installs the SELinux files of the system, system_ext, product and vendor partitions unchanged, as in the vehicle.
-
-When updating an existing import, move `.local/profiles/passion-11-russian-20260403-2.1.4.80` aside and rerun `build --source` with the original archive. The keyboard, audio and SELinux files change the receipt for the import. Use a new machine directory if you want to keep running the previous machine.
-
-The `arm` target follows the [common preparation steps](../how/preparation.md). On Apple Silicon it is the default target, and the machine goes to `machines/passion-11-russian-20260403-2.1.4.80`. The pinned Android Emulator does not boot it on a host with an x86_64 processor. `--cluster=off` prepares only multimedia.
-
-```sh
-./voyemu build passion-11-russian-20260403-2.1.4.80 --source=path/to/OIB_8155_H53Y3632802AW.zip --cluster=off
-```
+The firmware archive is `OIB_8155_H53Y3632802AW.zip`. Both targets use the same OTA package inside it. An unpacked `otaPack` directory is not an exported kit. Keep the archive and the existing machine.
 
 ## Notes
-
-A multimedia-only `build --force` into an existing stopped machine updates its Android system and keeps the writable disks. See [preparation](../how/preparation.md).
 
 The application list shows the nine tiles of the vehicle in its order: Vehicle, Bluetooth Phone, Scenes, 360 View, Drive Recorder, Camera, Photos, Music and Video. Each tile opens the OEM application of the firmware: `com.voyah.scenemode` for Scenes, `com.mega.dvr` for Drive Recorder and `com.voyah.gallery` for Photos among them. Photos and Scenes run with the system rights they have in the vehicle, so Photos reads the photos and videos of the internal storage and of the USB drives. Drive Recorder shows the virtual camera, see [Passion Drive Recorder](../how/camera.md#passion-drive-recorder).
 

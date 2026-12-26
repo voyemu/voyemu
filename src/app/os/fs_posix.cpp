@@ -65,6 +65,19 @@ int open_ordinary_input(const std::filesystem::path &path) {
 }
 } // namespace
 
+bool has_execute_permission(const std::filesystem::path &path) {
+    return ::access(path.c_str(), X_OK) == 0;
+}
+
+bool rename_exclusive(const std::filesystem::path &from, const std::filesystem::path &to,
+                      bool &collision) {
+    const bool renamed = rename_exclusive(from, to);
+
+    collision = !renamed && errno == EEXIST;
+
+    return renamed;
+}
+
 ExclusiveFile::ExclusiveFile(const std::filesystem::path &path, bool share_read, Owner owner)
     : ExclusiveFile(path, share_read, owner, Retention::ordinary) {}
 

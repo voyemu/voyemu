@@ -4,6 +4,8 @@ import android.content.ContentProvider;
 import android.content.Context;
 import android.os.Binder;
 
+import dalvik.system.PathClassLoader;
+
 import com.qinggan.os.SystemProperties;
 
 /**
@@ -28,8 +30,21 @@ public class NvramVehicleProviderTest {
         }
     }
 
-    public static void main(String[] a) throws Exception {
-        dalvik.system.PathClassLoader.fixture = null;
+    static void read(VinIdentityProvider p, String raw, int expected) {
+        int clears = Binder.clears;
+        int calls = SystemProperties.nvramCalls;
+
+        SystemProperties.nvram = raw;
+        var result = p.call("getVehicleType", null, null);
+
+        check(Binder.clears == clears + 1 && Binder.restores == clears + 1 && !Binder.cleared);
+        check(PathClassLoader.loads == 0 && VehicleFixtureState.calls == 0);
+        check(SystemProperties.nvramCalls == calls + 1 && SystemProperties.calls == 0);
+        check(expected == 0 ? result.isEmpty() : result.getInt("vehicle_type") == expected);
+    }
+
+    public static void main(String[] a) {
+        PathClassLoader.fixture = null;
         Context c = new Context();
         ContentProvider.context = c;
         VinIdentityProvider p = new VinIdentityProvider();
@@ -37,27 +52,27 @@ public class NvramVehicleProviderTest {
         Binder.uid = 10130;
         c.manager.signature = 0;
         c.manager.packages = new String[] {"com.baidu.naviauto"};
-        int before = SystemProperties.nvramCalls;
-        SystemProperties.nvram = "134";
-        check(p.call("getVehicleType", null, null).getInt("vehicle_type") == 134);
-        check(SystemProperties.nvramCalls == before + 1);
-        SystemProperties.nvram = " 134x";
-        check(p.call("getVehicleType", null, null).getInt("vehicle_type") == 134);
-        SystemProperties.nvram = "135";
-        check(p.call("getVehicleType", null, null).isEmpty());
-        SystemProperties.nvram = "";
-        check(p.call("getVehicleType", null, null).isEmpty());
-        SystemProperties.nvram = "vehicle";
-        check(p.call("getVehicleType", null, null).isEmpty());
+        read(p, "134", 134);
+        PathClassLoader.fixture = a[0];
+        VehicleFixtureState.value = 134;
+        read(p, " 134x", 134);
+        read(p, "135", 0);
+        read(p, "", 0);
+        read(p, "vehicle", 0);
+        read(p, null, 0);
         SystemProperties.fail = true;
-        check(p.call("getVehicleType", null, null).isEmpty());
+        read(p, "134", 0);
         SystemProperties.fail = false;
+        SystemProperties.value = "synthetic";
+        check("synthetic".equals(p.call("getVin", null, null).getString("vin")));
         c.manager.packages = new String[] {"other"};
         reject(p);
         Binder.uid = 1000;
         reject(p);
+        check(PathClassLoader.loads == 0 && VehicleFixtureState.calls == 0);
+        check(SystemProperties.nvramCalls == 7 && SystemProperties.calls == 1);
+        check(Binder.clears == 8 && Binder.restores == 8 && !Binder.cleared);
         System.out.println(
-                "PASS fixed vehicle getter without a QGVehicle JAR: key-134 only,"
-                        + " digits parsed, caller gates intact");
+                "PASS embedded: QGAPI key 43 only, no external lookup, caller gates and identity");
     }
 }

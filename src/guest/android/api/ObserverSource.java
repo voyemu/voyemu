@@ -1,0 +1,116 @@
+package com.voyemu.api;
+
+import java.util.List;
+
+/** The admitted platform binding, not properties supplied by a view, selects the dump source. */
+enum ObserverSource {
+    STOCK,
+    FRAMEWORK,
+    BRIDGE;
+
+    static ObserverSource forPlatform(String platform) {
+        if (!ObserverPlatform.QINGGAN11.equals(platform)) {
+            return BRIDGE;
+        }
+
+        // Api30ViewObservation installs the verified writer in framework.jar, never in the
+        // observer or the application. Do not select it from a dump marker or an app loader.
+        try {
+            Class.forName("com.voyemu.api.ViewDumpBridge", false, null);
+
+            return FRAMEWORK;
+        } catch (ClassNotFoundException | LinkageError | SecurityException unavailable) {
+            return STOCK;
+        }
+    }
+
+    boolean strictDisplay() {
+        return this != BRIDGE;
+    }
+
+    boolean window(ViewServer.Window window, int width, int height) {
+        return strictDisplay()
+                ? Visibility.stockWindow(window, width, height)
+                : Visibility.window(window, width, height);
+    }
+
+    List<ViewDump.Node> parse(String dump, boolean truncated) {
+        List<ViewDump.Node> nodes = truncated ? ViewDump.prefix(dump) : ViewDump.parse(dump);
+
+        if (strictDisplay()) {
+            for (ViewDump.Node node : nodes) {
+                if (this == STOCK || !BridgeMetadata.writerRecord(node)) {
+                    ViewDump.discardBridge(node);
+                }
+            }
+        }
+
+        return nodes;
+    }
+
+    boolean unchanged(
+            String identity,
+            java.util.Map<String, ViewServer.Window> before,
+            java.util.Map<String, ViewServer.Window> after,
+            java.util.Set<Integer> displays,
+            java.util.Map<Integer, int[]> sizes) {
+        boolean stable = identity.equals(WindowMetadata.identities(after, displays));
+
+        if (!strictDisplay()) {
+            return stable;
+        }
+
+        String detail =
+                stable
+                        ? visibilityChange(before, after, sizes)
+                        : WindowMetadata.rejectionDetail(before, after, displays);
+
+        if (detail != null) {
+            // Record the first mismatch before the host can retry. Never log either inventory.
+            System.err.println("VOYEMU_UI_REJECTION " + detail);
+        }
+
+        return stable && detail == null;
+    }
+
+    // Mirror readWindows: an unassigned visible window affects completeness, not just nodes.
+    private boolean contributes(ViewServer.Window candidate, java.util.Map<Integer, int[]> sizes) {
+        if (candidate.display == null) {
+            return !sizes.isEmpty() && window(candidate, Integer.MAX_VALUE, Integer.MAX_VALUE);
+        }
+
+        int[] size = sizes.get(candidate.display);
+
+        return size != null && window(candidate, size[0], size[1]);
+    }
+
+    private String visibilityChange(
+            java.util.Map<String, ViewServer.Window> before,
+            java.util.Map<String, ViewServer.Window> after,
+            java.util.Map<Integer, int[]> sizes) {
+        for (ViewServer.Window previous : before.values()) {
+            ViewServer.Window next = after.get(previous.hash);
+
+            if (next == null || contributes(previous, sizes) == contributes(next, sizes)) {
+                continue;
+            }
+
+            if (Boolean.TRUE.equals(previous.obscured) != Boolean.TRUE.equals(next.obscured)) {
+                return "window_obscured_changed";
+            }
+
+            if (Boolean.TRUE.equals(previous.drawn) != Boolean.TRUE.equals(next.drawn)) {
+                return "window_drawn_changed";
+            }
+
+            // Participation changed. A more specific diagnosis is optional, rejection is not.
+            return "window_participation_changed";
+        }
+
+        return null;
+    }
+
+    boolean visible(int[] clip) {
+        return clip == null ? this == BRIDGE : Visibility.onScreen(clip);
+    }
+}

@@ -1,10 +1,12 @@
 #include "import_scope.hpp"
+#include "core/process.hpp"
 #include "error.hpp"
 #include "os/process.hpp"
 #include "owner_update_archive.hpp"
 #include "profile_originals.hpp"
 #include "quickboot.hpp"
 #include <cstdlib>
+#include <map>
 
 namespace voyemu::cli {
 namespace {
@@ -92,6 +94,16 @@ void ImportIntermediates::prepare_parent(const std::filesystem::path &directory)
 
 bool ImportIntermediates::publish(const std::filesystem::path &from,
                                   const std::filesystem::path &to) {
+    return publish_owned(from, to, false);
+}
+
+bool ImportIntermediates::publish_scatter(const std::filesystem::path &from,
+                                          const std::filesystem::path &to) {
+    return publish_owned(from, to, true);
+}
+
+bool ImportIntermediates::publish_owned(const std::filesystem::path &from,
+                                        const std::filesystem::path &to, bool scatter) {
     if (!current) {
         ensure_private_directory(to.parent_path());
 
@@ -126,7 +138,13 @@ bool ImportIntermediates::publish(const std::filesystem::path &from,
         }
     }
 
-    auto &owned = current->objects_;
+    if (scatter && current->scatter_.empty()) {
+        current->scatter_parent_ = to == current->directory_
+                                           ? staged.front().identity
+                                           : owner_update_directory_identity(current->directory_);
+    }
+
+    auto &owned = scatter ? current->scatter_ : current->objects_;
     const auto first = owned.size();
     owned.insert(owned.end(), std::make_move_iterator(staged.begin()),
                  std::make_move_iterator(staged.end()));
@@ -154,14 +172,91 @@ bool ImportIntermediates::publish(const std::filesystem::path &from,
     return true;
 }
 
+Json ImportIntermediates::Object::stamp(const std::filesystem::path &at) const {
+    return directory ? owner_update_directory_identity(at) : cache_file_identity(at);
+}
+
+void ImportIntermediates::detach_scatter() {
+    // Only staged records confer ownership. Reject additions as well as replacements before
+    // moving a directory: a retained companion or a prefix from another command is not ours.
+    std::map<std::filesystem::path, Object *> recorded;
+
+    for (auto &object : scatter_) {
+        profile_originals_ordinary(object.path);
+
+        if (object.stamp(object.path) != object.identity ||
+            !recorded.emplace(object.path, &object).second) {
+            return;
+        }
+    }
+
+    for (const auto &object : scatter_) {
+        if (object.directory && object.path != directory_) {
+            for (const auto &entry : std::filesystem::directory_iterator(object.path)) {
+                if (!recorded.contains(entry.path())) {
+                    return;
+                }
+            }
+        }
+    }
+
+    // Reverse publication order leaves only a complete prefix at each interruption point.
+    // Never fall back to deleting active children if an exclusive rename fails.
+    if (const auto root = recorded.find(directory_); root != recorded.end()) {
+        objects_.push_back(*root->second); // Non-recursive removal only, after the children.
+    }
+
+    const auto prefix = ".retired-" + random_token() + "-";
+
+    for (const auto *name :
+         {"owner-inputs.json", "ext4-extraction.json", "owner-update.json", "qnx", "originals"}) {
+        const auto source = directory_ / name;
+        const auto found = recorded.find(source);
+
+        if (found == recorded.end()) {
+            continue;
+        }
+
+        const auto target = directory_.parent_path() / (prefix + name);
+        auto &top = *found->second;
+
+        if (owner_update_directory_identity(directory_) != scatter_parent_ ||
+            top.identity != top.stamp(source) || !os::rename_exclusive(source, target)) {
+            return;
+        }
+
+        const auto stamp = top.stamp(target);
+
+        if (top.directory ? top.identity != stamp : !same_file_object(top.identity, stamp)) {
+            return;
+        }
+
+        top.identity = stamp;
+
+        for (const auto &object : scatter_) {
+            const auto relative = object.path.lexically_relative(source);
+
+            if (!relative.empty() && *relative.begin() != "..") {
+                objects_.push_back({object.path == source ? target : target / relative,
+                                    object.identity, object.directory});
+            }
+        }
+    }
+}
+
 void ImportIntermediates::release() noexcept {
+    if (!scatter_.empty()) {
+        try {
+            detach_scatter();
+        } catch (const std::exception &) { /* Ignored: leave unverified publications intact. */
+        }
+    }
+
     for (auto it = objects_.rbegin(); it != objects_.rend(); ++it) {
         try {
             profile_originals_ordinary(it->path);
-            const auto identity = it->directory ? owner_update_directory_identity(it->path)
-                                                : cache_file_identity(it->path);
 
-            if (it->identity == identity) {
+            if (it->identity == it->stamp(it->path)) {
                 std::error_code ignored;
                 std::filesystem::remove(it->path, ignored);
             }

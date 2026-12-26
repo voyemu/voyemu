@@ -1,6 +1,7 @@
 #include "can_observation.hpp"
 #include "graphics/screen_navigation_feed.hpp"
 #include "ivicast_fixture.hpp"
+#include "ivicast_log.hpp"
 #include "navigation_live.hpp"
 #include "navigation_observation.hpp"
 #include "navigation_test_fixture.hpp"
@@ -10,7 +11,239 @@
 #include <stop_token>
 using namespace voyemu;
 
+static void cast_exchange() {
+    auto exchange = [](const auto &request, const auto &receipt) {
+        CastFixture f;
+        f.packet(true, 16, request);
+        f.sync();
+        f.packet(false, 16, receipt);
+        f.packet(true, 16, {});
+
+        return f.event(9);
+    };
+    const auto request = CastFixture::request(), receipt = CastFixture::receipt();
+
+    for (auto view : {1, 4}) {
+        auto show = request, reply = receipt;
+        show[2] = reply[2] = 3;
+        show[8] = reply[8] = static_cast<std::uint8_t>(view);
+        const auto result = exchange(show, reply);
+        assert(result.request && result.sequence == 3 && result.view == show[8]);
+    }
+
+    // Valid IVC framing, wrong size for this direction. Neither size is a minimum.
+    auto resized = [](auto bytes, unsigned size) {
+        bytes.pop_back();
+        bytes.resize(size - 1);
+        bytes.push_back(13);
+        bytes[4] = static_cast<std::uint8_t>(size - 7);
+
+        return bytes;
+    };
+
+    for (auto size : {20u, 21u, 23u}) {
+        assert(!exchange(resized(request, size), receipt).request);
+    }
+
+    for (auto size : {19u, 21u, 22u}) {
+        assert(!exchange(request, resized(receipt, size)).request);
+    }
+
+    // Wrong direction, close, ignored request, other view or broken terminator.
+    for (auto [index, value] : {std::pair{1, 16}, {6, 2}, {7, 1}, {8, 2}, {21, 0}}) {
+        auto bad = request;
+        bad[index] = static_cast<std::uint8_t>(value);
+        assert(!exchange(bad, receipt).request);
+    }
+
+    for (auto [index, value] : {std::pair{1, 32}, {2, 42}, {8, 1}, {11, 2}, {18, 1}, {19, 0}}) {
+        auto bad = receipt;
+        bad[index] = static_cast<std::uint8_t>(value);
+        assert(!exchange(request, bad).request);
+    }
+
+    CastFixture foreign;
+    foreign.open();
+    foreign.ready();
+    ++foreign.page[1];
+    assert(!foreign.event(9).request);
+}
+
+namespace {
+std::array<CastTrace::Channel, 128> transitions;
+std::size_t count{};
+
+void capture(std::uint64_t request, std::string_view stage, std::string_view state) noexcept {
+    assert(count < transitions.size());
+    auto &entry = transitions[count];
+    // The receiver owns copies of both texts independently of the trace.
+    entry.stage = std::string(stage);
+    entry.state = std::string(state);
+    entry.ordinal = request;
+    ++count;
+}
+
+bool seen(std::uint64_t request, std::string_view stage, std::string_view state) {
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto &entry = transitions[i];
+
+        if (entry.ordinal == request && std::string_view(entry.stage) == stage &&
+            std::string_view(entry.state) == state) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void cast_diagnostics() {
+    IviCastMonitor missing(capture);
+    const auto now = CastFixture::Clock::now();
+
+    assert(!missing.current(1, now).request);
+    assert(seen(0, "qivi", "unseen") && seen(0, "gate", "show_unseen"));
+    assert(!seen(0, "flag7", "reject"));
+
+    count = 0;
+    CastFixture f({}, capture);
+    assert(seen(0, "qivi", "seen"));
+    auto ignored = CastFixture::request();
+    ignored[7] = 1;
+    f.packet(true, 16, ignored);
+    f.ready();
+    assert(!f.event(0).request && seen(1, "flag7", "reject"));
+    assert(seen(1, "receipt", "unarmed20") && !seen(1, "seq", "match"));
+    f.open();
+    f.ready(44);
+    assert(!f.event(0).request && seen(2, "seq", "mismatch"));
+    assert(seen(2, "gate", "invalid_reply") && !seen(2, "ack", "covered"));
+    f.open();
+    assert(!f.event(0).request && seen(3, "gate", "wait_reply"));
+    f.sync();
+    f.ready(43, true, true);
+    assert(!f.event(0).request && seen(3, "receipt", "sync20"));
+    assert(seen(3, "ack", "not_covered") && seen(3, "gate", "wait_ack"));
+    f.packet(true, 16, {});
+    assert(!f.event(0).request && seen(3, "gate", "wait_start"));
+    assert(f.event(9).request == 3 && seen(3, "start", "nav"));
+    assert(seen(3, "heartbeat", "fresh") && seen(3, "gate", "available"));
+    const auto stable = count;
+
+    for (unsigned i = 0; i < 100; ++i) {
+        assert(f.event(9).request == 3);
+    }
+
+    assert(count == stable);
+    auto stale = f;
+    stale.now += std::chrono::milliseconds(250);
+    stale.sample();
+    assert(!stale.event(9).request && seen(3, "heartbeat", "stale"));
+    f.monitor.announce("QIVI 40001000 18 99");
+    assert(!f.event(9).request && seen(3, "qivi", "duplicate"));
+}
+
+void pull_result_diagnostics() {
+    assert(navigation_pull_result_state("", false) == "published");
+    assert(navigation_pull_result_state("android_not_ready", false) == "android_not_ready");
+    assert(navigation_pull_result_state("no_owner", false) == "no_owner");
+    assert(navigation_pull_result_state("revoked.inactive", false) == "revoked.inactive");
+    assert(navigation_pull_result_state("revoked.inactive", true) == "binding_lost");
+    assert(navigation_pull_result_state("revoked.surface", true) == "binding_lost");
+    assert(navigation_pull_result_state("failed", false) == "failed");
+
+    count = 0;
+    CastTrace trace;
+    trace.sink = capture;
+    trace.change(trace.pull, 3, "enter");
+    navigation_pull_result(trace, 3, "android_not_ready", false);
+    assert(seen(3, "pull", "enter") && seen(3, "result", "android_not_ready"));
+    auto stable = count;
+
+    for (unsigned i = 0; i < 100; ++i) {
+        trace.change(trace.pull, 3, "enter");
+        navigation_pull_result(trace, 3, "android_not_ready", false);
+    }
+
+    assert(count == stable); // results use their own dedup channel
+
+    navigation_pull_result(trace, 3, "", false);
+    assert(seen(3, "result", "published") && count == ++stable);
+    navigation_pull_result(trace, 3, "no_owner", false);
+    assert(seen(3, "result", "no_owner") && count == ++stable);
+
+    for (unsigned i = 0; i < 100; ++i) {
+        trace.change(trace.pull, 3, "enter");
+        navigation_pull_result(trace, 3, "no_owner", false);
+    }
+
+    assert(count == stable);
+    navigation_pull_result(trace, 3, "", false);
+    assert(seen(3, "result", "published") && count == ++stable);
+    navigation_pull_result(trace, 3, "revoked.inactive", false);
+    assert(seen(3, "result", "revoked.inactive") && count == ++stable);
+
+    for (unsigned i = 0; i < 100; ++i) {
+        trace.change(trace.pull, 3, "enter");
+        navigation_pull_result(trace, 3, "revoked.inactive", false);
+    }
+
+    assert(count == stable);
+    navigation_pull_result(trace, 3, "revoked.surface", true);
+    assert(seen(3, "result", "binding_lost") && count == ++stable);
+    navigation_pull_result(trace, 3, "revoked.inactive", true);
+    assert(count == stable);
+    navigation_pull_result(trace, 4, "revoked.inactive", false);
+    assert(seen(4, "result", "revoked.inactive") && count == ++stable);
+    assert(!seen(4, "result", "mismatch"));
+    navigation_pull_result(trace, 4, "failed", false);
+    assert(seen(4, "result", "failed") && count == ++stable);
+
+    trace.change(trace.pull, 7, "shared");
+    navigation_pull_result(trace, 7, "shared", false);
+    assert(count == stable + 2);
+    trace.change(trace.pull, 7, "shared");
+    navigation_pull_result(trace, 7, "shared", false);
+    assert(count == stable + 2);
+
+    CastTrace quiet;
+    quiet.change(quiet.pull, 9, "enter");
+    navigation_pull_result(quiet, 9, "no_owner", false);
+    assert(count == stable + 2);
+
+    {
+        CastTrace owned;
+        owned.sink = capture;
+        count = 0;
+        // Equal reasons in independent temporary strings must not retain or compare a stale view.
+        navigation_pull_result(owned, 11, std::string("result.alpha"), false);
+        navigation_pull_result(owned, 11, std::string("result.alpha"), false);
+        assert(count == 1 && seen(11, "result", "result.alpha"));
+        navigation_pull_result(owned, 11, std::string("result.beta"), false);
+        assert(count == 2 && transitions[0].state == "result.alpha");
+        navigation_pull_result(owned, 11, std::string("result.alpha"), false);
+        assert(count == 3);
+        assert(transitions[0].ordinal == 11 && transitions[0].stage == "result" &&
+               transitions[0].state == "result.alpha");
+        assert(transitions[1].ordinal == 11 && transitions[1].state == "result.beta");
+        assert(transitions[2].ordinal == 11 && transitions[2].state == "result.alpha");
+        navigation_pull_result(owned, 12, std::string("result.alpha"), false);
+        assert(count == 4 && transitions[3].ordinal == 12 &&
+               transitions[3].state == "result.alpha" && transitions[0].state == "result.alpha");
+    }
+    {
+        CastTrace silent;
+        const auto before = count;
+        navigation_pull_result(silent, 13, std::string("result.alpha"), false);
+        navigation_pull_result(silent, 13, std::string("result.beta"), false);
+        assert(count == before && silent.result.ordinal == 0 && silent.result.state.empty());
+    }
+}
+} // namespace
+
 int main() try {
+    cast_exchange();
+    cast_diagnostics();
+    pull_result_diagnostics();
     {
         CastFixture f;
         assert(!f.event(9).request); // old START must not authorize another show
@@ -18,10 +251,13 @@ int main() try {
         auto wrong = f;
         wrong.ready(44);
         assert(!wrong.event(17).request);
-        f.packet(false, 16, {10, 16, 0, 0, 13, 0x60, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13});
+        f.sync();
         auto no_ack = f;
         no_ack.ready(43, false);
         assert(!no_ack.event(17).request);
+        assert(!no_ack.event(27).request); // STOP before the delayed ACK
+        no_ack.packet(true, 16, {});
+        assert(!no_ack.event(27).request);
         auto partial = f;
         // A QNX ACK that covers only the first 10 of the 20 readyToShow
         // bytes never authorizes the show.
@@ -244,8 +480,12 @@ int main() try {
                 navigation_test::journal(show, " ivc=1 seq8=43 category=qg.car.cluster.NAVI_FULL",
                                          "qg.car.cluster.NAVI_FULL");
         bool reused = false, swap_surface = false;
+        Json socket;
+        std::string fault, previous;
+        unsigned private_reads{};
         std::string windows = navigation_test::windows();
         std::string display_size = "2 x 2";
+        std::string navigation_surface_layers = navigation_test::layers();
         CanGuestRunner probes = [&](const std::vector<std::string> &args,
                                     int left) -> ProcessResult {
             if (args.size() != 2) {
@@ -255,6 +495,12 @@ int main() try {
             const auto &command = args[1];
 
             if (command.starts_with("content call")) {
+                const auto marker = command.find("\"stream_v1\":\"");
+
+                if (marker != command.npos && socket.is_null()) {
+                    return unsupported(args, left);
+                }
+
                 ++reads;
                 Json reply = {
                         {"schema", 1},
@@ -274,7 +520,7 @@ int main() try {
                         {"presentation", journal},
                         {"navigation_local", "local task=41" + show},
                         {"navigation_layers",
-                         navigation_test::layers() + (duplicate ? navigation_test::layers() : "")},
+                         navigation_surface_layers + (duplicate ? navigation_surface_layers : "")},
                         {"oldest_seq", "1"},
                         {"latest_seq", "0"},
                         {"events", Json::array()},
@@ -282,6 +528,25 @@ int main() try {
                         {"next_cursor",
                          {{"source_instance", replaced && reads % 2 == 0 ? "new" : "service"},
                           {"after_seq", "0"}}}};
+
+                if (marker != command.npos) {
+                    const auto challenge = command.substr(marker + 13, 32);
+                    assert(challenge != previous &&
+                           challenge.find_first_not_of("0123456789abcdef") == challenge.npos);
+                    auto values = socket;
+                    ++private_reads;
+
+                    if (fault == "endpoint" && private_reads == 2) {
+                        values[1] = 55;
+                    }
+
+                    if (fault != "missing") {
+                        reply["stream_v1"] =
+                                Json::array({fault == "replay" ? previous : challenge, values});
+                    }
+
+                    previous = challenge;
+                }
 
                 return {0, "Bundle[{json=" + reply.dump() + "}]\n"};
             }
@@ -487,7 +752,11 @@ int main() try {
         assert(!navigation_binding(projection, "service", measured));
 
         // Production Session cycle and IPC receiver, synthetic ADB, TCP and RAM inputs.
-        for (std::string reason : {"Surface", "STOP", "owner", "link", "freshness"}) {
+        navigation_surface_layers.insert(0, "+ BufferQueueLayer (SurfaceView - " + activity +
+                                                    "#0)\nlayerStack=  23\n");
+        key.surface.layer = "SurfaceView - " + activity + "#0 | " + activity + "#0";
+
+        for (std::string reason : {"Surface", "STOP", "owner", "link", "freshness", "stream"}) {
             const auto path = std::filesystem::current_path() /
                               ("test-collector-" +
                                std::to_string(media::ReadClock::now().time_since_epoch().count()) +
@@ -495,7 +764,10 @@ int main() try {
             {
                 swap_surface = false;
                 LiveNavigation generation(path, identity.session_id, 2);
-                CastFixture relay;
+                count = 0;
+                CastTrace trace;
+                trace.sink = reason == "STOP" ? capture : nullptr;
+                CastFixture relay({}, trace.sink);
                 graphics::ScreenNavigationFeed receiver(path);
                 AdmissionMeasurements m;
                 m.screen = {identity.session_id, "qnx", "nonce", 2, 8, 9};
@@ -556,7 +828,8 @@ int main() try {
                     windows = navigation_test::windows();
                     std::string phase;
                     auto reason = navigation_cycle(
-                            generation, m, generation.snapshot(), adb, 1, identity, 1000, inventory,
+                            generation, m, generation.pull_snapshot(trace), adb, 1, identity, 1000,
+                            inventory,
                             [&] {
                                 return inventory;
                             },
@@ -583,15 +856,53 @@ int main() try {
                     return reason.empty();
                 };
                 assert(!pull() && !read_count && !receiver.poll().frame); // no IVICAST
+
+                if (reason == "stream") {
+                    relay.packet(false, 17, {});
+                    relay.connect();
+                    socket = Json::array({0xac106415u, 0x1234u, 33u, 49u, 9u, 11u, 0u, 2u});
+                }
+
                 relay.open();
-                assert(!relay.event(9).request); // HMIG without 0x60 is insufficient
-                relay.ready();
+                relay.sync();
+                assert(!relay.event(9).request); // syncReadyState is not readyToShow
+                relay.ready(43, false);
+                generation.observe(relay.event(9));
+                assert(!pull() && !read_count && !receiver.poll().frame);
+                assert(!seen(1, "pull", "enter"));
+                relay.packet(true, 16, {});
                 const auto signal = relay.event(9);
                 generation.observe(signal);
                 duplicate = true;
                 assert(!pull() && !read_count && !receiver.poll().frame);
                 duplicate = false;
-                assert(pull());
+
+                if (reason == "stream") {
+                    assert(signal.connection == 2);
+
+                    for (const auto *failure : {"missing", "endpoint", "replay"}) {
+                        fault = failure;
+                        private_reads = 0;
+                        bool stale = false;
+                        try {
+                            pull();
+                        } catch (const VoyemuError &e) {
+                            stale = e.code() == "CAN_STALE";
+                        }
+
+                        assert(stale && !receiver.poll().frame);
+                    }
+
+                    fault.clear();
+                    assert(!pull() && !receiver.poll().frame);
+                    relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
+                    relay.packet(true, 16, {10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13});
+                    generation.observe(relay.event(9));
+                    socket = Json::array({0xac106415u, 0x1234u, 33u, 49u, 58u, 44u, 3u, 4u});
+                    read_count = 0;
+                }
+
+                assert(pull() && read_count == 1);
                 const auto bound = receiver.poll();
                 assert(bound.show && bound.frame);
                 auto check = [&](unsigned number) {
@@ -602,12 +913,29 @@ int main() try {
                             });
                 };
                 assert(check(1));
-                assert(pull());
+
+                if (trace.sink) {
+                    assert(seen(1, "show", "seen22") && seen(1, "flag7", "pass"));
+                    assert(seen(1, "receipt", "seen20") && seen(1, "seq", "match"));
+                    assert(seen(1, "ack", "unseen") && seen(1, "ack", "covered"));
+                    assert(seen(1, "gate", "available") && seen(1, "pull", "enter"));
+                } else {
+                    assert(!count);
+                }
+
+                const auto before_next = count;
+                assert(pull() && count == before_next && read_count == 2);
                 const auto next = receiver.poll();
                 assert(next.frame && !next.show && check(2));
 
                 if (reason == "STOP") {
                     generation.observe(relay.event(19)); // STOP, no next Android read needed
+                    assert(!generation.snapshot().request && read_count == 2);
+                } else if (reason == "stream") {
+                    relay.monitor.lost();
+                    generation.observe(relay.event(9));
+                    assert(!generation.snapshot().request);
+                    socket = nullptr;
                 } else if (reason == "link") {
                     relay.packet(false, 20, {});
                     generation.observe(relay.event(9));
@@ -662,7 +990,9 @@ int main() try {
         assert(sample.at("candidate").at("start_ticks") == 123);
         duplicate = true;
         assert(!inspect().contains("candidate"));
-        replaced = true;
+        duplicate = false;
+        assert(inspect().contains("candidate"));
+        replaced = true; // Only source_instance changes between the two probes.
         bool stale = false;
         try {
             inspect();

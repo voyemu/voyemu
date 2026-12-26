@@ -1,6 +1,7 @@
 #include "error.hpp"
 #include "graphics.hpp"
 #include "logging.hpp"
+#include "os/path_encoding.hpp"
 #include "program_modes.hpp"
 #include "screen_navigation_feed.hpp"
 #include <charconv>
@@ -79,21 +80,21 @@ int voyemu::graphics_main(int argc, char **argv) {
             } else if (arg == "--ram-bytes") {
                 options.ram_extent = number(value);
             } else if (arg == "--ram") {
-                options.ram = value;
+                options.ram = path_from_utf8(value);
             } else if (arg == "--address") {
                 options.address = number(value);
             } else if (arg == "--session") {
-                options.session = value;
+                options.session = path_from_utf8(value);
             } else if (arg == "--checkpoint-record") {
-                options.record = value;
+                options.record = path_from_utf8(value);
             } else if (arg == "--checkpoint-replay") {
-                options.replay = value;
+                options.replay = path_from_utf8(value);
             } else if (arg == "--angle") {
-                options.angle = value;
+                options.angle = path_from_utf8(value);
             } else if (arg == "--frame") {
-                options.frame = value;
+                options.frame = path_from_utf8(value);
             } else if (arg == "--navigation") {
-                options.navigation = value;
+                options.navigation = path_from_utf8(value);
             } else if (arg == "--seconds") {
                 seconds = number(value);
                 bounded = true;
@@ -196,7 +197,7 @@ int voyemu::graphics_main(int argc, char **argv) {
             navigation.emplace(options.navigation);
             voyemu::logging::write(voyemu::logging::Level::info, "graphics",
                                    "navigation.feed_opened",
-                                   {{"backing", options.navigation.string()}});
+                                   {{"backing", path_utf8(options.navigation)}});
         }
 
         auto next_stop_check = std::chrono::steady_clock::time_point::min(),

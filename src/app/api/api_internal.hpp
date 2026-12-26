@@ -80,7 +80,8 @@ bool boolean(const Json &object, const char *key, bool fallback);
 std::string profile(const Json &request);
 void validate_sources(const Json &request);
 std::string terminal_outcome(const Json &response);
-Json error(const std::exception_ptr &failure, bool contacted = false, bool dispatched = false);
+Json error(const std::exception_ptr &failure, bool contacted = false, bool dispatched = false,
+           const Json &request = {});
 std::string admission_scope(const Json &request);
 std::string admission_session_sha256(const Json &request);
 bool owned_wheel_lease_held(const std::filesystem::path &path);
@@ -97,7 +98,7 @@ Json rect_json(PixelRect rect);
 Json normalize_request(Json request, bool suite_case = false);
 bool writer(std::string_view op);
 bool recorded(std::string_view op);
-Json public_snapshot(Json snapshot);
+Json public_snapshot(Json snapshot, const Json &request);
 std::filesystem::path artifacts(const std::filesystem::path &root, const Json &request);
 void new_json(const std::filesystem::path &path, const Json &value);
 Json observation(const Json &status, std::string_view predicate, const Json &request);

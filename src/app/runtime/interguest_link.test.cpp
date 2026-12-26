@@ -172,8 +172,15 @@ int main(int argc, char **argv) try {
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     assert(__atomic_load_n(&w[3], __ATOMIC_ACQUIRE) == 0);
     assert(send(s, header + 2, 2, 0) == 2);
-    unsigned char frame[60];
-    std::memset(frame, 0xab, sizeof frame);
+    // Ethernet ARP request from Android and a distinct unicast reply from QNX.
+    unsigned char frame[60] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x52, 0x54, 0, 0x76, 0x6f,
+                               0x21, 8,    6,    0,    1,    8,    0,    6,    4, 0,    1,
+                               0x52, 0x54, 0,    0x76, 0x6f, 0x21, 192,  0,    2, 1,    0,
+                               0,    0,    0,    0,    0,    192,  0,    2,    2};
+    unsigned char reply_frame[60] = {0x52, 0x54, 0,    0x76, 0x6f, 0x21, 2,   0, 0, 0, 0,
+                                     2,    8,    6,    0,    1,    8,    0,   6, 4, 0, 2,
+                                     2,    0,    0,    0,    0,    2,    192, 0, 2, 2, 0x52,
+                                     0x54, 0,    0x76, 0x6f, 0x21, 192,  0,   2, 1};
     assert(send(s, frame, 13, 0) == 13);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     assert(__atomic_load_n(&w[3], __ATOMIC_ACQUIRE) == 0);
@@ -192,7 +199,7 @@ int main(int argc, char **argv) try {
     wait([&] {
         return link.guest_counters().received == 1;
     });
-    std::memcpy(p + 64, frame, 60);
+    std::memcpy(p + 64, reply_frame, sizeof reply_frame);
     w[4] = 1;
     __atomic_store_n(&w[2], 60, __ATOMIC_RELEASE);
     unsigned char wire[64];
@@ -204,7 +211,8 @@ int main(int argc, char **argv) try {
         n += got;
     }
 
-    assert(std::memcmp(wire, header, 4) == 0 && std::memcmp(wire + 4, frame, 60) == 0);
+    assert(std::memcmp(wire, header, 4) == 0 &&
+           std::memcmp(wire + 4, reply_frame, sizeof reply_frame) == 0);
     wait([&] {
         return link.status().sent == 1;
     });
@@ -246,12 +254,14 @@ int main(int argc, char **argv) try {
     wait([&] {
         return link.status().utc_complete;
     });
+    // Change the Android ARP sender (reply target) so stale frames cannot pass after rebind.
+    frame[31] = reply_frame[41] = 3;
     assert(send(s, header, 4, 0) == 4 && send(s, frame, 60, 0) == 60);
     wait([&] {
         return __atomic_load_n(&w[3], __ATOMIC_ACQUIRE) == 60;
     });
     assert(std::memcmp(p + 1600, frame, 60) == 0 && w[5] == 1);
-    std::memcpy(p + 64, frame, 60);
+    std::memcpy(p + 64, reply_frame, sizeof reply_frame);
     w[4] = 1;
     __atomic_store_n(&w[2], 60, __ATOMIC_RELEASE);
     n = 0;
@@ -262,7 +272,8 @@ int main(int argc, char **argv) try {
         n += got;
     }
 
-    assert(std::memcmp(wire, header, 4) == 0 && std::memcmp(wire + 4, frame, 60) == 0);
+    assert(std::memcmp(wire, header, 4) == 0 &&
+           std::memcmp(wire + 4, reply_frame, sizeof reply_frame) == 0);
     link.check();
     close(s);
     link.clear_ram();

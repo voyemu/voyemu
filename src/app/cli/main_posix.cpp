@@ -1,6 +1,11 @@
 #include "main_host.hpp"
 #include <csignal>
 #include <sys/stat.h>
+
+int main(int argc, char **argv) {
+    return voyemu::cli::dispatch(argc, argv);
+}
+
 namespace voyemu::cli {
 std::optional<int> host_command(int, char **) {
     return std::nullopt;

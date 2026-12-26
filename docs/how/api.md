@@ -15,18 +15,20 @@ JSON
 | Request field | Purpose |
 | --- | --- |
 | `schema` | Always `1`; anything else returns `TEST_SCHEMA` |
-| `request_id` | An identifier the client chooses; it identifies a repeated request |
+| `request_id` | A client-chosen string of 1–128 bytes without CR, LF or NUL; it identifies a repeated request |
 | `op` | The operation name |
 | `profile`, `session: {id}` | The profile and the session; required by session requests |
 | `session.ownership_id` | Proof of ownership; required by requests that change the session |
 | `machine` | A machine by its directory name in `machines/` |
 | `machine_path` | A machine path; `session.start` only |
 
-A response contains `schema`, `request_id`, `operation_id`, `ok`, `elapsed_ms` and either `result` or `error`. An error has `code`, `message`, `retryable` and `outcome`, see [errors](errors.md). When the request cannot be read, `voyemu test` still prints a JSON response with an error.
+A response from the API contains `schema`, `request_id`, `operation_id`, `ok`, `elapsed_ms` and, depending on `ok`, `result` or `error`. If saving the receipt fails (`TEST_OPERATION_RECORD`), `result` may still be present alongside `error`; check `ok` first. An error has `code`, `message`, `retryable` and `outcome`, see [errors](errors.md). If `test` cannot parse its arguments or read or parse the request before the API call, it still prints a JSON object on `stdout` with `schema`, `request_id: null`, `ok: false` and an `error` object, without `operation_id` or `elapsed_ms`, and exits with code `4`.
+
+`voyemu --lang=ru test` and `voyemu test --lang=ru` return the same JSON error format and exit code `4` for these failures.
 
 ## Ownership
 
-`session.start` creates a session and returns its `id` and `ownership_id`. Only a request with the correct `ownership_id` can change the session: input, power, reboots, vehicle values and stop. `session.attach` gives another client read access without ownership. Every guest start has its own generation, so a client knows which guest start it observed.
+`session.start` creates a session and returns its `result.session.id` and `result.session.ownership_id`. Only a request with the correct `ownership_id` can change the session: input, power, reboots, vehicle values and stop. `session.attach` gives another client read access without ownership. Every guest start has its own generation, so a client knows which guest start it observed.
 
 ## Receipts
 
@@ -38,7 +40,7 @@ Voyemu registers every action, screenshot and `test.run` before it runs. The key
 
 `operation.get` reads a receipt later, for example after the client process crashed. It accepts exactly one lookup method: `target: {operation_id: "32-hex-id"}` or `target: {request_id: "original-id"}`; the request's own `request_id` identifies the lookup itself. Results are stored in `.local/build/automation`. If Voyemu rejected an action because it could not write its first receipt, lookup by `operation_id` requires the original profile. Include the same session and ownership proof if the action supplied them. Ending the CLI process does not stop the supervisor, so the outcome can remain `unknown`.
 
-In a terminal receipt (`receipt`), `outcome` follows from the saved response: `ok: true` gives `completed`, `ok: false` keeps `error.outcome` (`not_started` or `unknown`), and an unrecognized response gives `unknown`. `completed` means that the command finished, not that the UI changed visibly. `unknown` does not permit a retry. A failure has `error.outcome: unknown` exactly when `error.code` ends with `_UNKNOWN`.
+In a terminal receipt (`receipt`), `outcome` follows from the saved response: `ok: true` gives `completed`, `ok: false` keeps `error.outcome` (`not_started` or `unknown`), and an unrecognized response gives `unknown`. `completed` means that the command finished, not that the UI changed visibly. `unknown` does not permit a retry. A failure has `error.outcome: unknown` when `error.code` ends with `_UNKNOWN` or is `TEST_OPERATION_RECORD`.
 
 A `session.wait` result is saved too, but unlike an action a repeated request is not resolved to the saved result. A client does not repeat a change with an uncertain outcome under a new `request_id`.
 
@@ -60,7 +62,7 @@ The set of operations is closed: a request with an unknown name fails with `TEST
 
 ## Screens and observations
 
-Operations address screens by [screen role](../GLOSSARY.md): `primary`, `secondary` or `cluster`, each 1920×720, and the other screens of the machine when it has them: `rear`, 1902×540, on Free 6.11.1 and 7.3.1, and `hud`, 1280×720, on Passion. A role is neither an SDK slot number nor a guest display ID. `session.status` lists the screens of the machine.
+Operations address screens by [screen role](../GLOSSARY.md): `primary`, `secondary` or `cluster`, each 1920×720, and the other screens of the machine when it has them: `rear`, 1902×540, on Free 6.11.1, 7.3.1, Free Sport+ RC1, RC7.1 and RC13.1, and `hud`, 1280×720, on Passion. A role is neither an SDK slot number nor a guest display ID. `session.status` lists the screens of the machine.
 
 Pointer input takes `screen`; UI observation and screenshots take either `screen` or a list of unique `screens`, never both. The former names `surface` and `surfaces` are not accepted. By default `session.ui` reads `primary`, `secondary` and `cluster`, and `session.screenshot` takes `primary` and `secondary`; `rear` and `hud` are requested explicitly.
 
@@ -87,8 +89,8 @@ JSON
 
 | Profile | Observation |
 | --- | --- |
-| `free-09-chinese-20260106-6.0.3`, `free-11-chinese-20250710-6.11.1`, `free-11-chinese-20260731-7.3.1` | The current Gauge tree: node names, effective visibility and enabled state, Kanzi text, the resolved visibility, enabled state, opacity and actual size of each node with an explicit status, and the Screen window whose post produced the snapshot |
-| `free-09-chinese-20221230-nxp-rc45`, `free-11-russian-20260318-rc1`, `free-11-russian-20251113-rc13.1`, `free-11-russian-20250510-rc7.1` | `status: "unsupported"`: the profile declares no Kanzi Gauge observer |
+| `free-09-chinese-20260106-6.0.3`, `free-11-chinese-20250710-6.11.1`, `free-11-chinese-20260731-7.3.1`, `free-11-russian-20251113-rc13.1`, `free-11-russian-20260318-rc1` | The current Gauge tree: node names, effective visibility and enabled state, Kanzi text, the resolved visibility, enabled state, opacity and actual size of each node with an explicit status, and the Screen window whose post produced the snapshot |
+| `free-09-chinese-20221230-nxp-rc45`, `free-11-russian-20250510-rc7.1` | `status: "unsupported"`: the profile declares no Kanzi Gauge observer |
 | `passion-11-russian-20260403-2.1.4.80` | `status: "unsupported"`: the Passion cluster has no Kanzi Gauge |
 
 A profile without the Kanzi Gauge observer and a session without a cluster return `status: "unsupported"` with `error_code: "TEST_UNSUPPORTED"` at once, without waiting for `timeout_ms`.
@@ -113,6 +115,7 @@ Session operations need a prepared machine with its pinned dependencies; the ava
 | `vehicle.can.history` | 1..15000 | `5000` |
 | `session.wait` | 1..60000 | `10000` |
 | `session.observe`, `session.watch.start`, `session.watch.read`, `multimedia.system` | 0..60000 | `1000` |
+| `session.watch.stop` | 0..60000 | `0` |
 
 ## Session
 
@@ -129,9 +132,10 @@ Session operations need a prepared machine with its pinned dependencies; the ava
 | `machine` | A `machines/<machine>/` directory whose manifest references `profile` | — |
 | `machine_path` | A relative or absolute path to a prepared machine, also outside the project | — |
 | `providers` | Up to four absolute provider manifest paths | — |
+| `network` | Outbound NAT for this launch. Set `false` for an offline session, including resume | `true` |
 | `microphone` | Gives Android the host microphone, see [microphone](launch.md#microphone) | `false` |
 
-`machine` and `machine_path` are mutually exclusive (`MACHINE_ARGUMENT`). A relative `machine_path` resolves against the working directory of the API process, and the machine manifest must reference the requested `profile`. The session is created with the canonical machine path; the response keeps `machine`, the canonical `machine_seed` and `machine_manifest_sha256`. The `seconds` field is also available in `test.run.start`. An Android-only machine rejects `with_cluster: true`.
+`machine` and `machine_path` are mutually exclusive (`MACHINE_ARGUMENT`). A relative `machine_path` resolves against the working directory of the API process, and the machine manifest must reference the requested `profile`. When `machine` or `machine_path` is given, the session is created with its canonical machine path and the response keeps `machine`, the canonical `machine_seed` and `machine_manifest_sha256`. `test.run.start` also accepts `seconds` and `network`. `session.status.network` reports the Android NAT policy (`null` without Android), not internet reachability. `session.restart` retains that policy and rejects `network` with `TEST_ARGUMENT`. To change it, call `session.stop` and then `session.start`. An Android-only machine rejects `with_cluster: true`.
 
 When two clients start different machines in the same installation, `session.start` waits up to three seconds for the shared writer before dispatch. If the writer stays busy, the response is `TEST_BUSY` with `outcome: not_started`. A later attempt needs a new request ID. For an unknown outcome, query `operation.get` first.
 
@@ -155,7 +159,7 @@ On Linux and macOS, for a Free machine with two displays, the supervisor checks 
 
 `multimedia.reboot` requires session ownership and `mode: warm` or `mode: cold`. `timeout_ms` bounds only the client's wait: expiry does not cancel the reboot, the outcome remains `unknown` and an automatic retry is forbidden.
 
-`cluster.power` and `cluster.reboot` require `expected_generation`, and `cluster.power` also requires `enabled`. Both operations use the QNX time limit set at session start.
+`cluster.power` and `cluster.reboot` require `expected_generation`; `cluster.power` takes a boolean `enabled`, defaulting to `false`. Both operations use the QNX time limit set at session start.
 
 ## Profiles and vehicle
 
@@ -175,7 +179,7 @@ On Linux and macOS, for a Free machine with two displays, the supervisor checks 
 
 Pointer coordinates are pixels of the original screen; the window zoom does not affect them. Intermediate gesture moves are given explicitly: there is no interpolation. `input.drag` reads fresh geometry and builds a bounded gesture with intervals of at most 32 ms.
 
-A selector-based tap requires `selector: {resource_id, package?}` and `expected: {boot_id, source_instance, revision, window, target}` from a previous observation; only `input.tap` supports a selector. Before the first input, a fresh read of the same attached-window tree as `session.ui` checks the target identity, its geometry and known overlapping windows, so `expected` takes the node and window IDs of a `session.ui` result. A window covering the point is known to lie below the target when its `layer` is lower or, for windows without `layer`, when its verified `wm_order` on the same display is higher: WindowManager lists windows from the top. The check is not atomic with tap delivery and does not prove that the window accepts touch (`touchability: unknown`). An optional `expected` on `input.drag` also checks the target identity. For a series of taps admission is checked once before the first tap; uncertain or partial delivery must not be retried. `TEST_INPUT_CLEANUP_UNKNOWN` means that the release was not confirmed.
+A selector-based tap requires `selector: {resource_id, package?}` and `expected: {boot_id, source_instance, revision, window, target}` from a previous observation; among input operations, only `input.tap` supports a selector. Before the first input, a fresh read of the same attached-window tree as `session.ui` checks the target identity, its geometry and known overlapping windows, so `expected` takes the node and window IDs of a `session.ui` result. A window covering the point is known to lie below the target when its `layer` is lower or, for windows without `layer`, when its verified `wm_order` on the same display is higher: WindowManager lists windows from the top. The check is not atomic with tap delivery and does not prove that the window accepts touch (`touchability: unknown`). An optional `expected` on `input.drag` also checks the target identity. For a series of taps admission is checked once before the first tap; uncertain or partial delivery must not be retried. `TEST_INPUT_CLEANUP_UNKNOWN` means that the release was not confirmed.
 
 `input.gesture` with `expected` needs no `intent`: a visible, enabled node with positive clipped geometry can receive gestures without `clickable`. The boot, source, window, target and known-overlap checks still apply. `target_basis: visible_enabled_geometry` does not prove touch acceptance or a visible result. An optional `intent: scroll` or `intent: drag` keeps the strict `scrollable` or `clickable` requirements. The requirements of `input.tap` and `input.drag` do not change.
 
@@ -219,28 +223,28 @@ The supervisor starts the `timeout_ms` observation budget when it receives the r
 
 ## Observations
 
-`session.ui` reads the cluster and both multimedia screens concurrently within one `timeout_ms`. The `voyemu.session.ui.v1` result always contains `cluster`, `multimedia[0]` for the primary screen and `multimedia[1]` for the secondary screen; unselected slots are `null`. Each selected slot has `screen`, `status`, `complete`, `nodes` and `windows`; explicitly requested `rear` and `hud` slots come in the `screens` array of the result, and every node carries the role of its screen in `screen`. An unavailable or unsupported source returns empty arrays. A source read error appears in `error_code`, and with explicitly selected screens also in `error`. The aggregate status `ready` means that the response is complete for all selected screens, `partial` that there is at least one observation and `unavailable` that there is none. Reads of different screens are not atomic.
+`session.ui` reads the cluster and both multimedia screens concurrently within one `timeout_ms`. The `voyemu.session.ui.v1` result always contains `cluster`, `multimedia[0]` for the primary screen and `multimedia[1]` for the secondary screen; unselected slots are `null`. Each selected slot has `screen`, `status`, `complete`, `nodes` and `windows`; explicitly requested `rear` and `hud` slots come in the `screens` array of the result, and each Android node carries the role of its screen in `screen`. An unavailable or unsupported source returns empty arrays. A source read error appears in `error_code`, and with explicitly selected screens also in `error`. The aggregate status `ready` means that the response is complete for all selected screens, `partial` that there is at least one observation and `unavailable` that there is none. Reads of different screens are not atomic.
 
-Every Android read, of one screen or several, uses the attached-window observer; when both multimedia screens are selected without a selector, Voyemu reads them concurrently. With `scope` and `selector` a request selects multimedia screens only, and only explicitly. `scope` takes only `all_attached`, which is also the default. `selector: {resource_id: "package:id/name", package: "package"}` marks up to 64 matches per screen with `matched: true` and keeps the rest of the tree as their context; `resource_id` is required and `package` only narrows the selection. `all_attached` can include windows whose geometry is not mapped to the screen. An empty selection can be a complete observation. The tree holds only the windows that the screen shows and the views that they draw, see [visible windows and nodes](#visible-windows-and-nodes).
+Every Android read, of one screen or several, uses the attached-window observer; when both multimedia screens are selected without a selector, Voyemu reads them concurrently. With `scope` and `selector` a request selects multimedia screens only, and only explicitly. `scope` takes only `all_attached`, which is also the default. `selector: {resource_id: "package:id/name", package: "package"}` marks every matching node with `matched: true` and keeps the rest of the tree as their context; `resource_id` is required, `package` only narrows the selection, and a screen with more than 64 matches fails the read with `TREE_PROTOCOL`. `all_attached` can include windows whose geometry is not mapped to the screen. An empty selection can be a complete observation. The tree holds only the windows that the screen shows and the views that they draw, see [visible windows and nodes](#visible-windows-and-nodes).
 
 | Screen | UI tree source | Profiles |
 | --- | --- | --- |
-| `cluster` | Kanzi Gauge | Free 6.0.3, 6.11.1 and 7.3.1; `unsupported` on Free NXP RC45, Free RC1 and Passion, see [the cluster UI tree](#cluster-ui-tree) |
+| `cluster` | Kanzi Gauge | Free 6.0.3, 6.11.1, 7.3.1, Free Sport+ RC1 and RC13.1; `unsupported` on Free NXP RC45, Free Sport+ RC7.1 and Passion, see [the cluster UI tree](#cluster-ui-tree) |
 | `primary`, `secondary` | Android | Every profile |
 | `rear` | Android, attached windows | Profiles with the rear screen |
 | `hud` | None, `unsupported` | Passion |
 
 ### Kanzi tree
 
-The `cluster` slot reads the current Kanzi node tree of the Gauge layer on Free 6.0.3, 6.11.1 and 7.3.1 prepared with matching instrumented QNX images; the other profiles return `status: "unsupported"` in this slot, see [the cluster UI tree](#cluster-ui-tree). The observer inside Gauge walks the tree on its render thread right after a successful Screen post, at most every 250 ms, calls only exported Kanzi functions and never changes the scene.
+The `cluster` slot reads the current Kanzi node tree of the Gauge layer on Free 6.0.3, 6.11.1, 7.3.1, Free Sport+ RC1 and RC13.1 prepared with matching instrumented QNX images; the other profiles return `status: "unsupported"` in this slot, see [the cluster UI tree](#cluster-ui-tree). The observer inside Gauge walks the tree on its render thread right after a successful Screen post, at most every 250 ms, calls only exported Kanzi functions and never changes the scene.
 
 | Field | Content |
 | --- | --- |
 | `id`, `parent` | Strings valid only within one `observation_id`; a root has `parent: null` |
 | `name` | The node name, or `null` when it is unavailable |
 | `visible`, `enabled` | The effective values, including ancestors |
-| `properties.text` | The Kanzi text of the node: `{"status": "ok", "value": "..."}`, `{"status": "unset"}` when the node has no value, or `{"status": "unavailable", "reason": ...}` |
-| `properties.visible`, `properties.enabled` | Booleans: `{"status": "ok", "value": ...}` or `{"status": "unavailable", "reason": ...}` |
+| `properties.text` | The Kanzi text of the node: `{"status": "ok", "value": "..."}`, `{"status": "unset"}` when the node has no value, or `{"status": "unavailable", "reason": "too_long"}` |
+| `properties.visible`, `properties.enabled` | Booleans: `{"status": "ok", "value": true}` or `{"status": "unavailable", "reason": "value_unavailable"}` |
 | `properties.opacity`, `properties.actual_width`, `properties.actual_height` | Numbers in the same form |
 
 The reasons for unavailable text are `property_type_unavailable` when the image exports no such property type, `too_long` for text above 255 bytes and `not_utf8`. The reasons for the other properties are `property_type_unavailable`, `value_unavailable` when the node resolves no value, and `non_finite_value` for NaN or infinity. A value is never substituted. The properties hold the resolved Kanzi value, which can be inherited or a default, so `properties.visible` can be `true` while the effective `visible` is `false`.
@@ -249,13 +253,13 @@ The reasons for unavailable text are `property_type_unavailable` when the image 
 
 ### Android
 
-The supervisor reads the Android UI observer through embedded ADB and carries its response over private session IPC. A guest observer response is limited to 6 MiB. Android observations include boot, display and observer identity. Node IDs are valid only within an observation. A client checks completeness, geometry reliability, sensitive-data redaction and the source; for redaction it checks `text_redacted` and the node metadata. The `actionable` flag proves neither the absence of occlusion nor the end of an animation. Nested backend metadata partly keeps its earlier form.
+The supervisor reads the Android UI observer through embedded ADB and carries its response over private session IPC. A guest observer response is limited to 6 MiB. Android observations include boot, display and observer identity. Node IDs are valid only within an observation. A client checks completeness, geometry reliability, sensitive-data redaction and the source; for redaction it checks `text_redacted` and the node metadata. The `actionable_candidate` flag proves neither the absence of occlusion nor the end of an animation. Nested backend metadata partly keeps its earlier form.
 
 For the attached ViewServer source, `enumeration_complete` means that every listed window was read, and `metadata_complete` that the node privacy and text metadata are known. Even without read failures a tree with windows and nodes can report `complete: false` because metadata is unknown; this is not a tree read timeout. A client checks `window_read_failures`, `unavailable_windows`, `selection_coverage` and `text_redacted`. Unknown metadata confirms neither that text is available nor that input is unobstructed. The OEM wallpaper window has no views: it is read with `view_hierarchy: "none"`, `node_count: 0` and `read_complete: true`. A window `type` is the `WindowManager.LayoutParams` type number, and `type_name` is its Android name without the `TYPE_` prefix, for example `BASE_APPLICATION`, `INPUT_METHOD`, `TOAST`, `SYSTEM_ERROR` or `APPLICATION_OVERLAY`; a vendor type has `type_name: null`.
 
 Each screen reads at most the 64 topmost visible windows of its own display and at most 12000 nodes, and reads a window dump up to 3 MiB; windows of other displays do not count. A limit cuts the screen instead of failing the request: the screen becomes `partial` with `partial_reason` `window_limit` when the windows below the topmost 64 are listed only in `unavailable_windows`, `node_limit` when the rest of a window and the later windows are not read, `dump_limit` when a window keeps only the nodes before the cut of its dump, or `output_limit` when the guest response exceeded 6 MiB and the screens with the most node bytes lost their trailing nodes. A cut window has `read_complete: false`, its own `partial_reason` and the `node_count` of the returned nodes, and every returned node keeps its ancestors. A screen that is partial for another reason, such as a failed window read or unknown metadata, has no `partial_reason`.
 
-A window reports `layer`, its position among the reported windows of its display counted from the bottom with 0 for the lowest window, and the WindowManager state `obscured`, or `null` when the WindowManager dump does not state it. A window below a visible touchable window whose frame covers the whole display, other than the input method, has `occlusion: "covered_by_window"` and `covered_by` with the ID of the covering window; otherwise `occlusion` stays `unknown`, because partial overlap is not computed. The nodes of a covered window have `occlusion: "covered_by_window"` and are not an `actionable_candidate`.
+A window reports `layer`, its position among the shown windows of its display counted from the bottom with 0 for the lowest window, and the WindowManager state `obscured`, or `null` when the WindowManager dump does not state it. A window below a visible touchable window whose frame covers the whole display, other than the input method, has `occlusion: "covered_by_window"` and `covered_by` with the ID of the covering window; otherwise `occlusion` stays `unknown`, because partial overlap is not computed. The nodes of a covered window have `occlusion: "covered_by_window"` and are not an `actionable_candidate`.
 
 ### Visible windows and nodes
 
@@ -269,7 +273,7 @@ A window fully hidden behind an opaque window above it is still reported, becaus
 
 ### Attached nodes
 
-The view bridge in the guest framework reads the attached ViewServer nodes on the UI thread of the application during this observation and marks them `bridge_version: 1`. Without the bridge the fields below are absent or `null`, and the text is redacted.
+The view bridge in the guest framework reads the attached ViewServer nodes on the UI thread of the application during this observation and marks them `bridge_version: 1`. Without the bridge the bridge fields are absent, `null` or empty, the privacy verdicts are `null`, the editor statuses and `description_status` are `"unknown"`, and the text is redacted.
 
 | Field | Content |
 | --- | --- |
@@ -318,9 +322,11 @@ The text of a password node or of an editor with an unknown text transformation 
 
 Write, apply and deferred feedback are distinct stages. A Binder UID alone does not identify an application. The operations mark boot changes, service changes and history overflow as gaps (`gaps`). Android elapsed time and host receipt time use different clocks.
 
+`cluster.ipk.history` and `vehicle.mode.history` are read-only. Both accept `limit` (1–256) and `cursor` from `result.next_cursor` of the same operation. Only `cluster.ipk.history` accepts `navigation: true`. When navigation data is present, `navigation.sdk_inventory` can be `null` if the SDK display list could not be verified.
+
 ### System
 
-`multimedia.system` returns a point-in-time process snapshot (`PID`, `PPID`, `UID`, `name`) and a saved `lastanr` summary and checks that the boot has not changed. The `activities` and `services` fields contain `status`, `items: [{user, component}]`, `complete` and read boundaries. Fixed, bounded `dumpsys` commands collect the data; intents, their extras and raw lines are excluded. Unknown formats, damaged records and truncation give `partial` or `unavailable`. Only an explicit OEM marker confirms an empty result. When a subsource is incomplete, `value.complete` is `false`. A process missing from one snapshot does not prove that it was absent all the time.
+`multimedia.system` returns a point-in-time process snapshot in `result.value.processes` (`pid`, `ppid`, `uid`, `name`) and a saved `lastanr` summary in `result.value.anr` and checks that the boot has not changed. The `activities` and `services` fields contain `status`, `items: [{user, component}]`, `complete` and read boundaries. Fixed, bounded `dumpsys` commands collect the data; intents, their extras and raw lines are excluded. Unknown formats, damaged records and truncation give `partial` or `unavailable`. Only an explicit OEM marker confirms an empty result. When a subsource is incomplete, `value.complete` is `false`. A process missing from one snapshot does not prove that it was absent all the time.
 
 In `result.value.power`, `multimedia.system` returns bounded Android power diagnostics: `status`, `complete`, `wakefulness` (`Awake`/`Asleep`/`Dreaming`/`Dozing`), `display_state` (`ON`/`OFF`/`DOZE`/`DOZE_SUSPEND`/`VR`/`UNKNOWN`) and a boolean `display_ready`. Missing values are `null`. An unknown or ambiguous format gives `unavailable`, incomplete fields give `partial`. The raw dump is not returned. Display power and vehicle ACC are different states.
 
@@ -328,7 +334,7 @@ In `result.value.power`, `multimedia.system` returns bounded Android power diagn
 
 ### Sources and providers
 
-`session.observe` combines sources in `sources: {status, source_instance, boot_id, revision, value, host_interval}` and returns `complete`, `epoch` and `atomic: false`. Reads are coordinated, but the combined snapshot is not atomic; `timeout_ms` bounds the coordinator wait.
+`session.observe` combines sources in `result.sources[ID]` (`status`, `source_instance`, `boot_id`, `revision`, `value`, `coverage`, `host_interval`) and returns `complete`, `epoch` and `atomic: false`. Reads are coordinated, but the combined snapshot is not atomic; `timeout_ms` bounds the coordinator wait.
 
 `session.observe`, `session.watch.start` and `session.wait` with a `condition` take `sources: [ID, ...]`. Without this field all registered UI, CAN, system and provider source IDs are selected. An empty list, duplicates or unknown IDs give `TEST_ARGUMENT`; the order of IDs does not matter. The response contains only the selected sources with their `status` and `coverage`. An unavailable unselected source does not affect `complete`. Collectors are shared; demand on them is bounded by read and subscription lifetimes. Selecting a subset of sources does not create continuous coverage.
 
@@ -385,7 +391,7 @@ A `path` is a JSON Pointer into the normalized state, such as `/sources/can/valu
 
 A condition status is `passed`, `pending`, `failed` or `unavailable`. `baseline` describes a state, not a past event. Stability and absence checks need continuous coverage and a mark of its boundary (`watermark`); individual reads do not prove the absence of a record, and gaps prevent acceptance.
 
-`session.wait` with a `condition` and supported `sources` runs a bounded subscription; a client checks `result.status`, `gap` and `timed_out`. Instead of a condition a request can pass `predicate`: `session.reachable`, `android.ready`, `android.displays_on`, `android.delivery`, `qnx.delivery` or `inputs.released`; `delivery` needs a `revision` from 1 to 4294967295. Transport readiness does not prove a correct scene.
+`session.wait` with a `condition` and supported `sources` runs a bounded subscription; in the response, `result.status` describes the subscription and `result.result.status` describes the condition. Check `result.gap` and `result.timed_out` when present. Exit code `0` does not prove that the condition passed. Instead of a condition a request can pass `predicate`: `session.reachable`, `android.ready`, `android.displays_on`, `android.delivery`, `qnx.delivery` or `inputs.released`; `delivery` needs a `revision` from 1 to 4294967295. Transport readiness does not prove a correct scene.
 
 For a machine that reports display power, `android.displays_on` requires `android.ready` and fresh ON observations for both screens in the same Android boot. It never wakes a screen or sends input. Missing observations, including on machines without this capability, do not satisfy the predicate. Check the effect of each gesture separately.
 
@@ -393,11 +399,11 @@ A UI subscription reports the coverage `sampled_state_with_accessibility_notific
 
 ## Screenshots
 
-`session.screenshot` takes a screen or a list of screens, a new absolute `artifact_dir` within the current project's `.local/build/tmp`, `timeout_ms`, `max_skew_ms: 1..10000` (default `500`) and an optional `expected_generation`. The `rect: {x, y, width, height}` field crops one screen in original coordinates. The PNG and the manifest contain SHA values, the source, read intervals and the consistency verdict. A joint three-screen screenshot takes `screens: [primary, secondary, cluster]` and a new `artifact_dir`; `max_age_ms` is unsupported in such a request because it is for Android only.
+`session.screenshot` takes a screen or a list of screens, a new absolute `artifact_dir` within the current project's `.local/build/tmp`, `timeout_ms`, `max_skew_ms: 1..10000` (default `500`) and an optional `expected_generation`. The `rect: {x, y, width, height}` field crops one screen in original coordinates. The manifest records the SHA-256 of each PNG, the source, read intervals and the consistency verdict. A joint three-screen screenshot takes `screens: [primary, secondary, cluster]` and a new `artifact_dir`; `max_age_ms` is unsupported in such a request because it is for Android only.
 
 Parallel reads check that the session, boot and frame generation remain unchanged, but screen output is not synchronized. A positive `after_sequence` requires a strictly greater cluster frame sequence. If the backing file changes while the request waits and the resulting frame is at or below the cursor, the request returns `TEST_FRAME_EPOCH`. Zero or an omitted cursor captures the current frame. Android supports only a zero or omitted cursor. For one Android screen, `max_age_ms: 1..10000` checks the SDK frame creation-time estimate on the Unix clock at receipt, with a 2 ms margin. When the realtime and steady clocks differ by more than 2 ms or the timestamp is zero or in the future, the response is `TEST_FRAME_CLOCK`; when the frame is older than the limit, `TEST_FRAME_STALE`.
 
-These checks prove neither when the guest displayed a frame nor whether pixels changed. A new request does not by itself mean a new image. A screenshot of a powered-off cluster is rejected as `unavailable`. Artifacts rejected because of a generation change or time skew are kept with `accepted: false`; a lost frame does not turn into an accepted partial result. The test itself defines reference images, tolerances and explicit reference updates.
+These checks prove neither when the guest displayed a frame nor whether pixels changed. A new request does not by itself mean a new image. A screenshot of a powered-off cluster is rejected with `TEST_UNSUPPORTED`. Artifacts rejected because of a generation change or time skew are kept with `accepted: false`; a lost frame does not turn into an accepted partial result. The test itself defines reference images, tolerances and explicit reference updates.
 
 A screenshot's `accepted` confirms that the session and generation did not change and that the time skew is acceptable, not that the expected scene is ready. A black startup frame or a cluster self-test can be a valid screenshot. UI and CAN readiness and the visible result are checked separately; a file or `accepted` does not replace that check.
 
@@ -430,18 +436,22 @@ The restart sequence:
 | `start` | `{profile, with_cluster, seconds, scenario, boot}` for a new session | — |
 | `profile`, `session` | An existing session instead of `start` | — |
 | `cases` | `[{id, op, ...}]`, 1 to 64 tests with unique `id` values | — |
-| `artifact_dir` | A new artifact directory | — |
+| `artifact_dir` | An absolute, normalized path to a new directory under `.local/build/tmp` | — |
 | `artifact_budget_bytes` | 16777216..536870912 | `134217728` |
 | `cleanup` | `stop` or `leave_running` | `stop` for a new session, `leave_running` for an existing one |
 
-`start` and `session` are mutually exclusive. A run needs a prepared Android of the profile; otherwise the response is `PROFILE_NOT_PREPARED`. Each test gets the run's `request_id`, a colon and its own `id`. The first failure stops the run, and the remaining tests get `not-run`. `test.run`, `session.start`, `session.stop`, `session.restart`, `session.attach` and `operation.get` are forbidden inside tests. `passed` proves only the listed checks.
+`start` and `session` are mutually exclusive. A run needs a prepared Android of the profile; otherwise preflight fails with `PROFILE_NOT_PREPARED`. A failed run can return `ok: true` with `result.status: "failed"`. The summary points to the full report in `result.report`; check `preflight.error` there for a preflight failure. Each test gets the run's `request_id`, a colon and its own `id`. The first failure stops the run, and the remaining tests get `not-run`. `test.run`, `session.start`, `session.stop`, `session.restart`, `session.attach` and `operation.get` are forbidden inside tests. `passed` proves only the listed checks.
 
 The usual sequence is `profile.get` → `session.start` → `session.wait` with `predicate: android.ready` → observations and actions → `session.stop`. A client keeps session ownership and operation results. Host tests use substitute transports; guest boot, secondary-screen and dialog UI, CAN, provider permissions and application behavior need separate verification inside the guest.
 
 ## Exit codes
 
+These are process exit codes for `voyemu test`, not API status values. Check `ok` and the operation-specific result even on exit `0`: a `partial` or `unavailable` observation alone does not cause a nonzero exit.
+
 | Code | Meaning |
 | --- | --- |
-| `0` | Success |
-| `3` | Unsupported operation, `TEST_UNSUPPORTED` |
-| `4` | Rejection, timeout, an unaccepted screenshot or a failed run |
+| `0` | `ok: true` and no failure condition below |
+| `3` | `ok: false` with `error.code: "TEST_UNSUPPORTED"` |
+| `4` | Other errors, `result.timed_out: true`, `result.accepted: false` or `result.status: "failed"` |
+
+A numeric `result.status` gives exit `4` unless it is integer `0` with `result.schema` equal to integer `1`, `result.producer: "closed_ecu_boundary"` and `result.valid: true`.

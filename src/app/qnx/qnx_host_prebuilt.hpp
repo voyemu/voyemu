@@ -172,6 +172,14 @@ inline void extract_prebuilt_qnx_host(const std::filesystem::path &root, const J
     extract_pinned_zip_tree(archive, sha, members, reserve);
 }
 
+inline std::filesystem::path prebuilt_qnx_directory(const std::filesystem::path &root,
+                                                    const Json &component, const std::string &host,
+                                                    const std::string &archive) {
+    return root / ".local/toolchains" /
+           ("qnx-host-" + host + "-" + component.at("version").get<std::string>() + "-" +
+            qnx_host_cache_key(qnx_host_recipe_identity(component), archive));
+}
+
 // The macOS and Linux engine installation: the published asset of the prebuilt pin.
 inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const Json &component,
                                       const Json &prebuilt, const std::string &host, bool offline,
@@ -181,12 +189,9 @@ inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const J
     require(root.is_absolute() && std::filesystem::canonical(root) == root,
             "canonical project root required");
     require(host == "macos" || host == "linux", "published POSIX engine host differs");
-    const auto pin = qnx_host_recipe_identity(component);
     const auto archive = prebuilt.at("sha256").get<std::string>();
     const auto parent = root / ".local/toolchains";
-    const auto target = parent /
-                        ("qnx-host-" + host + "-" + component.at("version").get<std::string>() +
-                         "-" + qnx_host_cache_key(pin, archive));
+    const auto target = prebuilt_qnx_directory(root, component, host, archive);
     const auto verify = [&](const std::filesystem::path &directory, bool installed) {
         auto ancestor = root;
 

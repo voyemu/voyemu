@@ -193,6 +193,10 @@ Writer::Writer(const std::filesystem::path &path) : impl_(std::make_unique<Impl>
 
 Writer::~Writer() = default;
 
+bool Writer::current(const std::filesystem::path &path) const {
+    return impl_->map.current(path);
+}
+
 void Writer::publish(std::span<const std::byte> bytes, std::uint64_t sequence,
                      std::uint64_t timestamp_ns, FrameKind kind) {
     if (bytes.size() != pixel_bytes || !sequence || sequence <= impl_->last ||

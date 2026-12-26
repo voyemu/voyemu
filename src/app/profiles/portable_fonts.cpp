@@ -101,8 +101,10 @@ std::string corrected_font(const std::filesystem::path &root, const std::string 
                            {"TMPDIR", stage.string()}};
     const auto run = execute(command, 120000, 1 << 16);
     logging::write(logging::Level::debug, "prepare", "font.cyrillic",
-                   {{"exit_code", run.exit_code}, {"output", run.output}});
-    need(!run.timed_out && run.exit_code == 0, "Cyrillic font repair failed: " + run.output);
+                   {{"exit_code", run.exit_code},
+                    {"timed_out", run.timed_out},
+                    {"output_bytes", run.output.size()}});
+    need(!run.timed_out && run.exit_code == 0, "Cyrillic font repair failed");
     auto data = read_file(output);
     need(data.size() == corrected.at("bytes").get<std::uint64_t>() &&
                  sha256_bytes(data) == corrected.at("sha256").get<std::string>(),

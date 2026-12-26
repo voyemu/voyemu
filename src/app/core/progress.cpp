@@ -1,5 +1,6 @@
 #include "progress.hpp"
 #include "logging.hpp"
+#include "os/path_encoding.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
@@ -80,16 +81,10 @@ void emit(std::string_view key, const Arguments &arguments, bool live) {
         return;
     }
 
-    Json fields = Json::object();
-
-    for (const auto &[name, value] : named(arguments, cli::Language::english)) {
-        fields[name] = value;
-    }
-
-    // Status lines of a meter are diagnostics; the other lines keep the record of each step.
+    // Keep the step without the paths and other local substitutions in its catalog text.
     logging::write(key.find("_status") != std::string_view::npos ? logging::Level::debug
                                                                  : logging::Level::info,
-                   "progress", key, std::move(fields));
+                   "progress", key);
 }
 
 // The decimal text of value with one decimal, without a trailing zero, in the separator of
@@ -287,11 +282,11 @@ std::string path_text(const std::filesystem::path &path) {
                 path.lexically_relative(std::filesystem::weakly_canonical(current, error));
 
         if (!error && !relative.empty() && relative != "." && *relative.begin() != "..") {
-            return relative.string();
+            return path_utf8(relative);
         }
     }
 
-    return path.string();
+    return path_utf8(path);
 }
 
 std::string url_host(std::string_view url) {

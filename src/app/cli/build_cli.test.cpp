@@ -116,6 +116,10 @@ static void write_fake_sdk(const std::filesystem::path &root, const std::filesys
                 std::filesystem::copy_file(self, file);
             } else {
                 put(file, native_magic() + "fake-sdk-fixture");
+
+                if (!os::host_windows) {
+                    std::filesystem::permissions(file, std::filesystem::perms::owner_all);
+                }
             }
         }
 
@@ -205,13 +209,10 @@ int main(int argc, char **argv) {
         const auto installed = root / ("voyemu" + std::string(voyemu::os::executable_suffix));
         std::filesystem::copy_file(std::filesystem::canonical(argv[1]), installed);
         write_fake_sdk(root, self);
-        // A failed command names its log file in the installation, which keeps the English text
-        // of the error as JSON Lines.
+        // A failed command names its JSON Lines log file in the installation.
         const auto named_log = [&](const std::string &output) {
             std::smatch match;
-            require(std::regex_search(
-                            output, match,
-                            std::regex(R"((?:Log|Details are in the log): ([^\n]+?\.log))")),
+            require(std::regex_search(output, match, std::regex(R"(Log: ([^\n]+?\.log))")),
                     "failed command named no log: " + output);
             const std::filesystem::path log = match[1].str();
             require(log.parent_path() == root / ".local/build/logs" &&
@@ -801,7 +802,36 @@ int main(int argc, char **argv) {
             const auto parsed = Json::parse(reply.output, nullptr, false);
             require(!reply.timed_out && reply.exit_code == 4 && parsed.is_object() &&
                             parsed.at("ok") == false,
-                    "test did not keep its JSON reply: " + reply.output);
+                    "test did not keep its JSON reply");
+
+            // A missing request value fails during parsing, before test_command runs.
+            for (const auto &arguments : std::vector<std::vector<std::string>>{
+                         {"test", "--lang=ru", "--request"},
+                         {"--lang=ru", "test", "--request"},
+                         {"--lang=ru", "--lang=en", "test", "--request"}}) {
+                spec.arguments = arguments;
+                const auto failed = execute_lf(spec);
+                const auto response = Json::parse(failed.output, nullptr, false);
+                require(!failed.timed_out && failed.exit_code == 4 && response.is_object() &&
+                                response.at("schema") == 1 && response.at("request_id").is_null() &&
+                                response.at("ok") == false &&
+                                response.at("error").at("code") == "CLI_ARGUMENT" &&
+                                response.at("error").at("retryable") == false &&
+                                response.at("error").at("outcome") == "not_started" &&
+                                failed.output == response.dump() + '\n',
+                        "test argument failure did not return a single JSON error");
+            }
+
+            // Neither an operand nor an option value selects JSON automation.
+            for (const auto &arguments : std::vector<std::vector<std::string>>{
+                         {"--lang=ru", "list", "test"},
+                         {"list", "--request", "test", "--lang=ru"}}) {
+                spec.arguments = arguments;
+                const auto failed = execute_lf(spec);
+                require(!failed.timed_out && failed.exit_code == 4 &&
+                                failed.output.starts_with("Voyemu: CLI_ARGUMENT:"),
+                        "a test operand changed the CLI error format");
+            }
 
             for (const auto &entry :
                  std::filesystem::directory_iterator(root / ".local/build/logs")) {

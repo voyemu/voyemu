@@ -20,4 +20,4 @@ Java is already required for [preparation](java-preparation.md), and a single-fi
 
 ## Consequences
 
-Generators and checks are written in Java, CMake or C++. External tools that contain their own Python keep it: building QEMU from source uses the Command Line Tools `python3` on macOS and an MSYS2 Python that Voyemu provisions on Windows, and the official NDK ships its own Python tools. Python remains acceptable as a personal working tool outside the repository.
+Generators and checks are written in Java, CMake or C++. External tools that contain their own Python keep it: building QEMU from source uses the Command Line Tools `python3` on macOS, `/usr/bin/python3` on Linux and an MSYS2 Python that Voyemu provisions on Windows, and the official NDK ships its own Python tools. Building Uncrustify from source also needs Python 3. Python remains acceptable as a personal working tool outside the repository.

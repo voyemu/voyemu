@@ -450,8 +450,8 @@ android_candidate_sdk_environment(const std::filesystem::path &sdk, bool windows
     need(sdk.is_absolute() && sdk.lexically_normal() == sdk,
          "explicit normalized absolute SDK root required");
     auto environment = android_sdk_environment(sdk, windows, inherited_path);
-    environment["ANDROID_HOME"] = sdk.string();
-    environment["ANDROID_SDK_ROOT"] = sdk.string();
+    environment["ANDROID_HOME"] = path_utf8(sdk);
+    environment["ANDROID_SDK_ROOT"] = path_utf8(sdk);
 
     return environment;
 }
@@ -782,7 +782,7 @@ std::optional<unsigned> android_candidate_secondary_display_ready(const Json &pr
                         : embedded_profile(profile.at("id").get<std::string>()).at("definition");
         const auto secondary = find_screen(android_screens(definition.at("displays")), "secondary");
 
-        return secondary ? secondary_display_ready(*secondary, displays, windows) : std::nullopt;
+        return secondary ? api28_secondary_display(*secondary, displays, windows) : std::nullopt;
     }
 
     if (windows.size() > 128 * 1024) {

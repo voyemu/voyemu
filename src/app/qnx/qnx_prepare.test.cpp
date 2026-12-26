@@ -7,6 +7,7 @@
 #include "qnx_imagefs.hpp"
 #include "qnx_qinggan11.hpp"
 #include "qnx_runtime_layout.hpp"
+#include "scratch_directory.hpp"
 #include <array>
 #include <fstream>
 #include <functional>
@@ -58,17 +59,9 @@ void rc131_persistence(const std::filesystem::path &descriptor) {
     }
 
     const std::string profile = "test-rc131-persistence";
-    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                      (profile + "-" + random_token());
+    const ScratchDirectory scratch(profile);
+    const auto &root = scratch.path();
     const auto directory = root / "profiles" / profile, output = root / ".local/build/output";
-    struct Cleanup {
-        std::filesystem::path root;
-
-        ~Cleanup() {
-            std::error_code error;
-            std::filesystem::remove_all(root, error);
-        }
-    } cleanup{root};
     ensure_private_directory(directory);
     ensure_private_directory(output.parent_path());
     write_private_json(directory / "profile.json", {{"id", profile}});
@@ -201,17 +194,9 @@ void rc1_persistence(const std::filesystem::path &descriptor) {
     }
 
     const std::string profile = "test-rc1-persistence";
-    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                      (profile + "-" + random_token());
+    const ScratchDirectory scratch(profile);
+    const auto &root = scratch.path();
     const auto directory = root / "profiles" / profile, destination = root / ".local/build/output";
-    struct Cleanup {
-        std::filesystem::path root;
-
-        ~Cleanup() {
-            std::error_code ec;
-            std::filesystem::remove_all(root, ec);
-        }
-    } cleanup{root};
     ensure_private_directory(directory);
     ensure_private_directory(destination.parent_path());
     write_private_json(directory / "profile.json", {{"id", profile}});
@@ -407,11 +392,10 @@ int main(int argc, char **argv) {
                 }
             }
 
-            const auto scratch = std::filesystem::temp_directory_path() /
-                                 ("qnx-prepare-adapter-" + random_token());
-            std::filesystem::create_directories(scratch / "profiles" / passion);
-            std::filesystem::create_directories(scratch / ".local/build");
-            const auto root = std::filesystem::canonical(scratch);
+            ScratchDirectory scratch("qnx-prepare-adapter");
+            const auto &root = scratch.path();
+            std::filesystem::create_directories(root / "profiles" / passion);
+            std::filesystem::create_directories(root / ".local/build");
             write_private_json(root / "profiles" / passion / "profile.json", Json::object());
             write_private_json(root / "profiles" / passion / "profile-qnx.json", incomplete);
             std::string error;
@@ -421,7 +405,7 @@ int main(int argc, char **argv) {
                 error = failure.what();
             }
 
-            std::filesystem::remove_all(root);
+            scratch.cleanup();
 
             if (!error.starts_with("DOWNLOAD_OFFLINE")) {
                 throw std::runtime_error("Passion preparation stopped before its guest modules: " +
@@ -452,10 +436,9 @@ int main(int argc, char **argv) {
                 throw std::runtime_error("unknown Gauge observer accepted");
             }
 
-            const auto scratch = std::filesystem::temp_directory_path() /
-                                 ("qnx-donor-input-" + random_token());
-            std::filesystem::create_directories(scratch / ".local/profiles/test-donor/qnx");
-            const auto root = std::filesystem::canonical(scratch);
+            ScratchDirectory scratch("qnx-donor-input");
+            const auto &root = scratch.path();
+            std::filesystem::create_directories(root / ".local/profiles/test-donor/qnx");
             const Json input = {{"profile", "test-donor"},
                                 {"file", "ifs2_recovery_la.img"},
                                 {"sha256", std::string(64, 'a')}};
@@ -485,7 +468,7 @@ int main(int argc, char **argv) {
                 }
             }
 
-            std::filesystem::remove_all(root);
+            scratch.cleanup();
 
             if (!declared || !refusal.empty()) {
                 throw std::runtime_error("donor input resolution differs: " + refusal);
@@ -743,17 +726,9 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
             // The supervisor stage of each prepared script runs against a stand-in guest module,
             // which requires the Kanzi Gauge switch exactly when the profile observes Gauge.
             ensure_private_directory(source_root / ".local/build");
-            const auto scripts = std::filesystem::canonical(source_root / ".local/build") /
-                                 ("qnx-prepare-supervisor-" + random_token());
-            struct Cleanup {
-                std::filesystem::path root;
-
-                ~Cleanup() {
-                    std::error_code ec;
-                    std::filesystem::remove_all(root, ec);
-                }
-            } scripts_cleanup{scripts};
-            ensure_private_directory(scripts);
+            const ScratchDirectory scripts_owner("qnx-prepare-supervisor",
+                                                 source_root / ".local/build");
+            const auto &scripts = scripts_owner.path();
 
             for (const auto &[name, script, observer] :
                  std::array<std::tuple<const char *, const std::string *, bool>, 4>{
@@ -853,17 +828,9 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                                                   .parent_path()
                                                   .parent_path();
             ensure_private_directory(test_source_root / ".local/build");
-            const auto fixture_root =
-                    std::filesystem::canonical(test_source_root / ".local/build") /
-                    ("qnx-qinggan11-alias-test-" + random_token());
-            struct Cleanup {
-                std::filesystem::path root;
-
-                ~Cleanup() {
-                    std::error_code ec;
-                    std::filesystem::remove_all(root, ec);
-                }
-            } cleanup{fixture_root};
+            const ScratchDirectory fixture_owner("qnx-qinggan11-alias-test",
+                                                 test_source_root / ".local/build");
+            const auto &fixture_root = fixture_owner.path();
             const std::string base = "test-qinggan11", alias = "qinggan11-test-copy",
                               other = "test-qinggan09";
             ensure_private_directory(fixture_root / "profiles" / base);

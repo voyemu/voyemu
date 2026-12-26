@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "qnx_navigation.hpp"
 #include "session_internal.hpp"
 
@@ -55,6 +56,81 @@ void Session::publish_graphics_owners() {
                                                            {"owners", owners}});
 }
 
+std::filesystem::path Session::verified_screen_source(
+        std::size_t index,
+        const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram) {
+    const auto address = producers_.at(index);
+    const auto owner = graphics_owners_.at(index);
+
+    if (!owner.pid || !owner.incarnation || !graphics_[index].alive()) {
+        return {};
+    }
+
+    std::ostringstream producer;
+    producer << "producer-" << std::hex << address;
+    const auto source = directory_ / producer.str();
+    const auto receipt_path = source / "screen-stream.json";
+
+    if (!std::filesystem::exists(receipt_path)) {
+        return {};
+    }
+
+    const Json expected{{"schema", 1},
+                        {"session_id", session_id_},
+                        {"generation", cluster_generation_},
+                        {"producer_address", address},
+                        {"worker_pid", graphics_[index].pid()},
+                        {"nonce", owner.nonce},
+                        {"guest_pid", owner.pid},
+                        {"producer_incarnation", owner.incarnation}};
+    terminal_path_guard(receipt_path);
+    std::array<std::uint32_t, 2> header{};
+    std::array<std::uint64_t, 2> identity{};
+
+    if (read_private_json(receipt_path, 2048) != expected ||
+        read_ram(address, std::as_writable_bytes(std::span(header))) != sizeof(header) ||
+        header[0] != 0x58464751 || header[1] != 3 ||
+        read_ram(address + 240, std::as_writable_bytes(std::span(identity))) != sizeof(identity) ||
+        identity[0] != owner.pid || identity[1] != owner.incarnation) {
+        return {};
+    }
+
+    return source;
+}
+
+bool Session::graphics_slot_available(
+        std::uint64_t pid, std::uint64_t incarnation,
+        const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram) {
+    if (producers_.size() < 8) {
+        return true;
+    }
+
+    // Keep polling the existing census instead of aborting the cluster on a new READY.
+    // Only an already admitted Screen can answer; the waiting page gets no worker or vote.
+    const auto path = directory_ / "frame-owner.json";
+
+    if (producers_.size() == 8 && pid && incarnation && std::filesystem::exists(path)) {
+        terminal_path_guard(path);
+
+        if (std::filesystem::file_size(path)) {
+            const auto claim = read_private_json(path, 1024);
+
+            if (claim.value("schema", 0) == 1 && claim.value("screen_stream", false) &&
+                claim.value("source", "") == "original-OEM-Screen-BMP") {
+                const auto address = u64(claim.at("producer_address"));
+                const auto it = std::find(producers_.begin(), producers_.end(), address);
+
+                if (it != producers_.end() &&
+                    !verified_screen_source(it - producers_.begin(), read_ram).empty()) {
+                    return false;
+                }
+            }
+        }
+    }
+
+    throw VoyemuError("QNX_PRODUCERS", "more than eight bounded workers");
+}
+
 void Session::promote_live_screen(
         const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram) {
     const auto owner_path = directory_ / "frame-owner.json", frame_path = directory_ / "frame.bgra";
@@ -80,43 +156,9 @@ void Session::promote_live_screen(
 
     for (std::size_t i = 0; i < graphics_.size(); ++i) {
         const auto address = producers_.at(i);
-        const auto owner = graphics_owners_.at(i);
+        const auto source = verified_screen_source(i, read_ram);
 
-        if (!owner.pid || !owner.incarnation || !graphics_[i].alive()) {
-            continue;
-        }
-
-        std::ostringstream producer;
-        producer << "producer-" << std::hex << address;
-        const auto source = directory_ / producer.str();
-        const auto receipt_path = source / "screen-stream.json";
-
-        if (!std::filesystem::exists(receipt_path)) {
-            continue;
-        }
-
-        const Json expected{{"schema", 1},
-                            {"session_id", session_id_},
-                            {"generation", cluster_generation_},
-                            {"producer_address", address},
-                            {"worker_pid", graphics_[i].pid()},
-                            {"nonce", owner.nonce},
-                            {"guest_pid", owner.pid},
-                            {"producer_incarnation", owner.incarnation}};
-        terminal_path_guard(receipt_path);
-
-        if (read_private_json(receipt_path, 2048) != expected) {
-            continue;
-        }
-
-        std::array<std::uint32_t, 2> header{};
-        std::array<std::uint64_t, 2> identity{};
-
-        if (read_ram(address, std::as_writable_bytes(std::span(header))) != sizeof(header) ||
-            header[0] != 0x58464751 || header[1] != 3 ||
-            read_ram(address + 240, std::as_writable_bytes(std::span(identity))) !=
-                    sizeof(identity) ||
-            identity[0] != owner.pid || identity[1] != owner.incarnation) {
+        if (source.empty()) {
             continue;
         }
 
@@ -125,12 +167,23 @@ void Session::promote_live_screen(
         frames::Reader reader(candidate);
         const auto fresh = reader.read_latest();
 
-        if (!fresh) {
+        if (!fresh || fresh->timestamp_ns <= frame_retired_ns_) {
             continue;
         }
 
         if (!already_canonical) {
-            if (!claim.empty()) {
+            if (claim.empty()) {
+                // Race new workers on the same exclusive marker, never overwrite their claim.
+                os::ExclusiveFile reservation(owner_path, true);
+
+                if (!reservation.open()) {
+                    if (reservation.already_exists()) {
+                        return;
+                    }
+
+                    throw VoyemuError("QNX_FRAME_OWNER", "cannot reserve the Screen backing");
+                }
+            } else {
                 frames::Reader previous(frame_path);
                 const auto initial = previous.read_latest();
 
@@ -163,7 +216,8 @@ void Session::retire_dead_graphics(
         const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram) {
     const auto frame_owner = directory_ / "frame-owner.json";
 
-    if (!graphics_owner_challenge_ || !std::filesystem::exists(frame_owner)) {
+    if (!graphics_owner_challenge_ || !std::filesystem::exists(frame_owner) ||
+        !std::filesystem::file_size(frame_owner)) {
         return;
     }
 
@@ -175,28 +229,16 @@ void Session::retire_dead_graphics(
         return;
     }
 
-    const auto observer = std::find(producers_.begin(), producers_.end(),
-                                    u64(claim.at("producer_address")));
-
-    if (observer == producers_.end()) {
-        return;
-    }
-
-    const auto observer_index = std::size_t(observer - producers_.begin());
-
-    if (!graphics_[observer_index].alive()) {
-        return;
-    }
-
-    const auto observer_address = *observer;
-    const auto observer_owner = graphics_owners_.at(observer_index);
-    const auto observer_pid = graphics_[observer_index].pid();
+    const auto canonical = u64(claim.at("producer_address"));
     bool changed = false;
 
     for (std::size_t i = 0; i < graphics_.size();) {
         const auto owner = graphics_owners_.at(i);
 
-        if (!owner.pid || !owner.incarnation || producers_[i] == observer_address) {
+        const bool retiring_screen = producers_[i] == canonical;
+
+        if (!owner.pid || !owner.incarnation ||
+            (retiring_screen && !claim.value("screen_stream", false))) {
             ++i;
             continue;
         }
@@ -209,38 +251,78 @@ void Session::retire_dead_graphics(
         }
 
         const auto receipt = read_private_json(path, 4096);
-        const Json expected{{"schema", 1},
-                            {"session_id", session_id_},
-                            {"generation", cluster_generation_},
-                            {"challenge", graphics_owner_challenge_},
-                            {"nonce", owner.nonce},
-                            {"producer_address", producers_[i]},
-                            {"worker_pid", graphics_[i].pid()},
-                            {"guest_pid", owner.pid},
-                            {"producer_incarnation", owner.incarnation},
-                            {"result", -1},
-                            {"errno", 3},
-                            {"observer_producer_address", observer_address},
-                            {"observer_worker_pid", observer_pid},
-                            {"observer_guest_pid", observer_owner.pid},
-                            {"observer_producer_incarnation", observer_owner.incarnation},
-                            {"observer_nonce", observer_owner.nonce}};
+
+        Json expected{{"schema", 1},
+                      {"session_id", session_id_},
+                      {"generation", cluster_generation_},
+                      {"nonce", owner.nonce},
+                      {"producer_address", producers_[i]},
+                      {"worker_pid", graphics_[i].pid()},
+                      {"guest_pid", owner.pid},
+                      {"producer_incarnation", owner.incarnation},
+                      {"result", -1},
+                      {"errno", 3}};
+
+        if (!receipt.contains("challenge") || !receipt.at("challenge").is_number_unsigned() ||
+            !std::all_of(expected.items().begin(), expected.items().end(), [&](const auto &item) {
+                return receipt.contains(item.key()) && receipt.at(item.key()) == item.value();
+            })) {
+            ++i;
+            continue;
+        }
+
+        // A departed observer is no longer in the census. Quarantine its old challenge
+        // before looking it up. The next guest may already have consumed the current
+        // challenge on a blocked 368, so clearing the path alone cannot unblock it.
+        if (receipt.at("challenge") != graphics_owner_challenge_) {
+            const auto target = directory_ / "owner-observation-history" /
+                                std::to_string(cluster_generation_);
+            ensure_private_directory(target);
+            terminal_path_guard(path);
+            std::filesystem::rename(path, target / (std::to_string(owner.nonce) + "-" +
+                                                    std::to_string(u64(receipt.at("challenge"))) +
+                                                    "-" + random_token() + ".json"));
+            changed = true;
+            ++i;
+            continue;
+        }
+
+        // Only another verified Screen stream can witness the canonical owner's exit.
+        // All other targets still require the canonical observer.
+        if (retiring_screen && (!receipt.contains("observer_producer_address") ||
+                                !receipt.at("observer_producer_address").is_number_unsigned())) {
+            ++i;
+            continue;
+        }
+
+        const auto observer_address = retiring_screen ? u64(receipt.at("observer_producer_address"))
+                                                      : canonical;
+        const auto observer = std::find(producers_.begin(), producers_.end(), observer_address);
+
+        if (observer == producers_.end()) {
+            ++i;
+            continue;
+        }
+
+        const auto observer_index = std::size_t(observer - producers_.begin());
+        const auto observer_owner = graphics_owners_.at(observer_index);
+
+        if (observer_owner.pid == owner.pid || !graphics_[observer_index].alive() ||
+            ((retiring_screen || observer_owner.pid) &&
+             verified_screen_source(observer_index, read_ram).empty())) {
+            ++i;
+            continue;
+        }
+
+        const auto observer_pid = graphics_[observer_index].pid();
+        expected.update({{"challenge", graphics_owner_challenge_},
+                         {"observer_producer_address", observer_address},
+                         {"observer_worker_pid", observer_pid},
+                         {"observer_guest_pid", observer_owner.pid},
+                         {"observer_producer_incarnation", observer_owner.incarnation},
+                         {"observer_nonce", observer_owner.nonce}});
 
         if (receipt != expected) {
-            auto stale = expected;
-            stale["challenge"] = receipt.value("challenge", std::uint64_t{0});
-
-            if (receipt == stale && receipt.at("challenge") != graphics_owner_challenge_) {
-                const auto target = directory_ / "owner-observation-history" /
-                                    std::to_string(cluster_generation_);
-                ensure_private_directory(target);
-                terminal_path_guard(path);
-                std::filesystem::rename(path,
-                                        target / (std::to_string(owner.nonce) + "-" +
-                                                  std::to_string(u64(receipt.at("challenge"))) +
-                                                  "-" + random_token() + ".json"));
-            }
-
             ++i;
             continue;
         }
@@ -257,7 +339,7 @@ void Session::retire_dead_graphics(
             continue;
         }
 
-        // Only a fresh canonical Screen ESRCH observation authorizes stopping this retained child.
+        // The exact challenged ESRCH and unchanged page identify this retained child.
         graphics_[i].terminate(1000);
 
         if (graphics_[i].alive()) {
@@ -266,6 +348,10 @@ void Session::retire_dead_graphics(
 
         retire_graphics_worker(i, true, "guest_pid_esrch", false);
         changed = true;
+
+        if (retiring_screen) {
+            break;
+        }
     }
 
     if (changed) {
@@ -307,6 +393,10 @@ void Session::retire_graphics_worker(std::size_t index, bool unclean, const char
         if (std::string_view(name) == "frame-owner.json") {
             frames::invalidate(directory_ / "frame.bgra");
             archive(directory_ / "frame.bgra");
+            // A waiting worker must publish again after retirement, even with a valid receipt.
+            frame_retired_ns_ = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                        std::chrono::steady_clock::now().time_since_epoch())
+                                        .count();
         } else {
             qnx_retired_receiver_ = {
                     {"producer_address", address}, {"generation", cluster_generation_},
@@ -420,7 +510,7 @@ void Session::archive_cluster_generation() {
         }
 
         std::filesystem::rename(source, destination);
-        moved.push_back({{"from", source.string()}, {"to", destination.string()}});
+        moved.push_back({{"from", path_utf8(source)}, {"to", path_utf8(destination)}});
     }
 
     write_private_json(target / "archive.json", {{"schema", 1},
@@ -458,7 +548,7 @@ void Session::start_qnx_frame_grpc() {
         deliveries_["qnx"]["frame_grpc"] = {{"status", "listening"},
                                             {"host", "127.0.0.1"},
                                             {"port", port},
-                                            {"discovery", discovery.string()}};
+                                            {"discovery", path_utf8(discovery)}};
     } catch (const std::exception &) {
         close_qnx_frame_grpc();
         deliveries_["qnx"]["frame_grpc"] = {{"status", "unavailable"}};
@@ -506,8 +596,8 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
         auto &graphics = specification["graphics"];
 
         if (graphics.value("backend", std::string{}) == "voyemu" ||
-            builtin_program_name(graphics.at("executable").get<std::string>())) {
-            graphics["executable"] = machine_program_.string();
+            builtin_program_name(path_from_utf8(graphics.at("executable").get<std::string>()))) {
+            graphics["executable"] = path_utf8(machine_program_);
         }
     }
 
@@ -545,8 +635,8 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
         throw VoyemuError("QNX_RAM_BACKEND", "unsupported transport");
     }
 
-    auto ram = std::filesystem::path(replace_all(specification.at("ram").get<std::string>(),
-                                                 "${SESSION}", directory_.string()));
+    auto ram = path_from_utf8(replace_all(specification.at("ram").get<std::string>(), "${SESSION}",
+                                          path_utf8(directory_)));
     qnx_project(directory_, session_id_);
     auto expected = std::filesystem::absolute(directory_).lexically_normal() / "qnx-ram.bin";
     terminal_path_guard(expected);
@@ -564,9 +654,15 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
     qnx_vehicle_acknowledged_ = nullptr;
     retired_graphics_ = Json::array();
     graphics_owner_challenge_ = 0;
+    frame_retired_ns_ = 0;
     startup_markers_.clear();
     qnx_serial_ = {};
     qnx_serial_ready_ = {};
+
+    if (specification.value("source_acceptance", false)) {
+        qnx_serial_.watch_loader(directory_ / "qnx-serial.log");
+    }
+
     qmp_cont_ = false;
     cluster_finalized_ = false;
     issued_.reset();
@@ -652,7 +748,7 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
     ensure_private_directory(host_tmp);
 
     for (const auto *name : {"TMPDIR", "TMP", "TEMP"}) {
-        qemu.environment[name] = host_tmp.string();
+        qemu.environment[name] = path_utf8(host_tmp);
     }
 
     qemu.output = directory_ / "qnx-console.log";
@@ -754,6 +850,32 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
             {"omitted_ram_loader_bytes", qnx_checkpoint_.omitted_loader_bytes}};
 
     start_qnx_frame_grpc();
+}
+
+bool Session::qnx_acceptance_frame_live(std::uint64_t generation) {
+    std::lock_guard lifecycle(lifecycle_mutex_);
+    std::lock_guard lock(mutex_);
+
+    if (stopped_ || !cluster_requested_ || generation != cluster_generation_) {
+        return false;
+    }
+
+    if (qnx_shutdown_monitor_) {
+        qnx_shutdown_monitor_->drain();
+    }
+
+    if (!qnx_.alive() ||
+        (qnx_shutdown_monitor_ && qnx_shutdown_monitor_->guest_reset(qnx_.pid(), generation)) ||
+        std::any_of(graphics_.begin(), graphics_.end(), [](auto &worker) {
+            return !worker.alive();
+        })) {
+        // Only the normal poll distinguishes a reset or clean retirement from a failure.
+        next_qnx_ = {};
+
+        return false;
+    }
+
+    return true;
 }
 
 void Session::poll_qnx() {
@@ -899,8 +1021,8 @@ void Session::poll_qnx() {
         }
     }
 
-    auto ram = std::filesystem::path(replace_all(cluster_spec_.at("ram").get<std::string>(),
-                                                 "${SESSION}", directory_.string()));
+    auto ram = path_from_utf8(replace_all(cluster_spec_.at("ram").get<std::string>(), "${SESSION}",
+                                          path_utf8(directory_)));
 
     if (std::filesystem::is_symlink(ram) || !std::filesystem::is_regular_file(ram)) {
         return;
@@ -1110,8 +1232,8 @@ void Session::poll_qnx() {
             }
         }
 
-        if (producers_.size() >= 8) {
-            throw VoyemuError("QNX_PRODUCERS", "more than eight bounded workers");
+        if (!graphics_slot_available(guest_pid, incarnation, read_ram)) {
+            break;
         }
 
         std::array<std::uint32_t, 2> page{};
@@ -1120,7 +1242,7 @@ void Session::poll_qnx() {
                 producer, page, read_count,
                 {{"origins", producer_origins.at(producer)},
                  {"generation", cluster_generation_},
-                 {"session_directory", directory_.string()},
+                 {"session_directory", path_utf8(directory_)},
                  {"session_id", session_id_},
                  {"qnx_pid", qnx_.pid()},
                  {"host_elapsed_ms", std::chrono::duration<double, std::milli>(
@@ -1145,13 +1267,13 @@ void Session::poll_qnx() {
                 });
         const auto &graphics = cluster_boot_spec_.at("graphics");
         ProcessSpec spec;
-        spec.executable = graphics.at("executable").get<std::string>();
+        spec.executable = path_from_utf8(graphics.at("executable").get<std::string>());
         spec.directory = directory_;
         spec.output = directory_ / ("graphics-" + std::to_string(producer) + ".log");
-        spec.arguments = {"--ram",       ram.string(),
+        spec.arguments = {"--ram",       path_utf8(ram),
                           "--ram-bytes", std::to_string(binding.ram_bytes()),
                           "--address",   std::to_string(producer),
-                          "--session",   directory_.string(),
+                          "--session",   path_utf8(directory_),
                           "--angle",     graphics.at("angle").get<std::string>()};
 
         // The adapter selects the catalogue of the guest relay: the MCU projection of a qinggan11
@@ -1181,7 +1303,7 @@ void Session::poll_qnx() {
         // A worker may outlive several shows. It starts with an empty feed.
         if (navigation_admission_) {
             spec.arguments.push_back("--navigation");
-            spec.arguments.push_back(navigation_admission_->live->backing().string());
+            spec.arguments.push_back(path_utf8(navigation_admission_->live->backing()));
         }
 
         program_mode(spec.executable, "_graphics", spec.arguments,
@@ -1195,7 +1317,7 @@ void Session::poll_qnx() {
         }
 
         for (const auto *name : {"TMPDIR", "TMP", "TEMP"}) {
-            spec.environment[name] = (directory_ / "host-tmp").string();
+            spec.environment[name] = path_utf8(directory_ / "host-tmp");
         }
 
         configure_graphics_environment(spec, graphics);
@@ -1217,23 +1339,8 @@ void Session::poll_qnx() {
         deliveries_["qnx"]["producers"] = producers_;
     }
 
-    if (!ui_executable_.empty() && !ui_.pid() && !producers_.empty()) {
-        ProcessSpec spec;
-        spec.executable = ui_executable_;
-        spec.directory = directory_;
-        spec.output = directory_ / "cluster-ui.log";
-        spec.environment["VOYEMU_MEDIA_WINDOW_RECORD"] =
-                (directory_ / "media-window.json").string();
-        spec.arguments = {"--endpoint", endpoint_.string(),
-                          "--frame",    (directory_ / "frame.bgra").string(),
-                          "--assets",   assets_.string()};
-
-        if (!ui_profile_title_.empty()) {
-            spec.arguments.push_back("--profile");
-            spec.arguments.push_back(ui_profile_title_);
-        }
-
-        ui_ = launch_session_child(spec, directory_, session_id_);
+    if (!cluster_window_.executable.empty() && !ui_.pid() && !producers_.empty()) {
+        ui_ = launch_session_child(cluster_window_, directory_, session_id_);
     }
 
     if (ui_.pid() && !ui_.alive()) {
@@ -1618,8 +1725,8 @@ void Session::close_cluster(bool stopping_all, std::string reason) {
                    "retained native handles/direct child identity; no unrelated runtime stopped"}};
     try {
         remove_qmp_socket(evidence);
-        auto ram = std::filesystem::path(expand_session_path(
-                cluster_spec_.at("ram").get<std::string>(), directory_, session_id_));
+        auto ram = path_from_utf8(expand_session_path(cluster_spec_.at("ram").get<std::string>(),
+                                                      directory_, session_id_));
         deliveries_["qnx"]["cleanup"] = finalize_owned_qnx_session(directory_, session_id_, ram,
                                                                    evidence);
         cluster_finalized_ = true;

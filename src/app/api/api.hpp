@@ -62,7 +62,7 @@ private:
     Json run(const Json &request, const std::filesystem::path &operation_path,
              std::string &operation_record_sha256);
     // The API error of a thrown failure of the current operation, classified by its progress.
-    Json operation_error(const std::exception_ptr &failure) const;
+    Json operation_error(const std::exception_ptr &failure, const Json &request) const;
     std::filesystem::path root_, executable_;
     Transports transports_;
     // Whether the current operation exchanged a message with its supervisor and whether it

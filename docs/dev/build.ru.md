@@ -4,21 +4,49 @@ Voyemu собирается CMake и Ninja из `src/app/`, всегда в Rele
 
 ## Инструменты
 
-Сборке нужны Zig 0.15.2, CMake 3.31.10, Ninja и JDK 25 для тестов, проверок и рецептов Java, закреплённые для каждого хоста сборки в `developerTools.macosBuild`, `developerTools.windowsBuild` и `developerTools.linuxBuild` файла `src/app/toolchain.json`. Каждый пин называет URL, SHA-256 и каталог в `.local/toolchains/`, куда распаковывается архив. Обёртки компилятора в `src/dev/toolchains/` запускают Zig из этого каталога, поэтому системный компилятор не участвует. Кеш Zig обёртки держат в `.local/build/zig-cache/`, если вызывающий не задал `ZIG_GLOBAL_CACHE_DIR`. `cmake -P src/dev/toolchains/install.cmake` устанавливает их по этим пинам в их каталоги с любым CMake 3.19 или новее и проверяет SHA-256 каждого; повторный запуск ничего не скачивает. Он ставит и средства форматирования и проверки из [проверок](checks.ru.md), и KornShell для [тестов](tests.ru.md), а на Linux — 7-Zip [упаковщика ZIP](ci.ru.md#упаковка-архивов-zip); `-DTOOLS=profile` ставит инструменты APK для работы над профилями: apktool, smali и baksmali. Пользователю, который только собирает и запускает машины, они не нужны: инструменты подготовки ставит `voyemu deps`. Добавьте в `PATH` каталог Ninja и каталог `bin` CMake (на macOS — `CMake.app/Contents/bin`). На macOS сборке нужен ещё SDK из Command Line Tools, которые устанавливает `xcode-select --install`; Xcode не требуется. Файл набора инструментов macOS берёт SDK из `xcrun --sdk macosx --show-sdk-path`, а `-DVOYEMU_MACOS_SDK=<path>` выбирает другой `MacOSX.sdk`. По умолчанию подготовка машин работает в среде Java, которую устанавливает `deps`.
+Версии Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 и JDK 25.0.5+8 закреплены в `src/app/toolchain.json` по хостам сборки: `developerTools.macosBuild`, `developerTools.windowsBuild` и `developerTools.linuxBuild`. Обёртки из `src/dev/toolchains/` запускают закреплённый Zig вместо системного компилятора. Кеш Zig хранится в `.local/build/zig-cache/`, если не задана переменная `ZIG_GLOBAL_CACHE_DIR`.
+
+Из корня проекта запустить `cmake -P src/dev/toolchains/install.cmake` с CMake 3.19 или новее. Скрипт проверяет SHA-256 скачанных архивов и устанавливает инструменты в `.local/toolchains/`. По умолчанию он также устанавливает инструменты для [проверок](checks.ru.md), а на Linux — KornShell для [тестов](tests.ru.md) и 7-Zip для [упаковки ZIP](ci.ru.md#упаковка-архивов-zip). Для работы с APK отдельно запустить `cmake -DTOOLS=profile -P src/dev/toolchains/install.cmake` (apktool, smali и baksmali).
+
+Перед настройкой добавить в начало `PATH` каталог `.local/toolchains/ninja-1.13.1` и каталог CMake: на macOS — `.local/toolchains/cmake-3.31.10/CMake.app/Contents/bin`, на Linux и Windows — `.local/toolchains/cmake-3.31.10/bin`.
+
+На macOS сборке нужен ещё SDK из Command Line Tools, которые устанавливает `xcode-select --install`; Xcode не требуется. Файл набора инструментов macOS берёт SDK из `xcrun --sdk macosx --show-sdk-path`, а `-DVOYEMU_MACOS_SDK=<path>` выбирает другой `MacOSX.sdk`. По умолчанию подготовка машин работает в среде Java, которую устанавливает `deps`.
 
 ## Настройка и сборка
 
+Из корня проекта выполнить одну команду настройки для нужного хоста.
+
+macOS (arm64):
+
 ```sh
 cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
-cmake --build .local/build/native
 ```
 
-Команды выполняются из корня проекта; на Windows — в PowerShell с `zig-windows-x64.cmake`, на Linux — с `zig-linux-x64.cmake`. `-DBUILD_TESTING=OFF` собирает только лаунчер. Каждая настройка передаёт `-G Ninja` и файл набора инструментов Zig. Другой генератор CMake отклоняет, поэтому дереву, настроенному другим генератором, нужен новый каталог сборки. Тип сборки всегда Release. С деревом сборки `.local/build/native/` лаунчер попадает в корень проекта, с любым другим остаётся внутри дерева.
+Linux (x86-64):
+
+```sh
+cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+```
+
+Windows (x64, PowerShell):
+
+```powershell
+cmake -S src/app -B .local/build/native -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+```
+
+Затем собрать проект и запустить [тесты хоста](tests.ru.md):
+
+```sh
+cmake --build .local/build/native
+ctest --test-dir .local/build/native --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
+```
+
+`-DBUILD_TESTING=OFF` отключает сборку тестов. Каждая настройка передаёт `-G Ninja` и файл набора инструментов Zig. Другой генератор CMake отклоняет, поэтому дереву, настроенному другим генератором, нужен новый каталог сборки. Тип сборки всегда Release. С деревом сборки `.local/build/native/` лаунчер попадает в корень проекта, с любым другим остаётся внутри дерева.
 
 | Файл набора инструментов | Цель |
 | --- | --- |
 | `zig-macos-arm64.cmake` | macOS на Apple Silicon с SDK из Command Line Tools |
-| `zig-windows-x64.cmake` | Windows x64 с MinGW-w64, на самом Windows или кросс-сборкой на Linux |
+| `zig-windows-x64.cmake` | Windows x64 с MinGW-w64, на Windows или кросс-сборкой на Linux |
 | `zig-linux-x64.cmake` | Linux x86-64 с базой glibc 2.34 |
 
 База glibc 2.34 — самая старая glibc среди поддержанных дистрибутивов Linux: в RHEL 9 версия 2.34, в Ubuntu 22.04 — 2.35, в Debian 12 — 2.36. Каждый из них поставляет пакет сертификатов CA, которому доверяют загрузки лаунчера по HTTPS, и OpenSSL 3, который лаунчер загружает при запуске для подписи APK; см. [deps](../how/preparation.ru.md#deps). Закреплённые curl, nghttp2 и Mbed TLS лаунчер на всех хостах связывает статически.
@@ -27,7 +55,7 @@ cmake --build .local/build/native
 
 ### Кеш компилятора
 
-`install.cmake` ставит и ccache 4.14.4, закреплённый в тех же разделах `developerTools`. Настройте сборку с `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`, на macOS ещё с `-DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache`, добавьте каталог ccache в `PATH` и задайте `CCACHE_CONFIGPATH` равным `config/config-ccache.conf`. Этот файл сообщает ccache, что обёртки Zig запускают clang, и велит хешировать содержимое обёртки, где назван каталог закреплённого Zig, а не время её изменения. ccache строит ключ объектного файла из компилятора, его аргументов и исходника после препроцессора, поэтому повторно использует объект только для тех же входов. `CCACHE_DIR` выбирает один кеш для нескольких деревьев сборки. `CCACHE_BASEDIR` не задавайте: он делает пути исходников у компилятора относительными, и тесты, которые находят дерево исходников через `__FILE__`, завершаются ошибкой; поэтому checkout по другому пути компилирует свои записи. Эти настройки использует [CI](ci.ru.md#кеши-инструментов).
+`install.cmake` ставит и ccache 4.14.4, закреплённый в тех же разделах `developerTools`. Настроить сборку с `-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache`, на macOS ещё с `-DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache`, добавить каталог ccache в `PATH` и задать `CCACHE_CONFIGPATH` равным `config/config-ccache.conf`. Этот файл сообщает ccache, что обёртки Zig запускают clang, и велит хешировать содержимое обёртки, где назван каталог закреплённого Zig, а не время её изменения. ccache строит ключ объектного файла из компилятора, его аргументов и исходника после препроцессора, поэтому повторно использует объект только для тех же входов. `CCACHE_DIR` выбирает один кеш для нескольких деревьев сборки. `CCACHE_BASEDIR` не задавать: он делает пути исходников у компилятора относительными, и тесты, которые находят дерево исходников через `__FILE__`, завершаются ошибкой; поэтому checkout по другому пути компилирует свои записи. Эти настройки использует [CI](ci.ru.md#кеши-инструментов).
 
 ## Оптимизация
 

@@ -1,6 +1,7 @@
 #pragma once
 #include "error.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include <filesystem>
 #include <fstream>
@@ -87,7 +88,7 @@ sdk_discovery(const std::filesystem::path &log, const std::filesystem::path &roo
         }
 
         const auto advertised = bytes.substr(offset, end == std::string::npos ? end : end - offset);
-        auto path = std::filesystem::path(advertised).lexically_normal();
+        auto path = path_from_utf8(advertised).lexically_normal();
 #ifdef _WIN32
         if (diagnostic_native && !advertised.empty() && advertised.front() == '/') {
             try {

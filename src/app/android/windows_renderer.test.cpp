@@ -1,4 +1,5 @@
 #include "windows_renderer.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 #include "toolchain_manifest.hpp"
 #include <cassert>
@@ -88,7 +89,7 @@ int main(int argc, char **argv) try {
     ensure_private_directory(std::filesystem::path(argv[1]));
     const auto base = std::filesystem::canonical(argv[1]) / ("renderer-fixture-" + random_token());
     ensure_private_directory(base);
-    const auto sdk = base / "sdk";
+    const auto sdk = base / u8"SDK Диск 中文 🚗";
 
     for (const auto *name : {"lib", "qemu", "resources", "lib64/qt", "lib64/gles_angle"}) {
         ensure_private_directory(sdk / "emulator" / name);
@@ -99,16 +100,20 @@ int main(int argc, char **argv) try {
     WindowsRendererRecipe recipe{std::string(64, 'a'),
                                  {{"lib64/gles_angle/fixture.dll", sha256_file(source),
                                    std::filesystem::file_size(source)}}};
-    const auto session = base / "session";
+    const auto session = base / u8"Сессия 中文 🚗";
     ensure_private_directory(session);
-    const auto result = prepare_windows_android_renderer(sdk, session, "caller-path", recipe);
+    const auto result = prepare_windows_android_renderer(sdk, session, "caller-path Путь 中文 🚗",
+                                                         recipe);
     assert(result.gpu_mode == "swiftshader" && result.features.at("HostComposition") == "on" &&
            result.features.at("GLESDynamicVersion") == "on");
     assert(result.receipt.at("copied_sdk_bytes") == 0);
+    assert(path_from_utf8(result.receipt.at("launcher_directory").get<std::string>()) ==
+           result.launcher_directory);
+    assert(path_from_utf8(result.receipt.at("pins").at(0).at("path").get<std::string>()) == source);
     assert(result.environment.at("ANGLE_DEFAULT_PLATFORM") == "vulkan");
     assert(result.environment.at("PATH").starts_with(
-                   (sdk / "emulator/lib64/gles_angle").make_preferred().string() + ";") &&
-           result.environment.at("PATH").ends_with(";caller-path"));
+                   path_utf8((sdk / "emulator/lib64/gles_angle").make_preferred()) + ";") &&
+           result.environment.at("PATH").ends_with(";caller-path Путь 中文 🚗"));
     assert(std::filesystem::equivalent(
             result.launcher_directory / "lib64/gles_swiftshader/fixture.dll", source));
     assert(sha256_file(source) == recipe.files[0].sha256);

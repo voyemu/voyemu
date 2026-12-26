@@ -2,6 +2,7 @@
 #include "cli_messages.hpp"
 #include "logging.hpp"
 #include "model.hpp"
+#include "os/path_encoding.hpp"
 #include "progress.hpp"
 #include <exception>
 #include <filesystem>
@@ -51,10 +52,10 @@ inline std::string uncoded_failure(std::string_view code, std::string_view text,
             operation.remove_prefix(3);
         }
 
-        auto path = filesystem->path1().string();
+        auto path = path_utf8(filesystem->path1());
 
         if (!filesystem->path2().empty()) {
-            path += ", " + filesystem->path2().string();
+            path += ", " + path_utf8(filesystem->path2());
         }
 
         return "FILESYSTEM: " + cli::message(language, "error.filesystem",
@@ -63,53 +64,48 @@ inline std::string uncoded_failure(std::string_view code, std::string_view text,
                                               {"reason", failure_reason(reason)}});
     }
 
+    const auto report = "\n" + cli::message(language, "error.report");
+
     if (code == "SYSTEM") {
-        return "SYSTEM: " + cli::message(language, "error.system",
-                                         {{"reason", failure_reason(std::string(text))}});
+        return "SYSTEM: " +
+               cli::message(language, "error.system",
+                            {{"reason", failure_reason(std::string(text))}}) +
+               report;
     }
 
     if (code == "JSON") {
-        // nlohmann::json prefixes its message with "[json.exception.KIND.ID] ".
-        if (text.starts_with("[json.exception.") && text.find("] ") != std::string_view::npos) {
-            text.remove_prefix(text.find("] ") + 2);
-        }
-
-        return "JSON: " + cli::message(language, "error.json",
-                                       {{"reason", failure_reason(std::string(text))}});
+        return "JSON: " + cli::message(language, "error.json") + report;
     }
 
     if (code.empty()) {
-        return "INTERNAL_ERROR: " + cli::message(language, "error.internal",
-                                                 {{"reason", failure_reason(std::string(text))}});
+        return "INTERNAL_ERROR: " + cli::message(language, "error.internal") + report;
     }
 
     return {};
 }
 
-// The catalog text of a thrown exception without a CODE, by its kind, with its cause; empty for an
-// exception with a CODE.
+// Preserve local filesystem remedies and system causes, not arbitrary exception text.
 inline std::string uncoded_failure(const std::exception_ptr &failure, cli::Language language) {
-    const auto code = failure_code(failure);
-
     try {
         std::rethrow_exception(failure);
     } catch (const std::filesystem::filesystem_error &error) {
-        return uncoded_failure(code, error.what(), &error, language);
+        return uncoded_failure("FILESYSTEM", error.what(), &error, language);
+    } catch (const std::system_error &error) {
+        return uncoded_failure("SYSTEM", error.code().message(), nullptr, language);
+    } catch (const Json::exception &) {
+        return uncoded_failure("JSON", {}, nullptr, language);
     } catch (const std::exception &error) {
-        return uncoded_failure(code, error.what(), nullptr, language);
+        return uncoded_failure(message_code(error.what()), {}, nullptr, language);
     }
 }
 
-// A catalog error in language for a thrown exception. With the log file of the command, its path
-// follows. An exception without a CODE shows FILESYSTEM, SYSTEM or JSON by its kind, else
-// INTERNAL_ERROR, with its cause. Another error outside the catalog shows only its CODE with the
-// log file and leaves its English text to the log, or keeps its English "CODE: message" without a
-// log file.
+// The local log path follows the message. Never copy a failed command's output into it.
 inline std::string human_cli_error(const std::exception_ptr &failure, cli::Language language,
-                                   const std::filesystem::path &log = {}) {
+                                   const std::filesystem::path &log = {},
+                                   bool command_log = false) {
     const auto log_line =
             log.empty() ? std::string{}
-                        : cli::message(language, "error.log", {{"path", log.string()}}) + "\n";
+                        : cli::message(language, "error.log", {{"path", path_utf8(log)}}) + "\n";
 
     try {
         std::rethrow_exception(failure);
@@ -132,12 +128,14 @@ inline std::string human_cli_error(const std::exception_ptr &failure, cli::Langu
                    log_line;
         }
 
-        if (log.empty()) {
+        if (log.empty() && !command_log) {
             return human_cli_error(error.what());
         }
 
-        return human_cli_error(std::string(message_code(error.what())) + ": " +
-                               cli::message(language, "error.unexpected", {{"log", log.string()}}));
+        return human_cli_error(logging::diagnostic_code(failure) + ": " +
+                               cli::message(language, "error.unexpected") + "\n" +
+                               cli::message(language, "error.report")) +
+               log_line;
     }
 }
 
@@ -169,7 +167,7 @@ inline std::string human_cli_output(std::string_view command, const Json &result
                        ? text("output.qnx_host_unavailable") + "\n"
                        : std::string{};
     };
-    auto label = machine_path.empty() ? std::string(profile) : machine_path.string();
+    auto label = machine_path.empty() ? std::string(profile) : path_utf8(machine_path);
 
     if (result.is_object() && result.contains("machine_seed") &&
         result.at("machine_seed").is_string()) {
@@ -178,6 +176,12 @@ inline std::string human_cli_output(std::string_view command, const Json &result
 
     if (result.is_object() && result.contains("ok") && result.at("ok") == false) {
         const auto failed = text("output.operation_failed");
+
+        if (verbose) {
+            // A session response can contain arbitrary guest text, not a diagnostic code.
+            return human_cli_error(failed);
+        }
+
         const auto error = result.value("error", Json(failed));
 
         return human_cli_error(error.is_string() ? error.get<std::string>()
@@ -212,7 +216,7 @@ inline std::string human_cli_output(std::string_view command, const Json &result
     }
 
     if (command == "start" && !verbose) {
-        const auto machine = machine_path.empty() ? label : machine_path.string();
+        const auto machine = machine_path.empty() ? label : path_utf8(machine_path);
         // A new session reports its subsystems; the status of a running one does not.
         const bool cluster = result.value("with_cluster", false),
                    multimedia = result.value("with_multimedia", false);
@@ -285,6 +289,13 @@ inline std::string human_cli_output(std::string_view command, const Json &result
                        text(result.value("stopped", false) ? "output.stopped" : "output.running"),
                        14)
             << pad_columns(state("android"), 22) << state("qnx") << '\n';
+
+        if (!result.value("stopped", false) && result.value("network", Json()).is_boolean()) {
+            out << text("output.network",
+                        {{"mode", result.at("network").get<bool>() ? "yes" : "no"}})
+                << '\n';
+        }
+
         const auto grpc =
                 deliveries.value("qnx", Json::object()).value("frame_grpc", Json::object());
 
@@ -373,12 +384,6 @@ inline std::string human_cli_output(std::string_view command, const Json &result
                 << text("output.start_hint", {{"machine", label}}) << '\n';
         } else {
             out << text("output.build_incomplete", {{"machine", label}}) << '\n';
-        }
-
-        // The configuration file matters only to diagnostics.
-        if (verbose && result.contains("runtime")) {
-            out << text("output.runtime", {{"path", result.at("runtime").get<std::string>()}})
-                << '\n';
         }
 
         out << qnx_host_line();

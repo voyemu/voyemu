@@ -52,6 +52,7 @@
 #include "qnx_run_budget.hpp"
 #include "qnx_shutdown_monitor.hpp"
 #include "session.hpp"
+#include "session_control.hpp"
 
 namespace voyemu {
 // The measured admission plus its transport backing of this cluster generation.
@@ -61,6 +62,7 @@ struct Session::NavigationAdmissionStorage {
         : live(std::make_shared<LiveNavigation>(std::move(path), std::move(session), generation)) {}
 
     std::shared_ptr<LiveNavigation> live;
+    CastTrace trace;
     std::uint64_t unsupported_android_generation{};
 };
 } // namespace voyemu
@@ -118,31 +120,13 @@ tighter_deadline(std::chrono::steady_clock::time_point current,
 }
 
 int cluster_ui_timeout(const Json &operation);
-// A status carries the vehicle state and the field catalogue of the machine, up to the 1598 fields
-// of Passion.
-inline constexpr std::size_t maximum_message = 1024 * 1024;
 std::size_t response_limit(const Json &operation);
 std::filesystem::path session_sdk_registration_directory(const std::filesystem::path &directory,
                                                          bool diagnostic_native);
-using ClusterDeadline = std::chrono::steady_clock::time_point;
 ClusterDeadline control_response_deadline(const Json &operation);
 // Returns true when the transport must release a shared reader slot after completing the reply.
 bool admit_watch_reader(const Json &operation, std::atomic<unsigned> &readers);
-int cluster_remaining(ClusterDeadline deadline);
 std::string bounded_message(const Json &value, std::size_t limit = maximum_message);
-// The deadline of one control request; a cluster observation spends one absolute deadline across
-// its transport steps.
-struct ControlTimeout {
-    bool cluster = false;
-    ClusterDeadline deadline;
-    int timeout_ms = 0;
-
-    int remaining() const {
-        return cluster ? cluster_remaining(deadline) : timeout_ms;
-    }
-
-    Json parse(const std::string &bytes) const;
-};
 // One request and its reply over the control endpoint of the host: a Unix-domain socket on macOS
 // and Linux, a named pipe on Windows.
 Json control_exchange(const std::filesystem::path &endpoint, const std::string &text,

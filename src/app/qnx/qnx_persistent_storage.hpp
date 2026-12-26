@@ -3,6 +3,7 @@
 #include "error.hpp"
 #include "model.hpp"
 #include "os/durable_disk.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
 #include "qnx_host.hpp"
@@ -61,7 +62,7 @@ inline bool qnx_native_diagnostic_file_backend_supported(const Json &specificati
             return false;
         }
 
-        std::ifstream image(engine, std::ios::binary);
+        std::ifstream image(path_from_utf8(engine), std::ios::binary);
         unsigned char header[8]{};
         image.read(reinterpret_cast<char *>(header), 8);
 
@@ -92,7 +93,7 @@ public:
         if (os::host_windows) {
             const auto capability = specification.value("qnx_file_backend", Json::object());
             const auto executable = specification.at("qemu").at("executable").get<std::string>();
-            const auto engine_sha = sha256_file(executable);
+            const auto engine_sha = sha256_file(path_from_utf8(executable));
             const bool diagnostic = specification.contains("diagnostic_native");
 
             if (diagnostic
@@ -130,7 +131,8 @@ public:
         for (const auto &role :
              {std::pair{"system", 1025ULL << 20}, std::pair{"userdata", 32ULL << 20}}) {
             auto &disk = disks_[index++];
-            const std::filesystem::path path = storage.at(role.first).get<std::string>();
+            const std::filesystem::path path =
+                    path_from_utf8(storage.at(role.first).get<std::string>());
 
             if (!path.is_absolute() || path.lexically_normal() != path ||
                 std::filesystem::canonical(path) != path) {

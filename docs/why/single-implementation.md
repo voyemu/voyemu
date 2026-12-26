@@ -16,7 +16,7 @@ Voyemu runs on macOS, Windows and Linux. A feature is described once for all pla
 
 ## Argument
 
-Tests of shared code run on any host, including Linux CI, and cover the behavior of every host. A backend file is short and lists exactly what differs between hosts. A new host needs new backend files, not changes throughout the feature code.
+Shared tests check common behavior but do not replace tests of each backend on its host. A backend file is short and lists exactly what differs between hosts. A new host needs new backend files, not changes throughout the feature code.
 
 ## Consequences
 

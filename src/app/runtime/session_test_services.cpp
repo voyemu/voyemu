@@ -422,6 +422,7 @@ Session::collect_test_source(bool can, const voyemu::runtime::SourceContext &con
     std::int64_t pid;
     std::uint64_t generation;
     CanGuestIdentity identity;
+    std::vector<std::string> secrets;
     unsigned port;
     {
         // Only copy/fence under state lock; no SDK calls or waiting while holding it.
@@ -440,6 +441,10 @@ Session::collect_test_source(bool can, const voyemu::runtime::SourceContext &con
 
         pid = android_.pid();
         generation = android_generation_;
+
+        if (!can) {
+            secrets = diagnostic_secrets();
+        }
 
         if (can && test_can_generation_ == generation) {
             can_cursor = test_can_cursor_;
@@ -549,7 +554,7 @@ Session::collect_test_source(bool can, const voyemu::runtime::SourceContext &con
         const auto processes = read({"shell", "ps", "-A", "-o", "PID,PPID,UID,NAME"});
         Json anr;
         try {
-            anr = parse_system_anr(read({"shell", "dumpsys", "activity", "lastanr"}));
+            anr = parse_system_anr(read({"shell", "dumpsys", "activity", "lastanr"}), secrets);
         } catch (const std::exception &) {
             anr = {{"status", "unavailable"}, {"reason", "fixed Android lastanr read failed"}};
         }
@@ -558,7 +563,7 @@ Session::collect_test_source(bool can, const voyemu::runtime::SourceContext &con
             try {
                 return parse_system_components(read({"shell", "dumpsys", "activity",
                                                      services ? "services" : "activities"}),
-                                               services);
+                                               services, secrets);
             } catch (const std::exception &) {
                 return Json{{"status", "unavailable"},
                             {"items", Json::array()},
@@ -589,7 +594,7 @@ Session::collect_test_source(bool can, const voyemu::runtime::SourceContext &con
         sample.value = {
                 {"boot_id", boot},
                 {"owned_android_pid", pid},
-                {"processes", parse_system_processes(processes)},
+                {"processes", parse_system_processes(processes, secrets)},
                 {"anr", anr},
                 {"activities", activities},
                 {"services", services},

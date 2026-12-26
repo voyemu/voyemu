@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <thread>
 #ifdef _WIN32
+#include "child_process_windows.hpp"
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -245,6 +246,9 @@ void sanitized_process_tests(const std::filesystem::path &self) {
         assert(detach_refused);
         holding.terminate(1000);
         assert(!holding.alive());
+#ifdef _WIN32
+        assert(holding.exit_code() == ERROR_PROCESS_ABORTED);
+#endif
     }
     assert(std::chrono::steady_clock::now() - cancel_start < std::chrono::seconds(3));
 #ifndef _WIN32
@@ -305,6 +309,34 @@ void sanitized_process_tests(const std::filesystem::path &self) {
 }
 
 #ifdef _WIN32
+void child_input_tests() {
+    ProcessSpec spec;
+
+    spec.executable = u8"C:\\工具 Ж\\child.exe";
+    spec.arguments = {"\xe9\x9b\xaa \"x\"", "", "end\\"};
+    assert(os::child_command_line(spec) == LR"("C:\工具 Ж\child.exe" "雪 \"x\"" "" "end\\")");
+    assert(os::child_environment(spec, L"\0") == std::vector<wchar_t>(2, 0));
+
+    spec.environment = {{"PATH", "\xe9\x9b\xaa"}, {"\xc3\x84", ""}};
+    const auto block = os::child_environment(
+            spec, L"=C:=C:\\work\0Path=old\0path=duplicate\0Keep=a=b\0ä=old\0");
+    constexpr wchar_t expected[] = L"=C:=C:\\work\0Keep=a=b\0PATH=雪\0Ä=\0";
+    assert(block == std::vector<wchar_t>(std::begin(expected), std::end(expected)));
+
+    for (const auto *key : {"", "=C:", "Path", "\xc3\xa4"}) {
+        spec.environment.emplace(key, "rejected");
+        bool rejected = false;
+        try {
+            os::child_environment(spec, L"\0");
+        } catch (const std::runtime_error &error) {
+            rejected = std::string_view(error.what()).starts_with("PROCESS_ENV:");
+        }
+
+        assert(rejected);
+        spec.environment.erase(key);
+    }
+}
+
 void console_free_child_tests(const std::filesystem::path &executable) {
     const auto directory = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                            ("voyemu-console-test-" + random_token());
@@ -512,6 +544,7 @@ int main(int argc, char **argv) try {
         return absent ? 0 : 9;
     }
 
+    child_input_tests();
     console_free_child_tests(std::filesystem::absolute(argv[0]));
 
     if (argc == 2 && std::string_view(argv[1]) == "--console-tests-only") {

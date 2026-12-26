@@ -1,4 +1,5 @@
 #include "android_boot_pins.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "portable_runtime_internal.hpp"
 
@@ -39,10 +40,9 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
         need(!machine.selected ||
                      (canonical_machine_name(profile, record.value("machine", std::string{})) ==
                               machine.name &&
-                      record.value("seed", std::string{}) == seed.string()),
+                      record.value("seed", std::string{}) == path_utf8(seed)),
              "cached machine identity differs");
-        const auto recorded_runtime =
-                std::filesystem::path(record.at("runtime").get<std::string>());
+        const auto recorded_runtime = path_from_utf8(record.at("runtime").get<std::string>());
         inside(root, recorded_runtime);
         ordinary(recorded_runtime);
         need(record.at("schema") == 1 && record.at("manifest_sha256") == manifest_sha &&
@@ -81,7 +81,7 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
             const auto cluster = read_private_json(scoped / "cluster-launch.json");
 
             for (const auto &item : cluster.at("pins")) {
-                if (item.at("path") == program.string() &&
+                if (item.at("path") == path_utf8(program) &&
                     item.at("sha256") != tool_pin(root, host, program)) {
                     return refresh_observer(root, scoped, host, record);
                 }
@@ -96,7 +96,8 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
                 return refresh_observer(root, scoped, host, record);
             }
 
-            const std::filesystem::path dex = host.ui_observer.at("dex").get<std::string>();
+            const std::filesystem::path dex =
+                    path_from_utf8(host.ui_observer.at("dex").get<std::string>());
             need(tool_pin(root, host, dex) == host.ui_observer.at("sha256").get<std::string>(),
                  "cached observer pin mismatch");
         }
@@ -156,7 +157,7 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
              "pinned frontend required");
 
         for (const auto &item : host.frontend.at("pins")) {
-            const auto path = std::filesystem::path(item.at("path").get<std::string>());
+            const auto path = path_from_utf8(item.at("path").get<std::string>());
             need(tool_pin(root, host, path) == item.at("sha256").get<std::string>(),
                  "frontend pin differs");
         }
@@ -236,9 +237,9 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
         command.executable = tool;
         command.arguments = args;
         command.directory = machine_dir;
-        command.environment = {{"TMPDIR", stage.path.string()},
-                               {"TMP", stage.path.string()},
-                               {"TEMP", stage.path.string()},
+        command.environment = {{"TMPDIR", path_utf8(stage.path)},
+                               {"TMP", path_utf8(stage.path)},
+                               {"TEMP", path_utf8(stage.path)},
                                {"JAVA_HOME", "/nonexistent"},
                                {"NODE_PATH", "/nonexistent"}};
         const auto result = execute(command, 30000, 128 * 1024);
@@ -248,7 +249,7 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
 
     for (const auto &backing : {"userdata-qemu.img", "cache.img", "encryptionkey.img",
                                 "base/system.img", "base/vendor.img"}) {
-        const auto name = std::filesystem::path(backing).filename().string() + ".qcow2";
+        const auto name = path_from_utf8(backing).filename().string() + ".qcow2";
         native_tool(qemu_image, {"create", "-f", "qcow2", "-F", "raw", "-b", backing, name});
         need(std::filesystem::is_regular_file(machine_dir / name) &&
                      std::filesystem::file_size(machine_dir / name) < 16 * mib,
@@ -308,12 +309,12 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
     if (manifest.at("android").contains("owned_package")) {
         auto package = manifest.at("android").at("owned_package");
         android_owned_package_descriptor(package, true);
-        const auto relative = std::filesystem::path(package.at("file").get<std::string>())
-                                      .lexically_relative("android");
+        const auto relative =
+                path_from_utf8(package.at("file").get<std::string>()).lexically_relative("android");
         ensure_private_directory((machine_dir / relative).parent_path());
-        copy_sparse(seed / package.at("file").get<std::string>(),
+        copy_sparse(seed / path_from_utf8(package.at("file").get<std::string>()),
                     package.at("sha256").get<std::string>(), machine_dir / relative, reserve);
-        package["file"] = (final_machine / relative).string();
+        package["file"] = path_utf8(final_machine / relative);
         android["owned_package"] = package;
     }
 
@@ -331,12 +332,12 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
     if (manifest.at("android").contains("camera_package")) {
         auto package = manifest.at("android").at("camera_package");
         android_camera_package_descriptor(package, true);
-        const auto relative = std::filesystem::path(package.at("file").get<std::string>())
-                                      .lexically_relative("android");
+        const auto relative =
+                path_from_utf8(package.at("file").get<std::string>()).lexically_relative("android");
         ensure_private_directory((machine_dir / relative).parent_path());
-        copy_sparse(seed / package.at("file").get<std::string>(),
+        copy_sparse(seed / path_from_utf8(package.at("file").get<std::string>()),
                     package.at("sha256").get<std::string>(), machine_dir / relative, reserve);
-        package["file"] = (final_machine / relative).string();
+        package["file"] = path_utf8(final_machine / relative);
         android["camera_package"] = package;
     }
 
@@ -345,12 +346,12 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
         android_prepared_packages_descriptor(packages, true);
 
         for (auto &package : packages) {
-            const auto relative = std::filesystem::path(package.at("file").get<std::string>())
+            const auto relative = path_from_utf8(package.at("file").get<std::string>())
                                           .lexically_relative("android");
             ensure_private_directory((machine_dir / relative).parent_path());
-            copy_sparse(seed / package.at("file").get<std::string>(),
+            copy_sparse(seed / path_from_utf8(package.at("file").get<std::string>()),
                         package.at("sha256").get<std::string>(), machine_dir / relative, reserve);
-            package["file"] = (final_machine / relative).string();
+            package["file"] = path_utf8(final_machine / relative);
         }
 
         android["prepared_packages"] = packages;
@@ -365,12 +366,12 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
 
         for (unsigned i = 0; i < qinggan09_owned_packages_payloads(packages).size(); ++i) {
             auto package = qinggan09_owned_packages_payloads(packages).at(i);
-            const auto relative = std::filesystem::path(package.at("file").get<std::string>())
+            const auto relative = path_from_utf8(package.at("file").get<std::string>())
                                           .lexically_relative("android");
             ensure_private_directory((machine_dir / relative).parent_path());
-            copy_sparse(seed / package.at("file").get<std::string>(),
+            copy_sparse(seed / path_from_utf8(package.at("file").get<std::string>()),
                         package.at("sha256").get<std::string>(), machine_dir / relative, reserve);
-            package["file"] = (final_machine / relative).string();
+            package["file"] = path_utf8(final_machine / relative);
             qinggan09_owned_packages_set_payload(packages, i, package);
         }
 
@@ -388,12 +389,12 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
                      api == 28,
              "exact qinggan09 Phone activation required");
         auto &package = descriptor.at("package");
-        const auto relative = std::filesystem::path(package.at("file").get<std::string>())
-                                      .lexically_relative("android");
+        const auto relative =
+                path_from_utf8(package.at("file").get<std::string>()).lexically_relative("android");
         ensure_private_directory((machine_dir / relative).parent_path());
-        copy_sparse(seed / package.at("file").get<std::string>(),
+        copy_sparse(seed / path_from_utf8(package.at("file").get<std::string>()),
                     package.at("sha256").get<std::string>(), machine_dir / relative, reserve);
-        package["file"] = (final_machine / relative).string();
+        package["file"] = path_utf8(final_machine / relative);
         android["qinggan09_phone_package"] = descriptor;
         android["profile"] = profile;
     }
@@ -409,14 +410,14 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
             {"profile", profile},
             {"manifest_sha256", manifest_sha},
             {"host", host_name},
-            {"runtime", runtime.string()},
+            {"runtime", path_utf8(runtime)},
             {"cached", false},
             {"android_launch_sha256", sha256_file(launch_stage.path / "android-launch.json")},
             {"cold_boot_verified_here", false},
             {"host_file_pins",
              {{"emulator", emulator_sha},
               {"qemu_backend", backend_sha},
-              {"qemu_img", host.pins.at(qemu_image.string())}}},
+              {"qemu_img", host.pins.at(path_utf8(qemu_image))}}},
             {"guest_image_pins", manifest.at("android").at("images")},
             {"cluster_configured", cluster},
             {"cluster_requested", host.require_cluster},
@@ -462,33 +463,33 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
 #endif
         args.insert(args.end(), {"-m", std::to_string(layout.memory_mib), "-smp", "8",
                                  "-nodefaults", "-display", "none", "-qmp", qmp_arg, "-nic", "none",
-                                 "-no-reboot", "-kernel", (runtime / "qnx/hyp-hvf.img").string()});
+                                 "-no-reboot", "-kernel", path_utf8(runtime / "qnx/hyp-hvf.img")});
         const auto &loaders = layout.loaders;
 
         for (const auto &[name, address] : loaders) {
-            args.insert(args.end(), {"-device", "loader,file=" + (runtime / "qnx" / name).string() +
+            args.insert(args.end(), {"-device", "loader,file=" + path_utf8(runtime / "qnx" / name) +
                                                         ",addr=" + address + ",force-raw=on"});
         }
 
         const auto windows = qnx_ram_window_arguments(layout, [&](const std::string &name) {
-            return (runtime / "qnx" / name).string();
+            return path_utf8(runtime / "qnx" / name);
         });
         args.insert(args.end(), windows.begin(), windows.end());
         args.insert(args.end(), {"-device",
-                                 "loader,file=" + (runtime / "qnx/qnx-ipl-virt.bin").string() +
+                                 "loader,file=" + path_utf8(runtime / "qnx/qnx-ipl-virt.bin") +
                                          ",addr=0x40200000,force-raw=on,cpu-num=0",
                                  "-serial", "file:${SESSION}/qnx-serial.log", "-S"});
         args.insert(args.end(), ram_launch.options.begin(), ram_launch.options.end());
         Json cluster_launch = {
                 {"schema", 1},
-                {"qemu", {{"executable", host.qnx_qemu.string()}, {"args", args}}},
+                {"qemu", {{"executable", path_utf8(host.qnx_qemu)}, {"args", args}}},
                 {"ram_backend", ram_launch.backend},
                 {"ram", "${SESSION}/qnx-ram.bin"},
                 {"console", "${SESSION}/qnx-console.log"},
                 {"qmp", qmp},
                 {"pins", qpins},
                 {"graphics",
-                 {{"executable", host.graphics.string()}, {"angle", host.angle.string()}}},
+                 {{"executable", path_utf8(host.graphics)}, {"angle", path_utf8(host.angle)}}},
                 {"ready_ring_address", 1342242816},
                 {"ready_ring_bytes", 262144},
                 {"guest_arch", "aarch64"},
@@ -507,7 +508,7 @@ Json activate_portable_runtime(const std::filesystem::path &root, std::string_vi
 
     if (machine.selected) {
         record["machine"] = machine.selector();
-        record["seed"] = seed.string();
+        record["seed"] = path_utf8(seed);
     }
 
     write_private_json(stage.path / "activation-source.json",

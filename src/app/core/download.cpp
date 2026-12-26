@@ -384,13 +384,9 @@ DownloadedBlob download_pinned(const DownloadPin &pin, const std::filesystem::pa
 
     first_report(destination);
 
-    switch (os::publish_new_name(temporary, destination)) {
-    case os::Publication::published:
-        break;
-    case os::Publication::publish_failed:
+    // A second link, even briefly, makes the verified blob unusable if the process stops.
+    if (!os::rename_exclusive(temporary, destination)) {
         throw VoyemuError("DOWNLOAD_PUBLISH", "fresh cache destination required");
-    case os::Publication::release_failed:
-        throw VoyemuError("DOWNLOAD_PUBLISH", "temporary link removal failed");
     }
 
     return {destination, bytes, false};

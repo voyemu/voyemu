@@ -265,7 +265,10 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
                                .at("guest_shutdown_unverified") == true);
     }
     {
-        write_private_json(directory / "runtime.json", runtime);
+        auto interrupted = runtime;
+        interrupted["deliveries"]["android"]["last_error"] = "guest-marker";
+        interrupted["deliveries"]["android"]["shutdown"]["error"] = "sdk-marker";
+        write_private_json(directory / "runtime.json", interrupted);
         unsigned dispatched = 0;
         api::Transports absent_transport;
         absent_transport.control = [&](const auto &, const Json &, int) -> Json {
@@ -282,6 +285,12 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
         const auto recovered = absent_api.call(request);
         assert(recovered.at("ok") == true && dispatched == 0);
         const auto &result = recovered.at("result");
+        assert(recovered.dump().find("-marker") == std::string::npos &&
+               absent_api.call(request) == recovered);
+        const auto retained = read_private_json(directory / "runtime.json");
+        assert(retained.at("deliveries").at("android").at("last_error") == "guest-marker" &&
+               retained.at("host_recovery").at("previous_android_shutdown").at("error") ==
+                       "sdk-marker");
         assert(result.at("accepted") == true && result.at("stopped") == true &&
                result.at("cleanup").at("guest_shutdown_unverified") == true &&
                result.at("host_recovery").at("guest_shutdown_unverified") == true);

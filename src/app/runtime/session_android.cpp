@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "session_internal.hpp"
 #include <charconv>
 #include <cstdio>
@@ -127,14 +128,21 @@ Json launch_android_app(
 }
 
 void Session::attach_android(const Json &input, bool explicit_cold_boot) {
+    bool effects_started = false;
+
+    attach_android_impl(input, explicit_cold_boot, effects_started);
+}
+
+void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
+                                  bool &effects_started) {
     auto specification = input;
 
     if (machine_start_ && !machine_program_.empty() && specification.contains("frontend")) {
         auto &frontend = specification["frontend"];
 
         if (frontend.value("backend", std::string{}) == "voyemu" ||
-            builtin_program_name(frontend.at("executable").get<std::string>())) {
-            frontend["executable"] = machine_program_.string();
+            builtin_program_name(path_from_utf8(frontend.at("executable").get<std::string>()))) {
+            frontend["executable"] = path_utf8(machine_program_);
         }
     }
 
@@ -187,6 +195,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
         }
 
         android_port_lease_ = std::move(lease);
+        effects_started = true;
     }
 
     if (!tcp_port_free(port) || !tcp_port_free(port + 1)) {
@@ -196,7 +205,8 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
     if (specification.contains("sdk_control")) {
         const auto &control = specification.at("sdk_control");
         const auto grpc = control.at("grpc_port").get<unsigned>();
-        const std::filesystem::path discovery = control.at("discovery_root").get<std::string>();
+        const std::filesystem::path discovery =
+                path_from_utf8(control.at("discovery_root").get<std::string>());
 
         if (grpc < 1024 || grpc > 65535 || grpc == port || grpc == port + 1 ||
             !tcp_port_free(grpc) || !discovery.is_absolute()) {
@@ -205,8 +215,8 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
         }
     }
 
-    auto machine = std::filesystem::path(specification.at("machine").get<std::string>());
-    auto base = std::filesystem::path(specification.at("base").get<std::string>());
+    auto machine = path_from_utf8(specification.at("machine").get<std::string>());
+    auto base = path_from_utf8(specification.at("base").get<std::string>());
 
     if (!machine.is_absolute() || !base.is_absolute() ||
         !std::filesystem::exists(machine / "machine.json")) {
@@ -236,6 +246,8 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
         }
     }
 
+    // A retained lease skips acquisition, but the reset still changes the live session.
+    effects_started = true;
     android_identity_ = false;
     android_clock_observed_ = false;
     android_clock_correction_attempted_ = false;
@@ -266,11 +278,11 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
         throw VoyemuError("ANDROID_AVD", "invalid name");
     }
 
-    auto config_template = specification.at("config_template").get<std::string>();
+    auto config_template = path_from_utf8(specification.at("config_template").get<std::string>());
     std::string config_sha256;
 
     for (const auto &pin : specification.at("pins")) {
-        if (pin.at("path").get<std::string>() == config_template) {
+        if (pin.at("path").get<std::string>() == path_utf8(config_template)) {
             config_sha256 = pin.at("sha256").get<std::string>();
         }
     }
@@ -278,7 +290,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
     if (machine_start_) {
         normalize_android_disk_backings(
                 machine,
-                std::filesystem::path(specification.at("android_sdk_root").get<std::string>()) /
+                path_from_utf8(specification.at("android_sdk_root").get<std::string>()) /
                         "emulator" / ("qemu-img" + std::string(os::executable_suffix)),
                 specification.value("api", 28), specification.value("system_binding", Json()));
     }
@@ -304,7 +316,8 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
         }
 
         config_sha256 = sha256_file(config_template);
-        checkpoint_spec["pins"].push_back({{"path", config_template}, {"sha256", config_sha256}});
+        checkpoint_spec["pins"].push_back(
+                {{"path", path_utf8(config_template)}, {"sha256", config_sha256}});
     }
 
     auto quickboot = std::make_unique<AndroidQuickBoot>(
@@ -318,10 +331,11 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
     const auto generation = android_generation_ + 1;
     const auto home = directory_ /
                       (generation == 1 ? "avd-home" : "avd-home-g" + std::to_string(generation));
-    prepare_android_avd_impl(home, machine, avd, config_template, config_sha256, base,
-                             machine_start_, specification.value("api", 28u), diagnostic_native,
-                             content, specification.value("system_binding", Json()),
-                             specification.value("previous_machine", std::string{}));
+    prepare_android_avd_impl(
+            home, machine, avd, config_template, config_sha256, base, machine_start_,
+            specification.value("api", 28u), diagnostic_native, content,
+            specification.value("system_binding", Json()),
+            path_from_utf8(specification.value("previous_machine", std::string{})));
     android_quickboot_ = std::move(quickboot);
     android_resume_ = resume;
     android_boot_nonce_ = boot_nonce;
@@ -339,7 +353,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
     android_spec_ = specification;
     android_spec_.erase("owned_adb");
     ProcessSpec spec;
-    spec.executable = specification.at("executable").get<std::string>();
+    spec.executable = path_from_utf8(specification.at("executable").get<std::string>());
     spec.directory = directory_;
     spec.output = directory_ / "android.log";
     // The window plays the OEM boot animation, so the guest starts without the SDK image fallback,
@@ -349,15 +363,15 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
                       "-port",
                       std::to_string(port),
                       "-sysdir",
-                      base.string(),
+                      path_utf8(base),
                       "-datadir",
-                      content.string(),
+                      path_utf8(content),
                       "-data",
-                      (machine / "userdata-qemu.img").string(),
+                      path_utf8(machine / "userdata-qemu.img"),
                       "-encryption-key",
-                      (machine / "encryptionkey.img").string(),
+                      path_utf8(machine / "encryptionkey.img"),
                       "-cache",
-                      (content / "cache.img").string(),
+                      path_utf8(content / "cache.img"),
                       "-writable-system",
                       "-fixed-scale",
                       "-no-boot-anim",
@@ -366,7 +380,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
 
     if (specification.contains("system_binding")) {
         const auto system = android_system_binding(specification);
-        spec.arguments.insert(spec.arguments.end(), {"-system", system.raw.string()});
+        spec.arguments.insert(spec.arguments.end(), {"-system", path_utf8(system.raw)});
     }
 
     if (android_resume_) {
@@ -381,14 +395,11 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
     std::map<std::string, std::string> renderer_environment;
 
     if (windows_renderer) {
-        const char *inherited = std::getenv("PATH");
+        const auto inherited = android_inherited_path();
+        const auto sdk = path_from_utf8(specification.at("android_sdk_root").get<std::string>());
         const auto renderer =
-                machine_start_ ? prepare_windows_android_renderer_layout(
-                                         specification.at("android_sdk_root").get<std::string>(),
-                                         home, inherited ? inherited : "")
-                               : prepare_windows_android_renderer(
-                                         specification.at("android_sdk_root").get<std::string>(),
-                                         home, inherited ? inherited : "");
+                machine_start_ ? prepare_windows_android_renderer_layout(sdk, home, inherited)
+                               : prepare_windows_android_renderer(sdk, home, inherited);
         gpu_mode = renderer.gpu_mode;
 
         for (const auto &[key, value] : renderer.features.items()) {
@@ -455,7 +466,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
     prepare_android_emulator_home(project, emulator_home);
     prepare_android_emulator_home(project, temporary);
     android_session_environment(spec, directory_);
-    spec.environment["ANDROID_AVD_HOME"] = home.string();
+    spec.environment["ANDROID_AVD_HOME"] = path_utf8(home);
     auto sdk = specification.at("android_sdk_root").get<std::string>();
     spec.environment["ANDROID_HOME"] = sdk;
     spec.environment["ANDROID_SDK_ROOT"] = sdk;
@@ -504,7 +515,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
         // Every generation starts with an empty USB port; a stale socket of a lost SDK process
         // would make QEMU fail to bind its QMP channel.
         android_qmp_ = android_qmp_endpoint(session_id_, port);
-        usb_drive_attached_ = false;
+        usb_port_ = UsbPort::detached;
 
         if (android_qmp_.is_string()) {
             std::filesystem::remove(android_qmp_.get<std::string>());
@@ -537,13 +548,7 @@ void Session::attach_android(const Json &input, bool explicit_cold_boot) {
 
     // The outbound NAT interface stays optional and last: the legacy eth0 backend must keep its
     // emergence order.
-    if (specification.contains("network")) {
-        const bool boundary = std::find(spec.arguments.begin(), spec.arguments.end(), "-qemu") !=
-                              spec.arguments.end();
-        const auto network_arguments = android_network_arguments(boundary);
-        spec.arguments.insert(spec.arguments.end(), network_arguments.begin(),
-                              network_arguments.end());
-    }
+    append_android_wan(spec.arguments, specification.contains("network"));
 
     sdk_descriptor_.reset();
     stop_owned_android_adb();
@@ -725,7 +730,7 @@ void Session::publish_android_to_local_adb(std::chrono::steady_clock::time_point
         } catch (const android_console_detail::Disconnected &) {
             const auto sdk = android_spec_.at("android_sdk_root").get<std::string>();
             ProcessSpec starter;
-            starter.executable = std::filesystem::path(sdk) / "platform-tools" /
+            starter.executable = path_from_utf8(sdk) / "platform-tools" /
                                  (os::host_windows ? "adb.exe" : "adb");
             starter.arguments = {"start-server"};
             starter.environment["ADB_SERVER_SOCKET"] = "tcp:127.0.0.1:5037";
@@ -1078,7 +1083,7 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
         }
 
         verify_android_avd_storage_impl(
-                android_home_, android_spec_.at("machine").get<std::string>(),
+                android_home_, path_from_utf8(android_spec_.at("machine").get<std::string>()),
                 android_spec_.at("avd_name").get<std::string>(), machine_start_,
                 android_spec_.contains("diagnostic_native"), android_spec_);
         stop_owned_android_adb();
@@ -1112,17 +1117,7 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
         guest_synced = true;
         // A checkpoint holds the device state, so a plugged drive would leave it unloadable by
         // the next session; after the sync above the drive leaves like a pulled stick.
-        bool usb_drive_released = !usb_drive_attached_;
-
-        if (!usb_drive_released) {
-            try {
-                plug_usb_drive(false);
-                usb_drive_released = true;
-            } catch (const std::exception &error) {
-                logging::write(logging::Level::error, "android", "usb.release_failed",
-                               {{"error", error.what()}});
-            }
-        }
+        const bool usb_drive_released = release_usb_drive();
 
         if (save_checkpoint && usb_drive_released && owned_shutdown && inputs_released &&
             frontend_releases_verified_ && android_possible_pressed_.empty() &&
@@ -1141,11 +1136,7 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
                     }
                 }
 
-                std::error_code space_error;
-                const auto space = std::filesystem::space(
-                        android_spec_.at("machine").get<std::string>(), space_error);
-                const auto budget = android_quickboot_->snapshot_save_budget(
-                        space_error ? std::nullopt : std::optional<std::uint64_t>(space.available));
+                const auto budget = android_quickboot_->snapshot_destination_budget();
                 deliveries_["android"]["quickboot"]["save_budget"] = budget;
 
                 if (budget.at("allowed").get<bool>()) {
@@ -1241,7 +1232,8 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
 
     const bool clean_exit = !android_.alive() && android_.exit_code() == 0;
     android_.terminate(5000);
-    verify_android_avd_storage_impl(android_home_, android_spec_.at("machine").get<std::string>(),
+    verify_android_avd_storage_impl(android_home_,
+                                    path_from_utf8(android_spec_.at("machine").get<std::string>()),
                                     android_spec_.at("avd_name").get<std::string>(), machine_start_,
                                     android_spec_.contains("diagnostic_native"), android_spec_);
     const bool final_released = android_ports_released_at_stop(port, released);
@@ -1253,8 +1245,8 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
 
     if (machine_start_) {
         normalize_android_disk_backings(
-                android_spec_.at("machine").get<std::string>(),
-                std::filesystem::path(android_spec_.at("android_sdk_root").get<std::string>()) /
+                path_from_utf8(android_spec_.at("machine").get<std::string>()),
+                path_from_utf8(android_spec_.at("android_sdk_root").get<std::string>()) /
                         "emulator" / ("qemu-img" + std::string(os::executable_suffix)),
                 android_spec_.value("api", 28), android_spec_.value("system_binding", Json()));
     }

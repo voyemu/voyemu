@@ -229,19 +229,30 @@ typedef struct {
     void *context, *window;
     int (*destroy_window)(void *), (*destroy_context)(void *);
     u64 show, posted;
+    int buffers_failed;
 } NavClient;
 
+static int nav_create_buffers(NavClient *nav) {
+    nav->buffers_failed = screen_create_window_buffers(nav->window, 2) != 0;
+
+    return !nav->buffers_failed;
+}
+
+/* Under the RPC lock. An unconfirmed close can leave the old front on the
+ * display, even across pixmaps. Neither retry the handles nor capture it. */
+static int nav_close_failed;
+
 static void nav_close(NavClient *nav) {
-    if (nav->window) {
-        nav->destroy_window(nav->window);
+    if (nav->window && nav->destroy_window(nav->window)) {
+        nav_close_failed = 1;
     }
 
-    if (nav->context) {
-        nav->destroy_context(nav->context);
+    if (nav->context && nav->destroy_context(nav->context)) {
+        nav_close_failed = 1;
     }
 
     stream_discard(&nav->input);
-    *nav = (NavClient){0};
+    *nav = (NavClient){.buffers_failed = nav->buffers_failed && !nav_close_failed};
 }
 
 static int nav_open(NavClient *nav, int *size) {
@@ -259,8 +270,7 @@ static int nav_open(NavClient *nav, int *size) {
         property(nav->context, 59, &count) || count != 1 || window(&nav->window, nav->context) ||
         !nav->window || name(nav->window, 20, sizeof(id) - 1, id) ||
         screen_set_window_property_iv(nav->window, 40, size) ||
-        screen_set_window_property_iv(nav->window, 5, size) ||
-        screen_create_window_buffers(nav->window, 2)) {
+        screen_set_window_property_iv(nav->window, 5, size) || !nav_create_buffers(nav)) {
         return 0;
     }
 
@@ -271,8 +281,13 @@ static int nav_open(NavClient *nav, int *size) {
  * visibility=0 from hmimgr.conf, not the last START. Register the empty slot
  * without posting a buffer, changing visibility, issuing a read or a receipt. */
 static void nav_prepare(NavClient *nav) {
+    if (nav_close_failed || transport_error) {
+        return;
+    }
+
     const char *p = getenv("QGFX_NAV_INPUT");
     int size[2] = {0};
+    nav->buffers_failed = 0;
 
     for (int i = 0; i < 2; ++i) {
         if (!p || *p < '1' || *p > '9') {
@@ -304,9 +319,23 @@ static void nav_prepare(NavClient *nav) {
     }
 }
 
+/* A superseded invitation cannot be retried. Keep the window that received
+ * START, but retire any previous front buffer before the next capture. */
+static int nav_reset_buffers(NavClient *nav) {
+    nav->posted = 0;
+    nav->buffers_failed = screen_destroy_window_buffers(nav->window) != 0;
+
+    return !nav->buffers_failed && nav_create_buffers(nav);
+}
+
+static int nav_empty(NavClient *nav) {
+    return !nav->posted || nav_reset_buffers(nav);
+}
+
 /* Runs under the caller's RPC lock BEFORE screen_read_display. The bitmap
  * registration is only a disjointness/sequence fence, never a source. */
-static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original, u64 frame) {
+static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original, u64 frame,
+                       u64 *retried_show) {
     if (!offer.show || !offer.number || !offer.width || offer.width > 1920 || !offer.height ||
         offer.height > 720) {
         return 0;
@@ -320,7 +349,16 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
         return 0;
     }
 
-    if (!nav->window || (nav->show && nav->show != offer.show)) {
+    /* Retry once per show, only on a fresh invitation. The replacement
+     * starts hidden; only the manager can give it another START. */
+    if (!nav->window && nav->buffers_failed && !transport_error && *retried_show != offer.show) {
+        *retried_show = offer.show;
+        nav_prepare(nav);
+    }
+
+    /* A new offer generation need not imply another manager START.
+     * Retire the old front before comparing generation-local numbers. */
+    if (!nav->window || (nav->show != offer.show && !nav_empty(nav))) {
         return 0;
     }
 
@@ -330,9 +368,13 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
         return 1;
     }
 
-    if (nav->posted > offer.number ||
-        !stream_reserve(&nav->input, (usize)offer.width * offer.height * 4, 1)) {
+    if (nav->posted > offer.number) {
         return 0;
+    }
+
+    if (!stream_reserve(&nav->input, (usize)offer.width * offer.height * 4, 1)) {
+        /* Local pressure costs this invitation, not the manager's START. */
+        return !transport_error && nav_empty(nav);
     }
 
     u64 args[] = {nav->input.handle, original, frame, offer.show, offer.number};
@@ -340,7 +382,7 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
     int size[] = {(int)offer.width, (int)offer.height};
 
     if (!ticket) {
-        return 0;
+        return nav_empty(nav);
     }
 
     void *buffer = 0, *pixels = 0;
@@ -358,15 +400,19 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
     u64 check[] = {ticket, screen_nav_checksum(pixels, offer.width, offer.height, stride, 1), 0};
     int rect[] = {0, 0, size[0], size[1]}, visible = 0;
 
-    if (!call(ScreenNavCommit, check, 2, 0, 0) ||
-        screen_post_window(nav->window, buffer, 1, rect, 0)) {
+    if (!call(ScreenNavCommit, check, 2, 0, 0)) {
+        return nav_empty(nav);
+    }
+
+    if (screen_post_window(nav->window, buffer, 1, rect, 0)) {
         return 0;
     }
 
     check[2] = !screen_get_window_property_iv(nav->window, 54, &visible) && visible == 1;
 
     if (!call(ScreenNavReceipt, check, 3, 0, 0)) {
-        return 0;
+        /* Even the first post has a front now, but no accepted number. */
+        return !transport_error && nav_reset_buffers(nav);
     }
 
     nav->posted = offer.number;
@@ -449,6 +495,8 @@ int screen_destroy_pixmap(void *pixmap) {
     release();
 #ifdef QGFX_QINGGAN11_MCU
     NavClient nav = {0};
+    int reset_closed = 0, idle = 0;
+    u64 retried_show = 0;
     struct ScreenNavOffer offer = {0};
 #endif
     StreamPacing pacing = {0};
@@ -458,15 +506,31 @@ int screen_destroy_pixmap(void *pixmap) {
         for (u64 frame = 1; stream_frame_enabled(frame, frames, continuous); frame++) {
             stream_owner_liveness_after_export(screen_stream_exported);
 #ifdef QGFX_QINGGAN11_MCU
-            if ((!nav.window && frame % 32 == 1) || offer.show || nav.show) {
+            if ((!nav.window && (reset_closed ? idle : frame % 32 == 1)) || offer.show ||
+                nav.show) {
                 acquire();
 
-                if ((offer.show || nav.show) && !nav_present(&nav, offer, blob, frame)) {
+                int changed = nav.show && nav.show != offer.show;
+
+                if ((offer.show || nav.show) &&
+                    !nav_present(&nav, offer, blob, frame, &retried_show)) {
+                    const int reset = nav.window && nav.buffers_failed;
                     nav_close(&nav);
+                    reset_closed |= reset && !nav_close_failed && !transport_error;
                 }
 
-                if (!nav.window && !offer.show) {
+                /* Register once on the first confirmed idle reply after a reset.
+                 * Active offers still use only nav_present's per-show retry. */
+                if (!nav.window && (!offer.show || (changed && !nav.buffers_failed))) {
+                    reset_closed = 0;
                     nav_prepare(&nav);
+                } else if (nav.window) {
+                    reset_closed = 0;
+                }
+
+                if (nav_close_failed) {
+                    release();
+                    break;
                 }
 
                 release();
@@ -521,6 +585,7 @@ int screen_destroy_pixmap(void *pixmap) {
             u64 args[] = {blob, bytes, frame};
             u64 ok = call(354, args, 3, 0, 0);
 #ifdef QGFX_QINGGAN11_MCU
+            idle = ok && packet && !packet->out_len && !transport_error;
             offer = (struct ScreenNavOffer){0};
 
             if (ok && packet && packet->out_len == sizeof(offer)) {

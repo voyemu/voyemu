@@ -99,7 +99,6 @@ profiles/free-09-chinese-20260106-6.0.3/patches/qgime-arm64-natives.json after t
 profiles/free-09-chinese-20260106-6.0.3/patches/systemui-display-routing.json after task/beta7-selinux: profile.json references
 profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/ profile-relative: patch sources compile only from the profile patches directory
 profiles/free-11-chinese-20250710-6.11.1/components/bootstrap/ profile-relative: profile.json components resolve only inside the profile directory
-profiles/free-11-chinese-20250710-6.11.1/components/canbus/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-model-observer/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/can-simulator/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20250710-6.11.1/components/dvr-arm64-libraries/ profile-relative: profile.json components resolve only inside the profile directory
@@ -131,7 +130,6 @@ profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime-arm64/ profile-rel
 profiles/free-11-chinese-20260731-7.3.1/components/qg-runtime/ profile-relative: profile.json components resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-11-chinese-20260731-7.3.1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-chinese-20260731-7.3.1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/ profile-relative: patch sources compile only from the profile patches directory
@@ -200,7 +198,6 @@ profiles/free-11-russian-20260318-rc1/components/qg-runtime/ profile-relative: p
 profiles/free-11-russian-20260318-rc1/components/view-observation/ after task/beta7-car-framework: view-observation component
 profiles/free-11-russian-20260318-rc1/files/hybrid-nvram.img profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/nvram-active.txt profile-relative: profile.json files resolve only inside the profile directory
-profiles/free-11-russian-20260318-rc1/files/nvram.txt profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/voyemu-privapp.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/files/voyemu-qinggan-framework.xml profile-relative: profile.json files resolve only inside the profile directory
 profiles/free-11-russian-20260318-rc1/patches/api30-audio-consumer.json profile-relative: recipe steps resolve only inside the profile patches directory

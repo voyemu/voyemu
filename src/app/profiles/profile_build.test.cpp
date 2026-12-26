@@ -280,7 +280,7 @@ static void external_artifact_checks(const std::filesystem::path &root, Json req
     const auto archive = root / ".local/toolchains/android-java" / guest_sha / "android-java.zip";
     ensure_private_directory(archive.parent_path());
     std::ofstream(archive) << "guest fixture";
-    const Json guest_pin = {{"sha256", guest_sha}};
+    const Json guest_pin = {{"sha256", guest_sha}, {"originalNavi", true}};
     const Json toolchain = {{"javaHelper", embedded_toolchain_manifest().at("javaHelper")},
                             {"androidJava", guest_pin}};
     const auto config = root / "src/app/toolchain.json";
@@ -335,6 +335,45 @@ static void external_artifact_checks(const std::filesystem::path &root, Json req
     check(false);
     select(originals.string());
     check(true);
+    // Command cleanup removes local originals. Retry the unchanged pinned epoch first
+    // without them, then with a substituted APK, and finally with the same originals.
+    source["features"]["original_navi"] = true;
+    check(true);
+    select("");
+    auto local_request = request;
+    local_request.erase("originals");
+    auto local_result = result;
+    const auto local = root / ".local/profiles" / profile / "originals";
+    ensure_private_directory(local / "policy");
+    std::ofstream(local / "policy/a") << "rule";
+    local_result["artifacts"]["original:Policy"]["directory"] = (local / "policy").string();
+    local_result["artifacts"]["original:Navi"]["file"] = (local / "Navi.apk").string();
+    const auto navi_pin = publish(local_request, local_result, receipt);
+    try {
+        resume(navi_pin);
+        throw std::runtime_error("lost Navi source accepted");
+    } catch (const VoyemuError &error) {
+        if (std::string_view(error.what()).find("original Navi inputs unavailable") ==
+            std::string_view::npos) {
+            throw;
+        }
+    }
+
+    std::ofstream(local / "Navi.apk") << "bad";
+    try {
+        resume(navi_pin);
+        throw std::runtime_error("changed Navi source accepted");
+    } catch (const VoyemuError &error) {
+        if (std::string_view(error.what()).find("upgrade artifact file changed") ==
+            std::string_view::npos) {
+            throw;
+        }
+    }
+
+    std::ofstream(local / "Navi.apk") << "apk";
+    resume(navi_pin);
+    select(originals.string());
+    source.erase("features");
     manifest["profile"] = "other";
     check(false);
     manifest["profile"] = profile;
@@ -2209,6 +2248,9 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
         std::ofstream(path, std::ios::binary) << bytes;
     };
 
+    ensure_private_directory(root / "profiles");
+    ensure_private_directory(root / "src");
+    ensure_private_directory(root / "src/app");
     put(source, "observer source fixture");
     put(test, "observer test fixture");
 
@@ -2295,6 +2337,25 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
 
     if (prepare_profile_ui_observer(root) != bound) {
         throw std::runtime_error("restored observer source binding differs");
+    }
+
+    const auto installed = stage / "observer-installed-project",
+               installed_source = installed / "src/guest/android/api/Observer.java",
+               installed_test = installed / "src/guest/android/api/ObserverTest.java";
+    ensure_private_directory(installed / "profiles");
+    put(installed_source, "observer source fixture");
+    put(installed_test, "observer test fixture");
+    ensure_private_directory(installed / ".local/toolchains/ui-observer");
+    bool offline = false;
+    try {
+        (void)cached_profile_ui_observer(installed);
+    } catch (const std::exception &error) {
+        offline = std::string_view(error.what()).starts_with("DOWNLOAD_OFFLINE: ");
+    }
+
+    if (!offline) {
+        throw std::runtime_error(
+                "installed observer cache bypassed the offline android-java asset");
     }
 }
 
@@ -2713,9 +2774,9 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
         } catch (const std::exception &e) {
             early = std::string_view(e.what()) ==
                     "PROFILE_BUILD: machine " + progress::path_text(root / "machines" / id) +
-                            " already exists.\nStart it: voyemu start " +
+                            " already exists.\nStart it with voyemu start " +
                             progress::path_text(root / "machines" / id) +
-                            ", or delete its directory and run build again.";
+                            ", or keep it and build under a new name.";
         }
 
         if (!early || read_private_json_bytes(root / "machines" / id / "runtime.json") != before) {
@@ -2996,7 +3057,13 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     Json definition = {{"status", "incomplete"},
                        {"android_recipe_fixture", "changed after original acceptance"}};
     write_private_json(profile, definition);
-    const auto layout = qnx_runtime_layout("free-11-chinese-20260731-7.3.1");
+    const auto adapter = qnx_runtime_layout(id);
+    const Json persistence = {{"schema", 1},
+                              {"system_image", "sysla-gpt-ramdisk-v3.img"},
+                              {"userdata_image", "userdata-qnx6.img"}};
+    const auto layout = qnx_runtime_layout(id, {{"hardware_adapter", adapter.adapter},
+                                                {"mcu_projection", adapter.projection},
+                                                {"persistence", persistence}});
     Json originals = Json::object(), specs = Json::object();
 
     for (const auto &name : layout.originals) {
@@ -3007,7 +3074,11 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
         specs[name] = {{"file", name}, {"sha256", sha256_file(file)}};
     }
 
-    write_private_json(config, {{"hardware_adapter", layout.adapter}, {"originals", specs}});
+    const Json storage_config = {{"schema", 1},
+                                 {"hardware_adapter", layout.adapter},
+                                 {"originals", specs},
+                                 {"persistence", persistence}};
+    write_private_json(config, storage_config);
 
     for (const auto &input : {profile, config}) {
         const auto guard = profile_build_detail::capture_authoring_inputs(root, id);
@@ -3044,11 +3115,22 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
                    {"originals", originals},
                    {"guest_build", guest}};
     qnx_runtime_metadata(source, layout);
+
+    for (const auto &name : layout.images) {
+        const auto payload = name == "userdata-qnx6.img" ? "zero seed"
+                                                         : "synthetic accepted " + name;
+        source["images"][name] = {
+                {"file", name}, {"sha256", sha256_bytes(payload)}, {"bytes", payload.size()}};
+    }
+
     write_private_json(source_file, source);
     Json cold = {{"source_receipt_sha256", sha256_file(source_file)},
                  {"cold_boot_verified", true},
                  {"actual_exported_frame", true},
                  {"guest_ack", true}};
+    cold["userdata_initialization"] = {
+            {"seed_sha256", sha256_bytes("zero seed")},
+            {"formatted_sha256", sha256_bytes("synthetic accepted userdata-qnx6.img")}};
     write_private_json(cold_file, cold);
     Json images = Json::object();
 
@@ -3143,6 +3225,42 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
             throw std::runtime_error("changed QNX closure accepted");
         }
     };
+    // A kit has no local import. A stale local file must neither block it nor mask tampering.
+    const auto kit = stage / "fixture" / id;
+    const auto payload = kit / "payload";
+    ensure_private_directory(payload / "originals");
+    auto files = Json::array();
+
+    for (const auto &name : layout.originals) {
+        put(payload / "qnx" / name, "synthetic OEM " + name);
+        auto item = originals.at(name);
+        item["path"] = "qnx/" + name;
+        item["role"] = "qnx-original";
+        files.push_back(item);
+    }
+
+    write_private_json(kit / "fetch.json", {{"schema", 1},
+                                            {"profile", id},
+                                            {"format", "voyemu-prepared-profile"},
+                                            {"files", files}});
+    definition["original"] = Json::object();
+    write_private_json(profile, definition);
+    const auto local = root / ".local/profiles" / id / "qnx";
+    std::filesystem::rename(local, local.parent_path() / "away");
+
+    if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", (payload / "originals").string())) {
+        throw std::runtime_error("cannot select QNX originals fixture");
+    }
+
+    validate_accepted_qnx_reuse(root, id, accepted_file, pin);
+    std::filesystem::rename(local.parent_path() / "away", local);
+    put(payload / "qnx" / layout.originals.front(), "modified kit");
+    rejects();
+
+    if (!os::set_environment_variable("VOYEMU_ORIGINALS_DIR", "")) {
+        throw std::runtime_error("cannot clear QNX originals fixture");
+    }
+
     auto changed = definition;
     changed["initial_state"] = {{"fuel", 1}};
     write_private_json(profile, changed);
@@ -3150,12 +3268,71 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     write_private_json(profile, definition);
     put(config, "changed QNX config");
     rejects();
-    write_private_json(config, {{"hardware_adapter", layout.adapter}, {"originals", specs}});
-    auto changed_config = read_private_json(config);
+    write_private_json(config, storage_config);
+    auto changed_config = storage_config;
+    auto transient_source = source;
+    transient_source.erase("persistence");
+    transient_source["images"].erase("userdata-qnx6.img");
+    write_private_json(source_file, transient_source);
+    auto transient_cold = cold;
+    transient_cold.erase("userdata_initialization");
+    transient_cold["source_receipt_sha256"] = sha256_file(source_file);
+    write_private_json(cold_file, transient_cold);
+    auto transient = accepted;
+    transient["source_receipt"]["sha256"] = sha256_file(source_file);
+    transient["cold_boot_evidence"]["sha256"] = sha256_file(cold_file);
+    write_private_json(accepted_file, transient);
+    rejects();
+    transient.erase("persistence");
+    transient["images"].erase("userdata-qnx6.img");
+    write_private_json(accepted_file, transient);
+    rejects();
+    changed_config.erase("persistence");
+    write_private_json(config, changed_config);
+    validate_accepted_qnx_reuse(root, id, accepted_file, sha256_file(accepted_file));
+    write_private_json(source_file, source);
+    write_private_json(cold_file, cold);
+    write_private_json(accepted_file, accepted);
+    rejects();
+    changed_config["persistence"] = persistence;
+    changed_config["persistence"]["userdata_image"] = "other.img";
+    write_private_json(config, changed_config);
+    rejects();
+    write_private_json(config, storage_config);
+    auto changed_acceptance = accepted;
+    changed_acceptance.erase("persistence");
+    write_private_json(accepted_file, changed_acceptance);
+    rejects();
+    changed_acceptance = accepted;
+    changed_acceptance["images"].erase("userdata-qnx6.img");
+    write_private_json(accepted_file, changed_acceptance);
+    rejects();
+    const auto userdata = dir / "qnx/userdata-qnx6.img";
+    put(userdata, "changed userdata");
+    changed_acceptance = accepted;
+    changed_acceptance["images"]["userdata-qnx6.img"]["sha256"] = sha256_file(userdata);
+    changed_acceptance["images"]["userdata-qnx6.img"]["bytes"] =
+            std::filesystem::file_size(userdata);
+    write_private_json(accepted_file, changed_acceptance);
+    rejects();
+    write_private_json(accepted_file, accepted);
+    rejects();
+    put(userdata, "synthetic accepted userdata-qnx6.img");
+    const auto system = dir / "qnx/sysla-gpt-ramdisk-v3.img";
+    put(system, "user-modified persistent system");
+    changed_acceptance = accepted;
+    auto &descriptor = changed_acceptance["images"]["sysla-gpt-ramdisk-v3.img"];
+    descriptor["sha256"] = sha256_file(system);
+    descriptor["bytes"] = std::filesystem::file_size(system);
+    write_private_json(accepted_file, changed_acceptance);
+    rejects();
+    put(system, "synthetic accepted sysla-gpt-ramdisk-v3.img");
+    write_private_json(accepted_file, accepted);
+    changed_config = storage_config;
     changed_config["description"] = "authoring metadata changed after acceptance";
     put(config, changed_config.dump(2));
     validate_accepted_qnx_reuse(root, id, accepted_file, pin);
-    write_private_json(config, {{"hardware_adapter", layout.adapter}, {"originals", specs}});
+    write_private_json(config, storage_config);
     put(host_source, "changed host source");
     validate_accepted_qnx_reuse(root, id, accepted_file, pin);
     std::filesystem::remove(host_source);
@@ -3288,6 +3465,87 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     put(candidate / "profile.json", snapshot_bytes);
     // Reformatting authoring input does not invalidate the cold accepted output bytes.
     put(profile, read_private_json_bytes(profile) + "\n");
+    // Cancel just before the rename, just after it, or corrupt a staged image between audits.
+    const auto flip_byte = [](const std::filesystem::path &path) {
+        std::fstream image(path, std::ios::in | std::ios::out | std::ios::binary);
+        image.exceptions(std::ios::failbit | std::ios::badbit);
+        const auto byte = image.get();
+        image.seekp(0);
+        image.put(static_cast<char>(byte ^ 1));
+        image.close();
+    };
+
+    for (const std::string fault : {"before", "after", "corrupt", "userdata", "system"}) {
+        const auto machine = machine_identity(id, fault);
+        const auto destination = root / "machines" / fault;
+        std::string failure;
+        try {
+            finalize_profile_build(root, id, machine, candidate, accepted_file, pin, true, {}, [&] {
+                if (std::filesystem::exists(destination)) {
+                    return true;
+                }
+
+                for (const auto &entry : std::filesystem::directory_iterator(root / "machines")) {
+                    if (!entry.path().filename().string().starts_with(".pending-" + fault + "-")) {
+                        continue;
+                    }
+
+                    if (fault == "corrupt") {
+                        put(entry.path() / "android/vendor.img", "damaged after staging");
+                    } else if (fault == "userdata" || fault == "system") {
+                        flip_byte(entry.path() / "qnx" /
+                                  persistence.at(fault + "_image").get<std::string>());
+                    }
+                }
+
+                return fault == "before";
+            });
+        } catch (const std::exception &error) {
+            failure = error.what();
+        }
+
+        if (failure.empty() ||
+            (fault == "before" && failure != "INTERRUPTED: cancelled before machine publication") ||
+            (fault == "after" &&
+             failure != "INTERRUPTED: cancelled after verified machine publication") ||
+            (fault == "corrupt" && failure.starts_with("INTERRUPTED:")) ||
+            ((fault == "userdata" || fault == "system") &&
+             failure != "PROFILE_BUILD: published QNX image differs from accepted source") ||
+            std::filesystem::exists(destination) != (fault != "before") ||
+            read_private_json(android_receipt_file) != android_receipt ||
+            sha256_file(accepted_file) != pin) {
+            throw std::runtime_error("wrong publication outcome for " + fault + ": " + failure);
+        }
+
+        for (const auto &entry : std::filesystem::directory_iterator(root / "machines")) {
+            if (entry.path().filename().string().starts_with(".pending-")) {
+                throw std::runtime_error("abandoned publication stage");
+            }
+        }
+
+        if (fault == "after") {
+            // Ordinary inspection still allows guest writes after successful publication.
+            flip_byte(destination / "qnx/userdata-qnx6.img");
+            flip_byte(destination / "qnx/sysla-gpt-ramdisk-v3.img");
+            inspect_portable_runtime(root, id, machine);
+        }
+    }
+
+    // Recomputing acceptance cannot authorize a change to a source-pinned image.
+    for (const auto &name : layout.images) {
+        if (persistence.at("userdata_image") == name || persistence.at("system_image") == name) {
+            continue;
+        }
+
+        const auto file = received / "qnx" / name;
+        flip_byte(file);
+        auto forged = accepted;
+        forged["images"][name]["sha256"] = sha256_file(file);
+        write_private_json(received_file, forged);
+        rejects_received("accepted QNX image differs from source");
+        flip_byte(file);
+    }
+
     const auto relocated = dir.parent_path() / "relocated-acceptance";
     std::filesystem::rename(dir, relocated);
     const auto published = finalize_profile_build(root, id, machine_identity(id, "reused-combined"),
@@ -3298,7 +3556,9 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     const auto runtime = read_private_json(seed / "runtime.json");
     qnx_portable_layout(id, runtime.at("qnx"));
 
-    if (runtime.at("qnx").contains("acceptance_provenance") ||
+    if (runtime.at("qnx").at("persistence") != persistence ||
+        sha256_file(seed / "qnx/userdata-qnx6.img") != sha256_file(userdata) ||
+        runtime.at("qnx").contains("acceptance_provenance") ||
         runtime.at("profile_sha256") != android_receipt.at("profile_sha256") ||
         sha256_file(seed / "profile.json") != sha256_bytes(snapshot_bytes) ||
         read_private_json(seed / "build-provenance.json").at("qnx").at("acceptance_sha256") !=
@@ -3310,6 +3570,12 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     }
 
     inspect_portable_runtime(root, id, machine_identity(id, "reused-combined"));
+    const auto moved = root / "machines" / id;
+    ensure_private_directory(moved);
+    std::filesystem::rename(dir / "qnx", moved / "qnx");
+    finalize_profile_build(root, id, machine_identity(id, "from-stopped"), candidate, accepted_file,
+                           pin, true, moved);
+    inspect_portable_runtime(root, id, machine_identity(id, "from-stopped"));
     // Existing-machine upgrades must reject an old full QNX profile epoch before Android
     // publication.
     definition["id"] = id;
@@ -3381,10 +3647,16 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
         throw std::runtime_error("unverified QNX proof changed existing machine before rejection");
     }
 
-    const auto moved = root / "machines" / id;
-    ensure_private_directory(moved);
-    std::filesystem::rename(dir / "qnx", moved / "qnx");
     validate_accepted_qnx_reuse(root, id, accepted_file, pin, moved);
+    put(moved / "qnx/userdata-qnx6.img", "user changes after cold boot");
+    try {
+        validate_accepted_qnx_reuse(root, id, accepted_file, pin, moved);
+        throw std::runtime_error("changed machine userdata accepted for transfer");
+    } catch (const VoyemuError &error) {
+        if (std::string_view(error.what()) != "PROFILE_BUILD: accepted QNX image changed") {
+            throw;
+        }
+    }
 
     if (sha256_file(accepted_file) != pin) {
         throw std::runtime_error("original accepted receipt mutated");
@@ -4282,7 +4554,7 @@ int main(int argc, char **argv) {
                 }
             } cleanup{stage};
             qnx_reuse_checks(stage);
-            std::cout << "QNX genuine closure reuse plus eight changed-closure negatives passed\n";
+            std::cout << "Persistent QNX reuse, closure negatives and publication faults passed\n";
 
             return 0;
         }
@@ -4798,7 +5070,7 @@ int main(int argc, char **argv) {
         // formatting.
         std::ofstream(def, std::ios::app) << " \n\n";
         // The local index describes the whole checkout, not this Android candidate.
-        ensure_private_directory(isolated / "src");
+        ensure_private_directory(isolated / "src/app");
         const auto local_list = isolated / ".local/build/assets/SHA256SUMS";
         ensure_private_directory(local_list.parent_path());
         const auto unused = embedded_toolchain_manifest().at("javaHelper").at("sha256");
@@ -4858,7 +5130,8 @@ int main(int argc, char **argv) {
 
             const auto preparation = stage / "asset-preparation";
             const auto preparation_list = preparation / local_asset_list;
-            ensure_private_directory(preparation / "src");
+            ensure_private_directory(preparation / "profiles");
+            ensure_private_directory(preparation / "src/app");
             ensure_private_directory(preparation_list.parent_path());
             const auto asset = preparation / "local-test-asset";
             std::ofstream(asset) << "synthetic preparation asset";

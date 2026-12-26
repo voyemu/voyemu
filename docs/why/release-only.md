@@ -16,7 +16,7 @@ A Voyemu session runs the supervisor, the emulator, QEMU and two guests for minu
 
 ## Argument
 
-The tested binary is the shipped binary. Timing-dependent faults across processes are reconstructed from ordered log records rather than from a paused process. One configuration keeps local builds, CI and releases identical.
+Local builds, CI and releases all use Release. This does not imply identical binaries: Linux and Windows builds enable full link-time optimization (LTO) only with `BUILD_TESTING=OFF`. Ordered log records help reconstruct timing-dependent failures across processes.
 
 ## Consequences
 

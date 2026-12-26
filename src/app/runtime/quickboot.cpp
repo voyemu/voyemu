@@ -4,6 +4,7 @@
 #include "android_system_binding.hpp"
 #include "check.hpp"
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "passion_wheel.hpp"
 #include "process.hpp"
@@ -232,7 +233,7 @@ Json AndroidQuickBoot::disks() const {
     auto prepared = key_.value("prepared", Json::object());
 
     if (!prepared.contains("machine")) {
-        prepared["machine"] = machine_.string();
+        prepared["machine"] = path_utf8(machine_);
     }
 
     const auto system = android_system_binding(prepared);
@@ -271,10 +272,9 @@ Json AndroidQuickBoot::disks() const {
     result["vendor.img.qcow2"] = avd_disk_stamp(machine_ / "vendor.img.qcow2", "vendor.img.qcow2");
 
     const auto base =
-            key_.value("prepared", Json::object()).value("base", (machine_ / "base").string());
+            key_.value("prepared", Json::object()).value("base", path_utf8(machine_ / "base"));
     result["base/system.img"] = avd_disk_stamp(system.raw, "system.img");
-    result["base/vendor.img"] = avd_disk_stamp(std::filesystem::path(base) / "vendor.img",
-                                               "vendor.img");
+    result["base/vendor.img"] = avd_disk_stamp(path_from_utf8(base) / "vendor.img", "vendor.img");
 
     return result;
 }
@@ -415,6 +415,21 @@ QuickBootRestore AndroidQuickBoot::inspect() const {
     }
 }
 
+Json AndroidQuickBoot::snapshot_destination_budget(
+        const std::function<std::filesystem::space_info(const std::filesystem::path &,
+                                                        std::error_code &)> &probe) const {
+    // begin() creates the SDK's RAM destination, which can be on a different volume from machine_.
+    const auto directory = runtime_ / "snapshots" / snapshot_name;
+    std::error_code error;
+    const auto space = probe ? probe(directory, error) : std::filesystem::space(directory, error);
+
+    if (error || space.available == std::uintmax_t(-1)) {
+        return snapshot_save_budget(std::nullopt);
+    }
+
+    return snapshot_save_budget(space.available);
+}
+
 Json AndroidQuickBoot::snapshot_save_budget(std::optional<std::uint64_t> available) const {
     constexpr std::uint64_t reserve = 512ULL * 1024 * 1024;
     Json budget{{"allowed", false},
@@ -428,7 +443,7 @@ Json AndroidQuickBoot::snapshot_save_budget(std::optional<std::uint64_t> availab
 
     try {
         const auto &prepared = key_.at("prepared");
-        const auto path = std::filesystem::path(prepared.at("config_template").get<std::string>());
+        const auto path = path_from_utf8(prepared.at("config_template").get<std::string>());
         const auto config_identity = stamp(path);
 
         if (std::filesystem::file_size(path) > 65536) {
@@ -438,7 +453,7 @@ Json AndroidQuickBoot::snapshot_save_budget(std::optional<std::uint64_t> availab
         std::string pin;
 
         for (const auto &item : prepared.at("pins")) {
-            if (item.at("path") == path.string()) {
+            if (item.at("path") == path_utf8(path)) {
                 pin = item.at("sha256").get<std::string>();
             }
         }

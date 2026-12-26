@@ -71,6 +71,13 @@ int main() try {
     const auto busy = error(std::make_exception_ptr(std::runtime_error("TEST_BUSY: writer active")),
                             true, true);
     assert(busy.at("code") == "TEST_BUSY" && busy.at("outcome") == "not_started");
+    const auto supervisor =
+            error(std::make_exception_ptr(std::runtime_error("IPC_BUSY: " + std::string(1003, 'x') +
+                                                             " Bearer LEAK-secret")),
+                  true);
+    assert(supervisor.at("code") == "IPC_BUSY" && supervisor.at("retryable") == true &&
+           supervisor.at("message").get<std::string>().size() == 1024 &&
+           supervisor.dump().find("LEA") == std::string::npos);
     // An own CODE wins over the kind of the exception that carries it.
     const auto coded = error(std::make_exception_ptr(std::system_error(
             std::make_error_code(std::errc::timed_out), "CAN_TIMEOUT_UNKNOWN: read")));
@@ -90,6 +97,36 @@ int main() try {
 
     const std::string session(32, 'a');
     const Json launched = {{"session_id", session}}, created = {{"ownership_id", "owner"}};
+    // The stopped reader has only the public session ID, not the old guest/SDK credentials.
+    const Json attached{{"session", {{"id", session}}}};
+    const auto clipped = error(std::make_exception_ptr(std::runtime_error(
+                                       "IPC_BUSY: " + std::string(1008, 'x') + session)),
+                               true, false, attached);
+    assert(clipped.at("message").get<std::string>().size() == 1024 &&
+           clipped.dump().find("aaaaaa") == std::string::npos);
+    const Json shutdown{{"error", "guest-marker"}, {"wrapper_terminal", true}};
+    const Json android{{"status", "stopped"},
+                       {"boot_id", session},
+                       {"display_readiness_rejection",
+                        {{"raw", "guest-marker"}, {"reason", "secondary_missing"}}},
+                       {"interguest_network_boot_readback_failure", {{"reason", "nonce-marker"}}},
+                       {"interguest_network_failure", {{"output", "sdk-marker"}}},
+                       {"stage_errors", {{"vehicle", "owner-marker"}}},
+                       {"last_error", session},
+                       {"shutdown", shutdown}};
+    const Json terminal{{"session_id", session},
+                        {"stopped", true},
+                        {"deliveries", {{"android", android}}},
+                        {"host_recovery", {{"previous_android_shutdown", shutdown}}}};
+    const auto projected = api::detail::public_snapshot(terminal, attached);
+    const auto &delivery = projected.at("deliveries").at("android");
+    assert(projected.dump().find("-marker") == std::string::npos &&
+           delivery.at("last_error") == "[redacted]" && delivery.at("boot_id") == session &&
+           delivery.at("shutdown").at("wrapper_terminal") == true &&
+           delivery.at("display_readiness_rejection").at("reason") == "secondary_missing" &&
+           terminal.at("deliveries").at("android") == android);
+    const auto wait = api::detail::observation(terminal, "session.reachable", attached);
+    assert(wait.at("ready") == false && wait.at("last_observation") == projected);
 
     try {
         throw api::detail::MachineIdentityError(launched, created);

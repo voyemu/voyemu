@@ -27,6 +27,7 @@ public:
     ~Writer();
     Writer(const Writer &) = delete;
     Writer &operator=(const Writer &) = delete;
+    bool current(const std::filesystem::path &) const;
     void publish(std::span<const std::byte> bgra, std::uint64_t sequence,
                  std::uint64_t timestamp_ns, FrameKind kind = FrameKind::original);
 

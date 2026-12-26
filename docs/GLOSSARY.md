@@ -2,7 +2,7 @@
 
 The single terminology reference for Voyemu docs, README, CHANGELOG, SECURITY and CONTRIBUTING, paired with [GLOSSARY.ru.md](GLOSSARY.ru.md); edit both by meaning. The canonical form is in the left column; the variants on the right are not used. Code, CLI options and API names keep their identifiers in code spans; prose uses the canonical terms.
 
-`java src/dev/checks/CheckDocs.java` rejects every variant in a "Do not use" column outside code spans and code blocks. A variant with a footnote mark is correct in the context the footnote names; review enforces it.
+`java src/dev/checks/CheckDocs.java` rejects unmarked variants in a "Do not use" column outside code spans and code blocks. A variant with a footnote mark is correct in the context the footnote names; reviewers check these exceptions.
 
 ## Product
 
@@ -23,12 +23,12 @@ The single terminology reference for Voyemu docs, README, CHANGELOG, SECURITY an
 | Term | Meaning | Do not use |
 | --- | --- | --- |
 | profile | The authoring directory `profiles/<profile>/`: `profile.json`, `capture.json`, components, recipes and pins for one firmware version | preset, firmware config |
-| component | A directory `components/<name>/` with `component.json` inside a profile or `profiles/common/` | module³ |
+| component | A directory `components/<name>/` with `component.json` inside a profile or a shared directory (`profiles/common/` or `profiles/common-*/`) | module³ |
 | OEM | Belonging to the original vehicle firmware: OEM application, OEM theme, OEM package identity | stock |
-| OEM input | An original firmware file the user imports into `.local/profiles/<profile>/`; never part of the repository | owner input, raw input |
+| OEM input | An original firmware file in `.local/profiles/<profile>/originals/` or in a verified external kit selected with `VOYEMU_ORIGINALS_DIR`; never part of the repository | owner input, raw input |
 | recipe | A declarative adaptation of an OEM input that a profile or component describes | — |
 | `guard` | A check of the exact original bytes that a recipe requires before it applies | — |
-| pin | An exact version with URL and SHA-256 for an external download, OEM input or third-party source | — |
+| pin | A record identifying the exact content of an external download, OEM input or third-party source by SHA-256, with a URL for downloads | — |
 | prepare, preparation | Turning a profile and its OEM inputs into a machine; CLI `build PROFILE` | build a machine⁴ |
 | build target | One way to prepare a profile for one guest ABI, declared in `targets` of `profile.json` and selected with `--target`; the OEM inputs and recipes stay those of the profile | build variant |
 | machine | A prepared directory `machines/<name>/`: `runtime.json`, embedded profile and resources, boot files and writable disks | VM, instance, virtual machine, ready machine |
@@ -52,7 +52,7 @@ The single terminology reference for Voyemu docs, README, CHANGELOG, SECURITY an
 | operation | One Voyemu API request, named by its `op` field and executed by `voyemu test` | command⁵ |
 | receipt | The saved result of a registered operation, returned again for a repeated request | — |
 | outcome | The classification of an operation result: `completed`, `not_started` or `unknown` | — |
-| screen role | `primary`, `secondary`, `cluster`, `rear` (the rear-seat screen of Free 6.11.1 and 7.3.1) or `hud` (the second QNX screen of Passion, 1280×720); neither an emulator display number nor a guest display ID | display slot, third screen |
+| screen role | `primary`, `secondary`, `cluster`, `rear` (the rear-seat screen on Free 6.11.1, 7.3.1 and Free Sport+) or `hud` (the second QNX screen of Passion, 1280×720); neither an emulator display number nor a guest display ID | display slot, third screen |
 | screens window | The second host window with the other screens of the vehicle, opened by the control next to the wheel | extra window |
 | USB drive | The virtual USB mass-storage device that is plugged into the multimedia by the control next to the wheel or `multimedia.usb.*` | flash drive |
 | interguest link | The QNET and Ethernet relay between the Android and QNX guests | — |

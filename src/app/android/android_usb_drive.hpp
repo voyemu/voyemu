@@ -1,6 +1,7 @@
 #pragma once
 #include "error.hpp"
 #include "model.hpp"
+#include "os/path_encoding.hpp"
 #include <filesystem>
 #include <optional>
 #include <sstream>
@@ -14,6 +15,19 @@ namespace voyemu {
 inline constexpr std::string_view usb_controller_id = "voyemu-usb";
 inline constexpr std::string_view usb_drive_block_id = "voyemu-usb-drive";
 inline constexpr std::string_view usb_drive_device_id = "voyemu-usb-stick";
+
+// Only detached proves both resources are gone. Opening and attaching denote
+// outstanding drive_add and device_add respectively; backend has no device.
+enum class UsbPort {
+    detached,
+    attached,
+    checking,
+    opening,
+    backend,
+    attaching,
+    detaching
+};
+
 // The FAT32 volume serial 0x20261122 of the drive image, as vold names the volume.
 inline constexpr std::string_view usb_drive_volume_uuid = "2026-1122";
 
@@ -86,7 +100,7 @@ inline std::string option_value(std::string_view value) {
 // usb-storage device then takes it, and unplugging the device removes the backend.
 inline std::string usb_drive_add_command(const std::filesystem::path &image) {
     return "drive_add 0 " + monitor_quoted("if=none,id=" + std::string(usb_drive_block_id) +
-                                           ",format=raw,file=" + option_value(image.string()));
+                                           ",format=raw,file=" + option_value(path_utf8(image)));
 }
 
 inline Json usb_drive_device_arguments() {

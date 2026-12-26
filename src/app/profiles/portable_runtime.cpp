@@ -1,6 +1,7 @@
 #include "android_boot_pins.hpp"
 #include "check.hpp"
 #include "machine_snapshot.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "portable_runtime_internal.hpp"
 #ifdef _WIN32
@@ -52,7 +53,7 @@ void image_group(const std::filesystem::path &seed, const Json &files,
 
 namespace portable_detail {
 void ordinary(const std::filesystem::path &path, [[maybe_unused]] bool allow_windows_spelling) {
-    const auto message = "canonical path required: " + path.string();
+    const auto message = "canonical path required: " + path_utf8(path);
 
     need(path.is_absolute() && path.lexically_normal() == path, message.c_str());
     auto canonical = std::filesystem::canonical(path);
@@ -70,13 +71,13 @@ void ordinary(const std::filesystem::path &path, [[maybe_unused]] bool allow_win
     // path.
     for (const auto &at : os::ancestors(path)) {
         need(!std::filesystem::is_symlink(std::filesystem::symlink_status(at)),
-             ("linked path: " + at.string()).c_str());
+             ("linked path: " + path_utf8(at)).c_str());
 #ifdef _WIN32
         const auto attributes = GetFileAttributesW(os::win32_file_path(at).c_str());
 
         if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) {
             throw VoyemuError("PORTABLE_RUNTIME",
-                              "invalid or reparse path: " + at.string() +
+                              "invalid or reparse path: " + path_utf8(at) +
                                       " attributes=" + std::to_string(attributes) +
                                       " error=" + std::to_string(GetLastError()));
         }
@@ -150,7 +151,7 @@ PublicationLock::PublicationLock(const std::filesystem::path &path) {
 
     if (std::filesystem::is_directory(std::filesystem::symlink_status(path))) {
         throw VoyemuError("SESSION_LOCK",
-                          "legacy publication lock directory retained at " + path.string());
+                          "legacy publication lock directory retained at " + path_utf8(path));
     }
 
 #ifdef _WIN32
@@ -197,7 +198,7 @@ PublicationLock::PublicationLock(const std::filesystem::path &path) {
 #endif
 
     throw VoyemuError("SESSION_LOCK",
-                      "cannot acquire private publication lock at " + path.string());
+                      "cannot acquire private publication lock at " + path_utf8(path));
 }
 
 PublicationLock::~PublicationLock() {
@@ -386,7 +387,7 @@ std::string tool_pin(const std::filesystem::path &root, const PortableRuntimeHos
         inside(root, file);
     }
 
-    const auto found = host.pins.find(file.string());
+    const auto found = host.pins.find(path_utf8(file));
     need(found != host.pins.end(), "host dependency/build pin missing");
     checked_file(file, found->second, 512 * mib);
 
@@ -413,7 +414,7 @@ Json portable_observer_descriptor(const std::filesystem::path &seed, const Json 
 }
 
 void add_pin(Json &pins, const std::filesystem::path &file, const std::string &sha) {
-    pins.push_back({{"path", file.string()}, {"sha256", sha}});
+    pins.push_back({{"path", path_utf8(file)}, {"sha256", sha}});
 }
 
 Json refresh_observer(const std::filesystem::path &root, const std::filesystem::path &scoped,
@@ -461,12 +462,12 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
                      portable_ui_observer_binding(original.at("ui_observer"),
                                                   record.at("profile").get<std::string>()),
              "existing exact observer binding required");
-        old_dex = original.at("ui_observer").at("dex").get<std::string>();
+        old_dex = path_from_utf8(original.at("ui_observer").at("dex").get<std::string>());
         old_sha = original.at("ui_observer").at("sha256").get<std::string>();
         inside(root, old_dex);
         checked_file(old_dex, old_sha, 8 * mib);
 
-        dex = host.ui_observer.at("dex").get<std::string>();
+        dex = path_from_utf8(host.ui_observer.at("dex").get<std::string>());
         new_sha = host.ui_observer.at("sha256").get<std::string>();
         need(tool_pin(root, host, dex) == new_sha, "new observer pin mismatch");
         updated["ui_observer"] = host.ui_observer;
@@ -488,7 +489,7 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
                      old_pins.size() == new_pins.size(),
              "frontend refresh may only change the root program SHA");
         program = root / ("voyemu" + executable_suffix);
-        need(std::filesystem::path(before.at("executable").get<std::string>()) == program,
+        need(path_from_utf8(before.at("executable").get<std::string>()) == program,
              "exact root frontend program required");
         unsigned replacements = 0;
         std::set<std::filesystem::path> unique;
@@ -498,7 +499,7 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
             const auto &next = new_pins[i];
             need(prior.is_object() && next.is_object() && prior.size() == 2 && next.size() == 2,
                  "exact frontend pin required");
-            const std::filesystem::path file = prior.at("path").get<std::string>();
+            const std::filesystem::path file = path_from_utf8(prior.at("path").get<std::string>());
             inside(root, file);
             need(next.at("path") == prior.at("path") && unique.insert(file).second,
                  "frontend asset inventory differs");
@@ -526,14 +527,14 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
 #if defined(_WIN32) || defined(__APPLE__)
     if (!frontend_changed && record.contains("cluster_launch_sha256") && !host.frontend.empty()) {
         program = root / ("voyemu" + executable_suffix);
-        need(host.frontend.at("executable") == program.string() &&
+        need(host.frontend.at("executable") == path_utf8(program) &&
                      original.at("frontend") == host.frontend,
              "exact current root frontend required");
         new_program_sha = tool_pin(root, host, program);
         unsigned roots = 0;
 
         for (const auto &item : host.frontend.at("pins")) {
-            const std::filesystem::path file = item.at("path").get<std::string>();
+            const std::filesystem::path file = path_from_utf8(item.at("path").get<std::string>());
             inside(root, file);
             checked_file(file, item.at("sha256").get<std::string>());
 
@@ -547,7 +548,7 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
         const auto prior = read_private_json(scoped / "cluster-launch.json");
 
         for (const auto &item : prior.at("pins")) {
-            if (item.at("path") == program.string()) {
+            if (item.at("path") == path_utf8(program)) {
                 graphics_changed = graphics_changed || item.at("sha256") != new_program_sha;
             }
         }
@@ -560,11 +561,11 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
              "cluster launch changed during refresh");
         auto updated_cluster = Json::parse(bytes);
         need(updated_cluster.value("schema", 0) == 1 &&
-                     updated_cluster.at("graphics").at("executable") == program.string() &&
+                     updated_cluster.at("graphics").at("executable") == path_utf8(program) &&
                      host.graphics == program,
              "exact shared root graphics program required");
-        need(updated_cluster.at("qemu").at("executable") == host.qnx_qemu.string() &&
-                     updated_cluster.at("graphics").at("angle") == host.angle.string(),
+        need(updated_cluster.at("qemu").at("executable") == path_utf8(host.qnx_qemu) &&
+                     updated_cluster.at("graphics").at("angle") == path_utf8(host.angle),
              "cluster host dependencies differ");
         need(updated_cluster.at("pins").is_array(), "cluster pins required");
         unsigned replacements = 0;
@@ -572,7 +573,7 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
 
         for (auto &item : updated_cluster["pins"]) {
             need(item.is_object() && item.size() == 2, "exact cluster pin required");
-            const std::filesystem::path file = item.at("path").get<std::string>();
+            const std::filesystem::path file = path_from_utf8(item.at("path").get<std::string>());
             const auto sha = item.at("sha256").get<std::string>();
             need(unique.insert(file).second, "duplicate cluster pin");
 
@@ -612,7 +613,7 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
 
     for (auto &item : updated["pins"]) {
         need(item.is_object() && item.size() == 2, "exact existing launch pin required");
-        const std::filesystem::path file = item.at("path").get<std::string>();
+        const std::filesystem::path file = path_from_utf8(item.at("path").get<std::string>());
         const auto sha = item.at("sha256").get<std::string>();
         inside(root, file);
 
@@ -625,7 +626,7 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
             if (observer_changed && file == old_dex) {
                 need(sha == old_sha, "old observer launch pin differs");
                 ++observer_pins;
-                item = {{"path", dex.string()}, {"sha256", new_sha}};
+                item = {{"path", path_utf8(dex)}, {"sha256", new_sha}};
             } else if (observer_changed) {
                 need(file != dex, "new observer already has unrelated pin");
             }
@@ -641,8 +642,10 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
             return result;
         }
 
-        const std::filesystem::path machine = original.at("machine").get<std::string>(),
-                                    runtime = record.at("runtime").get<std::string>();
+        const std::filesystem::path machine = path_from_utf8(
+                                            original.at("machine").get<std::string>()),
+                                    runtime =
+                                            path_from_utf8(record.at("runtime").get<std::string>());
         inside(root, runtime);
         ordinary(runtime);
         inside(runtime, machine);
@@ -668,15 +671,15 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
             const auto sha = sha256_file(entry.path());
             need(cache_file_identity(entry.path()) == identity,
                  "writable image changed during refresh");
-            result[entry.path().string()] = {{"identity", identity}, {"sha256", sha}};
+            result[path_utf8(entry.path())] = {{"identity", identity}, {"sha256", sha}};
         }
 
         need(count > 0, "existing writable images required");
 
         for (const auto &item : cluster_pins) {
-            const std::filesystem::path file = item.at("path").get<std::string>();
+            const std::filesystem::path file = path_from_utf8(item.at("path").get<std::string>());
             const auto sha = item.at("sha256").get<std::string>();
-            result[file.string()] = {{"identity", checked_file(file, sha)}, {"sha256", sha}};
+            result[path_utf8(file)] = {{"identity", checked_file(file, sha)}, {"sha256", sha}};
         }
 
         return result;
@@ -725,9 +728,9 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
             }
 
             if (!cluster.path.empty()) {
-                need(before.at("graphics") == program.string() &&
-                             before.at("qnx_qemu") == host.qnx_qemu.string() &&
-                             before.at("angle") == host.angle.string() &&
+                need(before.at("graphics") == path_utf8(program) &&
+                             before.at("qnx_qemu") == path_utf8(host.qnx_qemu) &&
+                             before.at("angle") == path_utf8(host.angle) &&
                              after.at("pins").is_array(),
                      "explicit shared graphics host source differs");
                 unsigned replacements = 0;
@@ -735,7 +738,8 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
 
                 for (auto &item : after["pins"]) {
                     need(item.is_object() && item.size() == 2, "exact graphics host pin required");
-                    const std::filesystem::path file = item.at("path").get<std::string>();
+                    const std::filesystem::path file =
+                            path_from_utf8(item.at("path").get<std::string>());
                     need(unique.insert(file).second, "duplicate graphics host pin");
                     const auto sha = item.at("sha256").get<std::string>();
 
@@ -844,7 +848,7 @@ std::string runtime_avd_config(const Json &definition, const std::filesystem::pa
     std::map<std::string, std::string> values{
             {"AvdId", avd},
             {"avd.ini.displayname", definition.value("id", std::string("Voyemu"))},
-            {"image.sysdir.1", base.string() + "/"},
+            {"image.sysdir.1", path_utf8(base) + "/"},
             {"abi.type", std::string(abi)},
             {"tag.id", "default"},
             {"hw.cpu.arch", std::string(android_avd_cpu_arch(abi))},
@@ -895,7 +899,7 @@ Json wine_native_diagnostic_binding() {
         return Json::object();
     }
 
-    const std::filesystem::path file = std::filesystem::u8path(selected);
+    const std::filesystem::path file = path_from_utf8(selected);
     need(file.is_absolute(), "diagnostic native binding requires an absolute file");
     ordinary(file);
     need(std::filesystem::is_regular_file(file) && std::filesystem::hard_link_count(file) == 1 &&
@@ -906,9 +910,10 @@ Json wine_native_diagnostic_binding() {
                  (value.size() == 9 || (value.size() == 10 && value.contains("qnx"))) &&
                  value.at("schema") == 1,
          "diagnostic native binding schema differs");
-    const std::filesystem::path sdk = value.at("sdk_root").get<std::string>(),
-                                launcher = value.at("launcher").get<std::string>(),
-                                discovery = value.at("discovery_root").get<std::string>();
+    const std::filesystem::path sdk = path_from_utf8(value.at("sdk_root").get<std::string>()),
+                                launcher = path_from_utf8(value.at("launcher").get<std::string>()),
+                                discovery = path_from_utf8(
+                                        value.at("discovery_root").get<std::string>());
     need(sdk.is_absolute() && launcher.is_absolute() && discovery.is_absolute(),
          "absolute diagnostic native host paths required");
     ordinary(sdk);
@@ -917,12 +922,12 @@ Json wine_native_diagnostic_binding() {
     need(SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_PROFILE, nullptr, SHGFP_TYPE_CURRENT,
                                     profile_home)),
          "Windows console home unavailable");
-    const std::filesystem::path home = value.at("home").get<std::string>();
+    const std::filesystem::path home = path_from_utf8(value.at("home").get<std::string>());
     ordinary(home);
     need(home == std::filesystem::path(profile_home) &&
                  discovery == home / "Library/Caches/TemporaryItems/avd/running",
          "diagnostic console home or discovery root differs");
-    const std::filesystem::path base = value.at("base_root").get<std::string>();
+    const std::filesystem::path base = path_from_utf8(value.at("base_root").get<std::string>());
     ordinary(base);
     need(base.parent_path().filename() == "android-base",
          "diagnostic clean base confinement differs");
@@ -935,7 +940,8 @@ Json wine_native_diagnostic_binding() {
     if (value.contains("qnx")) {
         const auto &qnx = value.at("qnx");
         need(qnx.is_object() && qnx.size() == 2, "QNX native binding exact fields required");
-        const std::filesystem::path engine = qnx.at("executable").get<std::string>();
+        const std::filesystem::path engine =
+                path_from_utf8(qnx.at("executable").get<std::string>());
         checked_file(engine, qnx.at("sha256").get<std::string>(), 512 * mib);
         std::ifstream image(engine, std::ios::binary);
         unsigned char header[8]{};
@@ -949,7 +955,7 @@ Json wine_native_diagnostic_binding() {
     const auto executable = sdk / "emulator/emulator";
     checked_file(executable, value.at("sdk_sha256").get<std::string>(), 512 * mib);
     checked_file(launcher, value.at("launcher_sha256").get<std::string>(), 512 * mib);
-    value["executable"] = executable.string();
+    value["executable"] = path_utf8(executable);
 
     return value;
 #else
@@ -1135,18 +1141,17 @@ Json portable_sdk_control_binding(const std::filesystem::path &root,
     const bool frontend = !host.frontend.empty();
     const auto grpc = frontend ? host.frontend.at("grpc_port").get<unsigned>()
                                : host.android_port + 30000;
-    const auto os_root = std::getenv(std::string(os::sdk_discovery_root_variable).c_str());
+    const auto os_root = environment_path(os::sdk_discovery_root_variable);
     const auto diagnostic = wine_native_diagnostic_binding();
     const auto discovery =
             diagnostic.empty()
-                    ? sdk_registration_directory(os_root ? os_root : "",
-                                                 root / ".local/build/sdk-registration")
-                    : std::filesystem::path(diagnostic.at("discovery_root").get<std::string>());
+                    ? sdk_registration_directory(os_root, root / ".local/build/sdk-registration")
+                    : path_from_utf8(diagnostic.at("discovery_root").get<std::string>());
     need(grpc >= 1024 && grpc <= 65535 && grpc != host.android_port &&
                  grpc != host.android_port + 1 && discovery.is_absolute(),
          "isolated SDK control port and absolute discovery root required");
 
-    return {{"grpc_port", grpc}, {"discovery_root", discovery.string()}};
+    return {{"grpc_port", grpc}, {"discovery_root", path_utf8(discovery)}};
 }
 
 namespace portable_detail {
@@ -1168,8 +1173,9 @@ Json passion_system_evidence(const std::filesystem::path &seed, const Json &mani
                      descriptor.at("bytes").is_number_unsigned() &&
                      descriptor.at("bytes").get<std::uint64_t>() <= limit,
              "fixed bounded system proof required");
-        const auto file = staged.empty() ? seed / descriptor.at("file").get<std::string>()
-                                         : staged / name;
+        const auto file = staged.empty()
+                                  ? seed / path_from_utf8(descriptor.at("file").get<std::string>())
+                                  : staged / name;
         checked_file(file, descriptor.at("sha256").get<std::string>(), limit);
         need(std::filesystem::file_size(file) == descriptor.at("bytes").get<std::uint64_t>(),
              "system proof extent differs");
@@ -1432,17 +1438,16 @@ Json portable_android_launch(const std::filesystem::path &root,
     const auto runtime = native_machine_directory(root, profile_name, identity);
     Json android = {
             {"schema", 1},
-            {"executable",
-             android_sdk_program(host.sdk, !suffix.empty(), android_guest_abi(definition))
-                     .string()},
+            {"executable", path_utf8(android_sdk_program(host.sdk, !suffix.empty(),
+                                                         android_guest_abi(definition)))},
             {"adb_transport", "direct"},
             {"avd_name", avd},
-            {"machine", machine.string()},
-            {"base", base.string()},
+            {"machine", path_utf8(machine)},
+            {"base", path_utf8(base)},
             {"port", host.android_port},
-            {"android_sdk_root", host.sdk.string()},
+            {"android_sdk_root", path_utf8(host.sdk)},
             {"pins", pins},
-            {"config_template", config.string()},
+            {"config_template", path_utf8(config)},
             {"features", {{"MultiDisplay", "on"}, {"VirtioInput", "on"}, {"VirtioTablet", "off"}}},
             {"gpuMode", "host"},
             {"audioOutput", true},
@@ -1453,9 +1458,9 @@ Json portable_android_launch(const std::filesystem::path &root,
             {"systemui_adapter", {{"component", "com.qinggan.systemui/.SystemUIService"}}},
             {"headless", frontend},
             {"env",
-             {{"TMPDIR", (runtime / "tmp").string()},
-              {"ANDROID_TMP", (runtime / "tmp").string()},
-              {"ANDROID_EMULATOR_HOME", (runtime / "emulator-home").string()}}}};
+             {{"TMPDIR", path_utf8(runtime / "tmp")},
+              {"ANDROID_TMP", path_utf8(runtime / "tmp")},
+              {"ANDROID_EMULATOR_HOME", path_utf8(runtime / "emulator-home")}}}};
     const auto reference = runtime_profile_reference(definition, verified_profile);
 
     if (!reference.empty()) {
@@ -1479,9 +1484,11 @@ Json portable_android_launch(const std::filesystem::path &root,
     if (!diagnostic_native.empty()) {
         android["diagnostic_native"] = diagnostic_native;
         android["executable"] = diagnostic_native.at("executable");
-        add_pin(android["pins"], diagnostic_native.at("executable").get<std::string>(),
+        add_pin(android["pins"],
+                path_from_utf8(diagnostic_native.at("executable").get<std::string>()),
                 diagnostic_native.at("sdk_sha256").get<std::string>());
-        add_pin(android["pins"], diagnostic_native.at("launcher").get<std::string>(),
+        add_pin(android["pins"],
+                path_from_utf8(diagnostic_native.at("launcher").get<std::string>()),
                 diagnostic_native.at("launcher_sha256").get<std::string>());
     }
 
@@ -1610,18 +1617,18 @@ Json portable_android_launch(const std::filesystem::path &root,
     }
 
     android["args"] = Json::array({"-accel", accelerated ? "on" : "off"});
-    const char *inherited_path = std::getenv("PATH");
+    const auto inherited = android_inherited_path();
 
-    for (const auto &[key, value] :
-         android_sdk_environment(host.sdk, !suffix.empty() && diagnostic_native.empty(),
-                                 inherited_path ? inherited_path : "")) {
+    for (const auto &[key, value] : android_sdk_environment(
+                 host.sdk, !suffix.empty() && diagnostic_native.empty(), inherited)) {
         android["env"][key] = value;
     }
 
     if (!host.ui_observer.empty()) {
         need(portable_ui_observer_binding(host.ui_observer, definition.value("id", std::string{})),
              "exact observer binding required");
-        const std::filesystem::path dex = host.ui_observer.at("dex").get<std::string>();
+        const std::filesystem::path dex =
+                path_from_utf8(host.ui_observer.at("dex").get<std::string>());
         const auto pin = tool_pin(root, host, dex);
         need(host.ui_observer.at("sha256").get<std::string>() == pin, "observer pin mismatch");
         android["ui_observer"] = host.ui_observer;
@@ -1731,26 +1738,36 @@ bool portable_runtime_available(const std::filesystem::path &root, std::string_v
     return ordinary_native_launch_file(seed / "runtime.json");
 }
 
-Json portable_profile_definition(const std::filesystem::path &root, std::string_view profile,
-                                 const MachineIdentity &machine,
-                                 const std::filesystem::path &explicit_seed) {
-    if (!portable_runtime_available(root, profile, machine, explicit_seed)) {
-        return authoring_profile(root, profile);
-    }
-
-    const auto seed = seed_directory(root, profile, machine, explicit_seed);
-    ordinary(seed);
+namespace portable_detail {
+// The seed manifest of a prepared machine: its readers reject links, accept one ordinary file of
+// a bounded size, and confirm the machine identity it declares.
+std::filesystem::path checked_seed_manifest_file(const std::filesystem::path &seed) {
     const auto file = seed / "runtime.json";
+
     ordinary(file);
     need(std::filesystem::hard_link_count(file) == 1 &&
                  std::filesystem::file_size(file) < 128 * 1024,
          "bounded seed manifest required");
+
+    return file;
+}
+
+Json checked_seed_manifest(const std::filesystem::path &file, std::string_view profile) {
     const auto manifest = portable_profile_json(read_private_json_bytes(file, 128 * 1024));
+
     need(manifest.is_object() && manifest.value("schema", 0) == 1 &&
                  manifest.at("profile") == profile &&
                  manifest.at("kind") == "portable-guest-runtime",
          "manifest identity");
+
+    return manifest;
+}
+
+// The definition a prepared machine carries: its profile.json, pinned by the seed manifest, or
+// the cold proof a system generation retains.
+Json seed_profile_definition(const std::filesystem::path &seed, const Json &manifest) {
     const auto definition_file = seed / "profile.json";
+
     need(std::filesystem::exists(definition_file),
          "machine profile snapshot missing; prepared machines never use a shared build profile");
     checked_file(definition_file, manifest.at("profile_sha256").get<std::string>(), 1024 * 1024);
@@ -1760,6 +1777,21 @@ Json portable_profile_definition(const std::filesystem::path &root, std::string_
     }
 
     return portable_profile_json(read_private_json_bytes(definition_file, 1024 * 1024));
+}
+} // namespace portable_detail
+
+Json portable_profile_definition(const std::filesystem::path &root, std::string_view profile,
+                                 const MachineIdentity &machine,
+                                 const std::filesystem::path &explicit_seed) {
+    if (!portable_runtime_available(root, profile, machine, explicit_seed)) {
+        return authoring_profile(root, profile);
+    }
+
+    const auto seed = seed_directory(root, profile, machine, explicit_seed);
+    ordinary(seed);
+
+    return seed_profile_definition(
+            seed, checked_seed_manifest(checked_seed_manifest_file(seed), profile));
 }
 
 namespace portable_detail {
@@ -1854,19 +1886,11 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
          "portable seed missing");
     const auto seed = seed_directory(root, profile, machine, explicit_seed);
     ordinary(seed);
-    const auto file = seed / "runtime.json";
-    ordinary(file);
-    need(std::filesystem::hard_link_count(file) == 1 &&
-                 std::filesystem::file_size(file) < 128 * 1024,
-         "bounded seed manifest required");
+    const auto file = checked_seed_manifest_file(seed);
     require_machine_restore_complete(seed);
     const auto epoch = cache_file_identity(file);
     const auto sha = sha256_file(file);
-    const auto manifest = portable_profile_json(read_private_json_bytes(file, 128 * 1024));
-    need(manifest.is_object() && manifest.value("schema", 0) == 1 &&
-                 manifest.at("profile") == profile &&
-                 manifest.at("kind") == "portable-guest-runtime",
-         "manifest identity");
+    const auto manifest = checked_seed_manifest(file, profile);
     const auto definition = portable_profile_definition(root, profile, machine, seed);
     const auto family = runtime_profile_reference(definition, profile);
     check_android_guest_identity(definition, manifest);
@@ -1946,7 +1970,7 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
              "owned package requires exact Free A11 profile");
         const auto &package = manifest.at("android").at("owned_package");
         android_owned_package_descriptor(package, true);
-        const auto apk = seed / package.at("file").get<std::string>();
+        const auto apk = seed / path_from_utf8(package.at("file").get<std::string>());
         checked_file(apk, package.at("sha256").get<std::string>(), 16 * mib);
         need(std::filesystem::file_size(apk) == package.at("bytes").get<std::uint64_t>(),
              "owned package extent differs");
@@ -1958,7 +1982,7 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
              "Camera package requires exact Free A11 profile");
         const auto &package = manifest.at("android").at("camera_package");
         android_camera_package_descriptor(package, true);
-        const auto apk = seed / package.at("file").get<std::string>();
+        const auto apk = seed / path_from_utf8(package.at("file").get<std::string>());
         checked_file(apk, package.at("sha256").get<std::string>(), 128 * mib);
         need(std::filesystem::file_size(apk) == package.at("bytes").get<std::uint64_t>(),
              "Camera package extent differs");
@@ -1972,7 +1996,7 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
         android_prepared_packages_descriptor(packages, true);
 
         for (const auto &package : packages) {
-            const auto apk = seed / package.at("file").get<std::string>();
+            const auto apk = seed / path_from_utf8(package.at("file").get<std::string>());
             checked_file(apk, package.at("sha256").get<std::string>(), 512 * mib);
             need(std::filesystem::file_size(apk) == package.at("bytes").get<std::uint64_t>(),
                  "prepared package extent differs");
@@ -1987,7 +2011,7 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
         qinggan09_owned_packages_descriptor(packages, true);
 
         for (const auto &package : qinggan09_owned_packages_payloads(packages)) {
-            const auto apk = seed / package.at("file").get<std::string>();
+            const auto apk = seed / path_from_utf8(package.at("file").get<std::string>());
             checked_file(apk, package.at("sha256").get<std::string>(), 16 * mib);
             need(std::filesystem::file_size(apk) == package.at("bytes").get<std::uint64_t>(),
                  "A9 package extent differs");
@@ -2001,7 +2025,7 @@ static Json inspect_portable_runtime_impl(const std::filesystem::path &root,
         const auto &descriptor = manifest.at("android").at("qinggan09_phone_package");
         qinggan09_phone_package_descriptor(descriptor, true);
         const auto &package = descriptor.at("package");
-        const auto apk = seed / package.at("file").get<std::string>();
+        const auto apk = seed / path_from_utf8(package.at("file").get<std::string>());
         checked_file(apk, package.at("sha256").get<std::string>(), 128 * mib);
         need(std::filesystem::file_size(apk) == package.at("bytes").get<std::uint64_t>(),
              "A9 Phone package extent differs");

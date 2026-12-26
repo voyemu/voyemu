@@ -27,6 +27,16 @@ inline bool fence_int(const Json &value) {
     return fence_integer(value, std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
 }
 
+inline bool bounded_identity(const Json &value) {
+    if (!value.is_string()) {
+        return false;
+    }
+
+    const auto &text = value.get_ref<const Json::string_t &>();
+
+    return !text.empty() && text.size() <= 256;
+}
+
 // Only numeric public window geometry is projected; arbitrary observer/request strings never
 // escape.
 inline Json fence_window(const Json &window) {
@@ -125,8 +135,7 @@ inline Json fenced_point(const Json &request, const Json &observation,
     }
 
     for (const char *key : {"boot_id", "source_instance", "revision"}) {
-        if (!expected.at(key).is_string() || expected.at(key).get<std::string>().empty() ||
-            expected.at(key).get<std::string>().size() > 256) {
+        if (!bounded_identity(expected.at(key))) {
             argument();
         }
 
@@ -364,8 +373,7 @@ inline Json fenced_point(const Json &request, const Json &observation,
 
         for (const char *key : {"boot_id", "observer_epoch", "display_epoch", "session_id",
                                 "window_token", "window_client", "root_id"}) {
-            if (!binding.at(key).is_string() || binding.at(key).get<std::string>().empty() ||
-                binding.at(key).get<std::string>().size() > 256) {
+            if (!bounded_identity(binding.at(key))) {
                 blocked();
             }
         }

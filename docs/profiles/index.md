@@ -13,6 +13,6 @@ Each page describes one published [profile](../how/profiles-machines.md): the fi
 | [free-09-chinese-20221230-nxp-rc45](free-09-chinese-20221230-nxp-rc45.md) | 9 | Supported | None |
 | [passion-11-russian-20260403-2.1.4.80](passion-11-russian-20260403-2.1.4.80.md) | 11 | Supported | Experimental |
 
-A profile name gives the vehicle line, the Android generation, the firmware language, the firmware date and its version. Every profile runs the multimedia on two screens of 1920×720 and draws its own steering wheel in the [window](../how/window.md).
+Each profile has primary and secondary multimedia screens of 1920×720. Free on Android 11 also declares a 1902×540 rear display. Passion declares a 1280×720 QNX display for the HUD. See the [screens window](../how/window.md#screens).
 
-Preparation of any profile follows the [common procedure](../how/preparation.md): `deps PROFILE`, then `build PROFILE --source=SOURCE` with the input route of the profile.
+For Free Sport+ RC1, RC13.1 and RC7.1, use `--cluster=off` during [preparation](../how/preparation.md#build). The profiles declare QNX inputs, so automatic selection may attempt to prepare an unsupported cluster.

@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "media_rpc.hpp"
 #include "navigation_observation.hpp"
+#include "os/path_encoding.hpp"
 
 namespace voyemu::api {
 using namespace detail;
@@ -164,10 +165,6 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
                     break;
                 }
             }
-
-            observed["cleanup"] = finish();
-
-            return observed;
         } catch (...) {
             try {
                 finish();
@@ -176,6 +173,10 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
 
             throw;
         }
+
+        observed["cleanup"] = finish();
+
+        return observed;
     }
 
     if (op == "session.wait") {
@@ -336,7 +337,7 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
             // Independent, read-only inventory. Never try a logical Android ID as a channel.
             try {
                 const auto record = session_record(request, false);
-                const std::filesystem::path directory(record.at("directory").get<std::string>());
+                const auto directory = path_from_utf8(record.at("directory").get<std::string>());
                 const auto path = directory / "media-connection.json";
                 const auto descriptor = read_private_json(path, 4096);
                 const auto fence = [&] {
@@ -564,7 +565,7 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
 
         const auto record = session_record(request, false);
 
-        return read_logs(std::filesystem::path(record.at("directory").get<std::string>()) /
+        return read_logs(path_from_utf8(record.at("directory").get<std::string>()) /
                                  "supervisor.log",
                          request);
     }
@@ -694,7 +695,7 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
                 throw VoyemuError("TEST_SESSION", "restart action authority differs");
             }
 
-            const auto file = std::filesystem::path(session.at("directory").get<std::string>()) /
+            const auto file = path_from_utf8(session.at("directory").get<std::string>()) /
                               ("full-restart-" + id + ".json");
 
             if (ordinary_native_launch_file(file)) {
@@ -716,9 +717,8 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
                                                  record.at("expected_can"));
                 }
 
-                const auto selection =
-                        std::filesystem::path(session.at("directory").get<std::string>()) /
-                        "machine-selection.json";
+                const auto selection = path_from_utf8(session.at("directory").get<std::string>()) /
+                                       "machine-selection.json";
 
                 if (ordinary_native_launch_file(selection) &&
                     receipt.value("machine_identity", Json()) !=
@@ -803,7 +803,7 @@ Json Api::anr(const Json &request) {
         throw VoyemuError("TEST_LOGS_STALE", "live owned Android required");
     }
 
-    const auto directory = std::filesystem::path(record.at("directory").get<std::string>()),
+    const auto directory = path_from_utf8(record.at("directory").get<std::string>()),
                connection_path = directory / "media-connection.json";
     const auto connection_record = read_private_json(connection_path, 4096);
     const auto session = record.at("session_id").get<std::string>();
@@ -936,7 +936,7 @@ Json Api::capture(const Json &request) {
         return static_cast<int>(value);
     };
     const auto record = session_record(request, false);
-    const auto directory = std::filesystem::path(record.at("directory").get<std::string>());
+    const auto directory = path_from_utf8(record.at("directory").get<std::string>());
     const auto before = control(request, {{"op", "status"}}, false, remaining());
 
     if (before.value("stopped", true)) {
@@ -1133,6 +1133,8 @@ Json Api::capture(const Json &request) {
     {
         std::latch gate(1);
         std::vector<std::future<void>> jobs;
+        // A failed insertion would destroy the temporary future while its task waits on gate.
+        jobs.reserve(screens.size());
         try {
             for (const auto &selected : screens) {
                 const auto screen = selected.get<std::string>();
@@ -1223,8 +1225,8 @@ Json Api::capture(const Json &request) {
     }
 
     new_json(output / "manifest.json", manifest);
-    manifest["artifact_dir"] = output.string();
-    manifest["manifest"] = (output / "manifest.json").string();
+    manifest["artifact_dir"] = path_utf8(output);
+    manifest["manifest"] = path_utf8(output / "manifest.json");
     manifest["elapsed_ms"] =
             std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 

@@ -43,6 +43,7 @@ public final class ObserverMain {
     private static final java.util.concurrent.ConcurrentHashMap<String, Long> SUBSCRIPTIONS =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static volatile long sourceDeadline;
+    private static ObserverSource source;
     private static volatile boolean running = true;
     private static HandlerThread callbacks;
     private static UiAutomation automation;
@@ -339,9 +340,26 @@ public final class ObserverMain {
         phase(GuestPhase.Phase.IDENTITY_BEGIN);
         java.util.Map<String, ViewServer.Window> after = VIEW_SERVER.list(DEADLINES.get());
         ViewServer.assignDisplays(after, ViewServer.metadata(DEADLINES.get()));
-        check(before.equals(ViewServer.identities(after, displays)), "window_changed");
+        check(source.unchanged(before, windows, after, displays, scope.sizes), "window_changed");
         dropUnverifiedBindings(surfaces, after, processOwners());
         phase(GuestPhase.Phase.IDENTITY_END);
+
+        // A second provider can claim the same role without changing the selected display.
+        if (selected[1] != null || selected[2] != null) {
+            android.view.Display[] current = new android.view.Display[selected.length];
+            resolveDisplays(current, true);
+
+            for (int slot = 1; slot < selected.length; ++slot) {
+                if (selected[slot] != null) {
+                    check(
+                            current[slot] != null
+                                    && current[slot].getDisplayId()
+                                            == selected[slot].getDisplayId(),
+                            "display_changed");
+                }
+            }
+        }
+
         check(DISPLAYS.unchanged(displayBefore), "display_changed");
         check(beforeBoot.equals(boot()), "boot_changed");
         JSONObject result =
@@ -429,7 +447,7 @@ public final class ObserverMain {
                         .invoke(null);
         Class<?> manager = displays.getClass();
         int[] ids = (int[]) manager.getMethod("getDisplayIds").invoke(displays);
-        boolean ambiguousSecondary = false;
+        SecondaryDisplay.Selection roles = new SecondaryDisplay.Selection(source);
 
         for (int id : ids) {
             android.view.Display display =
@@ -440,26 +458,16 @@ public final class ObserverMain {
                 continue;
             }
 
-            if (id == 0) {
-                found[0] = display;
-            } else if (Surfaces.rear(uniqueId(display))) {
-                found[2] = display;
-            } else if (SecondaryDisplay.matches(
-                    Build.VERSION.SDK_INT, id, display.getName(), uniqueId(display))) {
-                if (found[1] == null) {
-                    found[1] = display;
-                } else {
-                    check(tolerant, "secondary_display_ambiguous");
-                    ambiguousSecondary = true;
-                }
+            int slot = roles.add(Build.VERSION.SDK_INT, id, display.getName(), uniqueId(display));
+
+            if (slot >= 0) {
+                found[slot] = roles.ambiguous(slot) ? null : display;
             }
         }
 
-        if (ambiguousSecondary) {
-            found[1] = null;
-        }
+        check(tolerant || !roles.ambiguous(1), "secondary_display_ambiguous");
 
-        return ambiguousSecondary;
+        return roles.ambiguous(1);
     }
 
     private static JSONArray parallelSurfaces(
@@ -575,6 +583,7 @@ public final class ObserverMain {
         final String beforeBoot;
         final DisplayFence.Sample displayBefore;
         final boolean parallel;
+        final Map<Integer, int[]> sizes = new java.util.concurrent.ConcurrentHashMap<>();
 
         AttachedScope(
                 JSONObject selector,
@@ -682,16 +691,18 @@ public final class ObserverMain {
             throws Exception {
         int inventoryOrdinal = 0, surfaceOrdinal = 0;
         int display = read.display.getDisplayId();
+
+        scope.sizes.put(display, new int[] {read.size.x, read.size.y});
         java.util.List<ViewServer.Window> own = new java.util.ArrayList<>();
 
         for (ViewServer.Window window : scope.windows.values()) {
             if (window.display == null) {
                 // A window of an unknown display that the WindowManager shows is not read.
-                if (Visibility.window(window, Integer.MAX_VALUE, Integer.MAX_VALUE)) {
+                if (source.window(window, Integer.MAX_VALUE, Integer.MAX_VALUE)) {
                     unavailable.put(window.hash);
                 }
             } else if (window.display == display
-                    && Visibility.window(window, read.size.x, read.size.y)) {
+                    && source.window(window, read.size.x, read.size.y)) {
                 own.add(window);
             }
         }
@@ -826,8 +837,7 @@ public final class ObserverMain {
         read.dump = reply.text;
         GuestPhase.mark(GuestPhase.Phase.DUMP_END, SystemClock.uptimeMillis(), ordinal);
         // A window over the dump limit keeps the nodes before the cut.
-        java.util.List<ViewDump.Node> parsed =
-                reply.truncated ? ViewDump.prefix(read.dump) : ViewDump.parse(read.dump);
+        java.util.List<ViewDump.Node> parsed = source.parse(read.dump, reply.truncated);
         check(true, "deadline");
         check(!parsed.isEmpty() || !reply.truncated, "dump_limit");
         java.util.Map<String, int[]> screenBounds =
@@ -1050,7 +1060,7 @@ public final class ObserverMain {
 
         n.put("enabled", enabled == null ? JSONObject.NULL : enabled)
                 .put("clickable", clickable == null ? JSONObject.NULL : clickable)
-                .put("visible", clip == null || Visibility.onScreen(clip))
+                .put("visible", source.visible(clip))
                 .put("visible_to_user_basis", "effective_visibility_alpha_size_clip");
 
         // A node under a window that covers the display takes no tap.
@@ -1450,6 +1460,7 @@ public final class ObserverMain {
             throw new IllegalArgumentException("owned_api28_observer_required");
         }
 
+        source = ObserverSource.forPlatform(args.length == 3 ? args[2] : "");
         VIEW_SERVER.onInvalidation(type -> {
             try {
                 JOURNAL.append(

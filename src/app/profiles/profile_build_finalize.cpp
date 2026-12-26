@@ -1,5 +1,6 @@
 #include "android_boot_pins.hpp"
 #include "android_java.hpp"
+#include "os/path_encoding.hpp"
 #include "pinned_asset.hpp"
 #include "portable_fonts.hpp"
 #include "profile_build_internal.hpp"
@@ -39,7 +40,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
     const auto definition = authoring_profile(
             root, profile, candidate.value("target", Json::object()).value("name", std::string{}));
     const auto pins = host_pins(sdk, definition);
-    const Json disk_tool = {{"path", tool.string()}, {"sha256", pins.at(tool.string())}};
+    const Json disk_tool = {{"path", path_utf8(tool)}, {"sha256", pins.at(tool.string())}};
     auto package = candidate.value("owned_package", Json());
     auto camera = candidate.value("camera_package", Json());
     auto prepared = candidate.value("prepared_packages", Json());
@@ -68,7 +69,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
         android_prepared_packages_descriptor(prepared, true);
 
         for (auto &item : prepared) {
-            item["file"] = (android / item.at("file").get<std::string>()).string();
+            item["file"] = path_utf8(android / path_from_utf8(item.at("file").get<std::string>()));
         }
     }
 
@@ -76,7 +77,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
         need(qinggan11_package_delivery(definition) && candidate.at("kind") == "android-candidate",
              "Camera delivery requires exact cold qinggan11 candidate");
         android_camera_package_descriptor(camera, true);
-        camera["file"] = (android / camera.at("file").get<std::string>()).string();
+        camera["file"] = path_utf8(android / path_from_utf8(camera.at("file").get<std::string>()));
     }
 
     if (candidate.at("kind") == "android-owned-package-upgrade") {
@@ -84,7 +85,8 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
         const auto artifacts = upgrade_pinned_json(root, candidate.at("artifacts"), 16 << 20);
         package["file"] = artifacts.at("artifacts").at("component:wheel-input").at("file");
     } else if (!package.is_null()) {
-        package["file"] = (android / package.at("file").get<std::string>()).string();
+        package["file"] =
+                path_utf8(android / path_from_utf8(package.at("file").get<std::string>()));
     }
 
     const auto media = source_system_media_artifact(root, profile, android, receipt_pin,
@@ -170,7 +172,7 @@ static Json export_built_ui_observer(const std::filesystem::path &root, std::str
         return Json::object();
     }
 
-    const std::filesystem::path source = observer.at("dex").get<std::string>();
+    const auto source = path_from_utf8(observer.at("dex").get<std::string>());
     const auto target = stage / "observer/classes.dex";
     ensure_private_directory(target.parent_path());
     copy_portable_image(source, observer.at("sha256").get<std::string>(), target, 0);
@@ -326,13 +328,8 @@ static Json upgrade_profile_qnx_impl(const std::filesystem::path &root, std::str
                                      const std::string &qnx_pin,
                                      const std::filesystem::path &payload_source,
                                      const std::filesystem::path &explicit_seed = {}) {
-    const bool declared_persistence =
-            read_private_json(root / "profiles" / std::string(profile) / "profile-qnx.json",
-                              128 * 1024)
-                    .contains("persistence");
     const auto verify_qnx = [&] {
-        return validate_accepted_qnx_closure(root, profile, qnx_file, qnx_pin, payload_source,
-                                             declared_persistence);
+        return validate_accepted_qnx_reuse(root, profile, qnx_file, qnx_pin, payload_source);
     };
 
     verify_qnx();
@@ -485,6 +482,31 @@ struct MachineStage {
         }
     }
 
+    void commit(const std::function<bool()> &cancelled, const auto &verify) {
+        const progress::Arguments args = {{"machine", progress::path_text(final)}};
+
+        if (cancelled && cancelled()) {
+            progress::report("build_not_published", args);
+            throw VoyemuError("INTERRUPTED", "cancelled before machine publication");
+        }
+
+        publish(stage, final);
+        owned = false;
+        // A cancellation racing the rename cannot roll back the published directory or
+        // substitute for the final audit. Never release the generation on an uncertain result.
+        try {
+            verify();
+        } catch (...) {
+            progress::report("build_published_unverified", args);
+            throw;
+        }
+
+        if (cancelled && cancelled()) {
+            progress::report("build_published_verified", args);
+            throw VoyemuError("INTERRUPTED", "cancelled after verified machine publication");
+        }
+    }
+
     ~MachineStage() {
         if (owned) {
             remove();
@@ -558,7 +580,8 @@ static void export_android_machine_parts(const std::filesystem::path &root,
 Json finalize_profile_build(const std::filesystem::path &root, std::string_view profile,
                             const MachineIdentity &machine, const std::filesystem::path &android,
                             const std::filesystem::path &qnx_file, const std::string &qnx_pin,
-                            bool reuse_qnx, const std::filesystem::path &reuse_qnx_source) {
+                            bool reuse_qnx, const std::filesystem::path &reuse_qnx_source,
+                            const std::function<bool()> &cancelled) {
     const auto artifact_lease = candidate_artifact_reader(root, android);
 
     if (std::filesystem::exists(build_target(root, profile, machine)) &&
@@ -602,7 +625,7 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
                       image_bytes(qnx.at("images")));
     copy_portable_image(android / "profile.json", profile_pin, stage / "profile.json", 0);
     const auto android_images = copy_images(
-            root, android, candidate.at("android").at("images"), stage, "android",
+            root / ".local", android, candidate.at("android").at("images"), stage, "android",
             {"system.img", "vendor.img", "userdata-qemu.img", "encryptionkey.img", "cache.img"},
             android_candidate_reserve_bytes(definition, profile), &assembling);
     const std::filesystem::path qnx_source =
@@ -611,7 +634,9 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
                     : std::filesystem::path(qnx.at("directory").get<std::string>());
     ordinary(qnx_source);
 
-    if (qnx_source != root / "machines" / std::string(profile)) {
+    const bool machine_source = reuse_qnx && qnx_source == root / "machines" / std::string(profile);
+
+    if (!machine_source) {
         inside(root / ".local", qnx_source);
     }
 
@@ -628,9 +653,10 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
         need(qnx.value("stopped", false), "stopped Free QNX seed required");
     }
 
-    const auto qnx_images =
-            copy_images(root, qnx_source, qnx.at("images"), stage, "qnx", qnx_image_roles(layout),
-                        android_candidate_reserve_bytes(definition, profile), &assembling);
+    const auto qnx_images = copy_images(machine_source ? qnx_source : root / ".local", qnx_source,
+                                        qnx.at("images"), stage, "qnx", qnx_image_roles(layout),
+                                        android_candidate_reserve_bytes(definition, profile),
+                                        &assembling);
     Json runtime = {{"schema", 1},
                     {"kind", "portable-guest-runtime"},
                     {"profile", profile},
@@ -663,10 +689,21 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
                  hash(qnx_file, 1 << 20) == qnx_pin,
          "finalization inputs changed");
     inspect_portable_runtime(root, profile, machine, stage);
-    publish(stage, final);
-    built.owned = false;
+    built.commit(cancelled, [&] {
+        const auto published = inspect_portable_runtime(root, profile, machine);
+        need(published.at("qnx") == runtime.at("qnx"), "published QNX metadata changed");
+
+        // Runtime inspection allows guest writes. At publication these images must still
+        // match the source pins verified by copy_images, even for a relocated seed.
+        if (!layout.persistence.is_null()) {
+            for (const auto role : {"userdata_image", "system_image"}) {
+                const auto name = layout.persistence.at(role).get<std::string>();
+                need(qnx_images.at(name).at("sha256") == hash(final / "qnx" / name),
+                     "published QNX image differs from accepted source");
+            }
+        }
+    });
     assembling.finish("");
-    const auto verified = inspect_portable_runtime(root, profile, machine);
     Json provenance = Json::object();
 
     if (!reused_qnx.is_null()) {
@@ -688,7 +725,8 @@ Json finalize_profile_build(const std::filesystem::path &root, std::string_view 
 Json finalize_android_profile_build(const std::filesystem::path &root, std::string_view profile,
                                     const MachineIdentity &machine,
                                     const std::filesystem::path &android,
-                                    const std::string &receipt_pin) {
+                                    const std::string &receipt_pin,
+                                    const std::function<bool()> &cancelled) {
     const auto artifact_lease = candidate_artifact_reader(root, android);
 
     if (std::filesystem::exists(build_target(root, profile, machine)) &&
@@ -717,7 +755,7 @@ Json finalize_android_profile_build(const std::filesystem::path &root, std::stri
     assembling.length(image_bytes(candidate.at("android").at("images")));
     copy_portable_image(android / "profile.json", profile_pin, stage / "profile.json", 0);
     const auto images = copy_images(
-            root, android, candidate.at("android").at("images"), stage, "android",
+            root / ".local", android, candidate.at("android").at("images"), stage, "android",
             {"system.img", "vendor.img", "userdata-qemu.img", "encryptionkey.img", "cache.img"},
             android_candidate_reserve_bytes(definition, profile), &assembling);
     {
@@ -752,8 +790,9 @@ Json finalize_android_profile_build(const std::filesystem::path &root, std::stri
     need(sha256_bytes(authoring_profile_bytes(root, profile, selected)) == authoring_pin &&
                  hash(receipt, 1 << 20) == receipt_pin,
          "finalization inputs changed");
-    publish(stage, final);
-    built.owned = false;
+    built.commit(cancelled, [&] {
+        inspect_portable_runtime(root, profile, machine);
+    });
     assembling.finish("");
 
     return {{"schema", 1},
@@ -779,7 +818,7 @@ Json profile_frontend_bindings(const std::filesystem::path &root, std::string_vi
          "bounded native frontend schema required");
 
     if (frontend.contains("source_root")) {
-        need(frontend.at("source_root") == root.string(),
+        need(frontend.at("source_root") == path_utf8(root),
              "frontend source root differs from selected project");
     }
 
@@ -787,21 +826,23 @@ Json profile_frontend_bindings(const std::filesystem::path &root, std::string_vi
 
     for (const auto &item : frontend.at("pins")) {
         need(item.is_object() && item.size() == 2, "exact frontend path/SHA pin required");
-        const std::filesystem::path file = item.at("path").get<std::string>();
+        const std::filesystem::path file = path_from_utf8(item.at("path").get<std::string>());
         inside(root, file);
         need(std::filesystem::canonical(file) == file, "canonical frontend input required");
         const auto actual = hash(file, 512ULL << 20);
-        need(item.at("sha256") == actual && verified.emplace(file.string(), actual).second,
+        need(item.at("sha256") == actual && verified.emplace(path_utf8(file), actual).second,
              "frontend pin differs or duplicates another input");
     }
 
-    const std::filesystem::path executable = frontend.at("executable").get<std::string>(),
-                                splash = frontend.at("splash").get<std::string>(),
-                                assets = frontend.at("assets").get<std::string>(),
-                                state = frontend.at("state").get<std::string>(),
-                                discovery = frontend.at("discovery_root").get<std::string>();
-    need(executable.filename() == "voyemu" + exe() && verified.contains(executable.string()) &&
-                 verified.contains(splash.string()),
+    const std::filesystem::path executable = path_from_utf8(
+                                        frontend.at("executable").get<std::string>()),
+                                splash = path_from_utf8(frontend.at("splash").get<std::string>()),
+                                assets = path_from_utf8(frontend.at("assets").get<std::string>()),
+                                state = path_from_utf8(frontend.at("state").get<std::string>()),
+                                discovery = path_from_utf8(
+                                        frontend.at("discovery_root").get<std::string>());
+    need(executable.filename() == "voyemu" + exe() && verified.contains(path_utf8(executable)) &&
+                 verified.contains(path_utf8(splash)),
          "exact native frontend executable/splash pins required");
     ordinary(assets);
     inside(root, assets);
@@ -809,7 +850,7 @@ Json profile_frontend_bindings(const std::filesystem::path &root, std::string_vi
          "native frontend asset root required");
 
     for (const auto *file : {"wheel-left.png", "wheel-right.png", "wheel-hotspots.json"}) {
-        need(verified.contains((assets / file).string()), "wheel asset pin missing");
+        need(verified.contains(path_utf8(assets / file)), "wheel asset pin missing");
     }
 
     ordinary(state);
@@ -987,7 +1028,7 @@ Json cached_profile_ui_observer(const std::filesystem::path &root) {
         need(selected.empty() || selected.at("sha256") == pin,
              "ambiguous source-matched observer artifacts");
         record_local_asset_use(root, inputs.at("android_java").get_ref<const std::string &>());
-        selected = {{"dex", dex.string()}, {"sha256", pin}};
+        selected = {{"dex", path_utf8(dex)}, {"sha256", pin}};
     }
 
     return selected;
@@ -1026,7 +1067,7 @@ Json prepare_profile_ui_observer(const std::filesystem::path &root) {
                      record.at("sha256").get<std::string>() == hash(dex, 8 << 20),
              "observer source/artifact cache mismatch");
 
-        return Json{{"dex", dex.string()}, {"sha256", record.at("sha256")}};
+        return Json{{"dex", path_utf8(dex)}, {"sha256", record.at("sha256")}};
     };
 
     if (std::filesystem::exists(folder)) {
@@ -1089,9 +1130,9 @@ Json profile_built_frontend_bindings(const std::filesystem::path &root, std::str
     ordinary(assets);
     const auto splash = portable_resource_path(source, "ui/splash.png");
     (void)portable_resource_path(source, "ui/wheel/wheel-hotspots.json");
-    frontend["assets"] = assets.string();
-    frontend["fonts"] = (source / "ui/fonts").string();
-    frontend["splash"] = splash.string();
+    frontend["assets"] = path_utf8(assets);
+    frontend["fonts"] = path_utf8(source / "ui/fonts");
+    frontend["splash"] = path_utf8(splash);
 
     if (const auto startup = portable_startup_animations(source); !startup.is_null()) {
         frontend["startup"] = startup;
@@ -1129,19 +1170,20 @@ Json profile_built_frontend_bindings(const std::filesystem::path &root, std::str
     }
 
     frontend["state"] =
-            (native_machine_directory(root, profile, machine) / "state/placement.json").string();
+            path_utf8(native_machine_directory(root, profile, machine) / "state/placement.json");
     frontend["discovery_root"] =
-            (native_machine_directory(root, profile, machine) / "active/avd/running").string();
+            path_utf8(native_machine_directory(root, profile, machine) / "active/avd/running");
     frontend["grpc_port"] = passion ? 35590 : 45997;
     frontend["capture"] = false;
-    frontend["pins"].push_back({{"path", splash.string()}, {"sha256", hash(splash, 64ULL << 20)}});
+    frontend["pins"].push_back(
+            {{"path", path_utf8(splash)}, {"sha256", hash(splash, 64ULL << 20)}});
 
     for (const auto &item : std::filesystem::recursive_directory_iterator(assets)) {
         need(!item.is_symlink(), "linked wheel asset rejected");
 
         if (item.is_regular_file()) {
             frontend["pins"].push_back(
-                    {{"path", item.path().string()}, {"sha256", hash(item.path(), 64ULL << 20)}});
+                    {{"path", path_utf8(item.path())}, {"sha256", hash(item.path(), 64ULL << 20)}});
         }
     }
 
@@ -1150,7 +1192,7 @@ Json profile_built_frontend_bindings(const std::filesystem::path &root, std::str
         for (const auto &item : std::filesystem::directory_iterator(source / "ui/fonts")) {
             need(!item.is_symlink() && item.is_regular_file(), "ordinary machine font required");
             frontend["pins"].push_back(
-                    {{"path", item.path().string()}, {"sha256", hash(item.path(), 64ULL << 20)}});
+                    {{"path", path_utf8(item.path())}, {"sha256", hash(item.path(), 64ULL << 20)}});
         }
     }
 
@@ -1187,7 +1229,7 @@ verified_activation_sdk_pins(const std::filesystem::path &root, const std::files
 
             const auto launch = Json::parse(bytes);
 
-            if (launch.at("android_sdk_root") == sdk.string() &&
+            if (launch.at("android_sdk_root") == path_utf8(sdk) &&
                 (launch.value("guest_arch", std::string{}) == "x86_64") == x86) {
                 retained = record.at("host_file_pins");
             }
@@ -1219,7 +1261,7 @@ verified_activation_sdk_pins(const std::filesystem::path &root, const std::files
         }
 
         need(hash(file, 512ULL << 20) == expected, "runtime SDK pin differs for " + relative);
-        pins.emplace(file.string(), expected);
+        pins.emplace(path_utf8(file), expected);
     };
     add("emulator", sdk / "emulator" / ("emulator" + exe()));
     add("qemu_img", sdk / "emulator" / ("qemu-img" + exe()));
@@ -1260,7 +1302,7 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 
     if (bindings.contains("runtime_sdk")) {
 #ifdef _WIN32
-        host.sdk = bindings.at("runtime_sdk").at("sdk_root").get<std::string>();
+        host.sdk = path_from_utf8(bindings.at("runtime_sdk").at("sdk_root").get<std::string>());
         inside(root, host.sdk);
         const auto runtime = verify_native_runtime_dependencies(
                 host.sdk, bindings.at("runtime_sdk"), {}, RuntimeSdkUse::launch);
@@ -1290,13 +1332,13 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
         const auto scoped = profile_launch_directory(root, profile, machine);
         const auto prior = read_private_json(scoped / "android-launch.json");
         host.ui_observer = prior.at("ui_observer");
-        need(hash(host.ui_observer.at("dex").get<std::string>(), 8ULL << 20) ==
+        need(hash(path_from_utf8(host.ui_observer.at("dex").get<std::string>()), 8ULL << 20) ==
                      host.ui_observer.at("sha256").get<std::string>(),
              "retained observer pin mismatch");
     } else if (manifest.contains("ui_observer")) {
         const auto source = seed.empty() ? root / "machines" / machine.name : seed;
         const auto &observer = manifest.at("ui_observer");
-        host.ui_observer = {{"dex", (source / "observer/classes.dex").string()},
+        host.ui_observer = {{"dex", path_utf8(source / "observer/classes.dex")},
                             {"sha256", observer.at("sha256")}};
 
         if (portable_api30_ui_observer_profile(profile)) {
@@ -1325,12 +1367,12 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 #if defined(_WIN32) || defined(__APPLE__)
         if (refresh_host) {
             const auto program = root / ("voyemu" + exe());
-            need(std::filesystem::path(frontend.at("executable").get<std::string>()) == program,
+            need(path_from_utf8(frontend.at("executable").get<std::string>()) == program,
                  "host refresh requires exact root frontend program");
             unsigned count = 0;
 
             for (auto &item : frontend["pins"]) {
-                if (std::filesystem::path(item.at("path").get<std::string>()) == program) {
+                if (path_from_utf8(item.at("path").get<std::string>()) == program) {
                     item["sha256"] = hash(program, 128ULL << 20);
                     ++count;
                 }
@@ -1360,12 +1402,12 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 
     if ((require_cluster || refresh_cluster) && manifest.contains("qnx")) {
         need(!bindings.empty(), "explicit local QNX host bindings required");
-        host.qnx_qemu = bindings.at("qnx_qemu").get<std::string>();
-        host.graphics = bindings.at("graphics").get<std::string>();
-        host.angle = bindings.at("angle").get<std::string>();
+        host.qnx_qemu = path_from_utf8(bindings.at("qnx_qemu").get<std::string>());
+        host.graphics = path_from_utf8(bindings.at("graphics").get<std::string>());
+        host.angle = path_from_utf8(bindings.at("angle").get<std::string>());
 
         for (const auto &item : bindings.at("pins")) {
-            const std::filesystem::path file = item.at("path").get<std::string>();
+            const std::filesystem::path file = path_from_utf8(item.at("path").get<std::string>());
 
             if (file == host.qnx_qemu) {
                 ordinary(file);
@@ -1379,12 +1421,12 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
             auto expected = item.at("sha256").get<std::string>();
 #if defined(_WIN32) || defined(__APPLE__)
             if (refresh_cluster && file == root / ("voyemu" + exe()) && host.graphics == file &&
-                host.frontend.value("executable", std::string{}) == file.string()) {
-                expected = host.pins.at(file.string());
+                host.frontend.value("executable", std::string{}) == path_utf8(file)) {
+                expected = host.pins.at(path_utf8(file));
             }
 #endif
             need(hash(file, 512ULL << 20) == expected, "QNX host pin mismatch");
-            host.pins[file.string()] = expected;
+            host.pins[path_utf8(file)] = expected;
         }
 
         need(!host.qnx_qemu.empty() && !host.graphics.empty() && !host.angle.empty(),

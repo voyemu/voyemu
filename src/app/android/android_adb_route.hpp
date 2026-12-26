@@ -1,13 +1,16 @@
 #pragma once
 #include "android_adb.hpp"
 #include "model.hpp"
+#include "os/path_encoding.hpp"
+#include "os/platform.hpp"
 #include "process.hpp"
+#include <algorithm>
 #include <cstdlib>
 namespace voyemu {
 inline void android_session_environment(ProcessSpec &process,
                                         const std::filesystem::path &directory) {
-    const auto home = (directory / "emulator-home").string(),
-               temporary = (directory / "tmp").string();
+    const auto home = path_utf8(directory / "emulator-home"),
+               temporary = path_utf8(directory / "tmp");
 
     for (const char *name :
          {"HOME", "ANDROID_EMULATOR_HOME", "ANDROID_USER_HOME", "USERPROFILE", "LOCALAPPDATA"}) {
@@ -16,6 +19,32 @@ inline void android_session_environment(ProcessSpec &process,
 
     for (const char *name : {"ANDROID_TMP", "TMPDIR", "TMP", "TEMP", "XDG_RUNTIME_DIR"}) {
         process.environment[name] = temporary;
+    }
+
+    if (os::platform_name != "Linux") {
+        return;
+    }
+
+    // Preserve only the inherited desktop addresses, not its home or SDK discovery root.
+    const auto *display = std::getenv("DISPLAY"), *user_home = std::getenv("HOME");
+    const auto override_display = process.environment.find("DISPLAY");
+
+    if (display && *display && user_home && *user_home == '/' && !std::getenv("XAUTHORITY") &&
+        (override_display == process.environment.end() || override_display->second == display)) {
+        process.environment.try_emplace(
+                "XAUTHORITY", (std::filesystem::path(user_home) / ".Xauthority").string());
+    }
+
+    const auto *wayland = std::getenv("WAYLAND_DISPLAY"), *runtime = std::getenv("XDG_RUNTIME_DIR");
+
+    if (wayland && *wayland && *wayland != '/' && runtime && *runtime == '/' &&
+        !std::getenv("WAYLAND_SOCKET") && !process.environment.contains("WAYLAND_SOCKET")) {
+        const std::filesystem::path name(wayland);
+
+        if (std::find(name.begin(), name.end(), "..") == name.end()) {
+            process.environment.try_emplace("WAYLAND_DISPLAY",
+                                            (std::filesystem::path(runtime) / name).string());
+        }
     }
 }
 
@@ -77,7 +106,7 @@ inline ProcessSpec android_adb_process(const Json &specification,
                                        const std::vector<std::string> &command) {
     ProcessSpec process;
 
-    process.executable = specification.at("adb").get<std::string>();
+    process.executable = path_from_utf8(specification.at("adb").get<std::string>());
     const auto binding = android_adb_binding(specification);
     process.arguments = android_owned_adb_arguments(binding, command, true);
     process.environment = android_owned_adb_environment(binding);

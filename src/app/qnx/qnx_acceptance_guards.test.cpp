@@ -4,6 +4,7 @@
 #include "qnx_acceptance.hpp"
 #include "qnx_run_budget.hpp"
 #include "quickboot.hpp"
+#include "scratch_directory.hpp"
 #include <cassert>
 #include <exception>
 #include <fstream>
@@ -53,6 +54,84 @@ static void acceptance_qmp_port_selection() {
     assert(!tcp_port_free(preferred));
     std::cout
             << "QNX cold acceptance selects a free loopback QMP port and honours explicit ports\n";
+}
+
+static void probe_reset_case(const std::filesystem::path &root, bool changed) {
+    Json evidence = Json::object();
+    QnxAcceptanceProbe probe{7};
+    Json qnx{{"generation", 7},
+             {"status", "running"},
+             {"vehicle", {{"source_sequence", 2}, {"status", "guest_acknowledged"}}},
+             {"presentation", {{"generation", 7}, {"after_timestamp_ns", 100}}}};
+    const auto png = [](std::uint8_t color) {
+        return output::png_frame(std::vector<std::uint8_t>(16, color), 2, 2, true);
+    };
+    const Json owner{{"source", "original-OEM-Screen-BMP"},
+                     {"screen_stream", true},
+                     {"producer_address", 0x50010000}};
+    const auto projection =
+            qnx_mcu_projection(qnx_adapter("free-11-chinese-20260731-7.3.1").adapter);
+
+    qnx["vehicle"].update({{"fields", projection.at("projected_fields")},
+                           {"full_wire_verified", false},
+                           {"mcu_projection", projection}});
+    const auto typed = [&](std::uint64_t timestamp) {
+        return qnx_qinggan11_post_ack_frame(qnx, owner, owner, timestamp, probe.revision,
+                                            projection);
+    };
+    assert(typed(101));
+    probe.begin(root, png(10), evidence);
+    const auto first = evidence.at("input_probe").at("initial_frame");
+    const Json values{{"speed", 42}};
+    probe.patched(values, 2, evidence);
+    probe.sent -= std::chrono::seconds(5);
+    assert(probe.ready(qnx, 101));
+    // Reset during encoding: no final artifact or ACK may escape.
+    assert(!probe.publish(root, png(20), evidence, false, projection, 101));
+    assert(!std::filesystem::exists(root / "cluster.png"));
+    assert(!evidence.at("input_probe").contains("guest_acknowledged"));
+    qnx["generation"] = 8;
+    assert(qnx_startup_outcome(qnx, probe.generation, false) == QnxStartup::generation_changed);
+    probe.restart(qnx, evidence);
+    assert(!probe.revision && !evidence.contains("input_probe"));
+    assert(evidence.at("restart").at("from_generation") == 7);
+    assert(!qnx_probe_frame(qnx, 0, 101));
+    qnx["presentation"] = {{"generation", 8}, {"after_timestamp_ns", 150}};
+    assert(typed(151) && qnx_probe_frame(qnx, 0, 151));
+    probe.begin(root, png(30), evidence);
+    // Replaying the same values can advance both sequences without changing the
+    // display.
+    probe.patched(values, 3, evidence);
+    qnx["vehicle"]["sequence"] = 80;
+    assert(!typed(151) && !probe.ready(qnx, 151));
+    qnx["vehicle"]["sequence"] = 81;
+    qnx["vehicle"]["source_sequence"] = 3;
+    qnx["presentation"]["after_timestamp_ns"] = 200;
+    assert(!typed(200) && !probe.ready(qnx, 200));
+    assert(typed(201));
+    assert(!probe.ready(qnx, 201));
+    probe.sent -= std::chrono::seconds(5);
+    assert(probe.ready(qnx, 201));
+    assert(probe.publish(root, png(changed ? 40 : 30), evidence, true, projection, 201));
+    const auto &current = evidence.at("input_probe");
+    assert(current.at("frame_timestamp_ns") == 201);
+    assert(current.at("pixels_changed") == changed);
+    assert(current.at("visible_effect_verified") == false);
+    const auto &second = current.at("initial_frame");
+    const auto &frame = evidence.at("frame");
+    assert(current.at("revision") == 3 && current.at("values") == values);
+    assert(current.at("generation") == 8 && current.at("guest_acknowledged") == true);
+    assert(first.at("file") != second.at("file") && first.at("sha256") != second.at("sha256"));
+    assert(frame.at("generation") == 8 && frame.at("file") == (root / "cluster.png").string());
+
+    for (const auto &item : {first, second, frame}) {
+        assert(item.at("sha256") == sha256_file(item.at("file").get<std::string>()));
+    }
+}
+
+static void probe_reset(const std::filesystem::path &root) {
+    probe_reset_case(root / "same", false);
+    probe_reset_case(root / "different", true);
 }
 
 int main() try {
@@ -121,16 +200,9 @@ int main() try {
     rejects([] {
         accept_qnx_images("relative", "qinggan09", "request.json", "output");
     });
-    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                      ("qnx-acceptance-guards-" + random_token());
-    struct Cleanup {
-        std::filesystem::path path;
-
-        ~Cleanup() {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
-        }
-    } cleanup{root};
+    const ScratchDirectory scratch("qnx-acceptance-guards");
+    const auto &root = scratch.path();
+    ensure_private_directory(root / "profiles");
     ensure_private_directory(root / "src/app/qnx");
     std::ofstream(root / "src/app/qnx/qnx_prepare.cpp") << "source fixture";
     const auto engine = root / "qemu-system-aarch64.exe";
@@ -213,6 +285,22 @@ int main() try {
     }
 
     assert(local_entries == 3);
+    const auto installed = root / "installed-project", installed_build = installed / ".local/build",
+               installed_request = installed_build / "tmp/request.json";
+    ensure_private_directory(installed / "profiles");
+    ensure_private_directory(installed / "src");
+    write_private_json(installed_request, {{"schema", 2}, {"profile", "qinggan09"}});
+
+    try {
+        accept_qnx_images(installed, "qinggan09", installed_request, installed_build / "output");
+        throw std::runtime_error("QNX acceptance accepted an invalid request schema");
+    } catch (const VoyemuError &error) {
+        if (std::string_view(error.what()) != "QNX_PACKAGE_ACCEPTANCE: request identity") {
+            throw;
+        }
+    }
+
+    probe_reset(root / "probe");
     const Json owner = {{"schema", 1},
                         {"source", "original-OEM-Screen-BMP"},
                         {"producer_address", 0x50010000},

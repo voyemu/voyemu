@@ -447,7 +447,15 @@ std::string qnx_qinggan11_developer_candidate(std::string_view original, std::st
         need(field(original, site[0], 4) == site[1], "QNX_QINGGAN11_DEVELOPER_SYNC_DMA");
     }
 
+    // Only the synchronous RAM path has no UFS interrupt. Skip event setup/attach and the
+    // matching detach, not the preceding IFS checks or the copy callback's error branch.
+    need(field(original, 0xf348, 4) == 0x97fff442 && field(original, 0xf35c, 4) == 0xf0000180 &&
+                 field(original, 0xfb64, 4) == 0x97fff20f &&
+                 field(original, 0xfb68, 4) == 0xb9469a60,
+         "QNX_QINGGAN11_DEVELOPER_DMA_IRQ");
+    word(0xf334, 0x528010c0, 0x1400000a, 4); // b 0xf35c
     word(0xfa2c, 0x34000240, 0x34000320, 4);
+    word(0xfb60, 0xb940bba0, 0x14000002, 4); // b 0xfb68
     // This virtual display has one owner in the independent boot record, never the OEM hardware
     // launcher.
     need(field(original, 0x32138, 8) == 0 && field(original, 0x9ea8, 8) == 0x42128 &&

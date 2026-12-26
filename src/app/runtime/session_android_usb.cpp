@@ -1,105 +1,19 @@
 #include "android_usb_drive.hpp"
+#include "os/path_encoding.hpp"
 #include "session_internal.hpp"
 #include "usb_drive_image.hpp"
+#include "usb_drive_qmp.hpp"
 
 // The USB drive of the multimedia guest: QMP hotplug of the usb-storage device and the guest
 // volume that vold mounts from it.
 namespace voyemu {
 using namespace session_detail;
 namespace {
-using Clock = std::chrono::steady_clock;
-
-int remaining_ms(Clock::time_point deadline) {
-    return static_cast<int>(std::max<std::int64_t>(
-            1, std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now())
-                       .count()));
-}
-
-// One QMP conversation: the greeting, capability negotiation, then commands whose replies may
-// be preceded by asynchronous events, which are kept for wait_event.
-class QmpChannel {
-public:
-    QmpChannel(const Json &endpoint, Clock::time_point deadline)
-        : stream_(qmp_connect(endpoint, remaining_ms(deadline))) {
-        if (!read(deadline).contains("QMP")) {
-            throw VoyemuError("USB_DRIVE", "QMP greeting missing");
-        }
-
-        execute("qmp_capabilities", nullptr, deadline);
-    }
-
-    // The "return" value; a QEMU error is a USB_DRIVE failure with its description.
-    Json execute(const std::string &command, const Json &arguments, Clock::time_point deadline) {
-        Json message{{"execute", command}};
-
-        if (!arguments.is_null()) {
-            message["arguments"] = arguments;
-        }
-
-        stream_->write(message.dump() + "\n", remaining_ms(deadline));
-
-        for (;;) {
-            auto reply = read(deadline);
-
-            if (reply.contains("event")) {
-                events_.push_back(std::move(reply));
-            } else if (reply.contains("return")) {
-                return reply.at("return");
-            } else if (reply.contains("error")) {
-                throw VoyemuError("USB_DRIVE",
-                                  command + " rejected: " +
-                                          reply.at("error").value("desc", std::string("error")));
-            } else {
-                throw VoyemuError("USB_DRIVE_UNKNOWN", "malformed QMP reply");
-            }
-        }
-    }
-
-    // Whether DEVICE_DELETED for the device arrived before the deadline.
-    bool device_deleted(std::string_view id, Clock::time_point deadline) {
-        const auto matches = [&](const Json &event) {
-            return event.value("event", std::string{}) == "DEVICE_DELETED" &&
-                   event.value("data", Json::object()).value("device", std::string{}) == id;
-        };
-
-        while (true) {
-            if (std::any_of(events_.begin(), events_.end(), matches)) {
-                return true;
-            }
-
-            if (Clock::now() >= deadline) {
-                return false;
-            }
-
-            events_.push_back(read(deadline));
-        }
-    }
-
-private:
-    Json read(Clock::time_point deadline) {
-        auto value = Json::parse(stream_->read_line(remaining_ms(deadline)), nullptr, false);
-
-        if (!value.is_object()) {
-            throw VoyemuError("USB_DRIVE_UNKNOWN", "malformed QMP message");
-        }
-
-        return value;
-    }
-
-    std::unique_ptr<QmpStream> stream_;
-    std::vector<Json> events_;
-};
-
-std::string trimmed(std::string text) {
-    while (!text.empty() && std::isspace(static_cast<unsigned char>(text.back()))) {
-        text.pop_back();
-    }
-
-    return text;
-}
+using usb::Clock;
+using usb::remaining_ms;
 } // namespace
 
-Json Session::usb_drive(bool attached) {
+Json Session::usb_drive(std::optional<bool> attached) {
     if (android_spec_.empty()) {
         throw VoyemuError("TEST_UNSUPPORTED", "no prepared multimedia");
     }
@@ -108,83 +22,69 @@ Json Session::usb_drive(bool attached) {
         throw VoyemuError("USB_DRIVE", "multimedia is not running");
     }
 
-    const auto changed = attached != usb_drive_attached_;
+    const auto changed = plug_usb_drive(attached);
 
-    if (changed) {
-        plug_usb_drive(attached);
-    }
-
-    return {{"attached", attached},
+    return {{"attached", usb_port_ == UsbPort::attached},
             {"changed", changed},
             {"android_generation", android_generation_}};
 }
 
-void Session::plug_usb_drive(bool attached) {
-    const auto image = std::filesystem::path(android_spec_.at("machine").get<std::string>()) /
+bool Session::plug_usb_drive(std::optional<bool> attached) {
+    const auto settled = [&] {
+        return usb_port_ == UsbPort::attached || usb_port_ == UsbPort::detached;
+    };
+
+    if (settled() && (!attached || *attached == (usb_port_ == UsbPort::attached))) {
+        return false;
+    }
+
+    const auto image = path_from_utf8(android_spec_.at("machine").get<std::string>()) /
                        "usb-drive.img";
 
-    // The drive keeps the writes of the guest like a real stick; a machine gets the test set on
-    // its first attach.
-    if (attached && !std::filesystem::exists(image)) {
+    // Prepare the first test image outside the QMP budget. Never replace a possibly open image.
+    if (usb_port_ == UsbPort::detached && !std::filesystem::exists(image)) {
         usb_drive::write_test_drive(image);
     }
 
     const auto deadline = Clock::now() + std::chrono::seconds(10);
-    std::optional<QmpChannel> channel;
+    std::optional<usb::UsbDriveQmp> channel;
     try {
-        channel.emplace(android_qmp_, deadline);
+        channel.emplace(qmp_connect(android_qmp_, remaining_ms(deadline)), deadline);
     } catch (const std::exception &error) {
-        throw VoyemuError("USB_DRIVE", "QMP channel unavailable: " + std::string(error.what()));
+        throw VoyemuError(settled() ? "USB_DRIVE" : "USB_DRIVE_UNKNOWN",
+                          "QMP channel unavailable: " + std::string(error.what()));
     }
 
-    // Past this point a lost channel leaves the port in an unknown state.
+    auto &delivery = deliveries_["android"]["usb_drive"]["attached"];
+    bool changed;
     try {
-        if (attached) {
-            const auto added = channel->execute("human-monitor-command",
-                                                {{"command-line", usb_drive_add_command(image)}},
-                                                deadline);
-
-            if (trimmed(added.get<std::string>()) != "OK") {
-                throw VoyemuError("USB_DRIVE",
-                                  "drive image rejected: " + trimmed(added.get<std::string>()));
-            }
-
-            try {
-                channel->execute("device_add", usb_drive_device_arguments(), deadline);
-            } catch (const VoyemuError &error) {
-                if (!std::string_view(error.what()).starts_with("USB_DRIVE:")) {
-                    throw;
-                }
-
-                (void)channel->execute(
-                        "human-monitor-command",
-                        {{"command-line", "drive_del " + std::string(usb_drive_block_id)}},
-                        deadline);
-                throw;
-            }
-        } else {
-            channel->execute("device_del", {{"id", usb_drive_device_id}}, deadline);
-
-            if (!channel->device_deleted(usb_drive_device_id, deadline)) {
-                throw VoyemuError("USB_DRIVE_UNKNOWN", "device removal was not confirmed");
-            }
-        }
-    } catch (const VoyemuError &error) {
-        const std::string_view reason(error.what());
-
-        if (reason.starts_with("USB_DRIVE:") || reason.starts_with("USB_DRIVE_UNKNOWN:")) {
-            throw;
-        }
-
-        throw VoyemuError("USB_DRIVE_UNKNOWN", "QMP channel lost: " + std::string(reason));
-    } catch (const Json::exception &) {
-        throw VoyemuError("USB_DRIVE_UNKNOWN", "malformed QMP reply");
+        changed = channel->apply(usb_port_, attached, image, deadline);
+    } catch (const VoyemuError &) {
+        delivery = settled() ? Json(usb_port_ == UsbPort::attached) : Json(nullptr);
+        throw;
     }
 
-    usb_drive_attached_ = attached;
-    deliveries_["android"]["usb_drive"] = {{"attached", attached}};
-    logging::write(logging::Level::info, "android", attached ? "usb.attached" : "usb.detached",
-                   {{"generation", android_generation_}});
+    delivery = usb_port_ == UsbPort::attached;
+
+    if (changed) {
+        logging::write(logging::Level::info, "android", *attached ? "usb.attached" : "usb.detached",
+                       {{"generation", android_generation_}});
+    }
+
+    return changed;
+}
+
+bool Session::release_usb_drive() {
+    try {
+        plug_usb_drive(false);
+
+        return usb_port_ == UsbPort::detached;
+    } catch (const std::exception &error) {
+        logging::write(logging::Level::error, "android", "usb.release_failed",
+                       {{"error", error.what()}});
+
+        return false;
+    }
 }
 
 std::optional<std::string> Session::usb_drive_volume_state(Clock::time_point deadline) {

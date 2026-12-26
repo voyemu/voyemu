@@ -1,6 +1,6 @@
 #include "qnx_serial_ready.hpp"
 #include "qnx_serial_lines.hpp"
-#include <chrono>
+#include "scratch_directory.hpp"
 #include <cstring>
 #include <iostream>
 #include <map>
@@ -103,11 +103,8 @@ std::string slog2() {
 
 int main() {
     try {
-        const auto directory =
-                std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                ("qnx-serial-ready-" +
-                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        std::filesystem::create_directory(directory);
+        ScratchDirectory scratch("qnx-serial-ready");
+        const auto &directory = scratch.path();
         {
             Guest guest(directory);
             check(guest.poll().empty(), "no UART file, no producer");
@@ -258,7 +255,7 @@ int main() {
             check(guest.poll() == std::vector<Ready>{{page, 0, 0}}, "marker after overlong lines");
         }
 
-        std::filesystem::remove_all(directory);
+        scratch.cleanup();
         std::cout << "QNX serial READY: framing, owners, bounds, identity, slog2 PASS\n";
 
         return 0;

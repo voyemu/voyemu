@@ -1,5 +1,6 @@
 #include "java_runtime.hpp"
 #include "e2fs_helper.hpp"
+#include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "pinned_asset.hpp"
 #include "progress.hpp"
@@ -30,20 +31,25 @@ std::filesystem::path install_java_runtime(const std::filesystem::path &root, co
     const auto &pin = pins.at("assets").at(host);
     const auto sha = pin.at("sha256").get<std::string>();
     const auto cache = root / ".local/toolchains/java-runtime", folder = cache / sha;
-    const auto java = folder / "bin" / (std::string("java") + std::string(os::executable_suffix));
-
-    if (std::filesystem::exists(std::filesystem::symlink_status(folder))) {
-        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(java))) {
-            throw VoyemuError("JAVA_RUNTIME",
-                              "installed runtime lacks bin/java: " + folder.string());
+    const auto executable = std::filesystem::path("bin") /
+                            ("java" + std::string(os::executable_suffix));
+    const auto java = folder / executable;
+    const auto require_java = [](const std::filesystem::path &file, bool installing) {
+        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(file))) {
+            throw VoyemuError("JAVA_RUNTIME", "runtime lacks bin/java");
         }
 
-        record_local_asset_use(root, sha);
+        if (installing && !os::host_windows) {
+            std::filesystem::permissions(file, std::filesystem::perms::owner_exec,
+                                         std::filesystem::perm_options::add);
+        }
 
-        return java;
-    }
+        if (!os::has_execute_permission(file)) {
+            throw VoyemuError("JAVA_RUNTIME", "bin/java is not executable");
+        }
+    };
 
-    ensure_private_directory(cache);
+    constexpr std::uint64_t maximum = 1ULL << 30;
     const DownloadPin download{pin.at("url").get<std::string>(),
                                sha,
                                256ULL << 20,
@@ -53,17 +59,23 @@ std::filesystem::path install_java_runtime(const std::filesystem::path &root, co
                                pins.value("version", std::string{})};
     const auto names = download_names(download);
     const auto archive = install_pinned_asset(root, download, offline, reserve, transport);
+
+    if (std::filesystem::exists(std::filesystem::symlink_status(folder))) {
+        verify_sdk_archive(archive, sha, folder, maximum);
+
+        require_java(java, false);
+
+        return java;
+    }
+
+    ensure_private_directory(cache);
     const auto staging = cache / (".part-" + random_token());
 
     try {
         progress::report("extract", names);
-        extract_sdk_archive(archive, sha, staging, reserve, 1ULL << 30, true);
+        extract_sdk_archive(archive, sha, staging, reserve, maximum, true);
 
-        if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(
-                    staging / "bin" /
-                    (std::string("java") + std::string(os::executable_suffix))))) {
-            throw VoyemuError("JAVA_RUNTIME", "runtime archive lacks bin/java");
-        }
+        require_java(staging / executable, true);
 
         std::filesystem::rename(staging, folder);
     } catch (...) {

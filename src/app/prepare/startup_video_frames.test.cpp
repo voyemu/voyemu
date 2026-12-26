@@ -1,4 +1,5 @@
 #include "startup_video_frames.hpp"
+#include "os/video_decoder_windows_registration.hpp"
 #include "portable_resources.hpp"
 #include "process.hpp"
 #include "startup_video_fixture.hpp"
@@ -260,6 +261,47 @@ std::unique_ptr<os::VideoDecoder> no_decoder(const os::VideoStream &) {
     throw std::runtime_error("STARTUP_VIDEO: no host decoder");
 }
 
+// Wraps a decoder factory so that an animation failure can tell an explicitly absent host decoder
+// from one that fails to be created, decode or deliver its frames. A null decoder is not an
+// absence: host_video_decoder reports a proven absence by throwing VideoDecoderAbsent.
+StartupVideoDecoder probed(const StartupVideoDecoder &factory, bool &absent) {
+    return [factory, &absent](const os::VideoStream &stream) {
+        try {
+            return factory(stream);
+        } catch (const os::VideoDecoderAbsent &) {
+            absent = true;
+            throw;
+        }
+    };
+}
+
+// The exit code of one startup animation: 0 when it decoded, 77 when the host has no decoder, and
+// 1 when a decoder failed. The black fallback is written in both failure cases.
+int animation_result(const std::filesystem::path &output, std::string_view clip, double seconds,
+                     const StartupVideoDecoder &factory = os::host_video_decoder) {
+    bool absent = false;
+    const bool decoded = write_startup_video_animation(clip, seconds, output,
+                                                       probed(factory, absent));
+
+    return decoded ? 0 : absent ? 77 : 1;
+}
+
+// A decoder factory with a given host creation outcome: a created decoder serves the synthetic
+// frames, an absent one throws VideoDecoderAbsent and a failed creation throws VoyemuError.
+StartupVideoDecoder creation_factory(os::DecoderCreation outcome, FakeHost &host) {
+    return [outcome, &host](const os::VideoStream &stream) -> std::unique_ptr<os::VideoDecoder> {
+        if (outcome == os::DecoderCreation::absent) {
+            throw os::VideoDecoderAbsent("Media Foundation has no H.264 decoder");
+        }
+
+        if (outcome == os::DecoderCreation::failed) {
+            throw VoyemuError("STARTUP_VIDEO", "Media Foundation cannot create the H.264 decoder");
+        }
+
+        return host.decoder()(stream);
+    };
+}
+
 // Every decoded frame of the archive matches its synthetic color.
 void decoded_colors(const std::filesystem::path &output, unsigned width, unsigned height,
                     std::size_t count, bool bt709, bool full_range) {
@@ -442,10 +484,14 @@ int decode_checks(const std::filesystem::path &directory, bool required) {
 
     try {
         os::host_video_decoder({video.width, video.height, video.full_range, video.parameter_sets});
-    } catch (const std::exception &error) {
+    } catch (const os::VideoDecoderAbsent &error) {
         std::cout << "no host H.264 decoder: " << error.what() << '\n';
 
         return required ? 1 : 77;
+    } catch (const std::exception &error) {
+        std::cerr << "host H.264 decoder failed: " << error.what() << '\n';
+
+        return 1;
     }
 
     const auto output = directory / "host.zip";
@@ -489,10 +535,16 @@ int oem_checks(const std::filesystem::path &root, const std::filesystem::path &d
         const auto output = directory / (screen + ".zip");
         const auto start = std::chrono::steady_clock::now();
 
-        if (!write_startup_video_animation(mp4, seconds, output)) {
+        const auto result = animation_result(output, mp4, seconds);
+
+        if (result == 77) {
             decoder = false;
             std::cout << screen << ": not decoded on this host\n";
             continue;
+        }
+
+        if (result != 0) {
+            throw std::runtime_error(screen + ": host H.264 decoder failed");
         }
 
         const auto entries = stored_entries(output);
@@ -519,12 +571,96 @@ int oem_checks(const std::filesystem::path &root, const std::filesystem::path &d
 
     return decoder ? 0 : 77;
 }
+
+// The animation exit path on a decoder that exists: a working decoder decodes, a rejection or a
+// lost frame fails with 1, never the 77 of an absent decoder.
+void outcome_checks(const std::filesystem::path &directory, const std::string &clip) {
+    const auto output = directory / "outcome.zip";
+    FakeHost host;
+
+    need(animation_result(output, clip, 60, host.decoder()) == 0,
+         "a working decoder must pass the animation outcome");
+    FakeHost rejecting{{.fail_at = 3}};
+    need(animation_result(output, clip, 60, rejecting.decoder()) == 1,
+         "a decoder rejection must fail the animation outcome");
+    FakeHost losing{{.delayed = true, .lose_last = true}};
+    need(animation_result(output, clip, 60, losing.decoder()) == 1,
+         "a lost frame must fail the animation outcome");
+}
+
+// The Windows confirmation doubles: for the same REGDB_E_CLASSNOTREG only confirmed absence in
+// both the registry class key and the unrestricted MFT enumeration skips with 77; a readable but
+// inactive registration, a contradiction or any check error fails with 1 and leaves the black
+// fallback.
+void windows_registration_checks(const std::filesystem::path &directory, const std::string &clip) {
+    const auto output = directory / "windows.zip";
+    const auto black = [&] {
+        const auto entries = stored_entries(output);
+        need(entries.size() == 2 && entries.at("desc.txt") == "48 32 10\np 1 4 part0\n",
+             "a failed Windows creation must leave the black fallback");
+        const auto pixels = png_rgb(entries.at("part0/00000.png"), 48, 32);
+        need(std::all_of(pixels.begin(), pixels.end(),
+                         [](std::uint8_t value) {
+                             return value == 0;
+                         }),
+             "the fallback frame must be black");
+    };
+    const auto outcome = [&](os::DecoderCreation creation, FakeHost &host) {
+        return animation_result(output, clip, 60, creation_factory(creation, host));
+    };
+    const auto status = os::decoder_class_not_registered;
+    const auto absent = os::class_registration(os::registry_not_found);
+    const auto enumerated_absent = os::class_enumeration(0, true, false);
+    FakeHost host;
+
+    need(outcome(os::decoder_creation(0, absent, enumerated_absent), host) == 0,
+         "a created Windows decoder must decode");
+    need(outcome(os::decoder_creation(status, absent, enumerated_absent), host) == 77,
+         "confirmed Windows absence must skip with 77");
+    black();
+    need(outcome(os::decoder_creation(status, os::class_registration(os::registry_ok),
+                                      enumerated_absent),
+                 host) == 1,
+         "an inactive Windows registration must fail with 1");
+    black();
+    need(outcome(os::decoder_creation(status, absent, os::class_enumeration(0, true, true)),
+                 host) == 1,
+         "an enumeration contradiction must fail with 1");
+    need(outcome(os::decoder_creation(status, os::class_registration(5), enumerated_absent),
+                 host) == 1,
+         "a failed registry check must fail with 1");
+    need(outcome(os::decoder_creation(
+                         status, absent,
+                         os::class_enumeration(static_cast<std::int32_t>(0x80004005), true, false)),
+                 host) == 1,
+         "a failed enumeration check must fail with 1");
+    need(outcome(os::decoder_creation(static_cast<std::int32_t>(0x80004005), absent,
+                                      enumerated_absent),
+                 host) == 1,
+         "another creation failure must fail with 1");
+    need(outcome(os::missing_library_creation(
+                         os::library_file(os::invalid_file_attributes, os::file_not_found), absent),
+                 host) == 77,
+         "a missing mfplat.dll and unregistered class must skip with 77");
+    need(outcome(os::missing_library_creation(os::library_file(0, 0), absent), host) == 1,
+         "a present mfplat.dll that fails to load must fail with 1");
+    need(outcome(os::missing_library_creation(
+                         os::library_file(os::invalid_file_attributes, os::file_not_found),
+                         os::class_registration(os::registry_ok)),
+                 host) == 1,
+         "a missing mfplat.dll with a registered class must fail with 1");
+    need(outcome(os::missing_library_creation(os::library_file(os::invalid_file_attributes, 5),
+                                              absent),
+                 host) == 1,
+         "a failed mfplat.dll check must fail with 1");
+}
 } // namespace
 
 int main(int argc, char **argv) {
     try {
         need(argc >= 2,
-             "usage: startup_video_frames_test ROOT [--decode [--required] | --oem PROFILE]");
+             "usage: startup_video_frames_test ROOT [--decode [--required] | --animation | "
+             "--oem PROFILE]");
         const auto directory = std::filesystem::path(argv[1]) / ".local/build/tmp" /
                                ("startup-video-frames-" + random_token());
         std::filesystem::create_directories(directory);
@@ -542,6 +678,13 @@ int main(int argc, char **argv) {
             return decode_checks(directory, argc >= 4 && std::string_view(argv[3]) == "--required");
         }
 
+        if (mode == "--animation") {
+            const auto file = directory / "animation.mp4";
+            startup_video_fixture::mp4(file, 48, 32, 10, std::vector(colors.begin(), colors.end()));
+
+            return animation_result(directory / "animation.zip", bytes(file), 60);
+        }
+
         if (mode == "--oem") {
             need(argc >= 4, "--oem requires a profile");
 
@@ -554,6 +697,8 @@ int main(int argc, char **argv) {
         reader_checks(directory, clip);
         fallback_checks(directory, clip);
         decoder_checks(directory, clip);
+        outcome_checks(directory, clip);
+        windows_registration_checks(directory, clip);
         std::cout << "startup video frames tests passed\n";
 
         return 0;

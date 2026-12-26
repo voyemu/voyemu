@@ -2,7 +2,7 @@
 
 Experimental profile. End-to-end factory and cold-boot acceptance is pending.
 
-The Russian factory firmware Free Sport+ 2025-11-13 RC13.1 on Android 11. The profile takes the OEM originals from the firmware update archive and builds without the cluster.
+The Russian factory firmware Free Sport+ 2025-11-13 RC13.1 on Android 11. Prepare multimedia only with `--cluster=off`.
 
 ## Guests
 
@@ -24,11 +24,11 @@ Import the pinned inner firmware archive `update.zip` from a local path. `build 
 
 ```sh
 ./voyemu deps free-11-russian-20251113-rc13.1
-./voyemu build free-11-russian-20251113-rc13.1 --source=path/to/update.zip
+./voyemu build free-11-russian-20251113-rc13.1 --source=path/to/update.zip --cluster=off
 ```
 
 ## Notes
 
 The firmware fingerprint is `qti/msmnile_gvmq/msmnile_gvmq:11/RQ3A.211001.001/659:user`, security patch 2022-10-05.
 
-The machine has no cluster, so `start` runs only the multimedia, see [launch and sessions](../how/launch.md). The profile pins the QNX images of the archive and their hardware adapter; the cluster is added once a machine with it passes a cold boot.
+The profile pins the QNX images and names a hardware adapter, but the cluster remains `incomplete`. The example uses the archive because a regular ADB import does not retrieve those QNX images.

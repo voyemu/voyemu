@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "disk_space.hpp"
 #include "error.hpp"
+#include "extraction_stage.hpp"
 #include "lp_image.hpp"
 #include "os/digest.hpp"
 #include "process.hpp"
@@ -636,8 +637,8 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
     if (!image.is_absolute() ||
         !std::filesystem::is_regular_file(std::filesystem::symlink_status(image)) ||
         std::filesystem::hard_link_count(image) != 1 || !destination.is_absolute() ||
-        destination.lexically_normal() != destination || std::filesystem::exists(destination) ||
-        std::filesystem::is_symlink(destination)) {
+        destination.lexically_normal() != destination || !destination.has_filename() ||
+        std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
         bad("ordinary image and fresh destination required");
     }
 
@@ -732,34 +733,18 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
 
     ensure_private_directory(destination.parent_path());
 
-    if (!std::filesystem::create_directory(destination)) {
-        bad("exclusive destination creation failed");
+    const auto directory = ExtractionStage::sibling(destination);
+
+    if (!std::filesystem::create_directory(directory)) {
+        bad("exclusive extraction stage creation failed");
     }
 
-    const auto token = random_token();
-    write_private_json(destination / ".owner.json", {{"token", token}});
-    struct Cleanup {
-        std::filesystem::path path;
-        std::string token;
-        bool published = false;
-
-        ~Cleanup() {
-            if (published) {
-                return;
-            }
-
-            try {
-                if (read_private_json(path / ".owner.json").at("token") == token) {
-                    std::filesystem::remove_all(path);
-                }
-            } catch (...) { /* Ignored: cleanup of owned temporary state is best-effort. */
-            }
-        }
-    } cleanup{destination, token};
+    ExtractionStage stage(directory, {"EXT4_IMAGE"});
+    ensure_private_directory(directory);
     Json files = Json::object();
 
     for (const auto &item : requested) {
-        const auto output = destination / item.path;
+        const auto output = directory / item.path;
         ensure_private_directory(output.parent_path());
         std::ofstream stream(output, std::ios::binary | std::ios::out);
         stream.write(item.bytes.data(), static_cast<std::streamsize>(item.bytes.size()));
@@ -795,9 +780,7 @@ Json extract_pinned_ext4_files(const std::filesystem::path &image, const std::st
         result["lp_metadata_sha256"] = view.metadata_sha256;
     }
 
-    write_private_json(destination / "receipt.json", result);
-    std::filesystem::remove(destination / ".owner.json");
-    cleanup.published = true;
+    stage.publish(destination, "receipt.json", result);
 
     return result;
 }

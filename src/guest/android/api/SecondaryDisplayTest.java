@@ -2,6 +2,56 @@ package com.voyemu.api;
 
 public final class SecondaryDisplayTest {
     public static void main(String[] args) {
+        SecondaryDisplay.Selection passion =
+                new SecondaryDisplay.Selection(
+                        ObserverSource.forPlatform(ObserverPlatform.PASSION));
+
+        if (passion.add(30, 1, "Emulator2D", null) != 1
+                || passion.add(30, 2, "Emulator2D", SecondaryDisplay.REAR) != 2
+                || passion.add(30, 3, "FakeEmulator2D", null) != -1
+                || passion.ambiguous(1)) {
+            throw new AssertionError("Passion must not require hidden Display.getUniqueId");
+        }
+
+        for (String identity : new String[] {null, "", "local:1", "virtual:other:1234562"}) {
+            SecondaryDisplay.Selection free =
+                    new SecondaryDisplay.Selection(
+                            ObserverSource.forPlatform(ObserverPlatform.QINGGAN11));
+
+            if (free.add(30, 19, "Emulator2D", identity) != -1) {
+                throw new AssertionError("foreign secondary identity accepted: " + identity);
+            }
+        }
+
+        for (int secondary : new int[] {1, 19, 2, 1}) {
+            SecondaryDisplay.Selection roles =
+                    new SecondaryDisplay.Selection(
+                            ObserverSource.forPlatform(ObserverPlatform.QINGGAN11));
+            String name = "Emulator 2D Display";
+
+            if (roles.add(30, secondary == 2 ? 19 : 2, name, SecondaryDisplay.REAR) != 2
+                    || roles.add(30, 0, "Built-in Screen", "local:0") != 0
+                    || roles.add(30, secondary, name, SecondaryDisplay.SECONDARY) != 1
+                    || roles.add(30, 5, name, "virtual:other:1234562") != -1
+                    || roles.ambiguous(1)
+                    || roles.ambiguous(2)) {
+                throw new AssertionError("role depends on enumeration order or logical ID");
+            }
+
+            roles.add(30, 7, name, SecondaryDisplay.REAR);
+            roles.add(30, 8, name, SecondaryDisplay.REAR);
+
+            if (!roles.ambiguous(2) || roles.ambiguous(1)) {
+                throw new AssertionError("duplicate rear must invalidate only rear");
+            }
+
+            roles.add(30, 6, name, SecondaryDisplay.SECONDARY);
+
+            if (!roles.ambiguous(1)) {
+                throw new AssertionError("duplicate secondary accepted");
+            }
+        }
+
         accepted();
         rejected();
     }

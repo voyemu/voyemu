@@ -1,6 +1,7 @@
 #include "windows_renderer.hpp"
 #include "error.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 #include "quickboot.hpp"
 #include "toolchain_manifest.hpp"
@@ -114,7 +115,7 @@ static WindowsAndroidRenderer renderer_layout(const std::filesystem::path &sdk,
         }
 
         identities.push_back(identity);
-        pins.push_back({{"path", file.string()}, {"bytes", pin.bytes}, {"sha256", pin.sha256}});
+        pins.push_back({{"path", path_utf8(file)}, {"bytes", pin.bytes}, {"sha256", pin.sha256}});
     }
 
     constexpr std::array<std::pair<const char *, const char *>, 5> layout{
@@ -159,16 +160,16 @@ static WindowsAndroidRenderer renderer_layout(const std::filesystem::path &sdk,
     result.launcher_directory = overlay;
     result.gpu_mode = "swiftshader";
     result.features = {{"GLESDynamicVersion", "on"}, {"HostComposition", "on"}};
-    const auto path = (emulator / "lib64/gles_angle").make_preferred().string() + ";" +
-                      (emulator / "lib64").make_preferred().string() + ";" +
-                      (emulator / "lib64/qt/lib").make_preferred().string() + ";" +
-                      emulator.string() +
+    const auto path = path_utf8((emulator / "lib64/gles_angle").make_preferred()) + ";" +
+                      path_utf8((emulator / "lib64").make_preferred()) + ";" +
+                      path_utf8((emulator / "lib64/qt/lib").make_preferred()) + ";" +
+                      path_utf8(emulator) +
                       (inherited_path.empty() ? "" : ";" + std::string(inherited_path));
     const auto icd = (emulator / "lib64/gles_angle/vk_swiftshader_icd.json").make_preferred();
-    result.environment = {{"ANDROID_EMULATOR_LAUNCHER_DIR", overlay.string()},
+    result.environment = {{"ANDROID_EMULATOR_LAUNCHER_DIR", path_utf8(overlay)},
                           {"ANGLE_DEFAULT_PLATFORM", "vulkan"},
-                          {"VK_DRIVER_FILES", icd.string()},
-                          {"VK_ICD_FILENAMES", icd.string()},
+                          {"VK_DRIVER_FILES", path_utf8(icd)},
+                          {"VK_ICD_FILENAMES", path_utf8(icd)},
                           {"PATH", path}};
     const auto version = embedded_toolchain_manifest().at("sdk").at("emulator").get<std::string>();
     result.receipt = {{"schema", 1},
@@ -176,7 +177,7 @@ static WindowsAndroidRenderer renderer_layout(const std::filesystem::path &sdk,
                       {"integrity_checked", audit},
                       {"sdk_archive_sha256", recipe.sdk_archive_sha256},
                       {"copied_sdk_bytes", 0},
-                      {"launcher_directory", overlay.string()},
+                      {"launcher_directory", path_utf8(overlay)},
                       {"pins", pins},
                       {"gpu_mode", result.gpu_mode},
                       {"features", result.features}};

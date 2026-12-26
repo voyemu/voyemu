@@ -1,6 +1,7 @@
 #include "api_internal.hpp"
 #include "error.hpp"
 #include "field_delivery.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "passion_native_power.hpp"
 #include "version.hpp"
@@ -200,7 +201,10 @@ static std::optional<Json> read_terminal_operation_response(const std::filesyste
     }
 }
 
-Json error(const std::exception_ptr &failure, bool contacted, bool dispatched) {
+static std::vector<std::string> diagnostic_secrets(const Json &request);
+
+Json error(const std::exception_ptr &failure, bool contacted, bool dispatched,
+           const Json &request) {
     std::string message, code(failure_code(failure));
     std::optional<Json> details;
 
@@ -236,6 +240,9 @@ Json error(const std::exception_ptr &failure, bool contacted, bool dispatched) {
             code += "_UNKNOWN";
         }
     }
+
+    // Project before clipping and before the response is recorded for replay.
+    message = redact_diagnostic_text(message, diagnostic_secrets(request));
 
     if (message.size() > 1024) {
         message.resize(1024);
@@ -677,7 +684,32 @@ bool recorded(std::string_view op) {
     return writer(op) || op == "session.screenshot" || op == "test.run";
 }
 
-Json public_snapshot(Json snapshot) {
+static std::vector<std::string> diagnostic_secrets(const Json &request) {
+    std::vector<std::string> secrets;
+
+    if (request.contains("session")) {
+        const auto &session = request.at("session");
+
+        for (const char *key : {"id", "ownership_id"}) {
+            if (session.contains(key) && session.at(key).is_string() &&
+                token(session.at(key).get_ref<const std::string &>())) {
+                secrets.push_back(session.at(key).get<std::string>());
+            }
+        }
+    }
+
+    return secrets;
+}
+
+Json public_snapshot(Json snapshot, const Json &request) {
+    const bool stopped = snapshot.contains("stopped") && snapshot.at("stopped") == true;
+
+    for (const char *key : {"deliveries", "host_recovery"}) {
+        if (snapshot.contains(key)) {
+            redact_delivery_diagnostics(snapshot.at(key), diagnostic_secrets(request), stopped);
+        }
+    }
+
     snapshot.erase("endpoint");
     snapshot.erase("request_id");
     snapshot.erase("catalog");
@@ -686,12 +718,12 @@ Json public_snapshot(Json snapshot) {
 }
 
 std::filesystem::path artifacts(const std::filesystem::path &root, const Json &request) {
-    auto path = std::filesystem::path(text(request, "artifact_dir", 4096));
+    auto path = path_from_utf8(text(request, "artifact_dir", 4096));
     const auto base = root / ".local/build/tmp";
 
     if (!path.is_absolute() || path != path.lexically_normal() || path == base ||
         path.lexically_relative(base).empty() ||
-        path.lexically_relative(base).generic_string().starts_with("..")) {
+        path_utf8(path.lexically_relative(base)).starts_with("..")) {
         throw VoyemuError("TEST_ARTIFACT_PATH", "use a new directory below root/.local/build/tmp");
     }
 
@@ -741,7 +773,7 @@ Json observation(const Json &status, std::string_view predicate, const Json &req
 
     return {{"predicate", predicate},
             {"ready", ready},
-            {"last_observation", public_snapshot(status)},
+            {"last_observation", public_snapshot(status, request)},
             {"visible_effect_verified", false},
             {"exported_frame_verified", false}};
 }
@@ -759,6 +791,7 @@ Json read_logs(const std::filesystem::path &path, const Json &request) {
     }
 
     auto buffer = file.read(offset);
+    const auto secrets = diagnostic_secrets(request);
     Json events = Json::array();
     std::size_t consumed = 0, skipped = 0;
 
@@ -780,9 +813,19 @@ Json read_logs(const std::filesystem::path &path, const Json &request) {
 
         Json safe = Json::object();
 
-        for (const char *key : {"sequence", "timestamp", "level", "component", "message"}) {
+        for (const char *key : {"sequence", "timestamp", "level", "component"}) {
             if (event.contains(key) && event.at(key).dump().size() <= 4096) {
                 safe[key] = event.at(key);
+            }
+        }
+
+        if (event.contains("message") && event.at("message").is_string() &&
+            event.at("message").dump().size() <= 4096) {
+            Json message = redact_diagnostic_text(
+                    event.at("message").get_ref<const std::string &>(), secrets);
+
+            if (message.dump().size() <= 4096) {
+                safe["message"] = std::move(message);
             }
         }
 
@@ -1192,7 +1235,7 @@ Api::Api(std::filesystem::path root, std::filesystem::path executable, Transport
             spec.executable = executable_;
             spec.directory = root_;
             spec.arguments = {"_start",         "--root",
-                              root_.string(),   "--profile",
+                              path_utf8(root_), "--profile",
                               profile(request), "--exclusive",
                               "--ownership-id", text(request, "ownership_id")};
 
@@ -1221,6 +1264,9 @@ Api::Api(std::filesystem::path root, std::filesystem::path executable, Transport
             if (request.value("scenario", std::string("fresh")) == "resume") {
                 spec.arguments.push_back("--resume");
             }
+
+            spec.arguments.push_back(boolean(request, "network", true) ? "--network=yes"
+                                                                       : "--network=no");
 
             if (boolean(request, "microphone", false)) {
                 spec.arguments.push_back("--microphone=yes");
@@ -1262,7 +1308,7 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
         if (std::filesystem::is_directory(machines) && !std::filesystem::is_symlink(machines)) {
             for (const auto &entry : std::filesystem::directory_iterator(machines)) {
                 if (entry.is_symlink() || !entry.is_directory() ||
-                    !valid_profile_name(entry.path().filename().string())) {
+                    !valid_profile_name(path_utf8(entry.path().filename()))) {
                     continue;
                 }
 
@@ -1273,7 +1319,7 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
 
                 const auto candidate = native_session_directory(
                         root_, name,
-                        voyemu::machine_identity(name, entry.path().filename().string()), id);
+                        voyemu::machine_identity(name, path_utf8(entry.path().filename())), id);
 
                 if (!ordinary_native_launch_file(candidate / "automation-owner.json") &&
                     !ordinary_native_launch_file(candidate / "machine-selection.json")) {
@@ -1300,7 +1346,7 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
         }
 
         const auto selector = selection.at("machine").get<std::string>();
-        const auto seed = std::filesystem::path(text(selection, "seed", 4096));
+        const auto seed = path_from_utf8(text(selection, "seed", 4096));
         const auto digest = text(selection, "manifest_sha256");
 
         if ((!selector.empty() && !valid_profile_name(selector)) || !seed.is_absolute() ||
@@ -1325,7 +1371,7 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
             throw VoyemuError("TEST_SESSION", "retained session directory differs");
         }
 
-        record = {{"session_id", id}, {"directory", directory.string()}};
+        record = {{"session_id", id}, {"directory", path_utf8(directory)}};
     } else {
         record = read_private_json(
                 session_active_directory(root_, name, machine) / (name + ".json"), 4096);
@@ -1337,7 +1383,7 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
         // The CLI publishes a canonical Windows path; source path joins may retain
         // mixed separators. Compare components without following aliases or parents.
         if (!record.at("directory").is_string() ||
-            std::filesystem::path(record.at("directory").get<std::string>()) != directory) {
+            path_from_utf8(record.at("directory").get<std::string>()) != directory) {
             throw VoyemuError("TEST_SESSION", "session directory identity differs");
         }
     }
@@ -1396,7 +1442,7 @@ Json Api::control(const Json &request, const Json &operation, bool mutation, int
     }
 
     if (operation.value("op", std::string{}) == "status") {
-        const auto directory = std::filesystem::path(record.at("directory").get<std::string>()),
+        const auto directory = path_from_utf8(record.at("directory").get<std::string>()),
                    terminal_path = directory / "runtime.json";
 
         if (StoppedAndroidLease::endpoint_absent(record.at("endpoint").get<std::string>()) &&
@@ -1413,7 +1459,7 @@ Json Api::control(const Json &request, const Json &operation, bool mutation, int
                 terminal["wheel_routes"] = nullptr;
                 terminal["observation_source"] = "owned terminal runtime record";
 
-                return public_snapshot(std::move(terminal));
+                return public_snapshot(std::move(terminal), request);
             }
         }
     }
@@ -1473,7 +1519,7 @@ Json Api::control(const Json &request, const Json &operation, bool mutation, int
                               "response request identity differs after dispatch");
         }
 
-        auto result = public_snapshot(std::move(response));
+        auto result = public_snapshot(std::move(response), request);
 
         if (restart) {
             result["request_id"] = action_request;
@@ -1671,7 +1717,7 @@ Json Api::call(const Json &supplied) {
 
                 if (request.contains("session") && op != "session.start") {
                     const auto record = session_record(request, writer(op));
-                    execution = std::filesystem::path(record.at("directory").get<std::string>()) /
+                    execution = path_from_utf8(record.at("directory").get<std::string>()) /
                                 "automation";
                 }
 
@@ -1738,7 +1784,7 @@ Json Api::call(const Json &supplied) {
             response["ok"] = false;
         }
 
-        response["error"] = operation_error(std::current_exception());
+        response["error"] = operation_error(std::current_exception(), supplied);
         logging::write(logging::Level::error, "test-api", "operation.failed",
                        {{"operation_id", response.at("operation_id")},
                         {"code", response.at("error").at("code")}});
@@ -1788,8 +1834,8 @@ Json Api::call(const Json &supplied) {
     return response;
 }
 
-Json Api::operation_error(const std::exception_ptr &failure) const {
-    return error(failure, contacted_, dispatched_);
+Json Api::operation_error(const std::exception_ptr &failure, const Json &request) const {
+    return error(failure, contacted_, dispatched_, request);
 }
 
 Json Api::dispatch(const Json &request, Clock::time_point deadline) {

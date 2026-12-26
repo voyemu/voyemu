@@ -1,4 +1,5 @@
 #include "machine_snapshot.hpp"
+#include "os/state_file.hpp"
 #include "portable_runtime_internal.hpp"
 #include "version.hpp"
 
@@ -187,6 +188,7 @@ struct Change {
     fs::path file;
     Json before, after;
     std::uintmax_t links = 1;
+    bool cold = false;
 
     fs::path stage(const std::string &token) const {
         return file.parent_path() / (".voyemu-restore-" + token);
@@ -245,7 +247,7 @@ Changes changes_for(const Disks &disks, const fs::path &seed, const Json &before
 
     for (const auto &[key, guest] : {std::pair{"android-cold", MachineGuest::android},
                                      std::pair{"qnx-cold", MachineGuest::qnx}}) {
-        result.push_back({cold_path(seed, guest), before.at(key), after.at(key)});
+        result.push_back({cold_path(seed, guest), before.at(key), after.at(key), 1, true});
     }
 
     for (const auto &change : result) {
@@ -293,29 +295,159 @@ void rollback(const Changes &changes, const std::string &token) {
     }
 }
 
-void remove_staging(const Changes &changes, const std::string &token,
-                    const std::set<fs::path> *owned = nullptr) {
-    std::set<fs::path> directories;
+std::string cold_marker(const std::string &token, bool initial) {
+    return Json{{"schema", 1}, {"restore", token}, {"android_initial", initial}}.dump() + '\n';
+}
+
+// An interrupted private JSON write can leave any prefix, including an empty file.
+bool staged_prefix(const fs::path &file, const std::string &text) {
+    const auto read = os::read_state_file(file, text.size());
+
+    return read.status == os::StateRead::Status::read && text.starts_with(read.bytes);
+}
+
+// Creating an empty marker is atomic and needs no third pending JSON file. It binds the
+// directory to the journal even when the machine is copied to another installation.
+std::string restore_owner(Json journal) {
+    journal.erase("phase");
+
+    return ".owner-" + sha256_bytes(journal.dump());
+}
+
+using Staging = std::map<fs::path, std::vector<fs::path>>;
+
+// A copy can be shorter only during staging. Recheck complete files found on recovery;
+// the live writer already checked the copies and the originals before the swap.
+void verify_staged_file(const fs::path &file, const Json &descriptor, bool copying, bool recovery,
+                        std::uintmax_t links = 1) {
+    const auto size = fs::file_size(file);
+
+    if (recovery && size == descriptor.at("bytes")) {
+        valid(describe_file(file, links) == descriptor, "staged file differs");
+    } else {
+        (void)cache_file_identity(file, links);
+        valid(size == descriptor.at("bytes") || (copying && size < descriptor.at("bytes")),
+              "unexpected staged file size");
+    }
+}
+
+// Inspect every directory before moving a live file or deleting any part of the transaction.
+Staging restore_staging(const Changes &changes, const Json &journal, bool recovery) {
+    const auto token = journal.at("token").get<std::string>();
+    const auto phase = journal.at("phase").get<std::string>();
+    const bool ready = phase == "staging" && !recovery;
+    const auto owner = restore_owner(journal);
+    std::map<fs::path, const Change *> allowed;
+    Staging result;
 
     for (const auto &change : changes) {
-        if ((owned && !owned->contains(change.stage(token))) || !present(change.stage(token))) {
+        if (change.before.is_null() && change.after.is_null()) {
             continue;
         }
 
-        ordinary(change.stage(token));
-        directories.insert(change.stage(token));
+        const auto directory = change.stage(token);
 
-        for (const auto &file : {change.old_file(token), change.new_file(token)}) {
-            if (present(file)) {
-                ordinary(file);
-                valid(fs::is_regular_file(file) && fs::remove(file),
-                      "restore staging cleanup failed");
+        if (!present(directory)) {
+            valid(!ready && phase != "swapping", "missing restore staging");
+            continue;
+        }
+
+        result.try_emplace(directory);
+
+        if (!change.before.is_null() && (phase == "swapping" || phase == "committed")) {
+            allowed.emplace(change.old_file(token), &change);
+        }
+
+        if (!change.after.is_null() && phase != "committed") {
+            allowed.emplace(change.new_file(token), &change);
+
+            valid(!ready || present(change.new_file(token)), "missing staged file");
+
+            if (phase == "staging" && recovery && change.cold) {
+                auto pending = change.new_file(token);
+                pending += ".pending";
+                allowed.emplace(pending, &change);
             }
         }
     }
 
-    for (const auto &directory : directories) {
-        valid(fs::remove(directory), "restore staging cleanup failed");
+    for (auto &[directory, files] : result) {
+        ordinary(directory);
+        bool owned = false;
+
+        for (const auto &entry : fs::directory_iterator(directory)) {
+            const auto &file = entry.path();
+            ordinary(file);
+
+            if (file.filename() == owner) {
+                owned = staged_prefix(file, "");
+                valid(owned, "invalid restore owner");
+                continue;
+            }
+
+            const auto it = allowed.find(file);
+            valid(it != allowed.end(), "unexpected restore staging entry");
+            const auto &change = *it->second;
+
+            if (file.extension() == ".pending") {
+                const bool initial = journal.at("after").at("userdata-qemu.img.qcow2").is_null();
+                const auto marker = cold_marker(token, initial);
+                valid(!present(change.new_file(token)) &&
+                              change.after.at("bytes") == marker.size() &&
+                              change.after.at("sha256") == sha256_bytes(marker) &&
+                              staged_prefix(file, marker),
+                      "unexpected pending cold marker");
+            } else {
+                const bool backup = file == change.old_file(token);
+                const auto links = fs::hard_link_count(file);
+
+                if (links != 1) {
+                    // Only the recorded AVD alias can share a backup. The other name may
+                    // already have been restored, or removed during committed cleanup.
+                    const auto alias = [&](const Change &other) {
+                        if (&other == &change || other.links != 2 ||
+                            other.file.filename() != change.file.filename()) {
+                            return false;
+                        }
+
+                        const auto old = other.old_file(token);
+                        const auto path = present(old) ? old : other.file;
+                        ordinary(path);
+
+                        return fs::equivalent(path, file);
+                    };
+                    valid(backup && change.links == 2 && links == 2 &&
+                                  std::any_of(changes.begin(), changes.end(), alias),
+                          "unexpected restore staging link");
+                }
+
+                const bool copying = phase == "staging" && recovery && !change.cold;
+                verify_staged_file(file, backup ? change.before : change.after, copying, recovery,
+                                   links);
+            }
+
+            files.push_back(file);
+        }
+
+        // A crash may separate mkdir from marker creation, or marker removal from rmdir.
+        valid(owned || (files.empty() && !ready && phase != "swapping"),
+              "restore staging owner missing");
+
+        if (owned) {
+            files.push_back(directory / owner);
+        }
+    }
+
+    return result;
+}
+
+void remove_staging(const Staging &staging) {
+    for (const auto &[directory, files] : staging) {
+        for (const auto &file : files) {
+            valid(fs::remove(file), "staging cleanup failed");
+        }
+
+        valid(fs::remove(directory), "staging cleanup failed");
         sync_dir(directory.parent_path());
     }
 }
@@ -325,7 +457,8 @@ void write_journal(const fs::path &path, const Json &journal) {
     sync_dir(path.parent_path());
 }
 
-std::string finish_transaction(const fs::path &path, Json journal, const Changes &changes) {
+std::string finish_transaction(const fs::path &path, Json journal, const Changes &changes,
+                               bool recovery = true) {
     const auto token = journal.at("token").get<std::string>();
     auto phase = journal.at("phase").get<std::string>();
 
@@ -337,13 +470,15 @@ std::string finish_transaction(const fs::path &path, Json journal, const Changes
     if (phase == "staging") {
         phase = "rolled_back";
     } else if (phase == "swapping") {
+        (void)restore_staging(changes, journal, recovery);
         rollback(changes, token);
+        recovery = false;
         phase = "rolled_back";
         journal["phase"] = phase;
         write_journal(path, journal);
     }
 
-    remove_staging(changes, token);
+    remove_staging(restore_staging(changes, journal, recovery));
     valid(fs::remove(path), "restore journal cleanup failed");
     sync_dir(path.parent_path());
 
@@ -393,45 +528,129 @@ Json load_set(const fs::path &set, const Disks &disks, const std::string &name,
     return files;
 }
 
+// The owner stays in the outer directory. Only its payload is published. Never infer
+// ownership from a prefix or a generic portable-runtime marker.
+Staging snapshot_staging(const fs::path &stage, const Disks &disks, const std::string &identity,
+                         const Json *publishing = nullptr) {
+    ordinary(stage);
+    const auto marker = stage / ".owner.json", payload = stage / "payload";
+    ordinary(marker);
+    const auto owner = read_private_json(marker, max_record);
+    const auto token = owner.at("token").get<std::string>();
+    const auto &manifest = owner.at("manifest");
+    const auto &files = manifest.at("files");
+    valid(owner.size() == 4 && owner.at("kind") == "voyemu-snapshot-staging" &&
+                  owner.at("machine") == stage.parent_path().filename().string() &&
+                  hex_text(token, 32) && stage.filename() == ".pending-" + token &&
+                  manifest.size() == 7 && manifest.at("schema") == 1 &&
+                  manifest.at("kind") == "voyemu-machine-snapshot" &&
+                  valid_machine_snapshot_name(manifest.at("name").get<std::string>()) &&
+                  manifest.at("runtime_sha256") == identity && manifest.at("version").is_string() &&
+                  manifest.at("created_utc").is_string() && files.is_object() &&
+                  files.size() == disks.size() && (!publishing || *publishing == owner),
+          "unexpected snapshot staging owner");
+    std::size_t expected = 1;
+
+    for (const auto &[role, disk] : disks) {
+        const auto &file = files.at(role);
+
+        if (file.is_null()) {
+            valid(disk.optional, "missing staged disk");
+        } else {
+            verify_descriptor(file);
+            valid(!disk.extent || file.at("bytes") == disk.extent, "unexpected staged disk size");
+            ++expected;
+        }
+    }
+
+    Staging result;
+    auto &entries = result[stage];
+
+    for (const auto &entry : fs::directory_iterator(stage)) {
+        valid(entry.path() == marker || entry.path() == payload,
+              "unexpected snapshot staging entry");
+    }
+
+    if (present(payload)) {
+        ordinary(payload);
+        const bool copying = !publishing && !present(payload / "manifest.json") &&
+                             !present(payload / "manifest.json.pending");
+
+        for (const auto &entry : fs::directory_iterator(payload)) {
+            const auto &file = entry.path();
+            const auto role = file.filename().string();
+            ordinary(file);
+
+            if (role == "manifest.json") {
+                valid(read_private_json(file, max_record) == manifest, "staged manifest differs");
+            } else if (role == "manifest.json.pending") {
+                valid(!publishing && !present(payload / "manifest.json") &&
+                              staged_prefix(file, manifest.dump() + '\n'),
+                      "unexpected pending manifest");
+            } else {
+                valid(disks.contains(role) && !files.at(role).is_null(), "unexpected staged file");
+                verify_staged_file(file, files.at(role), copying, !publishing);
+            }
+
+            entries.push_back(file);
+        }
+
+        entries.push_back(payload);
+    }
+
+    valid(!publishing || entries.size() == expected + 1, "incomplete staged snapshot");
+    entries.push_back(marker);
+
+    return result;
+}
+
 void save_set(const fs::path &set, const Disks &disks, const Json &files, const std::string &name,
               const std::string &identity) {
     valid(!present(set), "named snapshot already exists");
     ensure_private_directory(set.parent_path());
     ordinary(set.parent_path());
-    auto stage =
-            portable_detail::owned_directory(set.parent_path() / (".pending-" + random_token()));
-
-    for (const auto &[role, disk] : disks) {
-        if (!files.at(role).is_null()) {
-            portable_detail::copy_sparse(disk.file, files.at(role).at("sha256").get<std::string>(),
-                                         stage.path / role, reserve,
-                                         known_alias(disk) ? disk.alias : fs::path{});
-        }
-    }
-
-    valid(inventory(disks) == files, "guest disks changed during snapshot");
-    write_private_json(stage.path / "manifest.json",
-                       {{"schema", 1},
-                        {"kind", "voyemu-machine-snapshot"},
-                        {"name", name},
-                        {"runtime_sha256", identity},
-                        {"version", version()},
-                        {"created_utc", utc_now()},
-                        {"files", files}},
-                       max_record);
-    valid(fs::remove(stage.path / ".owner.json"), "snapshot staging owner marker missing");
+    const auto token = random_token();
+    const auto stage = set.parent_path() / (".pending-" + token), payload = stage / "payload";
+    const Json manifest = {{"schema", 1},          {"kind", "voyemu-machine-snapshot"},
+                           {"name", name},         {"runtime_sha256", identity},
+                           {"version", version()}, {"created_utc", utc_now()},
+                           {"files", files}};
+    const Json owner = {{"kind", "voyemu-snapshot-staging"},
+                        {"token", token},
+                        {"machine", set.parent_path().filename().string()},
+                        {"manifest", manifest}};
+    valid(fs::create_directory(stage), "snapshot staging path already exists");
+    write_private_json(stage / ".owner.json", owner, max_record);
+    sync_dir(stage);
+    sync_dir(set.parent_path());
     try {
-        sync_dir(stage.path);
-        valid(os::rename_exclusive(stage.path, set), "snapshot publication failed");
+        valid(fs::create_directory(payload), "snapshot payload path already exists");
+
+        for (const auto &[role, disk] : disks) {
+            if (!files.at(role).is_null()) {
+                portable_detail::copy_sparse(
+                        disk.file, files.at(role).at("sha256").get<std::string>(), payload / role,
+                        reserve, known_alias(disk) ? disk.alias : fs::path{});
+            }
+        }
+
+        valid(inventory(disks) == files, "guest disks changed during snapshot");
+        write_private_json(payload / "manifest.json", manifest, max_record);
+        (void)snapshot_staging(stage, disks, identity, &owner);
+        sync_dir(payload);
+        sync_dir(stage);
+        valid(os::rename_exclusive(payload, set), "snapshot publication failed");
     } catch (const std::exception &) {
-        write_private_json(stage.path / ".owner.json", {{"token", stage.token}});
+        remove_staging(snapshot_staging(stage, disks, identity));
         throw;
     }
 
-    if (!os::sync_directory(set.parent_path())) {
+    if (!os::sync_directory(set.parent_path()) || !os::sync_directory(stage)) {
         throw VoyemuError("MACHINE_SNAPSHOT_UNKNOWN",
                           "snapshot published but directory sync failed");
     }
+
+    remove_staging(snapshot_staging(stage, disks, identity));
 }
 
 // The snapshot name that a journal records, when it is a valid name, for the messages that ask
@@ -446,7 +665,8 @@ std::string journal_name(const Json &journal) {
 
 // A snapshot that died before publication left its owned staging beside the snapshots of the
 // machine. The configuration lock of the machine serializes every snapshot of it.
-void remove_stale_snapshot_staging(const fs::path &directory) {
+void remove_stale_snapshot_staging(const fs::path &directory, const Disks &disks,
+                                   const std::string &identity) {
     if (!present(directory)) {
         return;
     }
@@ -460,14 +680,15 @@ void remove_stale_snapshot_staging(const fs::path &directory) {
             continue;
         }
 
-        ordinary(entry.path());
-        ordinary(entry.path() / ".owner.json");
-        valid(fs::is_directory(entry.path()) &&
-                      read_private_json(entry.path() / ".owner.json").value("kind", "") ==
-                              "portable-runtime",
-              "unexpected snapshot staging");
-        fs::remove_all(entry.path());
-        sync_dir(directory);
+        Staging staging;
+        try {
+            staging = snapshot_staging(entry.path(), disks, identity);
+        } catch (const std::exception &) {
+            // An unrecognized or unverifiable directory is not ours to remove.
+            continue;
+        }
+
+        remove_staging(staging);
     }
 }
 } // namespace
@@ -490,6 +711,24 @@ void require_machine_restore_complete(const fs::path &seed) {
                                 "name to recover"
                               : "unfinished transaction; run machine restore --name " + name +
                                         " to recover");
+}
+
+bool portable_detail::android_initial_state(const fs::path &seed, const fs::path &scope) {
+    if (present(scope / "android/cache.img") || present(scope / "android/cache.img.qcow2")) {
+        return false;
+    }
+
+    const auto marker = cold_path(seed, MachineGuest::android);
+
+    if (!present(marker)) {
+        return !present(scope / "android-launch.json");
+    }
+
+    ordinary(marker);
+    const auto state = read_private_json(marker, 4096);
+
+    return state.value("schema", 0) == 1 && hex_text(state.value("restore", ""), 32) &&
+           state.value("android_initial", false);
 }
 
 bool machine_restore_cold(const fs::path &seed, MachineGuest guest) {
@@ -529,7 +768,7 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     const auto journal_file = journal_path(seed);
     const auto set = root / ".local/snapshots" / machine.name / (name + ".snapshot");
 
-    remove_stale_snapshot_staging(set.parent_path());
+    remove_stale_snapshot_staging(set.parent_path(), disks, identity);
 
     if (present(journal_file)) {
         Json journal;
@@ -581,6 +820,19 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
 
     (void)inspect_portable_runtime(root, machine.profile, machine, seed);
     auto current = inventory(disks);
+    const bool versioned = disks.at("system.img.qcow2").file.parent_path() != seed / "android";
+    const auto layers_ready = [&](const Json &files) {
+        const auto has = [&](const char *role) {
+            return !files.at(role).is_null();
+        };
+        const bool ready = portable_detail::android_layers_ready(versioned, has, valid);
+        valid(!has("cache.img.qcow2") || has("cache.img"), "cache overlay requires its raw cache");
+        valid(ready || !has("cache.img"), "Android cache without writable layers");
+
+        return ready;
+    };
+    valid(layers_ready(current) || portable_detail::android_initial_state(seed, scoped),
+          "previously configured Android disks are missing");
 
     if (!restore) {
         save_set(set, disks, current, name, identity);
@@ -589,8 +841,26 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     }
 
     auto next = load_set(set, disks, name, identity);
+    const bool initial = !layers_ready(next);
+
+    if (!next.at("cache.img").is_null() || !current.at("cache.img").is_null()) {
+        // Creating an Android directory in an unbound scope would block first activation.
+        const auto file = scoped / "activation.json";
+        valid(present(file), "activate this machine before restoring its Android cache");
+        ordinary(file);
+        const auto record = read_private_json(file, 128 * 1024);
+        valid(record.value("kind", "") == "runtime-configuration" &&
+                      record.value("profile", "") == machine.profile &&
+                      canonical_machine_name(machine.profile, record.value("machine", "")) ==
+                              machine.name &&
+                      (record.value("seed", "") == seed.string() ||
+                       portable_configuration_from_other_host(record, root, machine.profile,
+                                                              machine, seed, identity)),
+              "Android cache activation differs from selected machine");
+    }
+
     const auto token = random_token();
-    const auto marker = Json{{"schema", 1}, {"restore", token}}.dump() + '\n';
+    const auto marker = cold_marker(token, initial);
     const Json marker_descriptor = {{"bytes", marker.size()}, {"sha256", sha256_bytes(marker)}};
 
     for (const auto &[role, guest] : {std::pair{"android-cold", MachineGuest::android},
@@ -615,8 +885,6 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
                     {"aliases", aliases}, {"phase", "staging"}};
     std::set<fs::path> staged_directories;
     try {
-        valid(next.at("cache.img.qcow2").is_null() || !next.at("cache.img").is_null(),
-              "snapshot cache overlay requires its raw cache");
         // The journal names the staging before it exists, so recovery removes it after a crash.
         write_journal(journal_file, journal);
 
@@ -630,6 +898,10 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
             ordinary(change.file.parent_path());
             valid(fs::create_directory(change.stage(token)), "private staging path already exists");
             staged_directories.insert(change.stage(token));
+            os::ExclusiveFile owner(change.stage(token) / restore_owner(journal), false,
+                                    os::ExclusiveFile::Owner::current_user);
+            valid(owner.open() && owner.sync() && owner.close(), "restore staging owner failed");
+            sync_dir(change.stage(token));
         }
 
         for (const auto &[role, disk] : disks) {
@@ -663,6 +935,7 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
 
         valid(read_private_json_bytes(seed / "runtime.json", 128 * 1024) == runtime,
               "machine preparation changed during staging");
+        (void)restore_staging(changes, journal, false);
         journal["phase"] = "swapping";
         write_journal(journal_file, journal);
 
@@ -683,8 +956,6 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
         try {
             if (present(journal_file)) {
                 finish_transaction(journal_file, journal, changes);
-            } else {
-                remove_staging(changes, token, &staged_directories);
             }
         } catch (const std::exception &rollback_error) {
             throw VoyemuError("MACHINE_RESTORE_UNKNOWN",
@@ -699,7 +970,7 @@ Json machine_snapshot(const fs::path &root, const MachineIdentity &machine, cons
     journal["phase"] = "committed";
     try {
         write_journal(journal_file, journal);
-        finish_transaction(journal_file, journal, changes);
+        finish_transaction(journal_file, journal, changes, false);
     } catch (const std::exception &error) {
         throw VoyemuError("MACHINE_RESTORE_UNKNOWN",
                           "restore finalization failed: " + std::string(error.what()));

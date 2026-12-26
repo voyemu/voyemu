@@ -1,6 +1,7 @@
 #include "android_multidisplay.hpp"
 #include "error.hpp"
 #include "session_internal.hpp"
+#include <charconv>
 
 namespace voyemu {
 using namespace session_detail;
@@ -24,6 +25,150 @@ AndroidMultimediaScreens android_multimedia_screens(const Json &displays) {
     }
 
     return {std::move(screens[0]), std::move(screens[1])};
+}
+
+// DMS reports the same provider in base and override. Never assemble an identity from
+// separate records: a stale override can describe a different logical display.
+std::optional<AndroidDisplayRoles> android_display_roles(const Screen &secondary,
+                                                         const std::optional<Screen> &rear,
+                                                         const std::string &displays) {
+    if (displays.size() > 128 * 1024) {
+        return std::nullopt;
+    }
+
+    constexpr std::string_view
+            second_id = "uniqueId \"virtual:com.android.emulator.multidisplay:1234562\"",
+            rear_id = "uniqueId \"virtual:com.android.emulator.multidisplay:1234563\"";
+    AndroidDisplayRoles roles{};
+    std::set<int> ids;
+    int id = -1;
+    std::map<std::string, std::string> fields;
+    auto finish = [&]() {
+        if (id < 0) {
+            return true;
+        }
+
+        const auto &name = fields["mPrimaryDisplayDevice"];
+        const auto &base = fields["mBaseDisplayInfo"];
+        const bool back = base.find(rear_id) != std::string::npos;
+
+        if (!back && name != "Emulator2D" && name != "Emulator 2D Display") {
+            return base.find(second_id) == std::string::npos;
+        }
+
+        const auto number = std::to_string(id);
+
+        if (!id || fields["mDisplayId"] != number ||
+            (back ? roles.rear.has_value() : roles.secondary != 0)) {
+            return false;
+        }
+
+        const Screen *screen = back ? (rear ? &*rear : nullptr) : &secondary;
+        const auto valid = [&](const std::string &info) {
+            if (!info.starts_with("DisplayInfo{\"" + name + "\", ") || !info.ends_with('}')) {
+                return false;
+            }
+
+            std::string_view rest(info);
+            rest.remove_suffix(1);
+            unsigned identity = 0, logical = 0, geometry = 0, power = 0;
+
+            while (!rest.empty()) {
+                const auto end = rest.find(", ");
+                auto field = rest.substr(0, end);
+                rest = end == rest.npos ? std::string_view{} : rest.substr(end + 2);
+
+                if (field.starts_with("uniqueId ")) {
+                    if (++identity != 1 || field != (back ? rear_id : second_id)) {
+                        return false;
+                    }
+                } else if (field.starts_with("displayId ")) {
+                    if (++logical != 1 || field != "displayId " + number) {
+                        return false;
+                    }
+                } else if (field.starts_with("real ")) {
+                    if (++geometry != 1 ||
+                        (screen && field != "real " + std::to_string(screen->width) + " x " +
+                                                    std::to_string(screen->height))) {
+                        return false;
+                    }
+                } else if (field.starts_with("state ")) {
+                    if (++power != 1 || (screen && field != "state ON")) {
+                        return false;
+                    }
+                }
+            }
+
+            return identity && logical && geometry && power;
+        };
+        const auto &override_info = fields["mOverrideDisplayInfo"];
+
+        if (!valid(base) ||
+            (!override_info.empty() && override_info != "null" && !valid(override_info))) {
+            return false;
+        }
+
+        if (back) {
+            roles.rear = id;
+        } else {
+            roles.secondary = id;
+        }
+
+        return true;
+    };
+    std::istringstream input(displays);
+    std::string line;
+    const bool section = displays.find("Logical Displays:") != std::string::npos;
+    bool reading = !section;
+
+    while (std::getline(input, line)) {
+        const auto indent = line.find_first_not_of(" \t\r");
+
+        if (section && !reading) {
+            reading = indent != line.npos && line.find("Logical Displays:") == indent;
+            continue;
+        }
+
+        if (section && indent == 0 && !line.starts_with("Display ")) {
+            break;
+        }
+
+        line.erase(0, indent);
+
+        if (line.ends_with('\r')) {
+            line.pop_back();
+        }
+
+        if (line.starts_with("Display ") && line.ends_with(':') && line.size() > 9 &&
+            std::isdigit(static_cast<unsigned char>(line[8]))) {
+            if (!finish()) {
+                return std::nullopt;
+            }
+
+            fields.clear();
+            const auto end = line.data() + line.size() - 1;
+            const auto parsed = std::from_chars(line.data() + 8, end, id);
+
+            if (parsed.ec != std::errc{} || parsed.ptr != end || !ids.insert(id).second) {
+                return std::nullopt;
+            }
+        } else if (id >= 0) {
+            const auto equal = line.find('=');
+            const auto key = line.substr(0, equal);
+
+            if ((key == "mDisplayId" || key == "mPrimaryDisplayDevice" ||
+                 key == "mBaseDisplayInfo" || key == "mOverrideDisplayInfo") &&
+                (equal == line.npos || !fields.emplace(key, line.substr(equal + 1)).second)) {
+                return std::nullopt;
+            }
+        }
+    }
+
+    if (!finish() || !roles.secondary || (rear && !roles.rear)) {
+        return std::nullopt;
+    }
+
+    return roles;
 }
 
 static std::optional<unsigned>
@@ -161,12 +306,93 @@ secondary_display_for(const Screen &expected, const std::string &displays,
     return std::nullopt;
 }
 
-std::optional<unsigned> secondary_display_ready(const Screen &expected, const std::string &displays,
+static constexpr std::string_view secondary_home =
+        "com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity";
+
+static std::optional<unsigned> bound_secondary_home(const std::optional<AndroidDisplayRoles> &roles,
+                                                    const std::string &windows,
+                                                    std::string_view holder) {
+    if (!roles || windows.size() > 128 * 1024) {
+        return std::nullopt;
+    }
+
+    const auto expected = "mDisplayId=" + std::to_string(roles->secondary);
+    std::istringstream input(windows);
+    std::string line;
+    bool selected = false, matched = false, visible = false, display = false, owner = false,
+         uid = false;
+    std::string package;
+
+    while (std::getline(input, line)) {
+        line.erase(0, line.find_first_not_of(" \t"));
+        std::istringstream words(line);
+        std::string token;
+
+        if (line.starts_with("Window #")) {
+            selected = false;
+            std::string index, hash, user, title;
+
+            if (!(words >> token >> index >> hash >> user >> title) ||
+                !hash.starts_with("Window{") || hash.size() == 7 || user != "u0" ||
+                !title.ends_with("}:") || (words >> token) || index.size() < 2 ||
+                index.find_first_not_of("0123456789", 1) != index.npos) {
+                continue;
+            }
+
+            title.resize(title.size() - 2);
+
+            if (title != (holder.empty() ? secondary_home : holder)) {
+                continue;
+            }
+
+            if (matched) {
+                return std::nullopt;
+            }
+
+            package = "package=" + title.substr(0, title.find('/'));
+            selected = matched = true;
+        } else if (selected) {
+            while (words >> token) {
+                if (token.starts_with("mDisplayId=")) {
+                    if (display || token != expected) {
+                        return std::nullopt;
+                    }
+
+                    display = true;
+                } else if (token.starts_with("isOnScreen=")) {
+                    if (visible || token != "isOnScreen=true") {
+                        return std::nullopt;
+                    }
+
+                    visible = true;
+                } else if (token.starts_with("package=")) {
+                    if (owner || token != package) {
+                        return std::nullopt;
+                    }
+
+                    owner = true;
+                } else if (token.starts_with("mOwnerUid=")) {
+                    if (uid || token.size() == 10 ||
+                        token.find_first_not_of("0123456789", 10) != token.npos) {
+                        return std::nullopt;
+                    }
+
+                    uid = true;
+                } else if ((token.starts_with("mDrawState=") && token != "mDrawState=HAS_DRAWN") ||
+                           (line.starts_with("Surface:") && token == "shown=false")) {
+                    return std::nullopt;
+                }
+            }
+        }
+    }
+
+    return display && visible && owner && uid ? std::optional{roles->secondary} : std::nullopt;
+}
+
+std::optional<unsigned> api28_secondary_display(const Screen &expected, const std::string &displays,
                                                 const std::string &windows,
                                                 std::string_view holder) {
-    const auto id = secondary_display_for(
-            expected, displays, windows,
-            "com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity");
+    const auto id = secondary_display_for(expected, displays, windows, secondary_home);
 
     return id || holder.empty() ? id : secondary_display_for(expected, displays, windows, holder);
 }
@@ -310,6 +536,53 @@ Json android_displays_delivery(const AndroidMultimediaScreens &screens,
             {"secondary_display_id", secondary_display_id},
             {"size", screens.extent()},
             {"source", "matching visible secondary launcher and display geometry"}};
+}
+
+AndroidDisplayObservation::AndroidDisplayObservation(const Json &spec, bool passion,
+                                                     const Screen &secondary,
+                                                     const std::string &displays)
+    : secondary_(secondary), displays_(displays), passion_(passion),
+      strict_(!passion_ && spec.value("api", 0) == 30) {
+    if (strict_) {
+        rear_ = find_screen(android_screens(spec.at("screens")), "rear");
+        roles_ = android_display_roles(secondary_, rear_, displays_);
+    }
+}
+
+std::optional<unsigned> AndroidDisplayObservation::visible(const std::string &windows,
+                                                           std::string_view holder) const {
+    if (strict_) {
+        return bound_secondary_home(roles_, windows, holder);
+    }
+
+    return passion_ ? passion_secondary_display_ready(secondary_, displays_, windows, holder)
+                    : api28_secondary_display(secondary_, displays_, windows, holder);
+}
+
+bool AndroidDisplayObservation::needs_confirmation(bool ready, const Json &android) const {
+    if (!roles_) {
+        return false;
+    }
+
+    const auto previous = android.value("displays", Json::object());
+
+    return !ready || previous.value("secondary_display_id", 0u) != roles_->secondary ||
+           previous.value("rear_display_id", 0u) != roles_->rear.value_or(0);
+}
+
+bool AndroidDisplayObservation::confirmed(const std::string &after) const {
+    return roles_ && android_display_roles(secondary_, rear_, after) == roles_;
+}
+
+Json AndroidDisplayObservation::delivery(const AndroidMultimediaScreens &screens,
+                                         unsigned secondary) const {
+    auto result = android_displays_delivery(screens, secondary);
+
+    if (roles_ && roles_->rear) {
+        result["rear_display_id"] = *roles_->rear;
+    }
+
+    return result;
 }
 
 bool multimedia_canvas_ready(const Json &record, const std::array<std::int64_t, 2> &extent) {
@@ -573,7 +846,9 @@ Json home_start_result(const ProcessResult &result, const std::vector<std::strin
                 }
             }
 
-            detail = redact_diagnostic_text(detail.substr(0, cut), secrets);
+            const bool clipped = cut < detail.size() ||
+                                 (lines.eof() && text.size() < result.output.size());
+            detail = redact_diagnostic_text(detail.substr(0, cut), secrets, clipped);
 
             for (char &ch : detail) {
                 if (static_cast<unsigned char>(ch) < 32 || static_cast<unsigned char>(ch) > 126) {
@@ -692,7 +967,7 @@ bool Session::ensure_android_home() {
 
     if (!primary_home_visible(windows.output, *component)) {
         auto start = adb(primary_home_start_command(*component), 2500);
-        record_home_start(deliveries_["android"], start, {session_id_, android_boot_nonce_});
+        record_home_start(deliveries_["android"], start, diagnostic_secrets());
 
         if (deliveries_["android"]["home_start"].at("reason") != "accepted") {
             throw VoyemuError("HOME_START", "selected HOME did not start " +
@@ -845,16 +1120,13 @@ void Session::prepare_android_displays() {
     const auto windows = adb({"shell", "dumpsys", "window", "windows"}, 2500);
 
     if (display.exit_code || display.timed_out || windows.exit_code || windows.timed_out) {
+        pending();
         throw VoyemuError("ANDROID_DISPLAY", "secondary verification unavailable");
     }
 
-    const auto visible = [&](std::string_view holder) {
-        return passion ? passion_secondary_display_ready(screens->secondary, display.output,
-                                                         windows.output, holder)
-                       : secondary_display_ready(screens->secondary, display.output, windows.output,
-                                                 holder);
-    };
-    auto display_id = visible({});
+    const AndroidDisplayObservation observation(android_spec_, passion, screens->secondary,
+                                                display.output);
+    auto display_id = observation.visible(windows.output);
 
     // As for the primary HOME, the activity that holds the secondary HOME role after a reboot is
     // ready on the secondary display, not only the stock one.
@@ -868,7 +1140,7 @@ void Session::prepare_android_displays() {
                                        : selected_home_component(holder.output);
 
         if (component) {
-            display_id = visible(*component);
+            display_id = observation.visible(windows.output, *component);
         }
     }
 
@@ -934,11 +1206,23 @@ void Session::prepare_android_displays() {
         return;
     }
 
+    // The window and canvas observations can straddle provider recreation. Fence a new
+    // admission or reassignment without adding a second dump to steady-state observations.
+    if (observation.needs_confirmation(android_displays_ready_, deliveries_["android"])) {
+        const auto after = adb({"shell", "dumpsys", "display"}, 2500);
+
+        if (after.exit_code || after.timed_out || !observation.confirmed(after.output)) {
+            pending();
+
+            return;
+        }
+    }
+
     // Three seconds separates watchdog observations; scheduling below wakes at this independent
     // deadline.
     next_display_observation_ = std::chrono::steady_clock::now() + std::chrono::seconds(3);
     android_displays_ready_ = true;
-    deliveries_["android"]["displays"] = android_displays_delivery(*screens, *display_id);
+    deliveries_["android"]["displays"] = observation.delivery(*screens, *display_id);
 
     if (passion && secondary_display_for(screens->secondary, display.output, "", passion_secondary,
                                          true, "", true) == 1) {

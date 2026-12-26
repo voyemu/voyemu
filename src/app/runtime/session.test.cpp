@@ -104,6 +104,182 @@ static unsigned reserve_loopback_port() {
 
 namespace voyemu {
 struct SessionPersistenceFixture {
+    static bool watch_epoch_change(Session &session) {
+        using namespace std::chrono_literals;
+        using namespace voyemu::runtime;
+        std::promise<void> collecting, resume;
+        auto resumed = resume.get_future();
+        std::atomic<bool> pause = false;
+        session.test_watch_ = std::make_shared<WatchHub>();
+        auto sources = std::make_shared<SourceCoordinator>(*session.test_watch_);
+        session.test_sources_ = sources;
+        auto old = std::make_shared<WatchHub>();
+        session.test_source_watches_[{"can"}] = session.test_can_watch_ = old;
+        sources->add({"can",
+                      [&](const SourceContext &context) {
+                          SourceSample sample;
+                          sample.status = "ready";
+                          sample.instance = "fixture";
+                          sample.boot_id = "boot";
+                          sample.continuous = !pause.exchange(false);
+
+                          if (!sample.continuous) {
+                              collecting.set_value();
+                              resumed.wait_until(context.deadline);
+                          }
+
+                          sample.covered_through_ms = SourceCoordinator::now_ms();
+
+                          return sample;
+                      },
+                      60s, 10s});
+        sources->publish_to(*old, {"can"});
+        sources->start();
+        // Prime the periodic collector, then pause only the watch's first snapshot.
+        sources->snapshot(5s);
+        pause = true;
+        auto start = std::async(std::launch::async, [&] {
+            return session.handle(
+                    {{"op", "test_watch_start"},
+                     {"session_id", session.session_id_},
+                     {"sources", {"can"}},
+                     {"timeout_ms", 10000},
+                     {"condition", {{"op", "present"}, {"path", "/sources/can/value"}}}});
+        });
+        const bool paused = collecting.get_future().wait_for(5s) == std::future_status::ready;
+        {
+            std::lock_guard lock(session.mutex_);
+            old->close();
+            session.test_can_watch_ = std::make_shared<WatchHub>();
+            session.test_source_watches_[{"can"}] = session.test_can_watch_;
+        }
+        resume.set_value();
+        const auto result = start.get();
+        sources->stop();
+        session.test_sources_.reset();
+
+        // The original CAN request still drains once, but cannot subscribe in either epoch.
+        return paused && result.at("status") == "unavailable" && result.at("watch_id") == "" &&
+               result.at("epoch") == old->epoch() &&
+               result.at("result").at("reason") == "watch hub closed" &&
+               result.at("baseline").at("sources").at("can").at("coverage").at("continuous") ==
+                       true;
+    }
+
+    static void terminal_operations() {
+        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                          ("vst-" + random_token().substr(0, 12));
+        ensure_private_directory(root);
+        bool passed = true;
+        auto check = [&](bool ok, const std::string &what) {
+            if (!ok) {
+                std::cerr << what << '\n';
+                passed = false;
+            }
+        };
+        {
+            Session session(root, random_token());
+            const Json patch{{"op", "patch"}, {"values", {{"speed", 12}}}};
+            const Json power{{"op", "patch"}, {"values", {{"power", "on"}}}};
+            session.tick();
+            auto record = [&] {
+                return read_private_json(root / "runtime.json");
+            };
+            auto transition = record();
+            const auto live = session.handle({{"op", "patch"}, {"values", {{"speed", 0}}}});
+            check(live.at("ok") && live.at("revision") != transition.at("revision"), "live patch");
+            transition["revision"] = live.at("revision");
+            transition["deliveries"] = session.deliveries_;
+            // Force shutdown to fail before the first port probe, leaving the transition
+            // observable.
+            session.android_spec_ = {{"schema", 1}};
+            session.android_powered_ = true;
+            session.android_identity_mismatch_ = true;
+            const auto failed = session.handle({{"op", "media_restart"}});
+            session.android_identity_mismatch_ = false;
+            session.android_powered_ = false;
+            session.android_spec_.clear();
+            transition["deliveries"]["android"]["status"] = "stopping";
+            transition["deliveries"]["android"]["powered"] = false;
+            check(failed.at("error").get<std::string>().starts_with("ANDROID_IDENTITY_MISMATCH:") &&
+                          record() == transition,
+                  "incomplete multimedia transition");
+            session.tick();
+            auto reject = [&](const std::string &phase) {
+                const auto before = session.handle({{"op", "status"}});
+                const auto runtime = record();
+                // Missing pins identify an accidental attach before any ports or children are used.
+                session.cluster_spec_ = session.android_spec_ = {{"schema", 1}};
+                auto blocked = [&](const Json &request, const char *code) {
+                    const auto reply = session.handle(request);
+                    check(reply.at("ok") == false &&
+                                  reply.at("revision") == before.at("revision") &&
+                                  reply.at("error").get<std::string>().starts_with(code),
+                          phase + ": " + request.dump() + " -> " +
+                                  reply.value("error", "accepted"));
+                };
+                blocked(patch, "IPC_SESSION:");
+                blocked(power, "IPC_SESSION:");
+                blocked({{"op", "wheel"}, {"id", "next"}, {"phase", "down"}, {"owner", "test"}},
+                        "IPC_SESSION:");
+                blocked({{"op", "wheel_pair"},
+                         {"id", "volume_up"},
+                         {"hold_ms", 1},
+                         {"owner", "test"}},
+                        "IPC_SESSION:");
+                check(session.handle({{"op", "release_owner"}, {"owner", "test"}}).at("ok"),
+                      phase + ": owner cleanup refused");
+                blocked({{"op", "cluster_power"}, {"enabled", true}}, "QNX_LIFECYCLE:");
+                blocked({{"op", "cluster_power"}, {"enabled", false}}, "QNX_LIFECYCLE:");
+                blocked({{"op", "cluster_restart"}}, "QNX_LIFECYCLE:");
+                blocked({{"op", "media_restart"}}, "ANDROID_LIFECYCLE:");
+                blocked({{"op", "media_power"}, {"enabled", true}}, "ANDROID_LIFECYCLE:");
+                blocked({{"op", "media_power"}, {"enabled", false}}, "ANDROID_LIFECYCLE:");
+                session.cluster_spec_.clear();
+                session.android_spec_.clear();
+                check(session.handle({{"op", "status"}}) == before && record() == runtime &&
+                              read_private_json(root / "vehicle-state.json", vehicle_state_bytes) ==
+                                      before.at("state") &&
+                              !session.cluster_generation_ && !session.android_generation_ &&
+                              !session.qnx_.pid() && !session.android_.pid(),
+                      phase + ": session changed");
+            };
+            session.test_stop_requested_ = true;
+            reject("stop requested");
+            session.test_stop_requested_ = false;
+            session.test_services_closed_ = true;
+            reject("services closed");
+            // An internal cold restart must still reach launch validation with services closed.
+            const Json invalid{{"schema", 1}};
+            check(rejection([&] {
+                      session.attach_android(invalid, true);
+                  }).starts_with("LAUNCH_SCHEMA:"),
+                  "internal Android cold attach blocked");
+            check(rejection([&] {
+                      session.attach_cluster(invalid, std::nullopt, true);
+                  }).starts_with("LAUNCH_SCHEMA:"),
+                  "internal QNX cold attach blocked");
+            session.test_services_closed_ = false;
+            check(session.handle(power).at("ok"), "power patch after services reopen");
+            check(watch_epoch_change(session),
+                  "CAN watch lost its baseline drain or crossed epochs");
+            const auto stopped = session.handle({{"op", "stop"}});
+            const auto terminal = record();
+            reject("after stop");
+            // A wrapper exit can also mark the session stopped before services close.
+            session.test_services_closed_ = false;
+            reject("terminal");
+            check(stopped.at("stopped") && terminal.at("revision") == stopped.at("revision") &&
+                          session.handle({{"op", "stop"}}) == stopped && record() == terminal,
+                  "repeat stop changed terminal revision");
+        }
+        std::filesystem::remove_all(root);
+
+        if (!passed) {
+            throw std::runtime_error("session operation guards failed");
+        }
+    }
+
     static void partial_wheel_routes(Session &session) {
         const auto routes = session.handle({{"op", "status"}}).at("wheel_routes");
         const auto pending = session.android_events_.size();
@@ -150,13 +326,15 @@ struct SessionPersistenceFixture {
     }
 
     static void screen_stream_handoff(const std::filesystem::path &executable) {
-        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                          ("voyemu-screen-stream-" + random_token());
-        ensure_private_directory(root);
-        {
+        const auto parent = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                            ("voyemu-screen-stream-" + random_token());
+
+        for (bool clean : {true, false}) {
+            const auto root = parent / (clean ? "closed" : "retained");
+            ensure_private_directory(root);
             Session session(root, random_token());
             session.cluster_generation_ = 2;
-            constexpr std::uint64_t animation = 0x50001000, live = 0x50002000;
+            constexpr std::uint64_t animation = 0x50001000, live = 0x50002000, next = 0x50003000;
             const auto frame = root / "frame.bgra", claim = root / "frame-owner.json";
             const auto candidate = root / "producer-50002000";
             ensure_private_directory(candidate);
@@ -186,11 +364,17 @@ struct SessionPersistenceFixture {
                                {"nonce", 41},
                                {"guest_pid", 42},
                                {"producer_incarnation", 43}};
-            std::array<std::uint64_t, 2> identity{42, 43};
+            std::array<std::uint64_t, 2> identity{42, 43}, successor{52, 53};
             auto ram = [&](std::uint64_t address, std::span<std::byte> out) -> std::size_t {
                 const std::array<std::uint32_t, 2> header{0x58464751, 3};
 
-                if (address == live && out.size() == sizeof(header)) {
+                if (address == next + 240 && out.size() == sizeof(successor)) {
+                    std::memcpy(out.data(), successor.data(), sizeof(successor));
+
+                    return sizeof(successor);
+                }
+
+                if ((address == live || address == next) && out.size() == sizeof(header)) {
                     std::memcpy(out.data(), header.data(), sizeof(header));
 
                     return sizeof(header);
@@ -245,10 +429,145 @@ struct SessionPersistenceFixture {
             const auto newest_frame = visible.read_latest(2);
             assert(newest_frame && newest_frame->sequence == 3 &&
                    newest_frame->bgra.front() == std::byte{22});
-            session.graphics_[0].terminate(1000);
-            assert(!session.graphics_[0].alive());
+            child.output = root / "successor.log";
+            session.graphics_.push_back(ChildProcess::launch(child));
+            session.graphics_owners_.push_back({51, 52, 53});
+            session.producers_.push_back(next);
+            session.publish_graphics_owners();
+            const auto source = root / "producer-50003000";
+            ensure_private_directory(source);
+            auto next_frames = std::make_unique<frames::Writer>(source / "frame.bgra");
+            next_frames->publish(pixels, 1, 50);
+            auto witness = receipt;
+            witness.update({{"nonce", 51},
+                            {"guest_pid", 52},
+                            {"producer_incarnation", 53},
+                            {"producer_address", next},
+                            {"worker_pid", session.graphics_[1].pid()}});
+            const auto witness_path = source / "screen-stream.json";
+            write_private_json(witness_path, witness);
+            session.promote_live_screen(ram);
+            assert(read_private_json(claim) == stream); // A later stream alone is not a handoff.
+
+            if (clean) {
+                session.graphics_[0].terminate(1000);
+                assert(!session.graphics_[0].alive());
+                session.retire_graphics_worker(0, false, "retired");
+            } else {
+                auto death = receipt;
+                death.update({{"challenge", session.graphics_owner_challenge_},
+                              {"result", -1},
+                              {"errno", 3},
+                              {"observer_producer_address", next},
+                              {"observer_worker_pid", session.graphics_[1].pid()},
+                              {"observer_nonce", 51},
+                              {"observer_guest_pid", 52},
+                              {"observer_producer_incarnation", 53}});
+                const auto path = root / "owner-death-41.json";
+                auto retained = [&] {
+                    const auto before = session.producers_;
+                    session.retire_dead_graphics(ram);
+                    assert(session.producers_ == before && session.graphics_[0].alive() &&
+                           read_private_json(claim) == stream);
+                };
+                retained();
+
+                // B reports A, then closes before Session can process the report. C reuses
+                // B's page with a different identity and must obtain its own challenge.
+                write_private_json(path, death);
+                session.graphics_[1].terminate(1000);
+                session.retire_graphics_worker(1, false, "retired");
+                successor = {62, 63};
+                child.output = root / "third.log";
+                session.graphics_.push_back(ChildProcess::launch(child));
+                session.graphics_owners_.push_back({61, 62, 63});
+                session.producers_.push_back(next);
+
+                for (unsigned i = 0; i < 6; ++i) {
+                    child.output = root / ("other-" + std::to_string(i) + ".log");
+                    session.graphics_.push_back(ChildProcess::launch(child));
+                    session.graphics_owners_.push_back({100 + i, 200 + i, 300 + i});
+                    session.producers_.push_back(0x50004000 + i * 4096);
+                }
+
+                session.publish_graphics_owners();
+                const auto blocked = session.graphics_owner_challenge_;
+                retained();
+                assert(!std::filesystem::exists(path) &&
+                       session.graphics_owner_challenge_ != blocked);
+                // With no verified second stream, repeated READY cannot create a ninth worker,
+                // evict a live owner or continually invalidate an outstanding challenge.
+                const auto waiting = session.graphics_owner_challenge_;
+
+                for (int i = 0; i < 2; ++i) {
+                    assert(!session.graphics_slot_available(71, 72, ram));
+                    retained();
+                    assert(session.graphics_owner_challenge_ == waiting);
+                }
+
+                ensure_private_directory(source);
+                next_frames = std::make_unique<frames::Writer>(source / "frame.bgra");
+                next_frames->publish(pixels, 1, 60);
+                witness.update({{"nonce", 61},
+                                {"worker_pid", session.graphics_[1].pid()},
+                                {"guest_pid", 62},
+                                {"producer_incarnation", 63}});
+                write_private_json(witness_path, witness);
+                death.update({{"observer_nonce", 61},
+                              {"observer_worker_pid", session.graphics_[1].pid()},
+                              {"observer_guest_pid", 62},
+                              {"observer_producer_incarnation", 63}});
+                write_private_json(path, death);
+                retained();
+                assert(!std::filesystem::exists(path));
+                death["challenge"] = session.graphics_owner_challenge_;
+
+                for (const auto *field : {"errno", "result", "observer_nonce", "observer_guest_pid",
+                                          "producer_incarnation"}) {
+                    auto wrong = death;
+                    wrong[field] = 1;
+                    write_private_json(path, wrong);
+                    retained();
+                }
+
+                write_private_json(path, death);
+                successor[1]++;
+                retained();
+                successor[1]--;
+                identity[1]++;
+                retained();
+                identity[1]--;
+                std::filesystem::remove(witness_path);
+                retained();
+                write_private_json(witness_path, witness);
+                assert(!session.graphics_slot_available(71, 72, ram));
+                session.retire_dead_graphics(ram);
+                assert(session.graphics_.size() == 7 &&
+                       session.graphics_slot_available(71, 72, ram));
+            }
+
+            assert(session.producers_.front() == next);
+            assert(session.retired_graphics_.back().at("unclean") == !clean);
+            assert(!visible.read_latest() && visible.invalidated());
+            session.promote_live_screen(ram);
+            assert(!std::filesystem::exists(claim)); // Never resurrect a pre-retirement frame.
+            next_frames->publish(pixels, 2,
+                                 std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                         std::chrono::steady_clock::now().time_since_epoch())
+                                         .count());
+            session.promote_live_screen(ram);
+            assert(read_private_json(claim).at("producer_address") == next);
+            const auto current = visible.read_latest(3);
+            assert(current && current->sequence == 2 && current->bgra.front() == std::byte{33});
+
+            for (auto &worker : session.graphics_) {
+                assert(worker.alive());
+                worker.terminate(1000);
+                assert(!worker.alive());
+            }
         }
-        std::filesystem::remove_all(root);
+
+        std::filesystem::remove_all(parent);
     }
 
     static void graphics_retirement_reason(const std::filesystem::path &executable) {
@@ -463,6 +782,20 @@ struct SessionPersistenceFixture {
             session.cluster_language_.reset();
             session.queue_cluster_language();
             assert(command()["seq"] == 3 && command()["value"] == 0);
+
+            // The model is already published when writing the language command fails.
+            const auto before = session.model_.state().at("sequence").get<unsigned>();
+            assert(std::filesystem::create_directory(root / "language-command.json.pending"));
+            const auto failed =
+                    session.handle({{"op", "patch"}, {"values", {{"ivi_languageSet", 1}}}});
+            assert(failed.at("ok") == false && failed.at("revision") == before + 1 &&
+                   failed.at("error").get<std::string>().starts_with(
+                           "VEHICLE_SET_UNKNOWN: STATE_WRITE:"));
+            const auto &state = session.model_.state();
+            assert(state.at("raw_oem").at("ivi_languageSet") == 1 &&
+                   read_private_json(root / "vehicle-state.json", vehicle_state_bytes) == state &&
+                   command()["seq"] == 3 && command()["value"] == 0);
+            session.cluster_requested_ = false;
         }
         std::filesystem::remove_all(root);
     }
@@ -1944,6 +2277,7 @@ struct SessionPersistenceFixture {
                 });
                 const auto first_port = session.interguest_link_->status().port;
                 const auto first_link_generation = session.interguest_link_->status().generation;
+                assert(session.qnx_acceptance_frame_live(1));
                 assert(first_port && session.qnx_shutdown_monitor_ &&
                        session.qnx_shutdown_monitor_->evidence()["subscribed"] == true);
                 {
@@ -1958,6 +2292,7 @@ struct SessionPersistenceFixture {
                 }
 
                 assert(!session.qnx_.alive());
+                assert(!session.qnx_acceptance_frame_live(1));
 
                 if (test == "exit7") {
                     rejects([&] {
@@ -2050,6 +2385,8 @@ struct SessionPersistenceFixture {
                                                  " fault " + link.fault);
                     }
 
+                    assert(!session.qnx_acceptance_frame_live(1));
+                    assert(session.qnx_acceptance_frame_live(2));
                     assert(session.deliveries_["qnx"]["reboot"]["shutdown"]["reason"] ==
                            "guest-reset");
                     assert(disk_identity(userdata) == disk_before);
@@ -5231,6 +5568,19 @@ static void qinggan11_vehicle_catalog() {
 }
 
 int main(int argc, char **argv) try {
+    const bool terminal_only = argc == 2 &&
+                               std::string_view(argv[1]) == "--terminal-operations-only";
+
+    if (argc == 1 || terminal_only) {
+        SessionPersistenceFixture::terminal_operations();
+    }
+
+    if (terminal_only) {
+        std::cout << "Terminal operations, multimedia transition and CAN watch epoch passed\n";
+
+        return 0;
+    }
+
     if (argc == 2 && std::string_view(argv[1]) == "--avd-config-only") {
         android_avd_config_guards();
 
@@ -5457,14 +5807,144 @@ int main(int argc, char **argv) try {
             "Display 0:\n mPrimaryDisplayDevice=Built-in Screen\nDisplay 4:\n mPrimaryDisplayDevice=Emulator2D\n real 1920 x 720, state ON\n";
     const std::string visible =
             "Window #0 com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity\n mDisplayId=4 isOnScreen=true\n";
-    assert(secondary_display_ready(legacy_screens.secondary, display, visible) == 4);
+    assert(api28_secondary_display(legacy_screens.secondary, display, visible) == 4);
+    {
+        const auto provider = [](unsigned id, unsigned suffix) {
+            const auto number = std::to_string(id);
+            const auto info =
+                    "DisplayInfo{\"Emulator 2D Display\", displayId " + number +
+                    ", real 1920 x 720, state ON, uniqueId \"virtual:com.android.emulator.multidisplay:123456" +
+                    std::to_string(suffix) + "\"}\n";
+
+            return "Display " + number + ":\n mDisplayId=" + number +
+                   "\n mPrimaryDisplayDevice=Emulator 2D Display\n mBaseDisplayInfo=" + info +
+                   " mOverrideDisplayInfo=" + info;
+        };
+        const auto home = [](unsigned id) {
+            return "Window #0 Window{abc u0 com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity}:\n mDisplayId=" +
+                   std::to_string(id) +
+                   " isOnScreen=true\n mOwnerUid=10000 package=com.qinggan.app.launcher\n";
+        };
+        const auto second = provider(4, 2), rear = provider(7, 3), window = home(4);
+
+        auto back = legacy_screens.secondary;
+        back.role = "rear";
+        back.android_display = 2;
+        const auto mapped = android_display_roles(legacy_screens.secondary, back, rear + second);
+        assert(mapped && mapped->secondary == 4 && mapped->rear == 7);
+        const auto swapped = android_display_roles(legacy_screens.secondary, back,
+                                                   provider(4, 3) + provider(7, 2));
+        assert(swapped && swapped->secondary == 7 && swapped->rear == 4);
+        assert(swapped != mapped);
+        assert(mapped == android_display_roles(legacy_screens.secondary, back, second + rear));
+        assert(mapped == android_display_roles(legacy_screens.secondary, back,
+                                               "Logical Displays: size=2\n" + rear + second +
+                                                       "Callbacks:\nDisplay 4:\n"));
+        assert(!android_display_roles(legacy_screens.secondary, back,
+                                      second + rear + "Display 999999999999999999999:\n"));
+        assert(!android_display_roles(legacy_screens.secondary, back, second));
+        auto spec = Json::parse(R"({"api":30,"screens":[
+            {"role":"primary","guest":"android","width":1920,"height":720,"density":160},
+            {"role":"secondary","guest":"android","width":1920,"height":720,"density":160},
+            {"role":"rear","guest":"android","width":1920,"height":720,"density":160}
+        ]})");
+        const auto both = second + rear;
+        const AndroidDisplayObservation observed(spec, false, legacy_screens.secondary, both);
+        const AndroidDisplayObservation missing(spec, false, legacy_screens.secondary, second);
+        assert(!missing.visible(window) && !missing.confirmed(both));
+        assert(observed.visible(window) == 4 && !observed.visible(home(7)));
+        const std::string holder = "org.example.home/org.example.home.Secondary";
+        const auto alternative = "Window #1 Window{def u0 " + holder +
+                                 "}:\n mDisplayId=4 isOnScreen=true\n"
+                                 " mOwnerUid=10100 package=org.example.home\n";
+        const auto hidden = [](std::string win) {
+            win.replace(win.find("true"), 4, "false");
+
+            return win;
+        };
+        const auto mixed = hidden(window) + alternative;
+        assert(!observed.visible(mixed));
+        assert(observed.visible(mixed, holder) == 4);
+        assert(observed.visible(alternative + hidden(window), holder) == 4);
+        assert(!observed.visible(mixed, "org.other/org.other.Home"));
+        assert(!observed.visible(hidden(alternative), holder));
+        assert(!observed.visible(alternative + alternative, holder));
+        assert(!observed.visible(alternative + hidden(alternative), holder));
+        assert(!observed.visible(alternative.substr(0, alternative.find("package=")) +
+                                         "package=org.other\n",
+                                 holder));
+        assert(observed.needs_confirmation(false, Json::object()));
+        assert(observed.confirmed(rear + second));
+        assert(!observed.confirmed(second));
+        assert(!observed.confirmed(second + provider(8, 3)));
+        assert(!observed.confirmed(provider(7, 2) + provider(4, 3)));
+        assert(!observed.confirmed(both + provider(8, 3)));
+        assert(!observed.confirmed(display));
+        Json android{{"displays", observed.delivery(legacy_screens, 4)}};
+        assert(android.at("displays").at("rear_display_id") == 7);
+        assert(!observed.needs_confirmation(true, android));
+        assert(observed.needs_confirmation(false, android));
+        android["displays"]["rear_display_id"] = 8;
+        assert(observed.needs_confirmation(true, android));
+        android["displays"]["rear_display_id"] = 7;
+        android["displays"]["secondary_display_id"] = 5;
+        assert(observed.needs_confirmation(true, android));
+        spec["screens"].erase(2);
+        const AndroidDisplayObservation pair(spec, false, legacy_screens.secondary, second);
+        assert(pair.visible(window) == 4 && pair.confirmed(second));
+        assert(!pair.delivery(legacy_screens, 4).contains("rear_display_id"));
+        assert(!pair.confirmed(provider(5, 2)));
+        back.width = 1280;
+        assert(!android_display_roles(legacy_screens.secondary, back, second + rear));
+        assert(!android_display_roles(legacy_screens.secondary, std::nullopt, display));
+        const auto ready = [&](const std::string &dump, const std::string &win) {
+            return AndroidDisplayObservation(spec, false, legacy_screens.secondary, dump)
+                    .visible(win);
+        };
+        assert(!ready(display, visible));
+        assert(ready(second, window) == 4);
+        assert(!ready(provider(4, 3), window));
+        assert(ready(rear + second, window) == 4);
+        assert(ready(second + rear, window) == 4);
+        assert(!ready(provider(4, 3) + provider(7, 2), window));
+        assert(ready(provider(4, 3) + provider(7, 2), home(7)) == 7);
+        assert(!ready(second + provider(7, 2), window));
+        assert(!ready(second + provider(4, 3), window));
+        assert(!ready(second + rear + provider(9, 3), window));
+
+        for (const auto &[key, replacement] :
+             std::vector<std::pair<std::string, std::string>>{{"1234562", "1234563"},
+                                                              {"uniqueId", "missing"},
+                                                              {"state ON", "state OFF"},
+                                                              {"state ON", "state ON, state ON"},
+                                                              {"displayId 4", "displayId 1"},
+                                                              {"mDisplayId=4", "mDisplayId=2"},
+                                                              {"real 1920", "real 1280"}}) {
+            auto bad = second;
+            bad.replace(bad.rfind(key), key.size(), replacement);
+            assert(!ready(bad, window));
+        }
+
+        assert(!ready(second, window + window));
+        assert(!ready(second, window + " mDisplayId=7\n"));
+        assert(!ready(second, window + " isOnScreen=false\n"));
+        assert(!ready(second, window + " mOwnerUid=10000\n"));
+        assert(!ready(second, window.substr(0, window.find("mOwnerUid="))));
+        assert(!ready(second, std::string(window).insert(window.find("package=") + 8, "foreign.")));
+        assert(!ready(second, window + " package=com.qinggan.app.launcher\n"));
+        assert(!ready(second, window + " mDrawState=DRAW_PENDING\n"));
+        assert(!ready(second, window + " Surface: shown=false\n"));
+        assert(!ready(second, std::string(window).insert(window.find("com."), "Home ")));
+        assert(!ready(second, std::string(window).erase(window.find("u0 "), 3)));
+        assert(ready(second, window + " mAttachedWindow=Window #2 Window{abc u0 Other}:\n") == 4);
+    }
     // A secondary HOME role holder other than the stock activity is ready on the secondary display.
     const std::string replaced =
             "Window #0 org.example.home/org.example.home.SecondaryHome\n mDisplayId=4 isOnScreen=true\n";
-    assert(!secondary_display_ready(legacy_screens.secondary, display, replaced));
-    assert(secondary_display_ready(legacy_screens.secondary, display, replaced,
+    assert(!api28_secondary_display(legacy_screens.secondary, display, replaced));
+    assert(api28_secondary_display(legacy_screens.secondary, display, replaced,
                                    "org.example.home/org.example.home.SecondaryHome") == 4);
-    assert(!secondary_display_ready(legacy_screens.secondary, display, replaced,
+    assert(!api28_secondary_display(legacy_screens.secondary, display, replaced,
                                     "org.example.other/org.example.other.SecondaryHome"));
     // API28 OEM secondary HOME: wake_displays() uses the GENERIC parser for this profile id, so
     // these rows only prove the parser's own admission rules on a hand-written fixture:
@@ -5484,17 +5964,22 @@ int main(int argc, char **argv) try {
     const std::string primary_only_window =
             "Window #1 Window{9f8e7d6 u0 com.qinggan.app.launcher/com.qinggan.app.launcher.activity.MainActivity}:\n"
             " mDisplayId=0\n mDrawState=HAS_DRAWN\n Surface: shown=true\n isOnScreen=true\n";
-    assert(secondary_display_ready(legacy_screens.secondary, api28_display, api28_window) == 1);
-    assert(!secondary_display_ready(
+    assert(api28_secondary_display(legacy_screens.secondary, api28_display, api28_window) == 1);
+    const auto extended = api28_display + " mBaseDisplayInfo=DisplayInfo{displayId 1}\n";
+    const AndroidDisplayObservation legacy(Json{{"api", 28}}, false, legacy_screens.secondary,
+                                           extended);
+    assert(legacy.visible(api28_window) == 1);
+    assert(!legacy.visible(primary_only_window));
+    assert(!api28_secondary_display(
             legacy_screens.secondary,
             "Display 0:\n mDisplayId=0\n mPrimaryDisplayDevice=Built-in Screen\n mUniqueId=local:0\n",
             api28_window));
-    assert(!secondary_display_ready(legacy_screens.secondary, api28_display,
+    assert(!api28_secondary_display(legacy_screens.secondary, api28_display,
                                     "")); // a foreground app may hide SecondMainActivity
     // Wake admission: the generic parser must keep waiting for the OEM window itself. Production
     // waits up to 120s on exactly this (wake_displays, machine_preparation.cpp:190), and its ACK
     // matcher is an inline exact-row test at :585, not a named helper, so it is not called here.
-    assert(!secondary_display_ready(legacy_screens.secondary, api28_display, primary_only_window));
+    assert(!api28_secondary_display(legacy_screens.secondary, api28_display, primary_only_window));
     const std::string passion_display =
             "Display 1:\n mPrimaryDisplayDevice=Emulator 2D Display\n real 1920 x 720, state ON\n";
     const std::string passion_window =
@@ -5743,7 +6228,7 @@ int main(int argc, char **argv) try {
                accepted.at("canonical_physical") == true);
         assert(rejected.at("reason") == "canonical_provider_rejected" &&
                rejected.at("canonical_physical") == false);
-        assert(!secondary_display_ready(
+        assert(!api28_secondary_display(
                 expected,
                 "Display 4:\n mPrimaryDisplayDevice=Emulator2D\n real 1280 x 4800, state ON\n",
                 visible));
@@ -5762,42 +6247,42 @@ int main(int argc, char **argv) try {
 
     const std::string spaced_display =
             "Display 4:\n mPrimaryDisplayDevice=Emulator 2D Display\n real 1920 x 720, state ON\n";
-    assert(secondary_display_ready(legacy_screens.secondary, spaced_display, visible) == 4);
+    assert(api28_secondary_display(legacy_screens.secondary, spaced_display, visible) == 4);
 
     for (const auto name : {"FakeEmulator2D", "Emulator2D Extra", "Emulator 2D Display Extra"}) {
-        assert(!secondary_display_ready(legacy_screens.secondary,
+        assert(!api28_secondary_display(legacy_screens.secondary,
                                         "Display 4:\n mPrimaryDisplayDevice=" + std::string(name) +
                                                 "\n real 1920 x 720, state ON\n",
                                         visible));
     }
 
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary,
             spaced_display +
                     "Display 5:\n mPrimaryDisplayDevice=Emulator2D\n real 1920 x 720, state ON\n",
             visible));
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary,
             "Display 4:\n mPrimaryDisplayDevice=Emulator 2D Display\n real 1920 x 1080, state ON\n",
             visible));
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary,
             "Display 4:\n mPrimaryDisplayDevice=Emulator 2D Display\n real 1920 x 720, state OFF\n",
             visible));
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary, spaced_display,
             "Window #0 com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity\n mDisplayId=1 isOnScreen=true\n"));
 
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary, display,
             "Window #0 com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity\n mDisplayId=1 isOnScreen=true\n"));
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary, display,
             "Window #0 com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity\n mDisplayId=4 isOnScreen=false\n"));
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary, display,
             "Window #0 unrelated\n mDisplayId=4 isOnScreen=true\nWindow #1 com.qinggan.app.launcher/com.qinggan.secondlauncher.activity.SecondMainActivity\n mDisplayId=1 isOnScreen=true\n"));
-    assert(!secondary_display_ready(
+    assert(!api28_secondary_display(
             legacy_screens.secondary,
             "Display 4:\n mPrimaryDisplayDevice=Emulator2D\n real 1920 x 1080, state ON\n",
             visible));

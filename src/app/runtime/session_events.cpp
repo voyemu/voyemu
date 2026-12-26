@@ -17,7 +17,7 @@ Json EventQueue::routes() {
 
 WheelEvent EventQueue::submit(const std::string &id, const std::string &phase,
                               const std::string &owner,
-                              std::optional<MonzaWheelTarget> monza_target) {
+                              std::optional<MonzaWheelTarget> monza_target, std::string origin) {
     owner_valid(owner);
     auto held = held_.find(id);
 
@@ -35,7 +35,8 @@ WheelEvent EventQueue::submit(const std::string &id, const std::string &phase,
         throw VoyemuError("WHEEL_HELD", "button already held");
     }
 
-    if (phase != "down" && (held == held_.end() || held->second.owner != owner)) {
+    if (phase != "down" && (held == held_.end() || held->second.owner != owner ||
+                            (phase == "up" && held->second.origin != origin))) {
         throw VoyemuError("WHEEL_OWNER", "release owner mismatch");
     }
 
@@ -52,7 +53,7 @@ WheelEvent EventQueue::submit(const std::string &id, const std::string &phase,
             monza_target->press_sequence = sequence;
         }
 
-        held_[id] = {owner, std::chrono::steady_clock::now(), monza_target};
+        held_[id] = {owner, std::move(origin), std::chrono::steady_clock::now(), monza_target};
     } else {
         held_.erase(id);
     }
@@ -64,12 +65,13 @@ WheelEvent EventQueue::submit(const std::string &id, const std::string &phase,
     return event;
 }
 
-void EventQueue::release(const std::string &owner) {
+void EventQueue::release(const std::string &owner, std::string_view origin,
+                         std::string_view button) {
     owner_valid(owner);
     std::vector<std::string> ids;
 
     for (const auto &[id, held] : held_) {
-        if (held.owner == owner) {
+        if (held.owner == owner && (origin.empty() || (held.origin == origin && id == button))) {
             ids.push_back(id);
         }
     }

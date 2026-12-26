@@ -13,11 +13,20 @@ namespace voyemu::os {
 // Atomically renames from to to only when to does not exist; false leaves errno or
 // GetLastError() describing the failure.
 bool rename_exclusive(const std::filesystem::path &from, const std::filesystem::path &to);
+// Reports a destination collision from the rename itself, without a second lookup.
+bool rename_exclusive(const std::filesystem::path &from, const std::filesystem::path &to,
+                      bool &collision);
+// Check execute access to an already verified file without running it. Windows has no POSIX mode.
 #ifdef _WIN32
+inline bool has_execute_permission(const std::filesystem::path &) {
+    return true;
+}
+
 // Supplies a normalized absolute path to a Unicode Win32 filesystem call.
 // Extended syntax keeps deeply nested private workspaces independent of MAX_PATH.
 std::wstring win32_file_path(const std::filesystem::path &path);
 #else
+bool has_execute_permission(const std::filesystem::path &path);
 // Atomically exchanges two existing paths; Windows has no equivalent.
 bool exchange_paths(const std::filesystem::path &first, const std::filesystem::path &second);
 #endif
@@ -284,6 +293,15 @@ struct OwnedFile {
 OwnedFile read_owned_file(const std::filesystem::path &path, std::size_t limit);
 // The home directory of the user: USERPROFILE on Windows, HOME elsewhere; empty when unset.
 std::filesystem::path home_directory();
+
+// Resolve a home alias, never links inside the private directories below it.
+inline std::filesystem::path canonical_home_directory() {
+    const auto home = home_directory();
+    std::error_code error;
+
+    return home.is_absolute() ? std::filesystem::canonical(home, error) : std::filesystem::path{};
+}
+
 // Whether the standard error stream of this process is an interactive terminal.
 bool error_terminal();
 

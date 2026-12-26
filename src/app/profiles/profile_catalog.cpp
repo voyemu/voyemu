@@ -221,18 +221,9 @@ void apply_target_recipe(Json &definition, Json &target, const Json &recipe) {
         const auto &companion = recipe.at("companion");
         need(companion.is_object() && companion.value("files", Json{}).is_object(),
              "target companion must declare its files");
-        const auto originals = recipe.value("original", Json::object());
-        Json pins = Json::object();
-
-        for (const auto &[id, file] : companion.at("files").items()) {
-            (void)file;
-            need(originals.contains(id), "target companion output must be pinned: " + id);
-            pins[id] = originals.at(id);
-        }
-
         target["companion"] = companion;
-        target["companionKey"] =
-                sha256_bytes(Json{{"companion", companion}, {"original", pins}}.dump());
+        target["companionKey"] = profile_companion_key(companion,
+                                                       recipe.value("original", Json::object()));
     }
 
     if (recipe.contains("carAudio")) {
@@ -352,6 +343,19 @@ Json resolve_target(Json definition, std::string_view name,
     return definition;
 }
 } // namespace
+
+std::string profile_companion_key(const Json &companion, const Json &originals) {
+    const Check need{"PROFILE_TARGET"};
+    Json pins = Json::object();
+
+    for (const auto &[id, file] : companion.at("files").items()) {
+        (void)file;
+        need(originals.contains(id), "target companion output must be pinned: " + id);
+        pins[id] = originals.at(id);
+    }
+
+    return sha256_bytes(Json{{"companion", companion}, {"original", pins}}.dump());
+}
 
 std::filesystem::path authoring_directory(const std::filesystem::path &root,
                                           std::string_view name) {
@@ -597,6 +601,26 @@ const Json &embedded_profile(std::string_view id) {
     }
 
     throw VoyemuError("PROFILE_NOT_FOUND", "profile is not bundled");
+}
+
+Json dependency_profile(const std::filesystem::path &root, std::string_view id,
+                        std::string_view target) {
+    const auto file = authoring_directory(root, id) / "profile.json";
+
+    if (std::filesystem::exists(std::filesystem::symlink_status(file))) {
+        return authoring_profile(root, id, target);
+    }
+
+    const auto &record = embedded_profile(id);
+    const auto &definition = record.at("definition");
+
+    if (target.empty()) {
+        return definition;
+    }
+
+    return resolve_target(definition, target, [&](const std::string &base) {
+        return record.at("bases").at(base);
+    });
 }
 
 std::vector<std::string> embedded_profile_names() {

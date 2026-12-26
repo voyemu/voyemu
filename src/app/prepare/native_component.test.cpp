@@ -726,7 +726,8 @@ int main(int argc, char **argv) {
                       x86_receipt.at("sha256") == x86_sha && install_x86() == x86_receipt,
               "an x86_64 component installs its pinned asset from the validated cache");
         const auto list = root / local_asset_list;
-        ensure_private_directory(root / "src");
+        ensure_private_directory(root / "profiles");
+        ensure_private_directory(root / "src/app");
         ensure_private_directory(list.parent_path());
         std::ofstream(list) << private_sha << "  private-direct/libown.so\n";
         {

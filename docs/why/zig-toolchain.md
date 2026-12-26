@@ -18,7 +18,7 @@ Voyemu runs on macOS, Windows and Linux. The host code is [one shared C++20 impl
 
 ## Argument
 
-One archive per host gives one Clang-based compiler and one set of flags and warnings everywhere. Zig cross-compiles, so a Linux runner builds the Windows executable and runs clang-tidy over it. The archive is a plain download and follows the [pin rule](pins.md). On macOS the toolchain file needs only the Command Line Tools SDK, which it finds with `xcrun`.
+One archive per host gives one Clang-based compiler and one set of flags and warnings everywhere. Zig cross-compiles, so a Linux runner builds the Windows executable and runs clang-tidy on the sources in that build tree. The archive is a plain download and follows the [pin rule](pins.md). On macOS the toolchain file needs only the Command Line Tools SDK, which it finds with `xcrun`.
 
 ## Consequences
 

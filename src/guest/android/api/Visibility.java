@@ -45,6 +45,11 @@ final class Visibility {
                 && area(intersect(window.frame, new int[] {0, 0, width, height}));
     }
 
+    // WMS marks windows below a fully obscuring window. A touch blocker alone may be translucent.
+    static boolean stockWindow(Window window, int width, int height) {
+        return !Boolean.TRUE.equals(window.obscured) && window(window, width, height);
+    }
+
     /** Whether a clip has an area: the node shows a part of itself on the screen. */
     static boolean onScreen(int[] clip) {
         return area(clip);

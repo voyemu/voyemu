@@ -123,6 +123,14 @@ compile("${WORK}/cluster" ${CLUSTER_FIXTURES} "${SERVICE}/ClusterThemeStore.java
 run_java("${WORK}/cluster" com.qinggan.canbus.service.ClusterThemeTest)
 run_java("${WORK}/cluster" com.qinggan.canbus.service.ClusterInfoBinderTest)
 run_java("${WORK}/cluster" com.qinggan.canbus.service.IpkSyncBinderTest)
+# Compile the actual history producer, not the component fixture's binder double.
+set(HISTORY_CP "${WORK}/component-qinggan11${CP_SEPARATOR}${WORK}/cluster${CP_SEPARATOR}${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar")
+set(JSON_FIXTURE "${ROOT}/src/prepare/test/fixtures/phone-peer-process/org/json")
+compile("${WORK}/history" CLASSPATH "${HISTORY_CP}"
+    "${ROOT}/profiles/common-qinggan-11/components/canbus/src/compile-only/com/qinggan/canbus/ICanBusService.java"
+    "${JSON_FIXTURE}/JSONObject.java" "${JSON_FIXTURE}/JSONArray.java" "${JSON_FIXTURE}/JSONException.java"
+    "${SERVICE}/CanObservationRequest.java" "${SERVICE}/CanBusStubService.java" "${TESTS}/IpkHistoryTest.java")
+run_java("${WORK}/history${CP_SEPARATOR}${HISTORY_CP}" com.qinggan.canbus.service.IpkHistoryTest)
 # The gate above kept the imported originals of CI when no explicit selection was made; with an
 # explicit kit the same resolved directory supplies QGAPI in place.
 set(QGAPI "${QGAPI_ORIGINALS}/framework/QGAPI.jar")

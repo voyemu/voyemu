@@ -43,6 +43,7 @@ public:
 private:
     Json exchange(std::string_view command, const Json &arguments, const std::string &code,
                   const std::string &missing);
+    Json read_reply(std::string_view command, const std::string &id, const std::string &missing);
 
     std::unique_ptr<QmpStream> stream_;
     std::function<void()> verify_owner_;

@@ -1912,9 +1912,14 @@ void choices_between_wheel_and_edge(const std::filesystem::path &assets) {
 void wheel_column_controls(const std::filesystem::path &assets) {
     const auto geometry = read_wheel_geometry(assets / "wheel-hotspots.json");
     std::atomic_bool media_powered{false};
-    std::atomic_uint usb_requests{}, restart_requests{};
+    std::atomic_bool uncertain{true};
+    std::atomic_uint usb_requests{}, probes{}, restart_requests{};
     auto transport = [&](const Json &operation) {
         if (operation.at("op") != "status") {
+            if (operation.at("op") == "usb_drive_reconcile" && !operation.contains("attached")) {
+                ++probes;
+            }
+
             if (operation.at("op") == "usb_drive" && operation.at("attached") == true) {
                 ++usb_requests;
             }
@@ -1938,7 +1943,7 @@ void wheel_column_controls(const std::filesystem::path &assets) {
                       {"android",
                        {{"powered", media_powered.load()},
                         {"lifecycle_supported", true},
-                        {"usb_drive", {{"attached", false}}}}}}}};
+                        {"usb_drive", {{"attached", uncertain ? Json(nullptr) : Json(false)}}}}}}}};
     };
     const auto previous_language = ui::current_language;
 
@@ -2100,6 +2105,59 @@ void wheel_column_controls(const std::filesystem::path &assets) {
                 },
                 "the wheel column fixture did not update multimedia power");
         frame(ImVec2(5, 5));
+        bool unknown = false;
+
+        for (const auto &field : window.inspection().at("fields")) {
+            if (field.at("name") == "usb") {
+                unknown = field.at("selected").is_null() && field.at("available") == true;
+            }
+        }
+
+        const auto usb_badge = [&] {
+            const auto r = window.inspection()
+                                   .at("wheel_column")
+                                   .at("usb_toggle")
+                                   .get<std::array<float, 4>>();
+
+            for (const auto *list : ImGui::GetDrawData()->CmdLists) {
+                for (const auto &cmd : list->CmdBuffer) {
+                    if (cmd.TexRef._TexData != io.Fonts->TexData) {
+                        continue;
+                    }
+
+                    for (unsigned i = 0; i < cmd.ElemCount; ++i) {
+                        const auto pos =
+                                list->VtxBuffer[list->IdxBuffer[cmd.IdxOffset + i] + cmd.VtxOffset]
+                                        .pos;
+
+                        if (pos.x > r[0] + r[2] / 2 && pos.x < r[0] + r[2] * 1.1f &&
+                            pos.y >= r[1] && pos.y < r[1] + r[3] / 2) {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        };
+        check(unknown && usb_badge(), "an uncertain USB port must show its question mark");
+        click("usb");
+        wait(
+                [&] {
+                    return probes == 1;
+                },
+                "unknown USB button did not request reconciliation");
+        check(usb_requests == 0, "unknown USB state was inverted");
+        uncertain = false;
+        wait(
+                [&] {
+                    const auto state = window.client().state();
+
+                    return state.deliveries.at("android").at("usb_drive").at("attached") == false;
+                },
+                "USB reconciliation did not refresh the view");
+        frame(ImVec2(5, 5));
+        check(!usb_badge(), "a confirmed USB state kept its question mark");
         click("usb");
         wait(
                 [&] {

@@ -2,13 +2,16 @@
 #include "check.hpp"
 #include "cli_messages.hpp"
 #include "error.hpp"
+#include "host_payload.hpp"
 #include "machine_path.hpp"
 #include "machine_snapshot.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "profile_catalog.hpp"
 #include "profile_runtime.hpp"
 #include "progress.hpp"
+#include "project_files.hpp"
 #include <charconv>
 #include <cstdlib>
 #include <set>
@@ -41,10 +44,18 @@ struct Arguments {
     bool microphone = false, microphone_explicit = false;
 };
 
+// Reusing a session never reconfigures it. Older supervisors do not report the
+// policy, so they cannot confirm an explicit network choice either.
+inline void check_live_network(const Arguments &args, const Json &status) {
+    if (args.network_explicit && status.value("network", Json(nullptr)) != Json(args.network)) {
+        throw LocalizedError("MACHINE_SCOPE", "error.network_differs");
+    }
+}
+
 // A path the user passes in an option: a leading ~/ starts at the home directory, a relative path
 // starts at the current directory, and links resolve, so later checks see the real absolute path.
 inline std::filesystem::path user_path(const std::string &value, bool preserve_directory = false) {
-    std::filesystem::path path = value;
+    std::filesystem::path path = path_from_utf8(value);
 
     if (value.starts_with("~/")) {
         const auto home = os::home_directory();
@@ -53,7 +64,7 @@ inline std::filesystem::path user_path(const std::string &value, bool preserve_d
             throw LocalizedError("USER_HOME", "error.user_home");
         }
 
-        path = std::filesystem::path(home) / value.substr(2);
+        path = std::filesystem::path(home) / path_from_utf8(value.substr(2));
     }
 
     auto absolute = std::filesystem::absolute(path);
@@ -71,8 +82,59 @@ inline std::filesystem::path user_path(const std::string &value, bool preserve_d
     return std::filesystem::weakly_canonical(absolute);
 }
 
+inline bool local_state(const std::filesystem::path &root) {
+    const auto local = root / ".local";
+
+    return std::filesystem::is_directory(std::filesystem::symlink_status(local)) &&
+           (std::filesystem::is_directory(std::filesystem::symlink_status(local / "machines")) ||
+            std::filesystem::is_directory(std::filesystem::symlink_status(local / "toolchains")) ||
+            std::filesystem::is_directory(std::filesystem::symlink_status(local / "build")));
+}
+
+inline std::filesystem::path macos_installation_root() {
+    const auto home = os::canonical_home_directory();
+
+    if (home.empty()) {
+        const auto configured = os::home_directory();
+
+        if (!configured.empty() && !configured.is_absolute()) {
+            throw LocalizedError("USER_HOME", "error.user_home");
+        }
+
+        return {};
+    }
+
+    // A detached launcher cannot populate an installation from its embedded files.
+    const auto root = home / "Library/Application Support/Voyemu";
+
+    if (os::linked_ancestor(root) ||
+        !std::filesystem::is_directory(std::filesystem::symlink_status(root / "profiles")) ||
+        !std::filesystem::is_regular_file(std::filesystem::symlink_status(host_program(root)))) {
+        return {};
+    }
+
+    return root;
+}
+
+inline constexpr std::string_view language_prefix = "--lang=";
+
+// Error routing needs the command even when validation of a global option fails.
+inline std::string_view invoked_command(int argc, char **argv) {
+    for (int i = 1; i < argc; ++i) {
+        const std::string_view argument = argv[i];
+
+        if (!argument.starts_with(language_prefix)) {
+            return argument;
+        }
+    }
+
+    return "help";
+}
+
 inline Arguments parse(int argc, char **argv, const std::filesystem::path &executable) {
     Arguments result;
+
+    result.command = invoked_command(argc, argv);
     std::string machine;
     // The global --lang may appear anywhere; the remaining arguments keep their positions.
     std::vector<char *> kept;
@@ -80,7 +142,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
     for (int i = 0; i < argc; ++i) {
         const std::string_view argument = argv[i];
 
-        if (i == 0 || !argument.starts_with("--lang=")) {
+        if (i == 0 || !argument.starts_with(language_prefix)) {
             kept.push_back(argv[i]);
             continue;
         }
@@ -89,7 +151,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
             throw LocalizedError("CLI_ARGUMENT", "error.duplicate_option", {{"option", "--lang"}});
         }
 
-        result.language = argument.substr(7);
+        result.language = argument.substr(language_prefix.size());
 
         if (!language_option(result.language)) {
             throw LocalizedError("CLI_ARGUMENT", "error.lang_value");
@@ -98,10 +160,6 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
 
     argc = static_cast<int>(kept.size());
     argv = kept.data();
-
-    if (argc > 1) {
-        result.command = argv[1];
-    }
 
     if (result.command == "_start") {
         result.private_start = true;
@@ -139,6 +197,9 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         result.cluster = true;
     }
 
+    const bool launch = result.command == "start" || result.command == "restart" ||
+                        result.command == "_supervise";
+    result.network = launch;
     const bool internal = result.private_start || result.command == "_supervise";
     const bool lifecycle = snapshot_command || result.command == "start" ||
                            result.command == "restart" || result.command == "status" ||
@@ -147,6 +208,16 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
     const bool preparation = result.command == "deps" || result.command == "build" ||
                              result.command == "export";
     std::set<std::string> seen;
+
+    const auto yes_no = [](std::string_view option, const char *error) {
+        const auto value = option.substr(option.find('=') + 1);
+
+        if (value != "yes" && value != "no") {
+            throw LocalizedError("CLI_ARGUMENT", error);
+        }
+
+        return value == "yes";
+    };
 
     for (int i = first_option; i < argc; ++i) {
         std::string option = argv[i];
@@ -196,7 +267,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
             if (option == "--name") {
                 result.snapshot_name = next();
             } else if (!option.starts_with("-") && result.machine_path.empty()) {
-                result.machine_path = option;
+                result.machine_path = path_from_utf8(option);
             } else {
                 throw LocalizedError("CLI_ARGUMENT", "error.unknown_option", {{"option", option}});
             }
@@ -242,7 +313,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                                      {{"command", result.command}});
             }
 
-            result.build_destination = option;
+            result.build_destination = path_from_utf8(option);
             continue;
         }
 
@@ -266,7 +337,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                 throw LocalizedError("MACHINE_PATH", "error.one_machine");
             }
 
-            result.machine_path = option;
+            result.machine_path = path_from_utf8(option);
         } else if (!option.starts_with("-") && preparation) {
             if (result.profile_explicit) {
                 throw LocalizedError("CLI_ARGUMENT", "error.one_profile");
@@ -309,14 +380,9 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         } else if (option == "--ownership-id") {
             result.ownership_id = next();
         } else if (option == "--resume") {
-            if (result.resume) {
-                throw LocalizedError("CLI_ARGUMENT", "error.duplicate_option",
-                                     {{"option", "--resume"}});
-            }
-
             result.resume = true;
         } else if (option == "--root") {
-            result.root = next();
+            result.root = path_from_utf8(next());
         } else if (option == "--machine") {
             if (!machine.empty()) {
                 throw VoyemuError("CLI_ARGUMENT", "duplicate --machine");
@@ -327,7 +393,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
             result.profile = next();
             result.profile_explicit = true;
         } else if (option == "--session") {
-            result.session = next();
+            result.session = path_from_utf8(next());
         } else if (option == "--token") {
             result.token = next();
         } else if (option == "--seconds") {
@@ -357,26 +423,12 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                 result.multimedia = value == "on";
                 result.multimedia_explicit = true;
             }
-        } else if (option == "--network=yes" || option == "--network=no") {
-            if (result.network_explicit) {
-                throw LocalizedError("CLI_ARGUMENT", "error.duplicate_option",
-                                     {{"option", "--network"}});
-            }
-
-            result.network = option == "--network=yes";
-            result.network_explicit = true;
         } else if (option.starts_with("--network=")) {
-            throw LocalizedError("CLI_ARGUMENT", "error.network_value");
-        } else if (option == "--microphone=yes" || option == "--microphone=no") {
-            if (result.microphone_explicit) {
-                throw LocalizedError("CLI_ARGUMENT", "error.duplicate_option",
-                                     {{"option", "--microphone"}});
-            }
-
-            result.microphone = option == "--microphone=yes";
-            result.microphone_explicit = true;
+            result.network = yes_no(option, "error.network_value");
+            result.network_explicit = true;
         } else if (option.starts_with("--microphone=")) {
-            throw LocalizedError("CLI_ARGUMENT", "error.microphone_value");
+            result.microphone = yes_no(option, "error.microphone_value");
+            result.microphone_explicit = true;
         } else if (option == "--with-cluster" || option == "--no-cluster") {
             result.cluster = option == "--with-cluster";
             result.cluster_explicit = true;
@@ -410,24 +462,20 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                              {{"command", result.command}});
     }
 
-    if ((result.cluster_explicit || result.multimedia_explicit) && result.command != "start" &&
-        result.command != "restart" && result.command != "build" &&
-        result.command != "_supervise") {
+    if ((result.cluster_explicit || result.multimedia_explicit) && !launch &&
+        result.command != "build") {
         throw LocalizedError("CLI_ARGUMENT", "error.subsystem_scope");
     }
 
-    if ((result.background || result.seconds) && result.command != "start" &&
-        result.command != "restart" && result.command != "_supervise") {
+    if ((result.background || result.seconds) && !launch) {
         throw LocalizedError("CLI_ARGUMENT", "error.launch_scope");
     }
 
-    if (result.network_explicit && result.command != "start" && result.command != "restart" &&
-        result.command != "_supervise") {
+    if (result.network_explicit && !launch) {
         throw LocalizedError("CLI_ARGUMENT", "error.network_scope");
     }
 
-    if (result.microphone_explicit && result.command != "start" && result.command != "restart" &&
-        result.command != "_supervise") {
+    if (result.microphone_explicit && !launch) {
         throw LocalizedError("CLI_ARGUMENT", "error.microphone_scope");
     }
 
@@ -522,36 +570,31 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         throw LocalizedError("PROFILE_NAME", "error.unsafe_profile");
     }
 
+    if (result.command == "help" || result.command == "--help" || result.command == "--version") {
+        return result;
+    }
+
     if (result.root.empty()) {
         const auto executable_root = executable.parent_path();
+        const auto profiles = std::filesystem::symlink_status(executable_root / "profiles");
 
-        // A release archive holds the launcher beside profiles/ and no src/.
-        if ((std::filesystem::is_directory(executable_root / ".local/machines") ||
-             std::filesystem::is_directory(executable_root / ".local/toolchains") ||
-             std::filesystem::is_directory(executable_root / ".local/build") ||
-             std::filesystem::is_directory(executable_root / "profiles"))) {
+        // Reject a linked profiles directory below rather than silently switching installations.
+        if (std::filesystem::is_directory(profiles) || std::filesystem::is_symlink(profiles) ||
+            local_state(executable_root)) {
             result.root = executable_root;
-        }
-
-        for (auto directory = executable.parent_path(); result.root.empty() && !directory.empty();
-             directory = directory.parent_path()) {
-            if (std::filesystem::exists(directory / "profiles") &&
-                std::filesystem::exists(directory / "src/app")) {
-                result.root = directory;
-                break;
-            }
-
-            if (directory == directory.parent_path()) {
-                break;
+        } else {
+            for (const auto &directory : os::ancestors(executable_root)) {
+                if (project_source_checkout(directory)) {
+                    result.root = directory;
+                    break;
+                }
             }
         }
 
         if (result.root.empty()) {
             const auto current = std::filesystem::current_path();
 
-            if ((std::filesystem::is_directory(current / ".local/machines") ||
-                 std::filesystem::is_directory(current / ".local/toolchains") ||
-                 std::filesystem::is_directory(current / ".local/build"))) {
+            if (local_state(current)) {
                 result.root = current;
             }
         }
@@ -559,22 +602,19 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
 
     if (!result.root.empty()) {
         result.root = std::filesystem::canonical(result.root);
-    } else if (const auto *home = std::getenv("HOME");
-               os::platform_name == "macOS" && home && *home) {
-        const std::filesystem::path directory(home);
 
-        if (!directory.is_absolute()) {
-            throw LocalizedError("USER_HOME", "error.user_home");
+        if (std::filesystem::is_symlink(result.root / "profiles")) {
+            throw VoyemuError("STATE_PATH", "profiles directory must not be a symlink");
         }
-
-        result.root = (directory / "Library/Application Support/Voyemu").lexically_normal();
+    } else if (os::platform_name == "macOS") {
+        result.root = macos_installation_root();
     }
 
     if (!result.build_destination.empty()) {
         const auto supplied = result.build_destination;
 
         if (result.root.empty() || supplied != supplied.lexically_normal() ||
-            !voyemu::valid_profile_name(supplied.filename().string())) {
+            !voyemu::valid_profile_name(path_utf8(supplied.filename()))) {
             throw LocalizedError("CLI_ARGUMENT", "error.destination_name");
         }
 
@@ -587,7 +627,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
                                                  std::filesystem::canonical(parent) != parent)) ||
             std::filesystem::is_symlink(std::filesystem::symlink_status(target))) {
             throw LocalizedError("CLI_ARGUMENT", "error.destination_parent",
-                                 {{"path", parent.string()}});
+                                 {{"path", path_utf8(parent)}});
         }
 
         // Only --force changes an existing machine.
@@ -597,7 +637,7 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
         }
 
         result.build_destination = target;
-        machine = target.filename().string();
+        machine = path_utf8(target.filename());
     }
 
     if (!result.machine_path.empty()) {

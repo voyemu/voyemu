@@ -35,6 +35,33 @@ void check_file(const std::filesystem::path &file, const Json &pin, std::uint64_
          "file differs from its pin: " + file.filename().string());
 }
 
+std::filesystem::path companion_cache(const std::filesystem::path &root, const Json &profile) {
+    const auto &target = profile.at("target");
+    const auto name = profile.at("id").get<std::string>();
+    const auto key = target.value("companionKey", std::string{});
+
+    need(valid_profile_name(name) && sha256_text(key) &&
+                 key == profile_companion_key(target.at("companion"), profile.at("original")),
+         "resolved companion cache key required");
+    const auto cache = root / ".local/profiles" / name / sdk_companion_directory / key;
+    ordinary(cache);
+
+    return cache;
+}
+
+std::filesystem::path output_name(const Json &pin) {
+    const auto output = std::filesystem::path(pin.at("file").get<std::string>());
+    const auto basename = output.filename();
+
+    need(output.parent_path() == sdk_companion_directory &&
+                 std::regex_match(basename.string(), std::regex("[A-Za-z0-9_.@+-]+")) &&
+                 basename != "." && basename != ".." && !pin.contains("source") &&
+                 !pin.contains("acquisition") && pin.value("type", std::string("file")) == "file",
+         "named companion output pin required");
+
+    return basename;
+}
+
 struct CompanionFile {
     std::string id;
     std::filesystem::path output;
@@ -53,12 +80,8 @@ std::vector<CompanionFile> plan_files(const Json &companion, const Json &origina
     for (const auto &[id, recipe] : files.items()) {
         need(valid_profile_name(id), "safe companion file id required");
         const auto &pin = originals.at(id);
-        const auto output = std::filesystem::path(pin.at("file").get<std::string>());
-        const auto basename = output.filename();
-        need(output.parent_path() == sdk_companion_directory &&
-                     std::regex_match(basename.string(), std::regex("[A-Za-z0-9_.@+-]+")) &&
-                     basename != "." && basename != ".." && outputs.insert(basename).second &&
-                     !pin.contains("source") && !pin.contains("acquisition"),
+        const auto basename = output_name(pin);
+        need(outputs.insert(basename).second,
              "each companion output needs a unique file pin: " + id);
         const auto source = recipe.at("source");
         const auto transform = recipe.value("transform", Json{});
@@ -148,6 +171,20 @@ struct Stage {
 };
 } // namespace
 
+std::filesystem::path sdk_companion_output(const std::filesystem::path &root, const Json &profile,
+                                           const std::string &id) {
+    const auto &pin = profile.at("original").at(id);
+
+    need(profile.at("target").at("companion").at("files").contains(id) &&
+                 pin.at("bytes").is_number_unsigned() && pin.at("bytes") > 0 &&
+                 pin.at("bytes") <= max_file,
+         "bounded companion output required");
+    const auto output = companion_cache(root, profile) / output_name(pin);
+    ordinary(output);
+
+    return output;
+}
+
 void prepare_sdk_companion(const std::filesystem::path &root, const Json &profile,
                            const JavaPreparationRuntime &runtime, bool offline,
                            std::uint64_t reserve) {
@@ -161,13 +198,11 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
     const auto &pins = profile.at("original");
     const auto files = plan_files(companion, pins);
     const auto name = profile.at("id").get<std::string>();
-    const auto originals = profile_originals_directory(root, name);
-    const auto key = target.value("companionKey", std::string{});
-    need(sha256_text(key), "resolved companion cache key required");
-    const auto cache = originals.parent_path() / sdk_companion_directory;
-    const auto output = cache / key;
-    need(originals == root / ".local/profiles" / name / "originals",
-         "companion preparation requires this profile's own originals");
+    const auto output = companion_cache(root, profile);
+    const auto cache = output.parent_path();
+    const auto profiles = root / ".local/profiles";
+    const auto external = external_profile_originals_directory(root, name, &profile);
+    const auto originals = external.empty() ? profiles / name / "originals" : external;
 
     if (!std::filesystem::exists(originals)) {
         throw VoyemuError("FETCH_MISSING", "import the owner firmware for " + name);
@@ -175,13 +210,18 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
 
     ordinary(originals);
     need(std::filesystem::is_directory(originals), "owner firmware directory required");
-    ordinary(output);
-    // A direct build still owns the import lock while it derives the companion.
-    const auto lock =
-            cli::ImportIntermediates::active(root, name)
-                    ? nullptr
-                    : owner_lock(originals.parent_path().parent_path() / (name + ".fetch.lock"));
-    need(!lock || lock->held(), "owner inputs are being imported");
+    // A direct build already holds the local import lock. Kit readers share it, so serialize
+    // their cache writes separately without upgrading or releasing the command's lock.
+    std::unique_ptr<os::FileLock> lock;
+
+    if (!cli::ImportIntermediates::active(root, name)) {
+        ensure_private_directory(profiles);
+        lock = owner_lock(profiles / (name + ".fetch.lock"));
+        need(lock->held(), "owner inputs are being imported");
+    } else if (!external.empty()) {
+        lock = owner_lock(profiles / (name + ".companion.lock"));
+        need(lock->held(), "companion cache is being prepared");
+    }
 
     // Validate the relative owner input paths with the same rules as fetch.
     (void)original_input_plan(profile);
@@ -225,7 +265,7 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
             return;
         }
 
-        // The import lock is held, so a damaged cache is rebuilt from the pinned archive.
+        // Only the exclusive writer can replace a damaged cache from the pinned archive.
         std::filesystem::remove_all(output);
         need(os::sync_directory(output.parent_path()), "companion cache removal sync failed");
     }
@@ -249,10 +289,10 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
                                             root / ".local/toolchains/downloads/native", offline,
                                             reserve);
     need(downloaded.bytes == extent, "SDK companion archive extent differs");
-    const auto scratch = root / ".local/build/tmp";
-    ordinary(scratch);
-    ensure_private_directory(scratch);
-    const auto temporary = scratch / ("sdk-companion-" + random_token());
+    ordinary(cache);
+    ensure_private_directory(cache);
+    need(os::sync_directory(cache.parent_path()), "companion cache parent sync failed");
+    const auto temporary = cache / (".stage-" + random_token());
     need(std::filesystem::create_directory(temporary), "fresh companion stage required");
     const Stage stage{temporary};
     ensure_private_directory(stage.path);
@@ -306,8 +346,6 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
     }
 
     ordinary(output);
-    ensure_private_directory(cache);
-    need(os::sync_directory(originals.parent_path()), "companion cache parent sync failed");
     need(os::sync_directory(pending), "companion stage sync failed");
     need(os::rename_exclusive(pending, output),
          "exclusive companion publication on the same filesystem required");

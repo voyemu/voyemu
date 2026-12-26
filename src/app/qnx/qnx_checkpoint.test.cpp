@@ -3,6 +3,7 @@
 #include "process.hpp"
 #include "qnx_interguest_contract.hpp"
 #include "quickboot.hpp"
+#include "scratch_directory.hpp"
 #include <algorithm>
 #include <array>
 #include <cassert>
@@ -12,19 +13,11 @@
 using namespace voyemu;
 
 static void shared_ram_contract() {
-    auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                ("voyemu-shared-qnx-" + random_token());
+    ScratchDirectory scratch("voyemu-shared-qnx");
+    const auto &root = scratch.path();
 
-    ensure_private_directory(root);
     ensure_private_directory(root / "gpu");
     ensure_private_directory(root / "session");
-    struct Cleanup {
-        std::filesystem::path p;
-
-        ~Cleanup() {
-            std::filesystem::remove_all(p);
-        }
-    } cleanup{root};
     auto rejects = [](const auto &action) {
         bool rejected = false;
         try {
@@ -221,6 +214,7 @@ static void shared_ram_contract() {
     });
     assert(!std::filesystem::exists(target));
     assert(!inspect_qnx_checkpoint(cold, "car-a", true).resume);
+    scratch.cleanup();
 }
 
 int main() try {
@@ -229,17 +223,9 @@ int main() try {
         shared_ram_contract();
     }
 
-    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                      ("voyemu-qnx-cache-" + random_token());
-    ensure_private_directory(root);
+    ScratchDirectory scratch("voyemu-qnx-cache");
+    const auto &root = scratch.path();
     ensure_private_directory(root / "gpu");
-    struct Cleanup {
-        std::filesystem::path p;
-
-        ~Cleanup() {
-            std::filesystem::remove_all(p);
-        }
-    } cleanup{root};
     auto cold = Json{{"schema", 1},
                      {"graphics", {{"executable", "/worker-a"}, {"angle", "/angle"}}},
                      {"qemu", {{"args", Json::array({"-S"})}}},
@@ -475,6 +461,7 @@ int main() try {
                                            {{"status", "paused"}, {"running", false}}));
     assert(qnx_checkpoint_migration_ready({{"status", "completed"}},
                                           {{"status", "paused"}, {"running", false}}));
+    scratch.cleanup();
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';
 

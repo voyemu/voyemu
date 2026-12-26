@@ -2,11 +2,11 @@
 
 ## Decision
 
-Every external input has an exact version, URL and SHA-256. Tools and downloads are pinned in `src/app/toolchain.json`, `src/prepare/toolchain.json`, `src/app/qnx-host.json`, `src/app/dependencies.lock.json` and `component.json` files; Android images and device imports are pinned in `profile.json` with an explicit package or path. A new dependency takes its latest release unless a reason is recorded. Files of the repository itself are not pinned.
+Every download has an exact version, URL and SHA-256. Tools and downloads are pinned in `src/app/toolchain.json`, `src/prepare/toolchain.json`, `src/prepare/libraries.json`, `src/app/qnx-host.json`, `src/app/dependencies.lock.json` and `component.json` files; Android images and device imports are pinned in `profile.json` with an explicit package or path. A new dependency takes its latest release unless a reason is recorded. Files of the repository itself are not pinned.
 
 ## Context
 
-Preparing a machine combines the Android SDK and emulator, NDK, JDK, Java libraries, QEMU sources, third-party C++ sources and OEM firmware. A silently different archive changes the guest images that a machine contains. C++, Java, SDK tools and OEM inputs have no common package manager.
+Building Voyemu and its assets involves QEMU sources, third-party libraries, the NDK and the JDK. Machine preparation uses prebuilt assets, Android SDK tools and OEM firmware. A silently different archive changes the guest images that a machine contains. C++, Java, SDK tools and OEM inputs have no common package manager.
 
 ## Alternatives
 

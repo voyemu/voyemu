@@ -66,22 +66,40 @@ struct CastFixture {
         monitor.ethernet(frame, qnx, now);
     }
 
-    explicit CastFixture(Wire send = {}) : wire(std::move(send)) {
+    explicit CastFixture(Wire send = {}, CastTrace::Sink sink = {})
+        : monitor(sink), wire(std::move(send)) {
         monitor.announce("QIVI 40001000 18 99");
         sample();
+        connect();
+    }
+
+    void connect() {
         packet(false, 2, {});
         packet(true, 18, {});
         packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
         packet(true, 16, {10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13});
     }
 
+    static std::vector<std::uint8_t> request() {
+        return {10, 32, 43, 0, 15, 0x80, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13};
+    }
+
+    static std::vector<std::uint8_t> receipt(std::uint8_t seq = 43) {
+        return {10, 16, seq, 0, 13, 0x60, 0, 0, 4, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 13};
+    }
+
     void open() {
-        packet(true, 16, {10, 32, 43, 0});
-        packet(true, 16, {13, 0x80, 1, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13});
+        const auto bytes = request();
+        packet(true, 16, {bytes.begin(), bytes.begin() + 4});
+        packet(true, 16, {bytes.begin() + 4, bytes.end()});
+    }
+
+    void sync() {
+        packet(false, 16, {10, 16, 0, 0, 13, 0x60, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13});
     }
 
     void ready(std::uint8_t seq = 43, bool ack = true, bool partial = false) {
-        packet(false, 16, {10, 16, seq, 0, 13, 0x60, 0, 0, 4, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 13});
+        packet(false, 16, receipt(seq));
 
         if (ack) {
             // A partial ACK covers only the first 10 of the 20 readyToShow bytes.

@@ -789,7 +789,7 @@ bool Client::media_restart() {
     return true;
 }
 
-bool Client::usb_drive(bool attached) {
+bool Client::usb_drive(std::optional<bool> attached) {
     std::lock_guard lock(mutex_);
     const auto android = state_.deliveries.value("android", Json::object());
 
@@ -798,8 +798,13 @@ bool Client::usb_drive(bool attached) {
         return false;
     }
 
-    events_.push_back(
-            {{"schema", 1}, {"op", "usb_drive"}, {"attached", attached}, {"owner", owner_}});
+    if (attached) {
+        events_.push_back(
+                {{"schema", 1}, {"op", "usb_drive"}, {"attached", *attached}, {"owner", owner_}});
+    } else {
+        events_.push_back({{"schema", 1}, {"op", "usb_drive_reconcile"}, {"owner", owner_}});
+    }
+
     wake_.notify_one();
 
     return true;

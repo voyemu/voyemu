@@ -335,6 +335,8 @@ Json collect_provider(const char *method, const Json &query, const CanGuestIdent
         throw VoyemuError("CAN_ARGUMENT", "complete owned guest identity required");
     }
 
+    const bool private_read = read_frame && parse == parse_ipk_history &&
+                              query.contains("navigation");
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now(), deadline = started + std::chrono::milliseconds(timeout_ms);
     auto run = [&](std::vector<std::string> args) {
@@ -346,6 +348,11 @@ Json collect_provider(const char *method, const Json &query, const CanGuestIdent
 
         const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - now).count();
         auto result = runner(args, static_cast<int>(left));
+
+        if (private_read && (result.timed_out || result.exit_code)) {
+            throw VoyemuError(result.timed_out ? "CAN_TIMEOUT_UNKNOWN" : "CAN_TRANSPORT_UNKNOWN",
+                              "private navigation read failed");
+        }
 
         if (result.timed_out) {
             throw VoyemuError("CAN_TIMEOUT_UNKNOWN",
@@ -389,22 +396,62 @@ Json collect_provider(const char *method, const Json &query, const CanGuestIdent
     const auto before_boot = boot();
     const auto command = std::string("content call --uri content://com.voyemu.output.vehicle "
                                      "--method ") +
-                         method + " --arg " + android_shell_quote(query.dump());
-    auto read = [&] {
-        const auto response = run({"shell", command});
+                         method + " --arg ";
+    bool witness = private_read;
+    auto read = [&](bool first) {
+        auto request = query;
 
-        // Android's content CLI returns exit 0 even for a rejected argument.
-        if (parse == parse_ipk_history && query.contains("navigation") &&
-            response.starts_with("Error while accessing provider:com.voyemu.output.vehicle") &&
-            response.find("java.lang.IllegalArgumentException: unknown IPK history argument") !=
-                    std::string::npos) {
+        if (witness) {
+            request["stream_v1"] = random_token();
+        }
+
+        auto response = run({"shell", command + android_shell_quote(request.dump())});
+        // Only an old provider's explicit rejection of the first extended query negotiates
+        // the ordinal-only contract. A missing, malformed or stale reply never downgrades.
+        auto unsupported = [&] {
+            return parse == parse_ipk_history && query.contains("navigation") &&
+                   response.starts_with(
+                           "Error while accessing provider:com.voyemu.output.vehicle") &&
+                   response.find(
+                           "java.lang.IllegalArgumentException: unknown IPK history argument") !=
+                           std::string::npos;
+        };
+
+        if (first && witness && unsupported()) {
+            witness = false;
+            response = run({"shell", command + android_shell_quote(query.dump())});
+        }
+
+        if (unsupported()) {
             throw VoyemuError("IPK_NAVIGATION_UNSUPPORTED",
                               "installed CanBus lacks navigation history; rebuild the machine");
         }
 
-        return parse(parse_android_provider_reply(response));
+        auto reply = parse_android_provider_reply(response);
+
+        if (!witness || reply.value("status", "") != "observed") {
+            return parse(reply);
+        }
+
+        if (!reply.contains("stream_v1")) {
+            throw VoyemuError("CAN_STALE", "missing stream witness");
+        }
+
+        auto proof = std::move(reply.at("stream_v1"));
+        reply.erase("stream_v1");
+        auto observed = parse(reply);
+
+        if (!proof.is_array() || proof.size() > 2 || proof.empty() ||
+            proof[0] != request.at("stream_v1") ||
+            (proof.size() == 2 && (!proof[1].is_array() || proof[1].size() > 8))) {
+            throw VoyemuError("CAN_STALE", "invalid stream witness");
+        }
+
+        observed["stream_v1"] = proof.size() == 2 ? std::move(proof[1]) : Json::array();
+
+        return observed;
     };
-    auto observed = read();
+    auto observed = read(true);
 
     if (parse == parse_ipk_history && query.contains("navigation") &&
         observed.at("status") == "observed") {
@@ -412,14 +459,25 @@ Json collect_provider(const char *method, const Json &query, const CanGuestIdent
             throw VoyemuError("CAN_STALE", "navigation journal unavailable in current CanBus");
         }
 
+        Json stream_after;
         auto after = [&] {
-            auto snapshot = read();
+            auto snapshot = read(false);
 
             if (snapshot.at("status") != "observed" || !snapshot.contains("presentation") ||
                 snapshot.at("source_instance") != observed.at("source_instance") ||
                 snapshot.at("boot_id") != observed.at("boot_id") ||
                 snapshot.at("link").at("generation") != observed.at("link").at("generation")) {
                 throw VoyemuError("CAN_STALE", "navigation crossed a provider or IVC generation");
+            }
+
+            if (witness) {
+                const auto &initial = observed.at("stream_v1");
+                stream_after = snapshot.at("stream_v1");
+
+                if (initial.size() != 8 || stream_after.size() != 8 ||
+                    !std::equal(initial.begin(), initial.begin() + 4, stream_after.begin())) {
+                    throw VoyemuError("CAN_STALE", "navigation crossed a socket or exchange");
+                }
             }
 
             return snapshot;
@@ -451,6 +509,10 @@ Json collect_provider(const char *method, const Json &query, const CanGuestIdent
                         read_frame(static_cast<int>(left.count()));
                     },
                     after, static_cast<bool>(read_frame));
+
+            if (witness) {
+                observed["navigation"]["stream_after"] = std::move(stream_after);
+            }
         }
     }
 

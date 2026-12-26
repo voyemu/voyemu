@@ -1,5 +1,5 @@
 #include "net.hpp"
-#include <cstdlib>
+#include "os/fs.hpp"
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -39,12 +39,8 @@ ssize_t send_without_sigpipe(int socket, const void *data, std::size_t size) {
 }
 
 std::filesystem::path user_socket_directory() {
-    const char *home = std::getenv("HOME");
+    const auto home = canonical_home_directory();
 
-    if (!home || !*home) {
-        return {};
-    }
-
-    return std::filesystem::path(home) / "Library/Caches/voyemu/runtime";
+    return home.empty() ? home : home / "Library/Caches/voyemu/runtime";
 }
 } // namespace voyemu::os

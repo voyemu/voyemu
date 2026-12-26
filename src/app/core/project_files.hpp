@@ -5,10 +5,10 @@
 #include <string_view>
 #include <vector>
 namespace voyemu {
-// Project files that deps, fetch, build and check read. A source checkout, a root with src/,
-// reads its tree; an installation without src/ reads the copies of the few files listed in
-// src/app/project_files.cmake that the build embedded in the launcher. Names are generic paths
-// relative to the project root, such as "src/prepare/libraries.json".
+// Project files that deps, fetch, build and check read. A source checkout, with ordinary profiles/
+// and src/app/ directories, reads its tree; other installations read the copies of the few files
+// listed in src/app/project_files.cmake that the build embedded in the launcher. Names are generic
+// paths relative to the project root, such as "src/prepare/libraries.json".
 struct ProjectFile {
     std::string name;
     std::uint64_t bytes = 0;

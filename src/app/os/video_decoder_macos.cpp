@@ -72,9 +72,15 @@ public:
         }
 
         const VTDecompressionOutputCallbackRecord callback{&VideoToolboxDecoder::output, this};
-        checked(VTDecompressionSessionCreate(kCFAllocatorDefault, format_.value, nullptr,
-                                             attributes.value, &callback, &session_.value),
-                "H.264 decoder");
+        const auto created = VTDecompressionSessionCreate(kCFAllocatorDefault, format_.value,
+                                                          nullptr, attributes.value, &callback,
+                                                          &session_.value);
+
+        if (created == kVTCouldNotFindVideoDecoderErr) {
+            throw VideoDecoderAbsent("VideoToolbox has no H.264 decoder");
+        }
+
+        checked(created, "H.264 decoder");
     }
 
     ~VideoToolboxDecoder() override {

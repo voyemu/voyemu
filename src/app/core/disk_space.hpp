@@ -38,6 +38,23 @@ inline cli::LocalizedError disk_space_error(const char *code, const std::filesys
              {"missing", std::to_string(required_gib - free_gib)}}};
 }
 
+inline void require_available_space(const char *code, const std::filesystem::path &existing,
+                                    std::uint64_t free, std::uint64_t needed,
+                                    std::uint64_t margin) {
+    const auto required = needed > std::numeric_limits<std::uint64_t>::max() - margin
+                                  ? std::numeric_limits<std::uint64_t>::max()
+                                  : needed + margin;
+
+    if (free >= required) {
+        return;
+    }
+
+    logging::write(logging::Level::debug, "disk", "space short",
+                   {{"code", code}, {"free", free}, {"needed", needed}, {"margin", margin}});
+
+    throw disk_space_error(code, installation_root_of(existing), free, required);
+}
+
 // Throws disk_space_error naming the installation root unless the volume of directory, or of its
 // nearest existing ancestor, has needed bytes free in addition to the margin that preparation keeps
 // free; a debug record keeps the exact numbers.
@@ -49,22 +66,7 @@ inline void require_disk_space(const char *code, const std::filesystem::path &di
         existing = existing.parent_path();
     }
 
-    const auto free = std::filesystem::space(existing).available;
-    const auto required = needed > std::numeric_limits<std::uint64_t>::max() - margin
-                                  ? std::numeric_limits<std::uint64_t>::max()
-                                  : needed + margin;
-
-    if (free >= required) {
-        return;
-    }
-
-    logging::write(logging::Level::debug, "disk", "space short",
-                   {{"code", code},
-                    {"directory", existing.string()},
-                    {"free", free},
-                    {"needed", needed},
-                    {"margin", margin}});
-
-    throw disk_space_error(code, installation_root_of(existing), free, required);
+    require_available_space(code, existing, std::filesystem::space(existing).available, needed,
+                            margin);
 }
 } // namespace voyemu

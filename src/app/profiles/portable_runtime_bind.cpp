@@ -1,5 +1,6 @@
 #include "android_boot_pins.hpp"
 #include "machine_snapshot.hpp"
+#include "os/path_encoding.hpp"
 #include "portable_runtime_internal.hpp"
 
 // Binds a prepared machine configuration to this host: seed, SDK, ports and launch files.
@@ -32,7 +33,8 @@ Json audio_diagnostic_activation(const std::filesystem::path &record) {
     if (!embedded_profile_declares(profile, ProfilePlatform::passion, ProfileBoard::sa8155)) {
         const auto nonce = value.value("nonce", std::string{});
         need(hex_text(nonce, 32), "Owned audio diagnostic requires a one-run nonce");
-        need(value.value("directory", std::string{}) == std::filesystem::canonical(record).string(),
+        need(value.value("directory", std::string{}) ==
+                     path_utf8(std::filesystem::canonical(record)),
              "Owned audio diagnostic differs from the configuration directory");
     }
 
@@ -54,7 +56,7 @@ bool same_wine_host_path(std::string_view recorded, const std::filesystem::path 
     auto mapped = std::string(recorded.substr(2));
     std::replace(mapped.begin(), mapped.end(), '\\', '/');
 
-    return local.is_absolute() && local.string() == mapped;
+    return local.is_absolute() && path_utf8(local) == mapped;
 #endif
 }
 
@@ -115,7 +117,7 @@ std::filesystem::path portable_configuration_relocated_from(const Json &record,
         return {};
     }
 
-    const std::filesystem::path prior_seed = record.value("seed", std::string{});
+    const std::filesystem::path prior_seed = path_from_utf8(record.value("seed", std::string{}));
 
     if (prior_seed == seed || prior_seed.filename() != machine.name || !missing_seed(prior_seed)) {
         return {};
@@ -162,6 +164,36 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         (void)qnx_portable_layout(family, manifest.at("qnx"));
     }
 
+    const auto &system_descriptor = manifest.at("android").at("images").at("system.img");
+    const auto system_relative = portable_system_image_file(
+            system_descriptor, manifest.at("android").at("api").get<unsigned>());
+    const auto scoped = native_machine_directory(root, profile, machine);
+    const auto inspect_layers = [&] {
+        const auto present = [&](std::string_view role) {
+            const auto directory = role == "system.img.qcow2"
+                                           ? (seed / system_relative).parent_path()
+                                           : seed / "android";
+            const auto file = directory / role;
+            const auto status = std::filesystem::symlink_status(file);
+
+            if (!std::filesystem::exists(status)) {
+                return false;
+            }
+
+            ordinary(file);
+            need(std::filesystem::is_regular_file(status) && std::filesystem::file_size(file) > 0,
+                 "ordinary Android writable layer required");
+
+            return true;
+        };
+        const bool ready = android_layers_ready(system_relative != "android/system.img", present,
+                                                need);
+        need(ready || android_initial_state(seed, scoped),
+             "previously configured Android disks are missing");
+
+        return ready;
+    };
+    const bool layers_ready = !multimedia || inspect_layers();
     Json prepared_observer = Json::object();
 
     // A profile with the ui_observer_required feature always binds its UI observer.
@@ -177,7 +209,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         }
 
         checked_file(dex, pin, 8 * mib);
-        prepared_observer = {{"dex", dex.string()}, {"sha256", pin}};
+        prepared_observer = {{"dex", path_utf8(dex)}, {"sha256", pin}};
 
         if (portable_api30_ui_observer_profile(profile)) {
             prepared_observer["profile"] = std::string(profile);
@@ -210,9 +242,6 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             audio_diagnostic_activation(profile_launch_directory(root, profile, machine));
     need(desired_audio.empty() || desired_audio.value("profile", std::string{}) == profile,
          "audio diagnostic differs from the selected machine profile");
-    const auto &system_descriptor = manifest.at("android").at("images").at("system.img");
-    const auto system_relative = portable_system_image_file(
-            system_descriptor, manifest.at("android").at("api").get<unsigned>());
     Json desired_qnx_storage = Json::object(), desired_qnx_file_backend = Json::object();
     std::filesystem::path desired_qnx_engine;
 
@@ -228,7 +257,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
         if (!desired_qnx_file_backend.empty()) {
             need(local_host.contains("qnx_qemu"), "installed QNX engine configuration required");
-            desired_qnx_engine = local_host.at("qnx_qemu").get<std::string>();
+            desired_qnx_engine = path_from_utf8(local_host.at("qnx_qemu").get<std::string>());
 
             if (!qnx_file_backend_supported(desired_qnx_file_backend,
                                             sha256_file(desired_qnx_engine))) {
@@ -241,8 +270,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
     if (cluster && manifest.at("qnx").contains("persistence")) {
         desired_qnx_storage = {{"schema", 1},
-                               {"system", (seed / "qnx/sysla-gpt-ramdisk-v3.img").string()},
-                               {"userdata", (seed / "qnx/userdata-qnx6.img").string()}};
+                               {"system", path_utf8(seed / "qnx/sysla-gpt-ramdisk-v3.img")},
+                               {"userdata", path_utf8(seed / "qnx/userdata-qnx6.img")}};
 #ifdef _WIN32
         if (windows_file_backend) {
             if (desired_qnx_file_backend.empty()) {
@@ -257,7 +286,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 #endif
 
         for (const auto &role : {"system", "userdata"}) {
-            const std::filesystem::path file = desired_qnx_storage.at(role).get<std::string>();
+            const std::filesystem::path file =
+                    path_from_utf8(desired_qnx_storage.at(role).get<std::string>());
             ordinary(file);
             need(std::filesystem::is_regular_file(file) &&
                          std::filesystem::hard_link_count(file) == 1,
@@ -269,11 +299,11 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
     if (system_relative != "android/system.img") {
         const auto raw = seed / system_relative;
-        desired_system = {{"raw", raw.string()},
-                          {"overlay", (raw.parent_path() / "system.img.qcow2").string()},
+        desired_system = {{"raw", path_utf8(raw)},
+                          {"overlay", path_utf8(raw.parent_path() / "system.img.qcow2")},
                           {"sha256", system_descriptor.at("sha256")}};
         (void)android_system_binding({{"api", manifest.at("android").at("api")},
-                                      {"machine", (seed / "android").string()},
+                                      {"machine", path_utf8(seed / "android")},
                                       {"system_binding", desired_system}});
     }
 
@@ -285,9 +315,10 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
              "exact owned provider machine required");
         desired_package = manifest.at("android").at("owned_package");
         android_owned_package_descriptor(desired_package, true);
-        desired_package["file"] = (seed / desired_package.at("file").get<std::string>()).string();
+        desired_package["file"] =
+                path_utf8(seed / path_from_utf8(desired_package.at("file").get<std::string>()));
         (void)android_owned_package_file({{"api", 30},
-                                          {"machine", (seed / "android").string()},
+                                          {"machine", path_utf8(seed / "android")},
                                           {"owned_package", desired_package}});
     }
 
@@ -300,9 +331,10 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
              "exact Camera machine required");
         desired_camera = manifest.at("android").at("camera_package");
         android_camera_package_descriptor(desired_camera, true);
-        desired_camera["file"] = (seed / desired_camera.at("file").get<std::string>()).string();
+        desired_camera["file"] =
+                path_utf8(seed / path_from_utf8(desired_camera.at("file").get<std::string>()));
         (void)android_camera_package_file({{"api", 30},
-                                           {"machine", (seed / "android").string()},
+                                           {"machine", path_utf8(seed / "android")},
                                            {"reference_profile", family},
                                            {"camera_package", desired_camera}});
     }
@@ -317,10 +349,11 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         android_prepared_packages_descriptor(desired_prepared, true);
 
         for (auto &package : desired_prepared) {
-            package["file"] = (seed / package.at("file").get<std::string>()).string();
+            package["file"] =
+                    path_utf8(seed / path_from_utf8(package.at("file").get<std::string>()));
             const auto name = package.at("package").get<std::string>();
             (void)android_package_detail::file({{"api", 30},
-                                                {"machine", (seed / "android").string()},
+                                                {"machine", path_utf8(seed / "android")},
                                                 {"prepared_package", package}},
                                                "prepared_package", name,
                                                name == "com.baidu.naviauto" ? 512ULL << 20
@@ -338,7 +371,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
         for (unsigned i = 0; i < qinggan09_owned_packages_payloads(desired_qinggan09).size(); ++i) {
             auto package = qinggan09_owned_packages_payloads(desired_qinggan09).at(i);
-            package["file"] = (seed / package.at("file").get<std::string>()).string();
+            package["file"] =
+                    path_utf8(seed / path_from_utf8(package.at("file").get<std::string>()));
             qinggan09_owned_packages_set_payload(desired_qinggan09, i, package);
         }
 
@@ -346,7 +380,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         (void)qinggan09_owned_packages_files({{"api", 28},
                                               {"profile", profile},
                                               {"reference_profile", family},
-                                              {"machine", (seed / "android").string()},
+                                              {"machine", path_utf8(seed / "android")},
                                               {"qinggan09_owned_packages", desired_qinggan09}});
     }
 
@@ -360,11 +394,11 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         desired_phone = manifest.at("android").at("qinggan09_phone_package");
         qinggan09_phone_package_descriptor(desired_phone, true);
         auto &package = desired_phone.at("package");
-        package["file"] = (seed / package.at("file").get<std::string>()).string();
+        package["file"] = path_utf8(seed / path_from_utf8(package.at("file").get<std::string>()));
         (void)qinggan09_phone_package_file({{"api", 28},
                                             {"profile", profile},
                                             {"reference_profile", family},
-                                            {"machine", (seed / "android").string()},
+                                            {"machine", path_utf8(seed / "android")},
                                             {"qinggan09_phone_package", desired_phone}});
     }
 
@@ -373,14 +407,23 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                                          : Json{{"schema", 1},
                                                 {"authority", "com.voyemu.output.audio.startup"}};
     const auto binding_file = qnx_host_bindings_path(root);
-    const auto bindings =
-            qnx_host_binding_view(root, std::filesystem::exists(binding_file)
-                                                ? read_private_json(binding_file, 128 * 1024)
-                                                : Json::object());
+    const auto shared = std::filesystem::exists(binding_file)
+                                ? read_private_json(binding_file, 128 * 1024)
+                                : Json::object();
+    // Android alone needs no POSIX cluster tools, even after moving the installation.
+    const auto bindings = cluster || os::host_windows ? qnx_host_binding_view(root, shared)
+                                                      : shared;
+
+    const bool relocated_factory = cluster && bindings.contains("factory") && bindings != shared;
+
+    if (relocated_factory) {
+        need(bindings.at("graphics") == path_utf8(current_program),
+             "relocated cluster requires the current installation's launcher");
+    }
+
     const std::filesystem::path bound_runtime_sdk =
             bindings.contains("runtime_sdk")
-                    ? std::filesystem::path(
-                              bindings.at("runtime_sdk").at("sdk_root").get<std::string>())
+                    ? path_from_utf8(bindings.at("runtime_sdk").at("sdk_root").get<std::string>())
                     : std::filesystem::path{};
 #ifdef _WIN32
     const bool windows_runtime_sdk = true;
@@ -398,7 +441,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             return local;
         }
 
-        const std::filesystem::path directory(recorded);
+        const std::filesystem::path directory = path_from_utf8(recorded);
         need(directory.is_absolute() && same_directory_tail(directory, local, 3),
              "active machine session directory differs");
 
@@ -429,7 +472,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         return !runtime.value("stopped", false);
     };
     const auto current_android = [&](const std::filesystem::path &directory) {
-        if (!ordinary_native_launch_file(directory / "android-launch.json")) {
+        if (!layers_ready || !ordinary_native_launch_file(directory / "android-launch.json")) {
             return false;
         }
 
@@ -516,14 +559,14 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
         const auto frontend = launch.value("frontend", Json::object());
 
-        if (frontend.value("executable", std::string{}) != current_program.string() ||
-            frontend.value("source_root", std::string{}) != root.string()) {
+        if (frontend.value("executable", std::string{}) != path_utf8(current_program) ||
+            frontend.value("source_root", std::string{}) != path_utf8(root)) {
             return false;
         }
 
-        if (frontend.value("assets", std::string{}) != (seed / "ui/wheel").string() ||
-            frontend.value("fonts", std::string{}) != (seed / "ui/fonts").string() ||
-            frontend.value("splash", std::string{}) != (seed / "ui/splash.png").string() ||
+        if (frontend.value("assets", std::string{}) != path_utf8(seed / "ui/wheel") ||
+            frontend.value("fonts", std::string{}) != path_utf8(seed / "ui/fonts") ||
+            frontend.value("splash", std::string{}) != path_utf8(seed / "ui/splash.png") ||
             frontend.value("startup", Json()) != portable_startup_animations(seed) ||
             frontend.value("startup_video", Json()) !=
                     portable_startup_video_frontend(seed).value("startup_video", Json()) ||
@@ -568,7 +611,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             return false;
         }
 
-        if (launch.value("android_sdk_root", std::string{}) != runtime_sdk.string() ||
+        if (launch.value("android_sdk_root", std::string{}) != path_utf8(runtime_sdk) ||
             !launch.contains("pins") || !launch.at("pins").is_array()) {
             return false;
         }
@@ -578,8 +621,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         }
 
         if (!development_kernel.is_null()) {
-            if (launch.value("machine", std::string{}) != (seed / "android").string() ||
-                launch.value("base", std::string{}) != (seed / "android").string() ||
+            if (launch.value("machine", std::string{}) != path_utf8(seed / "android") ||
+                launch.value("base", std::string{}) != path_utf8(seed / "android") ||
                 !launch.contains("args") || !launch.at("args").is_array()) {
                 return false;
             }
@@ -601,7 +644,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
             for (const auto &item : launch.at("pins")) {
                 if (item.is_object() && item.value("path", std::string{}) ==
-                                                (seed / "android/kernel-ranchu").string()) {
+                                                path_utf8(seed / "android/kernel-ranchu")) {
                     if (item.value("sha256", std::string{}) !=
                         development_kernel.at("sha256").get<std::string>()) {
                         return false;
@@ -649,15 +692,15 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             }
         }
 
-        const std::filesystem::path data = launch.at("machine").get<std::string>();
+        const std::filesystem::path data = path_from_utf8(launch.at("machine").get<std::string>());
 
         if (!ordinary_native_launch_file(data / "machine.json")) {
             return false;
         }
 
         if (manifest.value("android", Json::object()).value("api", 28) != 30) {
-            return launch.at("base") == data.string() &&
-                   bounded_text(launch.at("config_template").get<std::string>())
+            return launch.at("base") == path_utf8(data) &&
+                   bounded_text(path_from_utf8(launch.at("config_template").get<std::string>()))
                                    .find("hw.sdCard=no\n") != std::string::npos;
         }
 
@@ -702,8 +745,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             (void)qinggan11_wheel_unsupported(launch);
         }
 
-        return launch.at("base") == data.string() &&
-               bounded_text(launch.at("config_template").get<std::string>()) ==
+        return launch.at("base") == path_utf8(data) &&
+               bounded_text(path_from_utf8(launch.at("config_template").get<std::string>())) ==
                        runtime_avd_config(definition, data,
                                           launch.at("avd_name").get<std::string>());
     };
@@ -728,9 +771,16 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             return false;
         }
 
+        // A graphics-only refresh must not retain the previous installation's engine or ANGLE.
+        if (bindings.contains("factory") &&
+            (launch.at("qemu").at("executable") != bindings.at("qnx_qemu") ||
+             launch.at("graphics").at("angle") != bindings.at("angle"))) {
+            return false;
+        }
+
         if (check_graphics &&
             launch.value("graphics", Json::object()).value("executable", std::string{}) !=
-                    current_program.string()) {
+                    path_utf8(current_program)) {
             return false;
         }
 
@@ -742,7 +792,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
         if (launch.value("qnx_file_backend", Json::object()) != desired_qnx_file_backend ||
             (!desired_qnx_file_backend.empty() &&
-             launch.at("qemu").at("executable") != desired_qnx_engine.string())) {
+             launch.at("qemu").at("executable") != path_utf8(desired_qnx_engine))) {
             return false;
         }
 
@@ -850,7 +900,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
     if (std::filesystem::exists(cached / "activation.json")) {
         const auto record = read_private_json(cached / "activation.json");
         need(record.at("profile") == profile, "cached profile identity differs");
-        const std::filesystem::path prior_seed = record.value("seed", std::string{});
+        const std::filesystem::path prior_seed =
+                path_from_utf8(record.value("seed", std::string{}));
         foreign_host = portable_configuration_from_other_host(record, root, profile, machine, seed,
                                                               sha256_bytes(text));
         need(prior_seed.empty() || prior_seed.is_absolute() || foreign_host,
@@ -878,7 +929,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         if (rebind_configuration && !machine.selected && record.contains("runtime")) {
             need(seed == root / "machines" / std::string(profile),
                  "default cached configuration requires its canonical machine");
-            const std::filesystem::path old_runtime = record.at("runtime").get<std::string>();
+            const std::filesystem::path old_runtime =
+                    path_from_utf8(record.at("runtime").get<std::string>());
             inside(root, old_runtime);
             ordinary(old_runtime);
         }
@@ -911,7 +963,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             need(record.at("profile") == profile, "cached profile identity differs");
 
             if (machine.selected) {
-                const std::filesystem::path recorded_seed = record.at("seed").get<std::string>();
+                const std::filesystem::path recorded_seed =
+                        path_from_utf8(record.at("seed").get<std::string>());
                 ordinary(recorded_seed, true);
                 need(canonical_machine_name(profile, record.at("machine").get<std::string>()) ==
                                      machine.name &&
@@ -926,7 +979,6 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
     }
 
     need(!cluster || manifest.contains("qnx"), "selected machine has no cluster");
-    const auto scoped = native_machine_directory(root, profile, machine);
     const bool android_ready = !rebind_configuration && current_android(scoped),
                cluster_ready = !rebind_configuration && current_cluster(scoped);
 
@@ -1109,9 +1161,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                          canonical_machine_name(profile,
                                                 previous.at("machine").get<std::string>()) ==
                                  machine.name &&
-                         same_directory_tail(
-                                 std::filesystem::path(previous.at("seed").get<std::string>()),
-                                 seed, 2),
+                         same_directory_tail(path_from_utf8(previous.at("seed").get<std::string>()),
+                                             seed, 2),
                  "existing configuration belongs to another machine");
         }
 
@@ -1173,9 +1224,9 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         command.executable = tool;
         command.arguments = args;
         command.directory = directory;
-        command.environment = {{"TMPDIR", stage.path.string()},
-                               {"TMP", stage.path.string()},
-                               {"TEMP", stage.path.string()}};
+        command.environment = {{"TMPDIR", path_utf8(stage.path)},
+                               {"TMP", path_utf8(stage.path)},
+                               {"TEMP", path_utf8(stage.path)}};
         command.environment.insert(environment.begin(), environment.end());
 #ifdef _WIN32
         if (!desired_diagnostic.empty()) {
@@ -1183,11 +1234,11 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             const auto limit = std::min<std::int64_t>(remaining, 10000);
             const auto task = stage.path / ("disk-tool-" + random_token());
             command.output = stage.path / (task.filename().string() + ".log");
-            command.wine_native_diagnostic =
-                    WineNativeDiagnostic{desired_diagnostic.at("launcher").get<std::string>(),
-                                         task,
-                                         {},
-                                         static_cast<std::uint64_t>(limit)};
+            command.wine_native_diagnostic = WineNativeDiagnostic{
+                    path_from_utf8(desired_diagnostic.at("launcher").get<std::string>()),
+                    task,
+                    {},
+                    static_cast<std::uint64_t>(limit)};
             auto child = ChildProcess::launch(command);
             const auto finish = std::chrono::steady_clock::now() + std::chrono::milliseconds(limit);
 
@@ -1267,8 +1318,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             host.clean_base =
                     desired_diagnostic.empty()
                             ? seed / "android"
-                            : std::filesystem::path(
-                                      desired_diagnostic.at("base_root").get<std::string>());
+                            : path_from_utf8(desired_diagnostic.at("base_root").get<std::string>());
             ordinary(host.clean_base);
 
             if (!desired_diagnostic.empty()) {
@@ -1310,8 +1360,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             const auto disk_sdk =
                     desired_diagnostic.empty()
                             ? host.sdk
-                            : std::filesystem::path(
-                                      desired_diagnostic.at("sdk_root").get<std::string>());
+                            : path_from_utf8(desired_diagnostic.at("sdk_root").get<std::string>());
             const auto disk_suffix = desired_diagnostic.empty() ? suffix : std::string{};
             const bool windows_disk = !disk_suffix.empty();
             const auto qemu_image = disk_sdk / "emulator" / ("qemu-img" + disk_suffix),
@@ -1322,12 +1371,13 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                 return owned_directory(destination.parent_path() /
                                        (".runtime-pending-" + random_token()));
             };
+            need(inspect_layers() == layers_ready, "Android writable layers changed during bind");
             const auto cache = data / "cache.img";
 
             if (!std::filesystem::exists(cache)) {
                 const auto disk_stage = disk_stage_for(cache);
                 run(qemu_image,
-                    {"create", "-f", "raw", (disk_stage.path / "cache.img").string(), "69206016"},
+                    {"create", "-f", "raw", path_utf8(disk_stage.path / "cache.img"), "69206016"},
                     disk_stage.path);
 
                 if (!mkfs_config.empty()) {
@@ -1345,7 +1395,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                 const auto output = backing.parent_path() /
                                     (backing.filename().string() + ".qcow2");
 
-                if (std::filesystem::exists(output)) {
+                if (layers_ready || (backing == system && !desired_system.empty())) {
                     require_file(output);
                     continue;
                 }
@@ -1353,15 +1403,15 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                 const auto disk_stage = disk_stage_for(output);
                 const auto pending = disk_stage.path / output.filename();
                 run(qemu_image,
-                    {"create", "-f", "qcow2", "-F", "raw", "-b", backing.string(),
-                     pending.string()},
+                    {"create", "-f", "qcow2", "-F", "raw", "-b", path_utf8(backing),
+                     path_utf8(pending)},
                     disk_stage.path);
                 need(std::filesystem::is_regular_file(pending) &&
                              std::filesystem::file_size(pending) < 16 * mib,
                      "disk tool output is not a small overlay");
                 run(qemu_image,
                     {"rebase", "-u", "-f", "qcow2", "-F", "raw", "-b", backing.filename().string(),
-                     pending.string()},
+                     path_utf8(pending)},
                     disk_stage.path);
                 publish(pending, output);
             }
@@ -1374,15 +1424,15 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             host.frontend = {
                     {"schema", 1},
                     {"backend", "voyemu"},
-                    {"executable", current_program.string()},
-                    {"source_root", root.string()},
-                    {"assets", assets.string()},
-                    {"fonts", (seed / "ui/fonts").string()},
-                    {"splash", splash.string()},
+                    {"executable", path_utf8(current_program)},
+                    {"source_root", path_utf8(root)},
+                    {"assets", path_utf8(assets)},
+                    {"fonts", path_utf8(seed / "ui/fonts")},
+                    {"splash", path_utf8(splash)},
                     {"state",
-                     (native_current_active_directory(root, profile, machine).parent_path() /
-                      "state/placement.json")
-                             .string()},
+                     path_utf8((
+                             native_current_active_directory(root, profile, machine).parent_path() /
+                             "state/placement.json"))},
                     {"grpc_port", control.at("grpc_port")},
                     {"discovery_root", control.at("discovery_root")},
                     {"capture", false},
@@ -1419,7 +1469,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                                                   manifest.at("profile").get<std::string>());
 
             if (!relocated_from.empty()) {
-                launch["previous_machine"] = (relocated_from / "android").string();
+                launch["previous_machine"] = path_utf8(relocated_from / "android");
             }
 
             if (!development_kernel.is_null()) {
@@ -1441,10 +1491,10 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
             if (api == 28) {
                 if (desired_system.empty()) {
-                    launch["args"].insert(launch["args"].end(), {"-system", system.string()});
+                    launch["args"].insert(launch["args"].end(), {"-system", path_utf8(system)});
                 }
 
-                launch["args"].insert(launch["args"].end(), {"-vendor", vendor.string()});
+                launch["args"].insert(launch["args"].end(), {"-vendor", path_utf8(vendor)});
             }
 
             if (manifest.contains("qnx") && manifest.at("qnx").contains("interguest_network")) {
@@ -1491,11 +1541,11 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             if (!rebind_configuration && current_cluster(scoped, false)) {
                 auto launch = Json::parse(refresh_records[2].before);
                 const auto old_program = launch.at("graphics").at("executable").get<std::string>();
-                launch["graphics"]["executable"] = current_program.string();
+                launch["graphics"]["executable"] = path_utf8(current_program);
 
                 for (auto &entry : launch.at("pins")) {
                     if (entry.at("path") == old_program) {
-                        entry["path"] = current_program.string();
+                        entry["path"] = path_utf8(current_program);
                         entry["sha256"] = sha256_file(current_program);
                     }
                 }
@@ -1510,11 +1560,13 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                 // by the shared native binding file.
                 const bool diagnostic_qnx = desired_diagnostic.contains("qnx");
                 host.qnx_qemu =
-                        diagnostic_qnx
-                                ? desired_diagnostic.at("qnx").at("executable").get<std::string>()
-                                : bindings.at("qnx_qemu").get<std::string>();
-                host.angle = diagnostic_qnx ? (runtime_sdk / "emulator/lib64/gles_angle").string()
-                                            : bindings.at("angle").get<std::string>();
+                        diagnostic_qnx ? path_from_utf8(desired_diagnostic.at("qnx")
+                                                                .at("executable")
+                                                                .get<std::string>())
+                                       : path_from_utf8(bindings.at("qnx_qemu").get<std::string>());
+                host.angle = diagnostic_qnx
+                                     ? runtime_sdk / "emulator/lib64/gles_angle"
+                                     : path_from_utf8(bindings.at("angle").get<std::string>());
                 require_file(host.qnx_qemu);
 
                 for (const auto *name : {"libEGL", "libGLESv2"}) {
@@ -1591,32 +1643,32 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                             {"-qmp", "unix:${RUNTIME}/${TOKEN}-qmp.sock,server=on,wait=off"});
 #endif
                 args.insert(args.end(), {"-nic", "none", "-no-reboot", "-kernel",
-                                         images.at("hyp-hvf.img").string()});
+                                         path_utf8(images.at("hyp-hvf.img"))});
 
                 for (const auto &[name, address] : layout.loaders) {
                     if (desired_qnx_storage.empty() || name != "sysla-gpt-ramdisk-v3.img") {
                         args.insert(args.end(),
-                                    {"-device", "loader,file=" + images.at(name).string() +
+                                    {"-device", "loader,file=" + path_utf8(images.at(name)) +
                                                         ",addr=" + address + ",force-raw=on"});
                     }
                 }
 
                 const auto windows = qnx_ram_window_arguments(layout, [&](const std::string &name) {
-                    return images.at(name).string();
+                    return path_utf8(images.at(name));
                 });
                 args.insert(args.end(), windows.begin(), windows.end());
                 args.insert(args.end(), {"-device",
-                                         "loader,file=" + images.at("qnx-ipl-virt.bin").string() +
+                                         "loader,file=" + path_utf8(images.at("qnx-ipl-virt.bin")) +
                                                  ",addr=0x40200000,force-raw=on,cpu-num=0",
                                          "-serial", "file:${SESSION}/qnx-serial.log", "-S"});
                 args.insert(args.end(), ram.options.begin(), ram.options.end());
                 Json cluster_launch = {
                         {"schema", 1},
-                        {"qemu", {{"executable", host.qnx_qemu.string()}, {"args", args}}},
+                        {"qemu", {{"executable", path_utf8(host.qnx_qemu)}, {"args", args}}},
                         {"graphics",
                          {{"backend", "voyemu"},
-                          {"executable", current_program.string()},
-                          {"angle", host.angle.string()}}},
+                          {"executable", path_utf8(current_program)},
+                          {"angle", path_utf8(host.angle)}}},
                         {"ram_backend", ram.backend},
                         {"ram", "${SESSION}/qnx-ram.bin"},
                         {"console", "${SESSION}/qnx-console.log"},
@@ -1630,7 +1682,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                 if (images.contains("someip-gateway.json")) {
                     const auto &name = "someip-gateway.json";
                     cluster_launch["pins"].push_back(
-                            {{"path", images.at(name).string()},
+                            {{"path", path_utf8(images.at(name))},
                              {"sha256", qnx.at("images").at(name).at("sha256")}});
                 }
 
@@ -1651,12 +1703,19 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         }
 
         verify_relocation();
+
+        if (relocated_factory) {
+            need(read_private_json(binding_file, 128 * 1024) == shared &&
+                         qnx_host_binding_view(root, shared) == bindings,
+                 "relocated host tools changed during configuration");
+        }
+
         auto record = (previous.empty() || rebind_configuration)
                               ? Json{{"schema", 1},
                                      {"kind", "runtime-configuration"},
                                      {"profile", profile},
                                      {"machine", machine.selector()},
-                                     {"seed", seed.string()},
+                                     {"seed", path_utf8(seed)},
                                      {"manifest_sha256", sha256_bytes(text)},
                                      {"integrity_audited", false}}
                               : previous;
@@ -1717,7 +1776,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                         publish(stage.path / "config-template.ini", template_file);
                     }
 
-                    launch["config_template"] = template_file.string();
+                    launch["config_template"] = path_utf8(template_file);
                     refresh_records[0].after = launch.dump() + "\n";
                 }
 

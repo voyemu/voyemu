@@ -1,6 +1,7 @@
 #pragma once
 #include "base_image.hpp"
 #include "model.hpp"
+#include "os/path_encoding.hpp"
 #include "passion_mcu_property.hpp"
 #include "passion_wheel.hpp"
 #include "profile_catalog.hpp"
@@ -31,7 +32,7 @@ inline bool passion_camera_identity(const Json &android) {
 }
 
 inline std::string passion_camera_config_text(const Json &android) {
-    const auto path = android.at("config_template").get<std::string>();
+    const auto path = path_from_utf8(android.at("config_template").get<std::string>());
 
     if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path)) ||
         std::filesystem::file_size(path) > 65536) {

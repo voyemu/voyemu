@@ -1,5 +1,6 @@
 #include "qmp_client.hpp"
 #include "error.hpp"
+#include "qnx_acceptance.hpp"
 #include <cassert>
 #include <deque>
 #include <exception>
@@ -138,7 +139,9 @@ int main() try {
         auto e = engine();
         e.script = [](const Json &request) {
             return std::vector<std::string>{
-                    Json{{"id", request.at("id")}, {"error", {{"class", "GenericError"}}}}.dump()};
+                    Json{{"id", request.at("id")},
+                         {"error", {{"class", "GenericError"}, {"desc", "denied"}}}}
+                            .dump()};
         };
         assert(code([&] {
                    QmpClient qmp(stream(e));
@@ -282,7 +285,9 @@ int main() try {
         e.status = nullptr;
         e.script = [&](const Json &request) {
             return std::vector<std::string>{
-                    Json{{"id", request.at("id")}, {"error", {{"class", "GenericError"}}}}.dump()};
+                    Json{{"id", request.at("id")},
+                         {"error", {{"class", "GenericError"}, {"desc", "denied"}}}}
+                            .dump()};
         };
         assert(code([&] {
                    qnx_qmp_set_paused(qmp, true);
@@ -296,11 +301,132 @@ int main() try {
         assert((e.commands == std::vector<std::string>{"qmp_capabilities", "cont"}));
         e.script = [&](const Json &request) {
             return std::vector<std::string>{
-                    Json{{"id", request.at("id")}, {"error", {{"class", "GenericError"}}}}.dump()};
+                    Json{{"id", request.at("id")},
+                         {"error", {{"class", "GenericError"}, {"desc", "denied"}}}}
+                            .dump()};
         };
-        assert(code([&] {
-                   qnx_qmp_continue(qmp, QnxCheckpoint{}, no_roms);
-               }) == "QMP_CONT");
+        Json delivery{{"generation", 7}, {"status", "booting"}};
+        const auto observe = [&] {
+            try {
+                qnx_qmp_continue(qmp, QnxCheckpoint{}, no_roms);
+                delivery.erase("last_error");
+            } catch (const VoyemuError &error) {
+                delivery["last_error"] = error.what();
+            }
+
+            return qnx_startup_outcome(delivery, 7, false);
+        };
+        assert(observe() == QnxStartup::cont_rejected);
+        assert(message_code(delivery.at("last_error").get<std::string>()) == "QMP_CONT");
+        assert(qnx_startup_outcome(delivery, 7, true) == QnxStartup::cancelled);
+        assert(qnx_startup_outcome(delivery, 6, false) == QnxStartup::generation_changed);
+        const Json rejection{{"class", "GenericError"}, {"desc", "denied"}};
+
+        for (const Json &body :
+             std::vector<Json>{{{"error", nullptr}},
+                               {{"error", false}},
+                               {{"error", "denied"}},
+                               {{"error", Json::array()}},
+                               {{"error", Json::object()}},
+                               {{"error", {{"desc", "denied"}}}},
+                               {{"error", {{"class", "GenericError"}}}},
+                               {{"error", {{"class", ""}, {"desc", "denied"}}}},
+                               {{"error", {{"class", 1}, {"desc", "denied"}}}},
+                               {{"error", {{"class", "GenericError"}, {"desc", nullptr}}}},
+                               {{"error", rejection}, {"return", Json::object()}},
+                               {{"error", rejection}, {"event", "STOP"}},
+                               {{"return", nullptr}},
+                               Json::object()}) {
+            e.script = [body](const Json &request) {
+                auto response = body;
+
+                response["id"] = request.at("id");
+
+                return std::vector<std::string>{response.dump()};
+            };
+            assert(observe() == QnxStartup::pending);
+            assert(message_code(delivery.at("last_error").get<std::string>()) ==
+                   "QMP_CONT_UNKNOWN");
+        }
+
+        // Build raw lines: serializing a Json object would collapse duplicate keys.
+        bool ambiguous = true;
+
+        for (const auto *fields :
+             {R"("id":"other","error":{"class":"GenericError","desc":"denied"})",
+              R"("error":{"class":null,"cl\u0061ss":"GenericError","desc":"denied"})",
+              R"("id":"other","return":{})", R"("return":{"unexpected":true})",
+              R"("return":{},"extra":[{"a":{"x":1,"\u0078":2}}])",
+              R"("error":{"class":"GenericError","desc":"denied","data":[{"a":1,"\u0061":0}]})",
+              R"("event":"RESUME","return":{})", R"("QMP":{},"return":{})"}) {
+            e.script = [fields](const Json &request) {
+                return std::vector<std::string>{"{" + std::string(fields) + R"(,"id":)" +
+                                                request.at("id").dump() + "}"};
+            };
+            const auto before = e.commands.size();
+            const auto outcome = observe();
+            assert(e.commands.size() == before + 1 && e.commands.back() == "cont");
+            const auto error = delivery.value("last_error", std::string{});
+            const auto result = message_code(error);
+
+            if (outcome != QnxStartup::pending || result != "QMP_CONT_UNKNOWN") {
+                std::cerr << fields << ": " << (result.empty() ? "success" : result) << '\n';
+                ambiguous = false;
+            }
+        }
+
+        assert(ambiguous);
+        // A key repeated in distinct objects is not a duplicate, including in events.
+        e.script = [](const Json &request) {
+            return std::vector<std::string>{R"({"event":"RESUME","data":[{"a":1},{"\u0061":2}]})",
+                                            R"({"id":"other","return":{}})",
+                                            reply(request, Json::object())};
+        };
+        assert(observe() == QnxStartup::pending && !delivery.contains("last_error"));
+        e.script = [](const Json &request) {
+            return std::vector<std::string>{R"({"event":"RESUME","data":[{"a":1,"\u0061":2}]})",
+                                            reply(request, Json::object())};
+        };
+        assert(observe() == QnxStartup::pending);
+        assert(message_code(delivery.at("last_error").get<std::string>()) == "QMP_CONT_UNKNOWN");
+        e.output.clear();
+        e.script = [](const Json &) {
+            return std::vector<std::string>{};
+        };
+        assert(observe() == QnxStartup::pending);
+        assert(message_code(delivery.at("last_error").get<std::string>()) == "QMP_CONT_UNKNOWN");
+        e.script = [](const Json &) -> std::vector<std::string> {
+            throw VoyemuError("IPC_WRITE_UNKNOWN", "partial write");
+        };
+        assert(observe() == QnxStartup::pending);
+        assert(message_code(delivery.at("last_error").get<std::string>()) == "QMP_CONT_UNKNOWN");
+        e.script = [](const Json &) {
+            return std::vector<std::string>{"{"};
+        };
+        assert(observe() == QnxStartup::pending);
+        e.script = [](const Json &request) {
+            return std::vector<std::string>{reply(request, Json::object())};
+        };
+        assert(observe() == QnxStartup::pending && !delivery.contains("last_error"));
+        delivery["reboot"] = {{"from_generation", 6},
+                              {"to_generation", 7},
+                              {"shutdown", {{"reason", "guest-reset"}}}};
+        assert(qnx_startup_outcome(delivery, 6, false) == QnxStartup::generation_changed);
+        assert(qnx_startup_outcome(delivery, 7, false) == QnxStartup::pending);
+        delivery["status"] = "exited";
+        assert(qnx_startup_outcome(delivery, 7, false) == QnxStartup::engine_exit);
+        delivery["status"] = "graphics_worker_exited";
+        assert(qnx_startup_outcome(delivery, 7, false) == QnxStartup::worker_exit);
+    }
+    {
+        Json delivery{{"generation", 7},
+                      {"vehicle", {{"sequence", 80}, {"source_sequence", 2}}},
+                      {"presentation", {{"generation", 7}, {"after_timestamp_ns", 100}}}};
+        assert(!qnx_probe_frame(delivery, 2, 100));
+        assert(!qnx_probe_frame(delivery, 3, 101));
+        assert(qnx_probe_frame(delivery, 2, 101));
+        delivery["generation"] = 8;
+        assert(!qnx_probe_frame(delivery, 2, 101));
     }
     {
         // A checkpoint continues only from a completed incoming migration.
@@ -324,7 +450,9 @@ int main() try {
         auto r = engine();
         r.script = [&](const Json &request) {
             return std::vector<std::string>{
-                    Json{{"id", request.at("id")}, {"error", {{"class", "GenericError"}}}}.dump()};
+                    Json{{"id", request.at("id")},
+                         {"error", {{"class", "GenericError"}, {"desc", "denied"}}}}
+                            .dump()};
         };
         bool negotiated = false;
         auto rejected = r.script;

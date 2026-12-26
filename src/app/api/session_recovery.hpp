@@ -5,6 +5,7 @@
 #include "machine_path.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "platform_file.hpp"
 #include "process.hpp"
 #include "profile_runtime.hpp"
@@ -86,7 +87,7 @@ private:
     static std::filesystem::path path(const Json &record, const char *key) {
         require(record.at(key).is_string(), "path string required");
 
-        return record.at(key).get<std::string>();
+        return path_from_utf8(record.at(key).get<std::string>());
     }
 
     static std::int64_t pid(const Json &record, const char *key, bool positive) {

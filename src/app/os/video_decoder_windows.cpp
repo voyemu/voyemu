@@ -1,6 +1,7 @@
 #include "error.hpp"
 #include "library.hpp"
 #include "video_decoder.hpp"
+#include "video_decoder_windows_registration.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <stdexcept>
@@ -9,6 +10,7 @@
 #include <windows.h>
 
 #include <objbase.h>
+#include <winreg.h>
 // The Media Foundation GUIDs are defined here rather than linked from mfuuid.
 #include <initguid.h>
 
@@ -22,16 +24,71 @@ namespace {
 // has neither it nor mfplat.dll.
 constexpr CLSID h264_decoder_class = {
         0x62ce7e72, 0x4c71, 0x4d20, {0xb1, 0x5d, 0x45, 0x28, 0x31, 0xa8, 0x7d, 0x9d}};
+constexpr wchar_t h264_decoder_class_key[] = L"CLSID\\{62CE7E72-4C71-4D20-B15D-452831A87D9D}";
+static_assert(static_cast<std::int32_t>(REGDB_E_CLASSNOTREG) == decoder_class_not_registered &&
+                      ERROR_SUCCESS == registry_ok && ERROR_FILE_NOT_FOUND == registry_not_found &&
+                      static_cast<DWORD>(invalid_file_attributes) == INVALID_FILE_ATTRIBUTES &&
+                      ERROR_FILE_NOT_FOUND == file_not_found,
+              "Windows decoder confirmation constants differ from WinAPI");
 [[noreturn]] void fail(const std::string &reason) {
     throw VoyemuError("STARTUP_VIDEO", "Media Foundation " + reason);
 }
 
+[[noreturn]] void absent(const std::string &reason) {
+    throw VideoDecoderAbsent("Media Foundation " + reason);
+}
+
+std::string hex(long status) {
+    char code[16];
+
+    std::snprintf(code, sizeof code, "0x%08lx", static_cast<unsigned long>(status));
+
+    return code;
+}
+
 void checked(HRESULT status, const char *what) {
     if (FAILED(status)) {
-        char code[16];
-        std::snprintf(code, sizeof code, "0x%08lx", static_cast<unsigned long>(status));
-        fail(std::string(what) + " failed with " + code);
+        fail(std::string(what) + " failed with " + hex(status));
     }
+}
+
+struct Evidence {
+    DecoderEvidence value = DecoderEvidence::error;
+    long code = 0;
+};
+
+// A failed load of mfplat.dll must distinguish a Windows N without System32\mfplat.dll from a
+// present DLL that failed to load because of a defect or a missing dependency.
+Evidence system32_mfplat() {
+    wchar_t directory[MAX_PATH];
+    const UINT length = GetSystemDirectoryW(directory, MAX_PATH);
+
+    if (length == 0 || length >= MAX_PATH) {
+        return {DecoderEvidence::error, static_cast<long>(GetLastError())};
+    }
+
+    std::wstring file(directory, length);
+    file += L"\\mfplat.dll";
+    const DWORD attributes = GetFileAttributesW(file.c_str());
+    const DWORD error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+    const auto state = attributes == INVALID_FILE_ATTRIBUTES
+                               ? library_file(invalid_file_attributes,
+                                              static_cast<std::int32_t>(error))
+                               : library_file(0, static_cast<std::int32_t>(error));
+
+    return {state, static_cast<long>(error)};
+}
+
+// Confirms whether the H.264 decoder CLSID key exists in the classes registry view COM uses.
+Evidence h264_class_registration() {
+    HKEY key{};
+    const LONG status = RegOpenKeyExW(HKEY_CLASSES_ROOT, h264_decoder_class_key, 0, KEY_READ, &key);
+
+    if (status == ERROR_SUCCESS) {
+        RegCloseKey(key);
+    }
+
+    return {class_registration(static_cast<std::int32_t>(status)), status};
 }
 
 template <class T> struct Com {
@@ -78,7 +135,30 @@ public:
     explicit MediaFoundationDecoder(const VideoStream &stream)
         : parameter_sets_(stream.parameter_sets) {
         if (!library_.loaded()) {
-            fail("is absent: " + library_.failure());
+            const auto file = system32_mfplat();
+
+            if (file.value == DecoderEvidence::absent) {
+                const auto registration = h264_class_registration();
+
+                if (missing_library_creation(file.value, registration.value) ==
+                    DecoderCreation::absent) {
+                    absent("mfplat.dll is absent from System32 and the H.264 decoder class is not "
+                           "registered");
+                }
+
+                if (registration.value == DecoderEvidence::error) {
+                    fail("cannot check the H.264 decoder class registration: " +
+                         hex(registration.code));
+                }
+
+                fail("mfplat.dll is absent from System32 but the H.264 decoder class is registered");
+            }
+
+            if (file.value == DecoderEvidence::error) {
+                fail("cannot check System32 mfplat.dll: " + hex(file.code));
+            }
+
+            fail("cannot load mfplat.dll: " + library_.failure());
         }
 
         bind(startup_, "MFStartup");
@@ -88,9 +168,36 @@ public:
         bind(create_buffer_, "MFCreateMemoryBuffer");
         checked(startup_(MF_VERSION, MFSTARTUP_LITE), "startup");
         started_.shutdown = shutdown_;
-        checked(CoCreateInstance(h264_decoder_class, nullptr, CLSCTX_INPROC_SERVER,
-                                 IID_IMFTransform, reinterpret_cast<void **>(decoder_.out())),
-                "H.264 decoder");
+        const auto created = CoCreateInstance(h264_decoder_class, nullptr, CLSCTX_INPROC_SERVER,
+                                              IID_IMFTransform,
+                                              reinterpret_cast<void **>(decoder_.out()));
+
+        if (created == REGDB_E_CLASSNOTREG) {
+            const auto registration = h264_class_registration();
+            const auto enumeration = enumerate_h264_decoders();
+
+            if (decoder_creation(static_cast<std::int32_t>(created), registration.value,
+                                 enumeration.value) == DecoderCreation::absent) {
+                absent("H.264 decoder class is not registered");
+            }
+
+            if (registration.value == DecoderEvidence::error) {
+                fail("cannot check the H.264 decoder class registration: " +
+                     hex(registration.code));
+            }
+
+            if (enumeration.value == DecoderEvidence::error) {
+                fail("cannot check the H.264 decoder class enumeration: " + hex(enumeration.code));
+            }
+
+            if (registration.value == DecoderEvidence::present) {
+                fail("H.264 decoder class is registered but cannot be created");
+            }
+
+            fail("H.264 decoder class enumeration contradicts its failed creation");
+        }
+
+        checked(created, "H.264 decoder");
         Com<IMFMediaType> input;
         checked(create_type_(input.out()), "media type");
         checked(input->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video), "media type");
@@ -149,6 +256,54 @@ private:
         if (!function) {
             fail(std::string("lacks ") + name);
         }
+    }
+
+    // Confirms through MFTEnumEx that the standard H.264 decoder MFT is absent from an
+    // unrestricted video-decoder enumeration.
+    Evidence enumerate_h264_decoders() {
+        decltype(&MFTEnumEx) enumerate{};
+
+        bind(enumerate, "MFTEnumEx");
+        const MFT_REGISTER_TYPE_INFO input{MFMediaType_Video, MFVideoFormat_H264};
+        IMFActivate **activates = nullptr;
+        UINT32 count = 0;
+        const HRESULT status = enumerate(MFT_CATEGORY_VIDEO_DECODER,
+                                         static_cast<UINT32>(MFT_ENUM_FLAG_ALL), &input, nullptr,
+                                         &activates, &count);
+        bool complete = true, found = false;
+
+        if (SUCCEEDED(status)) {
+            if (count > 0 && !activates) {
+                complete = false;
+            }
+
+            for (UINT32 index = 0; complete && index < count; ++index) {
+                if (!activates[index]) {
+                    complete = false;
+                    continue;
+                }
+
+                GUID clsid{};
+
+                if (FAILED(activates[index]->GetGUID(MFT_TRANSFORM_CLSID_Attribute, &clsid))) {
+                    complete = false;
+                } else if (IsEqualGUID(clsid, h264_decoder_class)) {
+                    found = true;
+                }
+            }
+
+            for (UINT32 index = 0; activates && index < count; ++index) {
+                if (activates[index]) {
+                    activates[index]->Release();
+                }
+            }
+
+            if (activates) {
+                CoTaskMemFree(activates);
+            }
+        }
+
+        return {class_enumeration(static_cast<std::int32_t>(status), complete, found), status};
     }
 
     // Chooses NV12 output and learns its coded size, stride and sample size.

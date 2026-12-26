@@ -1,6 +1,6 @@
 # Free/Dreamer Android 9 development kernel
 
-Linux 4.4.302 goldfish kernel for the API 28 emulator base of the A9 profiles. Machine preparation replaces the stock `kernel-ranchu` with this Image so the OEM CAN service finds the `cis_can_dev` character device and netlink protocol 21, and Android sees the USB drive as a USB mass-storage disk. It is a development kernel for a simulated ECU, not an OEM kernel and not proof of hardware compatibility.
+Linux 4.4.302 goldfish kernel for the API 28 emulator base. Machine preparation replaces the stock `kernel-ranchu` with this Image so the OEM CAN service finds the `cis_can_dev` character device and netlink protocol 21, and Android sees the USB drive as a USB mass-storage disk. It is a development kernel for a simulated ECU, not an OEM kernel and not proof of hardware compatibility.
 
 ## Inputs
 
@@ -12,16 +12,22 @@ Host tools come from `src/app/toolchain.json` (`developerTools.kernelBuild`): GN
 
 Supported build hosts are macOS and Linux x86_64 with JDK 25 or newer, the pinned NDK in `.local/toolchains/native-sdk/ndk/29.0.14206865` and the pinned Zig. The workspace must be on a case-sensitive file system and its path must not contain spaces. Kbuild needs `bash`, `perl`, `bc` and POSIX file utilities from the host.
 
+From the repository root, use a fresh absolute `WORKSPACE` on a case-sensitive volume. Neither path may contain spaces.
+
 ```bash
+set -eu
+: "${WORKSPACE:?}"
 recipe=profiles/common-qinggan-09/components/kernel
 src/prepare/kernel/kernel-tool.sh "$recipe" prepare "$PWD" "$WORKSPACE"
 src/prepare/kernel/kernel-tool.sh "$recipe" build "$PWD" "$WORKSPACE" 2
 src/prepare/kernel/kernel-tool.sh "$recipe" publish "$PWD" "$WORKSPACE"
 ```
 
-`prepare` downloads the source if missing, verifies the tree, applies the patches and installs the driver. `build` installs missing host tools, runs Kbuild with 1 to 4 jobs, checks the configuration and audits relocations. `publish` writes the content-addressed Image, `build.json` and the profile descriptor `development-kernel.json` under `.local/profiles/common/development-kernel/<sha256>/`.
+`prepare` downloads the source if missing, verifies the tree, applies the patches and installs the driver. `build` installs missing host tools, runs Kbuild with 1 to 4 jobs, checks the configuration and audits relocations.
 
-The `kernels` workflow builds this recipe on Linux, verifies the Image against the profile pin and uploads it as the `Image` asset of release `kernel-qinggan-09-<sha8>`. Profiles pin that URL and SHA-256; `fetch` downloads it. Every host downloads the published Image; a local build only reproduces or updates it.
+Local `publish` writes `Image` and `build.json` under `.local/profiles/common/development-kernel/<sha256>/` and `development-kernel.json` in the workspace. It does not publish a release or change pins.
+
+The `kernels` workflow compares two Linux builds byte for byte. The `assets` workflow publishes `Image` in `kernel-qinggan-09-<key8>`. `key8` comes from the build inputs, not the image digest. Machine preparation uses the pinned image; no local kernel build is required. See [CI](../../../../docs/dev/ci.md#the-kernels-workflow).
 
 ## Reproducibility
 

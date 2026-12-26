@@ -5,57 +5,61 @@
 namespace voyemu {
 using namespace session_detail;
 namespace session_detail {
-void wait_fd(int fd, short events, int timeout) {
+void wait_fd(int fd, short events, const ControlTimeout &timeout, ControlPhase phase,
+             decltype(&::poll) poll_wait) {
     pollfd item{fd, events, 0};
     int result;
 
     do {
-        result = ::poll(&item, 1, timeout);
+        result = poll_wait(&item, 1, timeout.remaining(phase));
     } while (result < 0 && errno == EINTR);
+
+    // A rounded wait can report readiness just after the actual deadline.
+    (void)timeout.remaining(phase);
+
+    if (result == 0) {
+        timeout.timed_out(phase);
+    }
 
     // Linux reports POLLERR beside queued bytes when the peer closed with unread
     // input; the queued reply is still delivered before the error.
-    if (result <= 0 || (item.revents & (POLLERR | POLLNVAL) && !(item.revents & events))) {
-        throw VoyemuError("IPC_TIMEOUT_UNKNOWN", "local channel unavailable");
+    if (result < 0 || (item.revents & (POLLERR | POLLNVAL) && !(item.revents & events))) {
+        throw VoyemuError(phase == ControlPhase::before_send ? "IPC_CONNECT"
+                                                             : "IPC_TIMEOUT_UNKNOWN",
+                          "local channel unavailable");
     }
 }
 
-void send_text(int fd, const std::string &text, int timeout) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
-    std::size_t offset = 0;
-
-    while (offset < text.size()) {
-        auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                 deadline - std::chrono::steady_clock::now())
-                                 .count();
-
-        if (remaining <= 0) {
-            throw VoyemuError("IPC_TIMEOUT_UNKNOWN", "local write deadline");
-        }
-
-        wait_fd(fd, POLLOUT, static_cast<int>(remaining));
-        auto count = os::send_without_sigpipe(fd, text.data() + offset, text.size() - offset);
+namespace {
+auto socket_writer(int fd, const ControlTimeout &timeout) {
+    return [fd, &timeout](std::string_view text, ControlPhase phase) -> std::size_t {
+        wait_fd(fd, POLLOUT, timeout, phase);
+        const auto count = os::send_without_sigpipe(fd, text.data(), text.size());
 
         if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
-            continue;
+            return 0;
         }
 
         if (count <= 0) {
             throw VoyemuError("IPC_WRITE_UNKNOWN", "local channel failed");
         }
 
-        offset += static_cast<std::size_t>(count);
-    }
+        return static_cast<std::size_t>(count);
+    };
 }
 
-std::string receive_line(int fd, int timeout, std::string *remainder, std::size_t limit) {
+void send_text(int fd, const std::string &text, const ControlTimeout &timeout) {
+    timeout.write_all(text, ControlPhase::sent, socket_writer(fd, timeout));
+}
+
+std::string receive_line(int fd, const ControlTimeout &timeout, std::string *remainder = nullptr,
+                         std::size_t limit = maximum_message) {
     std::string output;
 
     if (remainder) {
         output.swap(*remainder);
     }
 
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
     std::size_t scan = 0;
 
     while (scan < limit) {
@@ -79,19 +83,11 @@ std::string receive_line(int fd, int timeout, std::string *remainder, std::size_
             break;
         }
 
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                       deadline - std::chrono::steady_clock::now())
-                                       .count();
-
-        if (remaining <= 0) {
-            throw VoyemuError("IPC_TIMEOUT_UNKNOWN", "incomplete message");
-        }
-
-        wait_fd(fd, POLLIN, static_cast<int>(remaining));
+        wait_fd(fd, POLLIN, timeout, ControlPhase::sent);
         char buffer[4096];
         const auto count = ::recv(fd, buffer, std::min(sizeof buffer, limit - scan), 0);
 
-        if (count < 0 && errno == EINTR) {
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
             continue;
         }
 
@@ -105,7 +101,11 @@ std::string receive_line(int fd, int timeout, std::string *remainder, std::size_
     throw VoyemuError("IPC_EXTENT", "input too large");
 }
 
-int unix_connect(const std::filesystem::path &endpoint, int timeout, bool owned) {
+int connect_socket(const std::filesystem::path &endpoint, const ControlTimeout &timeout,
+                   bool owned) {
+    constexpr auto phase = ControlPhase::before_send;
+
+    (void)timeout.remaining(phase);
     auto text = endpoint.string();
     sockaddr_un address{};
 
@@ -133,22 +133,23 @@ int unix_connect(const std::filesystem::path &endpoint, int timeout, bool owned)
 
     ::fcntl(fd, F_SETFD, FD_CLOEXEC);
     os::disable_socket_sigpipe(fd);
-    ::fcntl(fd, F_SETFL, O_NONBLOCK);
-    int result = ::connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof address);
-
-    if (result < 0 && errno != EINPROGRESS) {
-        ::close(fd);
-        throw VoyemuError("IPC_CONNECT", "service unavailable");
-    }
-
     try {
-        if (result < 0) {
-            wait_fd(fd, POLLOUT, timeout);
+        if (::fcntl(fd, F_SETFL, O_NONBLOCK) < 0) {
+            throw VoyemuError("IPC_CONNECT", "cannot set nonblocking socket mode");
+        }
+
+        (void)timeout.remaining(phase);
+
+        if (::connect(fd, reinterpret_cast<sockaddr *>(&address), sizeof address) < 0) {
+            if (errno != EINPROGRESS && errno != EINTR) {
+                throw VoyemuError("IPC_CONNECT", "service unavailable");
+            }
+
+            wait_fd(fd, POLLOUT, timeout, phase);
             int error = 0;
             socklen_t length = sizeof error;
-            ::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length);
 
-            if (error) {
+            if (::getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) != 0 || error) {
                 throw VoyemuError("IPC_CONNECT", "service unavailable");
             }
         }
@@ -158,6 +159,11 @@ int unix_connect(const std::filesystem::path &endpoint, int timeout, bool owned)
     }
 
     return fd;
+}
+} // namespace
+
+int unix_connect(const std::filesystem::path &endpoint, int timeout, bool owned) {
+    return connect_socket(endpoint, ControlTimeout::after(timeout), owned);
 }
 } // namespace session_detail
 
@@ -169,19 +175,52 @@ std::filesystem::path native_socket_root() {
     // exists before QEMU or a control server binds there.
     const auto user = "voyemu-" + std::to_string(::geteuid());
 
-    for (const auto &root :
-         {std::filesystem::canonical(std::filesystem::temp_directory_path()) / user,
-          os::user_socket_directory(), std::filesystem::canonical("/tmp") / user}) {
-        if (root.is_absolute() &&
-            (root / (std::string(32, '0') + "-media-qmp.sock")).string().size() <
-                    sizeof(sockaddr_un{}.sun_path)) {
-            ensure_private_directory(root);
+    enum class Candidate {
+        temporary,
+        runtime,
+        fallback
+    };
 
-            return root;
+    for (const auto candidate : {Candidate::temporary, Candidate::runtime, Candidate::fallback}) {
+        try {
+            std::filesystem::path root;
+
+            if (candidate == Candidate::runtime) {
+                root = os::user_socket_directory();
+            } else {
+                std::error_code error;
+                const auto base = candidate == Candidate::temporary
+                                          ? std::filesystem::temp_directory_path(error)
+                                          : std::filesystem::path("/tmp");
+
+                if (error) {
+                    continue;
+                }
+
+                root = std::filesystem::canonical(base, error) / user;
+
+                if (error) {
+                    continue;
+                }
+            }
+
+            if (root.is_absolute() &&
+                (root / (std::string(32, '0') + "-media-qmp.sock")).string().size() <
+                        sizeof(sockaddr_un{}.sun_path)) {
+                ensure_private_directory(root);
+
+                return root;
+            }
+        } catch (const std::filesystem::filesystem_error &) {
+            continue;
+        } catch (const VoyemuError &error) {
+            if (error.code() != "STATE_PATH" && error.code() != "STATE_OWNER") {
+                throw;
+            }
         }
     }
 
-    throw VoyemuError("IPC_PATH", "no private directory short enough for native sockets");
+    throw VoyemuError("IPC_PATH", "no usable private directory for native sockets");
 }
 
 std::filesystem::path host_lease_directory() {
@@ -215,11 +254,11 @@ public:
     explicit SocketQmpStream(int fd) : fd_(fd) {}
 
     void write(const std::string &text, int timeout_ms) override {
-        send_text(fd_.value, text, timeout_ms);
+        send_text(fd_.value, text, ControlTimeout::after(timeout_ms));
     }
 
     std::string read_line(int timeout_ms) override {
-        return receive_line(fd_.value, timeout_ms, &remainder_, 64 * 1024);
+        return receive_line(fd_.value, ControlTimeout::after(timeout_ms), &remainder_, 64 * 1024);
     }
 
 private:
@@ -251,40 +290,12 @@ Json android_qmp_endpoint(const std::string &session_id, unsigned) {
 
 Json control_exchange(const std::filesystem::path &endpoint, const std::string &text,
                       const Json &operation, const ControlTimeout &timeout) {
-    Fd fd(unix_connect(endpoint, timeout.remaining(), true));
-    const auto write_deadline = timeout.cluster
-                                        ? timeout.deadline
-                                        : std::chrono::steady_clock::now() +
-                                                  std::chrono::milliseconds(timeout.timeout_ms);
+    Fd fd(connect_socket(endpoint, timeout, true));
 
-    try {
-        send_text(fd.value, text, timeout.remaining());
-    } catch (...) {
-        const auto failure = std::current_exception();
-        // Admission can reject and close before consuming the request. Only its
-        // exact negative reply is meaningful after a failed write; never replay.
-        try {
-            const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                           write_deadline - std::chrono::steady_clock::now())
-                                           .count();
-
-            if (remaining > 0) {
-                const auto response =
-                        Json::parse(receive_line(fd.value, static_cast<int>(remaining)));
-
-                if (response ==
-                    Json{{"ok", false}, {"error", "IPC_BUSY: active connection limit"}}) {
-                    return response;
-                }
-            }
-        } catch (...) { /* Ignored: the original failure is rethrown below. */
-        }
-
-        std::rethrow_exception(failure);
-    }
-
-    return timeout.parse(
-            receive_line(fd.value, timeout.remaining(), nullptr, response_limit(operation)));
+    return timeout.exchange(text, response_limit(operation), ControlReply::early_busy,
+                            socket_writer(fd.value, timeout), [&](std::size_t limit) {
+                                return receive_line(fd.value, timeout, nullptr, limit);
+                            });
 }
 } // namespace session_detail
 
@@ -428,7 +439,11 @@ void ControlServer::serve(std::atomic<bool> &stop) {
             }
 
             ::fcntl(client.value, F_SETFD, FD_CLOEXEC);
-            ::fcntl(client.value, F_SETFL, O_NONBLOCK);
+
+            if (::fcntl(client.value, F_SETFL, O_NONBLOCK) < 0) {
+                continue;
+            }
+
             os::disable_socket_sigpipe(client.value);
 
             if (!os::unix_peer_is_current_user(client.value)) {
@@ -461,7 +476,8 @@ void ControlServer::serve(std::atomic<bool> &stop) {
                         auto limit = maximum_message;
                         auto cluster_deadline = ClusterDeadline::max();
                         try {
-                            const auto input = Json::parse(receive_line(fd, 2000));
+                            const auto input =
+                                    Json::parse(receive_line(fd, ControlTimeout::after(2000)));
                             limit = response_limit(input);
 
                             cluster_deadline = control_response_deadline(input);
@@ -473,11 +489,12 @@ void ControlServer::serve(std::atomic<bool> &stop) {
                         }
 
                         if (cluster_deadline == ClusterDeadline::max()) {
-                            send_text(fd, bounded_message(response, limit), 2000);
+                            send_text(fd, bounded_message(response, limit),
+                                      ControlTimeout::after(2000));
                         } else {
                             const auto text = encode_qnx_kanzi_ui_json(response, limit,
                                                                        cluster_deadline);
-                            send_text(fd, text, cluster_remaining(cluster_deadline));
+                            send_text(fd, text, {true, cluster_deadline});
                         }
                     } catch (...) { /* Ignored: a failed reply cannot change the served
                                        session. */

@@ -1,6 +1,6 @@
 # Free/Dreamer Android 11 development kernel
 
-Linux 5.4 GKI kernel for the arm64-v8a and x86_64 API 30 emulator bases of the A11 profiles, with the development CAN transport driver `cis_can_dev` and netlink protocol 21; the model device writes 10-byte CAN frames and longer service datagrams (up to 65536 bytes, `can_datagram.h`). It is a development kernel for a simulated ECU, not an OEM kernel and not a machine acceptance receipt.
+Linux 5.4 GKI kernel for the arm64-v8a and x86_64 API 30 emulator bases, with the development CAN transport driver `cis_can_dev` and netlink protocol 21; the model device writes 10-byte CAN frames and longer service datagrams (up to 65536 bytes, `can_datagram.h`). It is a development kernel for a simulated ECU, not an OEM kernel and not a machine acceptance receipt.
 
 ## Inputs
 
@@ -14,7 +14,11 @@ CFI, ThinLTO, module versions and SELinux remain enabled, on arm64-v8a also RELR
 
 Supported build hosts are macOS and Linux x86_64 with JDK 25 or newer, the pinned NDK and Zig, and the extracted stock API 30 base of the guest ABI (`kernel-ranchu`, `ramdisk.img`). The workspace must be fresh, on a case-sensitive file system (the source has 13 case-collision groups) and its path must not contain spaces. The build uses about 4.3 GiB, plus about 200 MiB for the compiler subset and 170 MiB for the source archive. Kbuild needs `bash`, `perl`, `bc`, `cpio` and POSIX file utilities from the host.
 
+From the repository root, use a fresh absolute `WORKSPACE` on a case-sensitive volume. Neither path may contain spaces. Set `STOCK_API30_BASE` to the extracted SDK directory containing `kernel-ranchu` and `ramdisk.img` for the desired guest ABI.
+
 ```bash
+set -eu
+: "${WORKSPACE:?}" "${STOCK_API30_BASE:?}"
 recipe=profiles/common-qinggan-11/components/kernel
 src/prepare/kernel/kernel-tool.sh "$recipe" prepare "$PWD" "$WORKSPACE" "$STOCK_API30_BASE"
 src/prepare/kernel/kernel-tool.sh "$recipe" build "$PWD" "$WORKSPACE" 2
@@ -23,7 +27,9 @@ src/prepare/kernel/kernel-tool.sh "$recipe" publish "$PWD" "$WORKSPACE"
 
 `prepare` refuses existing source and output trees, verifies the stock inputs, applies the netlink reset, host build and OID registry path patches (the last keeps the absolute script path out of a generated source), installs the driver and, for arm64-v8a, reconstructs the 4,977-symbol KMI list from 18 official lists; the x86_64 stock kernel has no KMI lists and does not trim exports. `build` installs missing host tools and compiler blobs, limits make and LLD to 1 to 4 workers and checks the stock security mechanisms after Kconfig. `publish` rejects unlisted config changes, reruns the module ABI guard and writes the content-addressed Image and descriptor. It never edits a profile or claims runtime acceptance.
 
-The `kernels` workflow builds this recipe on Linux, verifies the Image against the profile pin and uploads it as the `Image` asset of release `kernel-qinggan-11-<sha8>`, or `kernel-qinggan-11-x86_64-<sha8>` for x86_64, where the asset is the `bzImage`. Profiles pin that URL and SHA-256; `fetch` downloads it. Every host downloads the published Image; a local build only reproduces or updates it.
+Local `publish` writes `Image` and `build.json` under `.local/profiles/common/development-kernel/<sha256>/` and `development-kernel.json` in the workspace. It does not publish a release or change pins.
+
+The `kernels` workflow compares two Linux builds byte for byte. The `assets` workflow publishes `Image` in `kernel-qinggan-11-<key8>` for arm64-v8a or `kernel-qinggan-11-x86_64-<key8>` for x86_64. `key8` comes from the build inputs, not the image digest. Machine preparation uses the pinned image; no local kernel build is required. See [CI](../../../../docs/dev/ci.md#the-kernels-workflow).
 
 ## Reproducibility and configuration
 
@@ -31,4 +37,4 @@ The build runs with a minimal environment, fixed `KBUILD_BUILD_*` values, `-ffil
 
 Netlink reset purges only kernel-origin datagrams for the socket's multicast group and network namespace and reports `ENETRESET` to receivers. Receiver queue overflow reports `ENOBUFS` through stock netlink unless a receiver suppresses it. Neither a sampled model snapshot nor a built kernel establishes lossless native receive history.
 
-Before admitting a new Image into A11 factory acceptance, check the boot with the unmodified stock modules, enforcing SELinux, `/dev/cis_can_model`, the live CAN daemon and the OEM Binder bridge. Native receiver epochs, loss and overflow errors and terminal watermarks are checked separately. The kernel, daemon and observer of a profile must use the same `can_boundary.h`.
+Before admitting a new Image into Android 11 acceptance, check the boot with the unmodified stock modules, enforcing SELinux, `/dev/cis_can_model`, the live CAN daemon and the OEM Binder bridge. Native receiver epochs, loss and overflow errors and terminal watermarks are checked separately. The kernel, daemon and observer of a profile must use the same `can_boundary.h`.

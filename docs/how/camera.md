@@ -1,6 +1,6 @@
 # Camera and DVR
 
-The Free profiles open the Camera tile of the application list in the OEM Camera application `com.qinggan.camera` and the DVR tile in the DVR application of their vehicle type, as the vehicle does. The vehicle cameras are replaced by the virtual BACK camera of the Android emulator.
+On Free, the Camera tile opens the OEM Camera application `com.qinggan.camera`. Where present, the DVR tile opens the recorder for that vehicle type. The Android emulator’s virtual BACK camera replaces the vehicle cameras.
 
 ## Camera
 
@@ -10,7 +10,7 @@ The Camera tile opens the ordinary camera: preview, photos and video recording. 
 
 In the vehicle type H97C of Free 6.11.1 and 7.3.1, the DVR tile opens the OEM DVR application `com.qinggan.dvr` with the preview of the virtual BACK camera; preparation adds to the application pinned ARM64 libraries of ijkplayer and CameraX. Free Sport+ RC1 shows no DVR tile, as its vehicle has no DVR.
 
-In the other Free profiles, the DVR tile opens the OEM DVR view of the Camera application: a full-screen preview of the DVR camera without the photo and video bar. The virtual BACK camera is the DVR camera.
+On Free 6.0.3 and Free NXP RC45, the DVR tile opens the OEM DVR view of the Camera application: a full-screen preview of the DVR camera without the photo and video bar. The virtual BACK camera is the DVR camera.
 
 As in the vehicle, the view requests its display from the DVR unit with the CAN signal `DVR_DISPLAY_REQ` and forwards each touch as `DVR_TOUCH_MOTION`, `DVR_COORDINATE_X` and `DVR_COORDINATE_Y`. The CAN service `qg.canbus` of the machine accepts these signals, and `vehicle.can.get` reads them by name, see [CAN model](vehicle.md#can-model). The machine has no DVR unit, so the view shows the camera picture without the menus of the unit.
 
@@ -20,6 +20,6 @@ Without a virtual BACK camera with JPEG output, both tiles behave as in a vehicl
 
 ## Passion Drive Recorder
 
-The Passion profile opens the Drive Recorder tile in the OEM application `com.mega.dvr`, as the vehicle does. In the vehicle the application shows the picture of the DVR unit through the display client of the firmware; in the machine the virtual BACK camera supplies this picture, and a photo of the application is a still of this camera. When the picture starts or stops, the application gets the stream state that the DVR unit reports.
+The Passion profile opens the Drive Recorder tile in the OEM application `com.mega.dvr`, as the vehicle does. In the vehicle the application shows the picture of the DVR unit through the display client of the firmware; in the machine the virtual BACK camera supplies this picture, and photos taken in the application are still frames from this camera. When the picture starts or stops, the application gets the stream state that the DVR unit reports.
 
 The machine has no recording service of the DVR unit, so the application records no video. Without a virtual BACK camera with JPEG output, the tile behaves as in a vehicle whose DVR unit has no picture.

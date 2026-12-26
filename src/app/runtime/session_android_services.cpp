@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "profile_catalog.hpp"
 #include "session_internal.hpp"
 
@@ -1049,7 +1050,7 @@ void Session::configure_android_interguest_network() {
         throw VoyemuError("INTERGUEST_ANDROID", "prepared startup DEX required");
     }
 
-    const auto dex = std::filesystem::path(definition.at("dex").get<std::string>());
+    const auto dex = path_from_utf8(definition.at("dex").get<std::string>());
     const auto pin = definition.at("sha256").get<std::string>();
     const Json inputs{{"dex", definition}, {"network", android_spec_.at("interguest_network")}};
     const auto previous = deliveries_["android"].value("interguest_network", Json::object());
@@ -1070,8 +1071,8 @@ void Session::configure_android_interguest_network() {
     const std::string payload{std::istreambuf_iterator<char>(source), {}};
     try {
         configure_owned_android_network(
-                android_transport_boot_, dex.string(), pin, payload, inputs, deliveries_["android"],
-                android_network_artifacts_,
+                android_transport_boot_, path_utf8(dex), pin, payload, inputs,
+                deliveries_["android"], android_network_artifacts_,
                 [&](const auto &args, int timeout) {
                     return adb(args, timeout);
                 },

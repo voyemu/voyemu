@@ -11,6 +11,8 @@ import android.os.Bundle;
 
 /** Fixed, caller-bound OEM identity read; never exposes general NVRAM access. */
 public final class VinIdentityProvider extends ContentProvider {
+    // Only the CAN recipe for an embedded vehicle reader enables the QGAPI key read.
+    private static final boolean EMBEDDED_VEHICLE = false;
     private final String signer;
 
     public VinIdentityProvider() {
@@ -77,9 +79,20 @@ public final class VinIdentityProvider extends ContentProvider {
 
     private Bundle readIdentity(String method) throws ReflectiveOperationException {
         if ("getVehicleType".equals(method)) {
-            Object type = null;
+            final int vehicle;
 
-            try {
+            if (EMBEDDED_VEHICLE) {
+                Object raw =
+                        Class.forName("com.qinggan.os.SystemProperties")
+                                .getMethod("nvramRead", int.class)
+                                .invoke(null, 43);
+
+                if (!(raw instanceof String) || ((String) raw).isEmpty()) {
+                    return new Bundle();
+                }
+
+                vehicle = parseVehicleType((String) raw);
+            } else {
                 ClassLoader loader =
                         new dalvik.system.PathClassLoader(
                                 "/system/framework/QGVehicle.jar", getContext().getClassLoader());
@@ -89,27 +102,15 @@ public final class VinIdentityProvider extends ContentProvider {
                     return new Bundle();
                 }
 
-                type = c.getMethod("getVehicleTypeID").invoke(null);
-            } catch (ClassNotFoundException e) {
-                // This firmware ships no QGVehicle JAR: its Navi APK carries the car type
-                // reader itself. Answer from the system-uid key store behind the same OEM
-                // wrapper the reader uses; no other NVRAM key is ever returned.
-                type =
-                        Class.forName("com.qinggan.os.SystemProperties")
-                                .getMethod("nvramRead", int.class)
-                                .invoke(null, 43);
+                Object type = c.getMethod("getVehicleTypeID").invoke(null);
 
-                if (!(type instanceof String) || ((String) type).isEmpty()) {
+                if (!(type instanceof Integer)) {
                     return new Bundle();
                 }
+
+                vehicle = (Integer) type;
             }
 
-            if (!(type instanceof Integer) && !(type instanceof String)) {
-                return new Bundle();
-            }
-
-            int vehicle =
-                    type instanceof Integer ? (Integer) type : parseVehicleType((String) type);
             Bundle result = new Bundle();
 
             if (vehicle == 134) {

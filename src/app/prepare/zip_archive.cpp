@@ -3,6 +3,7 @@
 #include "disk_space.hpp"
 #include "interruption.hpp"
 #include "model.hpp"
+#include "os/digest.hpp"
 #include "os/fs.hpp"
 #include "process.hpp"
 #include "progress.hpp"
@@ -614,6 +615,22 @@ std::map<std::string, std::string> pinned_zip_link_targets(const std::filesystem
     }
 
     return targets;
+}
+
+std::string zip_member_sha256(std::ifstream &input, const ZipMember &member) {
+    if (member.directory || member.symlink || (member.method != 0 && member.method != 8)) {
+        throw VoyemuError("ZIP_TYPE", "regular member required");
+    }
+
+    os::Sha256 digest;
+    stream_zip_member(
+            input, member,
+            [&](const char *block, std::size_t count, std::uint64_t) {
+                digest.update(block, count);
+            },
+            [] {});
+
+    return os::hex_digest(digest.finish());
 }
 
 void extract_pinned_zip_tree(const std::filesystem::path &source, const std::string &source_pin,

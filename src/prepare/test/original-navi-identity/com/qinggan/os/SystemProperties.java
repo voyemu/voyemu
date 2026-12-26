@@ -20,6 +20,10 @@ public class SystemProperties {
     public static String nvramRead(int key) {
         nvramCalls++;
 
+        if (!android.os.Binder.cleared) {
+            throw new AssertionError("key read without system identity");
+        }
+
         if (fail) {
             throw new IllegalStateException();
         }

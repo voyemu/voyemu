@@ -1,6 +1,7 @@
 #include "android_boot_pins.hpp"
 #include "machine_snapshot.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "portable_runtime_internal.hpp"
 
 // Publishes refreshed parts of a prepared machine: the UI observer, the Android system and the QNX
@@ -94,7 +95,8 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
         if (std::filesystem::exists(file)) {
             ordinary(file);
             const auto owner = read_private_json(file, 4096);
-            const std::filesystem::path directory = owner.at("directory").get<std::string>();
+            const std::filesystem::path directory =
+                    path_from_utf8(owner.at("directory").get<std::string>());
             need(same_directory_tail(directory,
                                      native_session_directory(root, profile, machine,
                                                               directory.filename().string()),
@@ -147,7 +149,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
                      activation.at("profile") == profile &&
                      canonical_machine_name(profile, activation.at("machine").get<std::string>()) ==
                              machine.name &&
-                     activation.at("seed") == seed.string() &&
+                     activation.at("seed") == path_utf8(seed) &&
                      activation.at("manifest_sha256") == sha256_bytes(manifest_bytes) &&
                      activation.at("integrity_audited") == false,
              "exact existing machine configuration required");
@@ -160,9 +162,9 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
             need(portable_ui_observer_binding(old, profile) &&
                          old.size() == (named_observer ? 3 : 2),
                  "exact previous observer required");
-            inside(root, old.at("dex").get<std::string>());
-            checked_file(old.at("dex").get<std::string>(), old.at("sha256").get<std::string>(),
-                         8 * mib);
+            inside(root, path_from_utf8(old.at("dex").get<std::string>()));
+            checked_file(path_from_utf8(old.at("dex").get<std::string>()),
+                         old.at("sha256").get<std::string>(), 8 * mib);
         }
     }
 
@@ -186,7 +188,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     }
 
     need(portable_ui_observer_binding(observer, profile), "exact source-built observer required");
-    const std::filesystem::path dex = observer.at("dex").get<std::string>();
+    const std::filesystem::path dex = path_from_utf8(observer.at("dex").get<std::string>());
     inside(root, dex);
     const auto dex_identity = checked_file(dex, observer.at("sha256").get<std::string>(), 8 * mib);
     auto updated = original;
@@ -206,7 +208,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
                      "previous observer launch pin differs");
                 it = pins.erase(it);
             } else {
-                if (it->at("path") == dex.string()) {
+                if (it->at("path") == path_utf8(dex)) {
                     ++new_matches;
                 }
 
@@ -344,10 +346,9 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
                     stage.retained);
         } catch (...) {
             stage.retained = true;
-            throw VoyemuError(
-                    "PORTABLE_RUNTIME",
-                    "observer rollback incomplete; original metadata/payload retained at " +
-                            stage.path.string());
+            throw VoyemuError("PORTABLE_RUNTIME", "observer rollback incomplete; original "
+                                                  "metadata/payload retained at " +
+                                                          path_utf8(stage.path));
         }
 
         std::rethrow_exception(failure);
@@ -388,7 +389,8 @@ Json publish_machine_android_system(
         if (std::filesystem::exists(owner_file)) {
             ordinary(owner_file);
             const auto owner = read_private_json(owner_file, 4096);
-            const std::filesystem::path directory = owner.at("directory").get<std::string>();
+            const std::filesystem::path directory =
+                    path_from_utf8(owner.at("directory").get<std::string>());
             need(same_directory_tail(directory,
                                      native_session_directory(root, profile, machine,
                                                               directory.filename().string()),
@@ -541,7 +543,7 @@ Json publish_machine_android_system(
         android_prepared_packages_descriptor(prepared_packages, false);
 
         for (auto package : prepared_packages) {
-            const auto file = std::filesystem::path(package.at("file").get<std::string>());
+            const auto file = path_from_utf8(package.at("file").get<std::string>());
             const auto sha = package.at("sha256").get<std::string>();
             prepared_sources.push_back(file);
             prepared_identities.push_back(checked_file(file, sha, 512 * mib));
@@ -779,8 +781,9 @@ Json publish_machine_android_system(
 
     copy_sparse(source, source_sha, stage.path / "system.img", reserve);
     const auto launch = read_private_json(scoped / "android-launch.json");
-    need(launch.at("machine") == data.string(), "system upgrade machine launch differs");
-    const std::filesystem::path sdk = launch.at("android_sdk_root").get<std::string>();
+    need(launch.at("machine") == path_utf8(data), "system upgrade machine launch differs");
+    const std::filesystem::path sdk =
+            path_from_utf8(launch.at("android_sdk_root").get<std::string>());
     inside(root, sdk);
     ordinary(sdk);
 #ifdef _WIN32
@@ -788,8 +791,8 @@ Json publish_machine_android_system(
 #else
     const auto tool = sdk / "emulator/qemu-img";
 #endif
-    need(disk_tool.is_object() && disk_tool.size() == 2 && disk_tool.at("path") == tool.string() &&
-                 disk_tool.at("sha256").is_string(),
+    need(disk_tool.is_object() && disk_tool.size() == 2 &&
+                 disk_tool.at("path") == path_utf8(tool) && disk_tool.at("sha256").is_string(),
          "verified system disk tool descriptor required");
     const auto tool_sha = disk_tool.at("sha256").get<std::string>();
     const auto tool_identity = checked_file(tool, tool_sha, 512 * mib);
@@ -1015,7 +1018,8 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
         if (std::filesystem::exists(owner_file)) {
             ordinary(owner_file);
             const auto owner = read_private_json(owner_file, 4096);
-            const std::filesystem::path directory = owner.at("directory").get<std::string>();
+            const std::filesystem::path directory =
+                    path_from_utf8(owner.at("directory").get<std::string>());
             need(same_directory_tail(directory,
                                      native_session_directory(root, profile, machine,
                                                               directory.filename().string()),

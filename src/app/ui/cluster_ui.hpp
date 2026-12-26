@@ -109,8 +109,8 @@ public:
     bool cluster_restart();
     bool media_power(bool enabled);
     bool media_restart();
-    // Plugs the USB drive into the multimedia guest or unplugs it.
-    bool usb_drive(bool attached);
+    // No target asks for a fresh observation, never a guessed toggle.
+    bool usb_drive(std::optional<bool> attached);
 
     const std::string &owner() const {
         return owner_;

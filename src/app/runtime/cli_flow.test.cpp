@@ -44,20 +44,30 @@ static void require(bool result, const std::string &message) {
     }
 }
 
-// A failed ordinary command shows the code of an uncatalogued error and names its log, which keeps
-// the English text: whether output and that log carry "CODE: text".
+// The command and its JSONL log identify the failure without reproducing exception text.
 static bool logged_error(const std::string &output, const std::string &error) {
     std::smatch match;
+    const auto code = error.substr(0, error.find(':'));
 
-    if (!std::regex_search(output, match,
-                           std::regex(R"((?:Log|Details are in the log): ([^\n]+?\.log))")) ||
-        output.find(error.substr(0, error.find(':') + 1)) == std::string::npos) {
+    if (!std::regex_search(output, match, std::regex(R"(Log: ([^\n]+?\.log))")) ||
+        output.find(code + ":") == std::string::npos || output.find(error) != std::string::npos) {
         return false;
     }
 
     std::ifstream stream(match[1].str());
+    bool found = false;
 
-    return std::string(std::istreambuf_iterator<char>(stream), {}).find(error) != std::string::npos;
+    for (std::string line; std::getline(stream, line);) {
+        if (line.find(error) != std::string::npos) {
+            return false;
+        }
+
+        const auto record = Json::parse(line);
+        found |= record.at("message") == "command.failed" &&
+                 record.at("fields") == Json{{"code", code}};
+    }
+
+    return found;
 }
 
 static std::unique_ptr<Session> attach_fixture_presentation(const std::filesystem::path &root,
@@ -349,6 +359,13 @@ int main(int argc, char **argv) try {
     auto run = [&](std::vector<std::string> args, int timeout = 30000) {
         const auto command = args.front();
         const bool internal = command == "_start" || command == "test";
+
+        if ((command == "start" || command == "_start" || command == "restart") &&
+            std::none_of(args.begin(), args.end(), [](const auto &arg) {
+                return arg.starts_with("--network=");
+            })) {
+            args.push_back("--network=no");
+        }
 
         if (!frontend_presentation && !cluster_lifecycle &&
             (command == "start" || command == "_start" || command == "restart") &&
@@ -1870,12 +1887,39 @@ int main(int argc, char **argv) try {
                     staged = true;
                 }
 
-                const auto stale_save = snapshot_path.parent_path() /
-                                        (".pending-" + random_token());
-                ensure_private_directory(stale_save);
-                write_private_json(stale_save / ".owner.json",
+                const auto stale_snapshot_parent = snapshot_path.parent_path();
+                const auto foreign_save = stale_snapshot_parent / (".pending-" + random_token());
+                ensure_private_directory(foreign_save);
+                write_private_json(foreign_save / ".owner.json",
                                    {{"token", random_token()}, {"kind", "portable-runtime"}});
-                std::ofstream(stale_save / "userdata-qemu.img") << "partial copy";
+                std::ofstream(foreign_save / "userdata-qemu.img") << "partial copy";
+                const auto foreign_state = [&] {
+                    Json state = Json::object();
+
+                    for (const auto &entry : std::filesystem::directory_iterator(foreign_save)) {
+                        const auto path = entry.path();
+                        state[path.filename().string()] =
+                                entry.is_symlink()     ? "symlink"
+                                : entry.is_directory() ? "directory"
+                                : std::filesystem::is_regular_file(path)
+                                        ? sha256_file(path) + ":" +
+                                                  std::to_string(
+                                                          std::filesystem::hard_link_count(path))
+                                        : "other";
+                    }
+
+                    return state;
+                };
+                const auto foreign_before = foreign_state();
+                const auto owned_token = random_token();
+                const auto stale_save = stale_snapshot_parent / (".pending-" + owned_token);
+                ensure_private_directory(stale_save / "payload");
+                write_private_json(stale_save / ".owner.json",
+                                   {{"kind", "voyemu-snapshot-staging"},
+                                    {"token", owned_token},
+                                    {"machine", stale_snapshot_parent.filename().string()},
+                                    {"manifest", correct}});
+                std::ofstream(stale_save / "payload/userdata-qemu.img") << "partial copy";
                 const auto swept = machine("restore", "missing");
                 const auto staging_left = [](const std::filesystem::path &directory) {
                     for (const auto &entry :
@@ -1889,11 +1933,29 @@ int main(int argc, char **argv) try {
 
                     return false;
                 };
+                std::vector<std::string> pending_staging;
+
+                for (const auto &entry :
+                     std::filesystem::directory_iterator(stale_snapshot_parent)) {
+                    if (entry.path().filename().string().starts_with(".pending-")) {
+                        pending_staging.push_back(entry.path().filename().string());
+                    }
+                }
+
                 require(staged && swept.output.find("MACHINE_SNAPSHOT") != std::string::npos &&
                                 still_mutated() && !staging_left(selected_machine) &&
-                                !staging_left(content) &&
-                                !staging_left(snapshot_path.parent_path()),
-                        "interrupted staging was not cleaned up: " + swept.output);
+                                !staging_left(content) && !std::filesystem::exists(stale_save) &&
+                                pending_staging ==
+                                        std::vector<std::string>{
+                                                foreign_save.filename().string()} &&
+                                std::filesystem::is_directory(foreign_save) &&
+                                !std::filesystem::is_symlink(foreign_save) &&
+                                foreign_before.size() == 2 &&
+                                foreign_before.contains(".owner.json") &&
+                                foreign_before.contains("userdata-qemu.img") &&
+                                foreign_state() == foreign_before,
+                        "interrupted staging was not cleaned up or foreign staging changed: " +
+                                swept.output);
                 require_machine_restore_complete(selected_machine);
                 const auto restored = machine("restore");
                 require(restored.exit_code == 0 &&
@@ -1966,6 +2028,8 @@ int main(int argc, char **argv) try {
                 write_private_json(activation_file, wrong);
                 require(run({"check"}).exit_code != 0,
                         "check accepted another checkout as a host alias");
+                require(run({"stop"}).exit_code == 4,
+                        "stop accepted another checkout as a host alias");
                 wrong = foreign;
                 wrong["manifest_sha256"] = std::string(64, '0');
                 write_private_json(activation_file, wrong);
@@ -2012,6 +2076,10 @@ int main(int argc, char **argv) try {
                                         std::string::npos,
                         "header-only machine incorrectly reported pristine stopped: " +
                                 unprepared_status.output);
+                const auto unprepared_stop = run({"stop", header_only.string()});
+                require(unprepared_stop.exit_code == 4 &&
+                                unprepared_stop.output.find("STATE_EXTENT:") != std::string::npos,
+                        "stop accepted a header-only machine: " + unprepared_stop.output);
                 const auto pristine_status = run({"status"});
                 const auto stopped_row = pristine_status.output.find("\nstopped");
                 require(pristine_status.exit_code == 0 && stopped_row != std::string::npos,
@@ -2024,12 +2092,29 @@ int main(int argc, char **argv) try {
                         "fresh status must report both guests off");
                 require(!std::filesystem::exists(pristine_active),
                         "fresh status created active metadata");
+                const auto pristine_stop = run({"stop"});
+                require(pristine_stop.exit_code == 0 &&
+                                pristine_stop.output ==
+                                        "Session stopped: " + selected_machine.string() + "\n",
+                        "fresh prepared machine stop failed: " + pristine_stop.output);
+                require(!std::filesystem::exists(pristine_active) &&
+                                !std::filesystem::exists(pristine_active.parent_path() /
+                                                         "sessions"),
+                        "fresh stop created session metadata");
+                auto incomplete_manifest = portable;
+                incomplete_manifest.erase("profile_sha256");
+                write_private_json(selected_machine / "runtime.json", incomplete_manifest);
+                require(run({"stop"}).exit_code == 4,
+                        "stop accepted a manifest without the prepared profile SHA");
+                write_private_json(selected_machine / "runtime.json", portable);
                 const auto saved_profile = read_private_json(selected_machine / "profile.json");
                 auto changed_profile = saved_profile;
                 changed_profile["status_fixture_changed"] = true;
                 write_private_json(selected_machine / "profile.json", changed_profile);
                 require(run({"status"}).exit_code != 0,
                         "status accepted mismatched prepared profile SHA");
+                require(run({"stop"}).exit_code == 4,
+                        "stop accepted mismatched prepared profile SHA");
                 std::filesystem::remove(selected_machine / "profile.json");
                 std::filesystem::create_directory(selected_machine / "profile.json");
                 require(run({"status"}).exit_code != 0,
@@ -2053,6 +2138,15 @@ int main(int argc, char **argv) try {
                                 voyemu::machine_identity(qinggan09_profile(),
                                                          "independent-prepared"))),
                         "independent status created active metadata");
+                const auto independent_stop = run({"stop", independent_machine.string()});
+                require(independent_stop.exit_code == 0 &&
+                                independent_stop.output ==
+                                        "Session stopped: " + independent_machine.string() + "\n",
+                        "stop without local activation failed: " + independent_stop.output);
+                const auto fresh_restart = run({"restart", independent_machine.string()});
+                require(fresh_restart.exit_code == 4 &&
+                                fresh_restart.output.find("STATE_EXTENT:") != std::string::npos,
+                        "restart bypassed the missing active record: " + fresh_restart.output);
 
                 ensure_private_directory(pristine_active);
                 {
@@ -2060,12 +2154,14 @@ int main(int argc, char **argv) try {
                     corrupt << "{invalid";
                 }
                 require(run({"status"}).exit_code != 0, "status hid corrupt active metadata");
+                require(run({"stop"}).exit_code == 4, "stop hid corrupt active metadata");
                 std::filesystem::remove(pristine_record);
                 ensure_private_directory(pristine_record);
                 require(run({"status"}).exit_code != 0, "status hid directory active metadata");
                 std::filesystem::remove(pristine_record);
                 std::filesystem::create_symlink(root / "missing-active", pristine_record);
                 require(run({"status"}).exit_code != 0, "status hid dangling active metadata");
+                require(run({"stop"}).exit_code == 4, "stop hid dangling active metadata");
                 std::filesystem::remove(pristine_record);
                 const auto unindexed_session = native_session_directory(
                         root, qinggan09_profile(),
@@ -2074,6 +2170,8 @@ int main(int argc, char **argv) try {
                 ensure_private_directory(unindexed_session);
                 require(run({"status"}).exit_code != 0,
                         "status hid a session whose active record is missing");
+                require(run({"stop"}).exit_code == 4,
+                        "stop hid a session whose active record is missing");
                 std::filesystem::remove_all(unindexed_session.parent_path());
                 std::filesystem::remove_all(pristine_active);
                 const auto foreign_active = root / "foreign-active";
@@ -2081,6 +2179,7 @@ int main(int argc, char **argv) try {
                 std::filesystem::create_directory_symlink(foreign_active, pristine_active);
                 require(run({"status"}).exit_code != 0,
                         "status accepted linked missing active metadata");
+                require(run({"stop"}).exit_code == 4, "stop accepted a linked active directory");
                 std::filesystem::remove(pristine_active);
                 std::filesystem::remove(foreign_active);
                 write_private_json(activation_file, foreign);
@@ -2491,8 +2590,10 @@ int main(int argc, char **argv) try {
 
                         require(executed ==
                                         std::vector<std::string>{
-                                                "qmp_capabilities", "human-monitor-command",
-                                                "device_add", "qmp_capabilities", "device_del"},
+                                                "qmp_capabilities", "qom-list", "query-block",
+                                                "human-monitor-command", "device_add",
+                                                "qmp_capabilities", "device_del", "qom-list",
+                                                "query-block"},
                                 "unexpected QMP conversation: " + commands.dump());
                         bool image = false;
 

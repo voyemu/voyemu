@@ -374,7 +374,8 @@ int main(int argc, char **argv) try {
     const std::string name = qinggan09_profile();
     const auto directory = root / ".local/machines" / name / "sessions" / id;
     ensure_private_directory(directory);
-    Session session(directory, id);
+    const auto canonical = root / "canonical.json";
+    Session session(directory, id, canonical);
     write_private_json(root / ".local/machines" / name / "active" / (name + ".json"),
                        {{"schema", 1},
                         {"session_id", id},
@@ -739,12 +740,14 @@ int main(int argc, char **argv) try {
                     auto reply = prior(endpoint, op, timeout);
 
                     if (op.at("op") == "stop") {
-                        write_private_json(
-                                scoped_root / ".local/machines/machine-a/sessions" / first /
-                                        "runtime.json",
-                                {{"session_id", first},
-                                 {"stopped", true},
-                                 {"deliveries", {{"qnx", {{"status", "not_started"}}}}}});
+                        write_private_json(scoped_root / ".local/machines/machine-a/sessions" /
+                                                   first / "runtime.json",
+                                           {{"session_id", first},
+                                            {"stopped", true},
+                                            {"deliveries",
+                                             {{"qnx",
+                                               {{"status", "not_started"},
+                                                {"last_error", "terminal-private-marker"}}}}}});
                         std::filesystem::remove(endpoint);
                     }
 
@@ -754,6 +757,14 @@ int main(int argc, char **argv) try {
                 const auto stopped = stop_api.call(invoke(first, first_owner, "session.stop"));
                 assert(stopped.at("ok") == true &&
                        stopped.at("result").at("cleanup").at("supervisor_lock_released") == true);
+                const auto &shutdown = stopped.at("result").at("cleanup").at("guest_shutdown");
+                assert(shutdown.at("qnx").at("last_error") == "[redacted]" &&
+                       shutdown.at("qnx").at("status") == "not_started");
+                const auto local = read_private_json(scoped_root /
+                                                     ".local/machines/machine-a/sessions" / first /
+                                                     "runtime.json");
+                assert(local.at("deliveries").at("qnx").at("last_error") ==
+                       "terminal-private-marker");
                 assert(!api::file_lock_released(scoped_root / ".local/machines" / name / "active" /
                                                 (name + ".supervisor.lock")));
             }
@@ -1134,6 +1145,137 @@ int main(int argc, char **argv) try {
         }
     }
 
+    // A failed UP cannot undo an accepted DOWN. Only the internal cancellation may
+    // ignore the obsolete state fences, never the session or its owner.
+    for (const std::string mode : {"reject", "revision", "lost-down", "lost-up", "lost-release",
+                                   "new-owner", "new-session", "reject-down"}) {
+        const bool revoked = mode == "new-owner" || mode == "new-session";
+        const auto record_path = mode == "new-owner" ? directory / "automation-owner.json"
+                                                     : root / ".local/machines" / name / "active" /
+                                                               (name + ".json");
+        const auto original = read_private_json(record_path);
+        const auto foreign = random_token();
+        auto foreign_edge = [&](const char *phase) {
+            assert(session.handle({{"op", "wheel"},
+                                   {"id", "previous"},
+                                   {"phase", phase},
+                                   {"owner", foreign}})
+                           .at("ok") == true);
+        };
+        foreign_edge("down");
+        auto press = request("input.wheel.press");
+        press["button"] = "next";
+        press["hold_ms"] = 1;
+        const auto initial = session.handle({{"op", "status"}});
+        press["expected_revision"] = initial.at("revision");
+        press["expected_generation"] = 0;
+        unsigned downs = 0, ups = 0, releases = 0;
+        auto injected = transport;
+        injected.control = [&](const auto &, const Json &op, int) -> Json {
+            assert(op.at("session_id") == id && op.at("owner") == owner &&
+                   op.at("ownership_id") == owner && op.at("request_id") == press.at("request_id"));
+
+            if (op.at("op") == "release_owner") {
+                ++releases;
+                assert(!op.contains("expected_revision") && !op.contains("expected_generation"));
+                auto reply = session.handle(op);
+                assert(reply.at("ok") == true && reply.at("held_buttons") == 1);
+
+                if (mode == "lost-release") {
+                    throw std::runtime_error("IPC_READ_UNKNOWN: release reply lost");
+                }
+
+                return reply;
+            }
+
+            assert(op.at("op") == "wheel" &&
+                   op.at("expected_revision") == press.at("expected_revision") &&
+                   op.at("expected_generation") == 0);
+
+            if (op.at("phase") == "down") {
+                ++downs;
+
+                if (mode == "reject-down") {
+                    return {{"ok", false}, {"session_id", id}, {"error", "WHEEL_OWNER: busy"}};
+                }
+
+                auto reply = session.handle(op);
+                assert(reply.at("ok") == true);
+
+                if (mode == "lost-down") {
+                    throw std::runtime_error("IPC_READ_UNKNOWN: DOWN reply lost");
+                }
+
+                if (mode == "revision") {
+                    auto changed = session.handle({{"op", "patch"}, {"values", {{"speed", 23}}}});
+                    assert(changed.at("ok") == true &&
+                           changed.at("revision") != press.at("expected_revision"));
+                }
+
+                return reply;
+            }
+
+            ++ups;
+            assert(op.at("phase") == "up");
+
+            if (mode == "revision") {
+                auto rejected = session.handle(op);
+                assert(rejected.at("error").get<std::string>().starts_with("TEST_REVISION:"));
+
+                return rejected;
+            }
+
+            if (mode == "lost-up") {
+                assert(session.handle(op).at("ok") == true);
+                throw std::runtime_error("IPC_READ_UNKNOWN: UP reply lost");
+            }
+
+            if (revoked) {
+                auto changed = original;
+                changed[mode == "new-owner" ? "ownership_id" : "session_id"] = foreign;
+                write_private_json(record_path, changed);
+            }
+
+            return {{"ok", false}, {"error", "IPC_BUSY: active connection limit"}};
+        };
+        api::Api pressing(root, "unused-cli", injected);
+        const auto reply = pressing.call(press);
+
+        if (revoked) {
+            write_private_json(record_path, original);
+            assert(session.handle({{"op", "release_owner"}, {"owner", owner}}).at("held_buttons") ==
+                   1);
+        }
+
+        assert(!reply.at("ok").get<bool>() && pressing.call(press) == reply && downs == 1 &&
+               ups == (mode == "reject-down" || mode == "lost-down" ? 0 : 1) &&
+               releases == (revoked || mode == "reject-down" ? 0 : 1));
+        const auto &failure = reply.at("error");
+        assert(failure.at("retryable") == false &&
+               failure.at("outcome") == (mode == "reject-down" ? "not_started" : "unknown"));
+
+        if (mode == "reject-down") {
+            assert(failure.at("code") == "WHEEL_OWNER");
+        } else if (revoked || mode == "lost-release") {
+            assert(failure.at("code") == "TEST_INPUT_CLEANUP_UNKNOWN");
+        } else if (mode == "lost-up" || mode == "lost-down") {
+            assert(failure.at("code") == "IPC_READ_UNKNOWN");
+        } else {
+            assert(failure.at("code") == "TEST_INPUT_CANCELLED_UNKNOWN");
+        }
+
+        if (mode == "revision") {
+            auto release = request("input.wheel.release");
+            release["expected_revision"] = press.at("expected_revision");
+            assert(api.call(release).at("error").at("code") == "TEST_REVISION");
+            // Leave the vehicle stationary for subsequent power transitions.
+            const auto speed = initial.at("state").at("raw_oem").at("speed");
+            assert(session.handle({{"op", "patch"}, {"values", {{"speed", speed}}}}).at("ok"));
+        }
+
+        foreign_edge("up");
+    }
+
     wheel_release_admission_tests(base);
     phone_api_contract_tests(base);
     auto invalid = request("session.status");
@@ -1195,6 +1337,58 @@ int main(int argc, char **argv) try {
         assert(uncertain.at("error").at("outcome") == "unknown" &&
                uncertain.at("error").at("retryable") == false && launch_calls == 2);
         assert(unknown_api.call(launch) == uncertain && launch_calls == 2);
+    }
+    {
+        // Fail either the canonical write or the later session copy, never the API receipt.
+        const auto mirror = directory / "vehicle-state.json";
+        const auto fail_write = [&](const Json &values, bool published) {
+            const auto before = session.handle({{"op", "status"}}).at("state");
+            auto update = request("vehicle.set");
+            update["expected_revision"] = before.at("sequence");
+            update["values"] = values;
+            auto blocked = published ? mirror : canonical;
+            blocked += ".pending";
+            assert(std::filesystem::create_directory(blocked));
+            const auto response = api.call(update);
+            assert(std::filesystem::remove(blocked));
+            const auto after = session.handle({{"op", "status"}}).at("state");
+            assert(read_private_json(canonical, vehicle_state_bytes) == after &&
+                   read_private_json(mirror, vehicle_state_bytes) == before);
+            assert(published ? after.at("sequence") == before.at("sequence").get<unsigned>() + 1
+                             : after == before);
+
+            if (published && values.contains("soc")) {
+                assert(after.at("raw_oem").at("soc") == values.at("soc"));
+            }
+
+            const auto &error = response.at("error");
+            const auto outcome = published ? "unknown" : "not_started";
+            assert(error.at("code") == (published ? "VEHICLE_SET_UNKNOWN" : "STATE_WRITE") &&
+                   error.at("outcome") == outcome && error.at("retryable") == false);
+            const auto dispatched = calls;
+            api::Api reopened(root, "unused-cli", transport);
+            verify_terminal(reopened, update, response, outcome);
+            assert(reopened.call(update) == response && calls == dispatched);
+        };
+        const auto power = [&](const char *target, const char *previous) {
+            const auto result = session.handle({{"op", "patch"}, {"values", {{"power", target}}}});
+            const auto &receipt = result.at("deliveries").at("power_ecu");
+            assert(result.at("ok") == true && receipt.at("outcome") == "applied" &&
+                   receipt.at("previous") == previous && receipt.at("state") == target);
+        };
+        fail_write({{"soc", 52}}, false);
+        fail_write({{"soc", 52}}, true);
+        power("off", "ready");
+        // OFF and ACC have identical fields. Only the revision and the live ECU distinguish them.
+        fail_write({{"power", "acc"}}, false);
+        power("off", "off");
+        fail_write({{"power", "acc"}}, true);
+        power("off", "acc");
+        // READY also writes the ignition, lamp and battery voltage.
+        fail_write({{"power", "ready"}}, false);
+        power("off", "off");
+        fail_write({{"power", "ready"}}, true);
+        power("ready", "ready");
     }
     auto patch = request("vehicle.set");
     patch["expected_revision"] = session.handle({{"op", "status"}}).at("revision");
@@ -1744,7 +1938,7 @@ int main(int argc, char **argv) try {
                calls == invalid_calls && source_starts == 1 && source_reads == 0 &&
                source_stops == 0);
 
-        for (const std::string mode : {"passed", "gap", "timeout"}) {
+        for (const std::string mode : {"passed", "gap", "timeout", "stop-error", "read-error"}) {
             unsigned starts = 0, reads = 0, stops = 0;
             std::string opaque_cursor = "opaque-baseline";
             api::Transports injected = transport;
@@ -1765,11 +1959,16 @@ int main(int argc, char **argv) try {
                     assert(op.at("watch_id") == "injected-watch" &&
                            op.at("epoch") == "injected-epoch" && op.at("cursor") == opaque_cursor &&
                            op.at("limit") == 1);
-                    response.update(
-                            {{"status", "ready"},
-                             {"cursor", "opaque-next"},
-                             {"gap", mode == "gap"},
-                             {"result", {{"status", mode == "passed" ? "passed" : "pending"}}}});
+
+                    if (mode == "read-error") {
+                        throw std::runtime_error("IPC_READ_UNKNOWN: watch read interrupted");
+                    }
+
+                    const bool passed = mode == "passed" || mode == "stop-error";
+                    response.update({{"status", "ready"},
+                                     {"cursor", "opaque-next"},
+                                     {"gap", mode == "gap"},
+                                     {"result", {{"status", passed ? "passed" : "pending"}}}});
                     opaque_cursor = "opaque-next";
 
                     if (mode == "timeout") {
@@ -1787,6 +1986,11 @@ int main(int argc, char **argv) try {
                     ++stops;
                     assert(op.at("watch_id") == "injected-watch" &&
                            op.at("epoch") == "injected-epoch");
+
+                    if (mode == "stop-error" || mode == "read-error") {
+                        throw std::runtime_error("IPC_TIMEOUT_UNKNOWN: watch stop interrupted");
+                    }
+
                     response.update({{"status", "stopped"}});
                 }
 
@@ -1797,7 +2001,16 @@ int main(int argc, char **argv) try {
             bounded_wait["request_id"] = random_token();
             bounded_wait["timeout_ms"] = 1000;
             auto result = injected_api.call(bounded_wait);
-            assert(result.at("ok") == true && starts == 1 && reads == 1 && stops == 1 &&
+            assert(starts == 1 && reads == 1 && stops == 1);
+
+            if (mode == "stop-error" || mode == "read-error") {
+                assert(result.at("ok") == false &&
+                       result.at("error").at("code") ==
+                               (mode == "read-error" ? "IPC_READ_UNKNOWN" : "IPC_TIMEOUT_UNKNOWN"));
+                continue;
+            }
+
+            assert(result.at("ok") == true &&
                    result.at("result").at("cleanup").at("status") == "stopped");
 
             if (mode == "passed") {
@@ -2057,6 +2270,16 @@ int main(int argc, char **argv) try {
         auto restart = request("session.restart");
         restart["expected_boot"] = expected_boot;
         restart["expected_can"] = expected_can;
+
+        for (bool network : {false, true}) {
+            auto change = restart;
+            change["request_id"] = random_token();
+            change["network"] = network;
+            const auto error = history_api.call(change).at("error");
+            assert(error.at("code") == "TEST_ARGUMENT" && error.at("outcome") == "not_started" &&
+                   restarts == 0);
+        }
+
         auto bad = restart;
         bad["request_id"] = random_token();
         bad["expected_can"]["native_terminal_boottime_ms"] = "150";
@@ -2674,7 +2897,9 @@ int main(int argc, char **argv) try {
         roi["screen"] = "secondary";
         roi["selector"] = {{"resource_id", "example:id/switch"}};
         roi["artifact_dir"] = (root / ".local/build/tmp/roi-forwarding").string();
-        assert(roi_api.call(roi).at("error").at("code") == "TREE_TIMEOUT_UNKNOWN" && reads == 1);
+        const auto before_capture = captures.load();
+        assert(roi_api.call(roi).at("error").at("code") == "TREE_TIMEOUT_UNKNOWN" && reads == 1 &&
+               captures == before_capture);
         std::filesystem::remove(directory / "ui-observer.json");
     }
     const auto output = root / ".local/build/tmp/bundle";
@@ -2944,6 +3169,25 @@ int main(int argc, char **argv) try {
         const auto subprocess_arguments =
                 read_private_json(root / ".local/build/tmp/api-private-start-arguments.json");
         assert(subprocess_arguments.at(0) == "_start");
+        assert(std::count(subprocess_arguments.begin(), subprocess_arguments.end(),
+                          Json("--network=yes")) == 1);
+
+        for (const bool enabled : {false, true}) {
+            subprocess_start["request_id"] = random_token();
+            subprocess_start["network"] = enabled;
+            subprocess_start["scenario"] = "resume";
+            const auto reply = subprocess_api.call(subprocess_start);
+            assert(reply.at("result").at("network") == enabled);
+            const auto args =
+                    read_private_json(root / ".local/build/tmp/api-private-start-arguments.json");
+            assert(std::count(args.begin(), args.end(), Json("--resume")) == 1);
+            assert(std::count(args.begin(), args.end(), Json("--network=yes")) == int(enabled));
+            assert(std::count(args.begin(), args.end(), Json("--network=no")) == int(!enabled));
+        }
+
+        subprocess_start["request_id"] = random_token();
+        subprocess_start["network"] = "no";
+        assert(subprocess_api.call(subprocess_start).at("ok") == false);
         assert(std::find(subprocess_arguments.begin(), subprocess_arguments.end(),
                          Json("--exclusive")) != subprocess_arguments.end());
         assert(std::find(subprocess_arguments.begin(), subprocess_arguments.end(),
@@ -3057,6 +3301,13 @@ int main(int argc, char **argv) try {
         auto file = user_owned_file(directory / "supervisor.log");
         file << R"({"schemaVersion":1,"sequence":1,"level":"info","component":"fixture","message":"ready","fields":{"bearer":"must-not-leak"}})"
              << '\n'
+             << Json{{"schemaVersion", 1},
+                     {"message",
+                      "failed AuThOrIzAtIoN: BeArEr must-not-leak token:s:must-not-leak " + owner +
+                              " " + id}}
+                        .dump()
+             << '\n'
+             << R"({"schemaVersion":1,"message":{"nested":"must-not-leak"}})" << '\n'
              << "unstructured-secret-must-not-leak\n";
     }
     {
@@ -3186,10 +3437,61 @@ int main(int argc, char **argv) try {
     auto logs = api.call(request("session.logs"));
     assert(logs.at("ok") == true && logs.dump().find("must-not-leak") == std::string::npos &&
            logs.at("result").at("unstructured_lines_skipped") == 1);
+    const auto &log_events = logs.at("result").at("events");
+    assert(log_events.size() == 3 && log_events[0].at("message") == "ready" &&
+           log_events[1].at("message").get<std::string>().starts_with("failed ") &&
+           log_events.dump().find(owner) == std::string::npos &&
+           log_events.dump().find(id) == std::string::npos && !log_events[2].contains("message"));
     auto diagnostic = api.call(request("session.status"));
     assert(diagnostic.at("ok") == true && diagnostic.at("result").at("session_id") == id &&
            diagnostic.at("result").contains("deliveries") &&
            diagnostic.dump().find("must-not-leak") == std::string::npos);
+    {
+        auto projection = transport;
+        const Json receipt{{"boot_id", id}, {"last_error", "CODE: Bearer must-not-leak " + owner}};
+        projection.control = [&](const auto &, const Json &op, int) {
+            assert(op.at("op") == "status");
+
+            return Json{{"ok", true}, {"session_id", id}, {"deliveries", {{"android", receipt}}}};
+        };
+        api::Api status_api(root, "unused-cli", projection);
+        const auto status = status_api.call(request("session.status"));
+        const auto &android = status.at("result").at("deliveries").at("android");
+        assert(android.at("last_error") == "CODE: [redacted] [redacted]" &&
+               android.at("boot_id") == id && receipt.dump().find(owner) != std::string::npos);
+    }
+
+    for (bool throws : {false, true}) {
+        auto failing = transport;
+        unsigned attempts = 0;
+        failing.control = [&](const auto &, const Json &op, int) {
+            ++attempts;
+            assert(op.at("op") == "patch");
+            const auto message = "TEST_REVISION: Bearer must-not-leak " + owner + " " + id;
+
+            if (throws) {
+                throw std::runtime_error(message);
+            }
+
+            return Json{{"ok", false}, {"session_id", id}, {"error", message}};
+        };
+        api::Api failure_api(root, "unused-cli", failing);
+        auto update = request("vehicle.set");
+        update["expected_revision"] = 1;
+        update["values"] = {{"speed", 90}};
+        const auto failure = failure_api.call(update);
+        assert(failure.at("error").at("code") == "TEST_REVISION" &&
+               failure.at("error").at("message") ==
+                       "TEST_REVISION: [redacted] [redacted] [redacted]");
+        assert(failure_api.call(update) == failure);
+        auto lookup = request("operation.get");
+        lookup["target"] = {{"operation_id", failure.at("operation_id")}};
+        assert(failure_api.call(lookup).at("result").at("response") == failure);
+        lookup = request("operation.get");
+        lookup["target"] = {{"request_id", update.at("request_id")}};
+        assert(failure_api.call(lookup).at("result").at("response") == failure && attempts == 1);
+    }
+
     auto cursor = request("session.logs");
     cursor["cursor"] = logs.at("result").at("cursor");
     assert(api.call(cursor).at("result").at("events").empty());
@@ -4007,7 +4309,12 @@ int main(int argc, char **argv) try {
 
     assert(stopped.at("ok") == true &&
            stopped.at("result").at("cleanup").at("supervisor_lock_released") == true);
+    auto private_record = read_private_json(directory / "runtime.json");
+    private_record["deliveries"]["android"]["display_readiness_rejection"]["raw"] = "sdk-marker";
+    write_private_json(directory / "runtime.json", private_record);
     auto terminal = api.call(request("session.status"));
+    assert(terminal.dump().find("sdk-marker") == std::string::npos &&
+           read_private_json(directory / "runtime.json") == private_record);
     assert(terminal.at("ok") == true && terminal.at("result").at("stopped") == true &&
            terminal.at("result").at("observation_source") == "owned terminal runtime record");
     session.stop();

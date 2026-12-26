@@ -5,6 +5,7 @@
 #include "profile_originals.hpp"
 #include "project_files.hpp"
 #include "qinggan11_startup.hpp"
+#include "sdk_companion.hpp"
 #include "toolchain_manifest.hpp"
 
 // Validates built Android candidates and the artifacts that a resumed build reuses.
@@ -499,7 +500,8 @@ void validate_external_original_coverage(const std::filesystem::path &root,
     }
 }
 
-void validate_external_original_artifact(const std::filesystem::path &originals,
+void validate_external_original_artifact(const std::filesystem::path &root,
+                                         const std::filesystem::path &originals,
                                          const Json &profile, const std::string &reference,
                                          const Json &artifact) {
     const auto &declared = profile.at("original");
@@ -507,8 +509,14 @@ void validate_external_original_artifact(const std::filesystem::path &originals,
     need(!originals.empty() && reference.starts_with("original:") && reference.size() > 9 &&
                  declared.contains(reference.substr(9)),
          "declared fetch original required");
-    const auto &item = declared.at(reference.substr(9));
-    const auto source = (originals / item.at("file").get<std::string>()).make_preferred();
+    const auto id = reference.substr(9);
+    const auto &item = declared.at(id);
+    const auto target = profile.find("target");
+    const bool derived = target != profile.end() && target->contains("companion") &&
+                         target->at("companion").at("files").contains(id);
+    const auto source = (derived ? sdk_companion_output(root, profile, id)
+                                 : originals / item.at("file").get<std::string>())
+                                .make_preferred();
     const auto &pins = item.at("sha256");
 
     const auto verify = [](const std::filesystem::path &file, const Json &pin, const Json &entry) {
@@ -520,7 +528,8 @@ void validate_external_original_artifact(const std::filesystem::path &originals,
     };
 
     if (item.value("type", std::string("file")) == "file") {
-        need(artifact.size() == 3 && artifact.value("file", std::string{}) == source.string(),
+        need(artifact.size() == 3 && artifact.value("file", std::string{}) == source.string() &&
+                     (!derived || artifact.at("bytes") == item.at("bytes")),
              "prepared fetch original differs");
         verify(source, pins, artifact);
 
@@ -610,6 +619,20 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
                      base_receipt.at("archive_sha256") == base_pin &&
                      base_receipt.at("package") == definition.at("android").at("package"),
              "prepared base does not match selected target");
+    }
+
+    // Command-scoped imports can be gone even though the stopped candidate is intact.
+    // Do not rebind its pinned invocation to another kit or trust its recorded path alone.
+    if (original_navi_requested(definition)) {
+        const auto directory = profile_originals_directory(root, profile);
+        const auto file = directory /
+                          definition.at("original").at("Navi").at("file").get<std::string>();
+        inside(directory, file);
+        ordinary(file);
+        need(result.at("artifacts").at("original:Navi").at("file") == file.string() &&
+                     std::filesystem::is_regular_file(file),
+             "original Navi inputs unavailable at the recorded location; keep the candidate and "
+             "restore the same pinned originals there before retrying finalization");
     }
 
     const auto originals = external_profile_originals_directory(root, profile, &definition);
@@ -804,7 +827,7 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
         const auto &artifact = at.value();
 
         if (!originals.empty() && at.key().starts_with("original:")) {
-            validate_external_original_artifact(originals, definition, at.key(), artifact);
+            validate_external_original_artifact(root, originals, definition, at.key(), artifact);
         } else if (artifact.contains("file") && at.key().starts_with("files:")) {
             if (at.key() == "files:hybrid-nvram" && definition.contains("files") &&
                 definition.at("files").contains("hybrid-nvram") &&

@@ -884,9 +884,7 @@ static void neutralize_system_base(Candidate &candidate, const AndroidSystemBase
                                 inode.gid, inode.label, sha256_bytes(rc), rewritten});
     const auto manifest_file = scratch / "manifest.txt";
     write(manifest_file, offline_system_manifest_text(manifest));
-    const auto helper = install_e2fs_helper(
-            candidate.root, embedded_toolchain_manifest().at("e2fsprogs").at("helpers"),
-            "offline-system", false, reserve);
+    const auto helper = candidate.e2fs_helper("offline-system", reserve);
     candidate.host(helper,
                    {image.string(), base.image_sha256, "0",
                     std::to_string(std::filesystem::file_size(image)), manifest_file.string(),
@@ -1124,7 +1122,8 @@ static Json build_candidate(const std::filesystem::path &root,
 
     Candidate candidate(root, destination, request.sdk, adb,
                         android_sdk_program(request.sdk, !exe.empty(), abi), qemu_img, request.port,
-                        request.overall_timeout_ms, request.cancelled, request.capture_frames);
+                        request.overall_timeout_ms, request.cancelled, request.capture_frames,
+                        request.offline);
     std::uint64_t base_bytes_total = 0;
 
     for (auto it = clean.at("files").begin(); it != clean.at("files").end(); ++it) {

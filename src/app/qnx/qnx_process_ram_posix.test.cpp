@@ -3,6 +3,7 @@
 #include "qnx_persistent_storage.hpp"
 #include "qnx_process_ram.hpp"
 #include "qnx_process_ram_test_host.hpp"
+#include "scratch_directory.hpp"
 #include <fcntl.h>
 #include <fstream>
 #include <map>
@@ -14,16 +15,8 @@ void diagnostic_persistent_storage_case() {}
 
 void persistent_storage_case() {
     {
-        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                          ("voyemu-persistent-storage-" + random_token());
-        ensure_private_directory(root);
-        struct Cleanup {
-            std::filesystem::path path;
-
-            ~Cleanup() {
-                std::filesystem::remove_all(path);
-            }
-        } cleanup{root};
+        ScratchDirectory scratch("voyemu-persistent-storage");
+        const auto &root = scratch.path();
         const auto system = root / "system", userdata = root / "userdata";
 
         for (const auto &disk :
@@ -168,5 +161,6 @@ void persistent_storage_case() {
         rejects([&] {
             QnxPersistentStorage invalid(spec);
         });
+        scratch.cleanup();
     }
 }

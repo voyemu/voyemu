@@ -198,6 +198,16 @@ final class MediaNotificationGuard {
         transform(PassionDexClasses.classes(dex), false);
     }
 
+    static boolean sameClass(ClassDef left, ClassDef right) throws Exception {
+        // DexPool can merge adjacent try regions with identical handlers.
+        return FrameworkDexMaterializer.semantic(left)
+                        .equals(FrameworkDexMaterializer.semantic(right))
+                || FrameworkDexMaterializer.semantic(UsbPlayerGuard.canonicalClass(left))
+                        .equals(
+                                FrameworkDexMaterializer.semantic(
+                                        UsbPlayerGuard.canonicalClass(right)));
+    }
+
     static byte[] apply(
             Map<String, Object> constants, int api, String abi, Path original, byte[] dex)
             throws Exception {
@@ -211,17 +221,13 @@ final class MediaNotificationGuard {
         require(actual.keySet().equals(before.keySet()));
 
         for (var n : expected.keySet()) {
-            require(
-                    FrameworkDexMaterializer.semantic(expected.get(n))
-                            .equals(FrameworkDexMaterializer.semantic(actual.get(n))));
+            require(sameClass(expected.get(n), actual.get(n)));
         }
 
         var restored = transform(actual, true);
 
         for (var n : before.keySet()) {
-            require(
-                    FrameworkDexMaterializer.semantic(before.get(n))
-                            .equals(FrameworkDexMaterializer.semantic(restored.get(n))));
+            require(sameClass(before.get(n), restored.get(n)));
         }
 
         return output;

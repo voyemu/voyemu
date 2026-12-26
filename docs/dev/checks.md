@@ -1,6 +1,6 @@
 # Checks
 
-Static checks run before every commit and in [CI](ci.md). Each uses a pinned tool, tool configurations live in `config/`, and each finding is fixed or suppressed with a comment that gives the reason.
+Run `lint-fix` before committing. The pre-commit hook checks staged changes, not the full set of checks below. [CI](ci.md) runs checks in separate jobs. Each uses a pinned tool, tool configurations live in `config/`, and each finding is fixed or suppressed with a comment that gives the reason.
 
 | Check | Command | Tool and configuration |
 | --- | --- | --- |
@@ -41,7 +41,7 @@ cmake -DVOYEMU_FORMAT_MODE=check -P src/dev/format/format.cmake
 
 ## Error Prone
 
-`errorprone-check` compiles the preparation tools and their tests, guest Java code and the tests that run guest Java code on JVM doubles of Android with Error Prone; every Error Prone or javac warning fails the check. It needs the pinned Java libraries, D8 and apksigner. The script also runs without a build tree:
+`errorprone-check` compiles the preparation tools and their tests, guest Java code and the tests that run guest Java code on JVM doubles of Android with Error Prone; every Error Prone or javac warning fails the check. It needs the pinned Java libraries, D8, apksigner and `.local/toolchains/java-sdk/platforms/android-34/android.jar`. The script also runs without a build tree:
 
 ```sh
 cmake -P src/app/errorprone.cmake

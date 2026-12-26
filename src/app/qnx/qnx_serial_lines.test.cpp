@@ -1,6 +1,6 @@
 #include "qnx_serial_lines.hpp"
 #include "os/platform.hpp"
-#include <chrono>
+#include "scratch_directory.hpp"
 #include <iostream>
 #include <stdexcept>
 using namespace voyemu;
@@ -21,11 +21,8 @@ void append(const std::filesystem::path &path, const std::string &bytes) {
 
 int main() {
     try {
-        const auto directory =
-                std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                ("qnx-serial-lines-" +
-                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        std::filesystem::create_directory(directory);
+        ScratchDirectory scratch("qnx-serial-lines");
+        const auto &directory = scratch.path();
         const auto serial = directory / "qnx-serial.log";
         QnxSerialLines lines;
 
@@ -46,6 +43,23 @@ int main() {
         append(serial, "QMC BEGIN\n");
         check(lines.read(serial) == "QMC BEGIN\n", "new incarnation from its start");
 
+        const auto boot = directory / "boot.log";
+        QnxSerialLines loader;
+        loader.watch_loader(boot);
+        append(boot, "[tid=1]init_loader_and_launcher:1576 Couldn't attach to irq=297 : error = "
+                     "Invalid argument\r\nIFS2 loading failed\n"
+                     "[tid=1]init_loader_and_launcher:1745 IFS2 loading failed later\n"
+                     "[tid=1]init_loader_and_launcher:1745 IFS2 loading failed\r");
+        loader.read(boot);
+        check(!loader.loader_failed(), "IRQ, unrelated text or partial failure aborted boot");
+        append(boot, "\n/proc/boot/bin/devb-ram\n");
+        loader.read(boot);
+        check(loader.loader_failed(), "terminal loader failure missed while QEMU stayed alive");
+        loader = {};
+        loader.watch_loader(boot);
+        loader.read(boot);
+        check(!loader.loader_failed(), "previous generation aborted fresh boot");
+
         // Creating a symbolic link needs a privilege on Windows.
         if (!voyemu::os::host_windows) {
             // A symbolic link is not the session UART file.
@@ -57,7 +71,7 @@ int main() {
             check(fresh.read(serial).empty(), "symbolic link rejected");
         }
 
-        std::filesystem::remove_all(directory);
+        scratch.cleanup();
         std::cout << "QNX serial lines: framing, slog2, bounds, incarnation, link PASS\n";
 
         return 0;

@@ -4,6 +4,12 @@
 // give the picture. It holds one picture back until the next packet or the drain and refuses a
 // third pending picture, as a frame-threaded decoder can, and accepts a sequence parameter set
 // only at level 5.1.
+// VOYEMU_LIBAVCODEC_FAKE_MODE selects the behavior for tests: 0 decodes, 1 reports no H.264
+// decoder, 2 exports no avcodec_open2, 3 fails to open, 4 rejects packets and 5 cannot load
+// because its constructor calls an unresolved dependency.
+#ifndef VOYEMU_LIBAVCODEC_FAKE_MODE
+#define VOYEMU_LIBAVCODEC_FAKE_MODE 0
+#endif
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -123,16 +129,36 @@ bool sequence(std::string_view nal, Context &context) {
     return true;
 }
 } // namespace
+#if VOYEMU_LIBAVCODEC_FAKE_MODE == 5
+extern "C" void voyemu_libavcodec_fake_missing_dependency();
+__attribute__((constructor)) static void require_missing_dependency() {
+    voyemu_libavcodec_fake_missing_dependency();
+}
+#endif
 extern "C" {
 const void *avcodec_find_decoder(int id) {
+#if VOYEMU_LIBAVCODEC_FAKE_MODE == 1
+    (void)id;
+
+    return nullptr;
+#else
     return id == codec_h264 ? &decoder_token : nullptr;
+#endif
 }
 
 void *avcodec_alloc_context3(const void *codec) {
     return codec == &decoder_token ? new Context : nullptr;
 }
 
+#if VOYEMU_LIBAVCODEC_FAKE_MODE != 2
 int avcodec_open2(void *context, const void *codec, void **options) {
+#if VOYEMU_LIBAVCODEC_FAKE_MODE == 3
+    (void)context;
+    (void)codec;
+    (void)options;
+
+    return error_invalid;
+#else
     const auto *values = options ? static_cast<std::map<std::string, std::string> *>(*options)
                                  : nullptr;
 
@@ -143,7 +169,9 @@ int avcodec_open2(void *context, const void *codec, void **options) {
     static_cast<Context *>(context)->opened = true;
 
     return 0;
+#endif
 }
+#endif
 
 void avcodec_free_context(void **context) {
     delete static_cast<Context *>(*context);
@@ -151,6 +179,12 @@ void avcodec_free_context(void **context) {
 }
 
 int avcodec_send_packet(void *opaque, const void *packet_opaque) {
+#if VOYEMU_LIBAVCODEC_FAKE_MODE == 4
+    (void)opaque;
+    (void)packet_opaque;
+
+    return error_invalid;
+#else
     auto &context = *static_cast<Context *>(opaque);
 
     if (!context.opened) {
@@ -203,8 +237,8 @@ int avcodec_send_packet(void *opaque, const void *packet_opaque) {
 
         at = next + start.size();
     }
-
     return 0;
+#endif
 }
 
 int avcodec_receive_frame(void *opaque, void *frame_opaque) {

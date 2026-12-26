@@ -451,6 +451,10 @@ bool set_environment_variable(const std::string &name, const std::string &value)
            0;
 }
 
+bool export_empty_for_test(const char *name) {
+    return ::setenv(name, "", 1) == 0;
+}
+
 void binary_standard_output() {}
 } // namespace os
 } // namespace voyemu

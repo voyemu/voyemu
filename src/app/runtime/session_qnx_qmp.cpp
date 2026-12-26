@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "session_internal.hpp"
 
 // The QMP command channel of the owned QNX engine on every host: continuing the paused engine,
@@ -8,15 +9,20 @@ namespace voyemu {
 using namespace session_detail;
 
 bool Session::continue_qnx_guest() {
-    // No guest instruction runs until the shutdown cause stream of the generation is subscribed.
-    if (!connect_qnx_shutdown_monitor()) {
-        return false;
+    if (qmp_cont_rejected_generation_ == cluster_generation_) {
+        throw VoyemuError("QMP_CONT", "cont rejected");
     }
 
+    const bool observing = qmp_cont_unknown_generation_ == cluster_generation_;
+    // No guest instruction runs until the shutdown cause stream of the generation is subscribed.
     std::function<void()> verify_owner;
-    auto stream = connect_qnx_qmp(verify_owner);
+    auto stream = connect_qnx_shutdown_monitor() ? connect_qnx_qmp(verify_owner) : nullptr;
 
     if (!stream) {
+        if (observing) {
+            throw VoyemuError("QMP_CONT_UNKNOWN", "owned QMP unavailable");
+        }
+
         return false;
     }
 
@@ -24,15 +30,38 @@ bool Session::continue_qnx_guest() {
     const auto restore_boot_roms = [this](const std::string &roms) {
         restore_qnx_checkpoint_boot_roms(
                 qnx_checkpoint_,
-                std::filesystem::path(expand_session_path(
-                        cluster_spec_.at("ram").get<std::string>(), directory_, session_id_)),
+                path_from_utf8(expand_session_path(cluster_spec_.at("ram").get<std::string>(),
+                                                   directory_, session_id_)),
                 roms);
     };
 
-    // A checkpoint engine continues only from a completed incoming migration.
-    if (!qnx_qmp_continue(qmp, qnx_checkpoint_, restore_boot_roms)) {
-        return false;
+    if (observing) {
+        // Even a paused observation cannot disprove delivery on the previous connection.
+        const auto status = qmp.query("query-status", nullptr, "QMP_CONT_UNKNOWN");
+        qmp.verify_owner();
+
+        if (!status.contains("running") || !status.at("running").is_boolean() ||
+            !status.at("running").get<bool>() || !status.contains("status") ||
+            status.at("status") != "running") {
+            throw VoyemuError("QMP_CONT_UNKNOWN", "running not verified");
+        }
+    } else {
+        try {
+            if (!qnx_qmp_continue(qmp, qnx_checkpoint_, restore_boot_roms)) {
+                return false;
+            }
+        } catch (const VoyemuError &error) {
+            if (error.code() == "QMP_CONT_UNKNOWN") {
+                qmp_cont_unknown_generation_ = cluster_generation_;
+            } else if (error.code() == "QMP_CONT") {
+                qmp_cont_rejected_generation_ = cluster_generation_;
+            }
+
+            throw;
+        }
     }
+
+    qmp_cont_ = true;
 
     if (qnx_checkpoint_.resume) {
         logging::write(logging::Level::info, "qnx", "checkpoint.vm_ready",
@@ -40,8 +69,6 @@ bool Session::continue_qnx_guest() {
                                                     std::chrono::steady_clock::now() - qnx_started_)
                                                     .count()}});
     }
-
-    qmp_cont_ = true;
 
     return true;
 }

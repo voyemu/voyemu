@@ -1,8 +1,12 @@
 # Voyemu
 
-Voyemu emulates Android-based Voyah vehicles (Free, Dreamer, Passion) on macOS, Windows and Linux. It runs the original multimedia (Android, two screens) and instrument cluster (QNX) firmware, downloaded from the user's vehicle or taken from OTA update files; no firmware is included. Voyemu emulates steering-wheel button presses and vehicle parameter input. Through the [Voyemu API](how/api.md), scripts take screenshots, read the UI element tree, send input and observe CAN messages.
+Voyemu runs the original Android multimedia software of Voyah vehicles and, where the profile supports it, the QNX instrument cluster. Firmware is not included. Preparing a machine requires OEM inputs from the vehicle or an over-the-air (OTA) update archive.
+
+Voyemu emulates steering-wheel button presses and vehicle parameter input. Through the [Voyemu API](how/api.md), scripts take screenshots, read the UI element tree, send input and observe CAN messages.
 
 A firmware profile describes the original inputs and their adaptations; a prepared machine contains the guest images, resources and writable disks.
+
+[Install and quick start](../README.md#install) covers choosing an archive and starting a machine for the first time.
 
 ## Why Voyemu
 
@@ -12,7 +16,7 @@ The guests are the vehicle's own Android and QNX images, imported by the user fr
 
 ### The profile is the source, the machine is the result
 
-A profile in `profiles/` describes one firmware: its OEM inputs, recipes, components and pins. Preparation turns it into a machine that embeds everything a launch needs, so a prepared machine runs without the authoring profile and moves as one directory. See [profiles and machines](why/profiles-machines.md).
+A profile in `profiles/` describes one firmware: its OEM inputs, recipes, components and pins. Preparation turns it into a machine that embeds the launch profile and resources. Copy the stopped machine as one directory to a compatible host with Voyemu and its dependencies installed. See [profiles and machines](why/profiles-machines.md).
 
 ### Two operating systems in one window
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "os/path_encoding.hpp"
 #include "qnx_persistent_storage.hpp"
 #include <chrono>
 #include <optional>
@@ -58,7 +59,7 @@ inline bool qnx_cluster_seconds_valid(QnxEngine engine, std::optional<unsigned> 
         }
 
         const auto executable = specification.at("qemu").at("executable").get<std::string>();
-        const auto pin = sha256_file(executable);
+        const auto pin = sha256_file(path_from_utf8(executable));
         unsigned matches = 0;
 
         for (const auto &item : specification.at("pins")) {

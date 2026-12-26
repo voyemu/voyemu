@@ -1,5 +1,7 @@
 #include "navigation_admission.hpp"
 #include "graphics/screen_navigation_feed.hpp"
+#include "ivicast_fixture.hpp"
+#include "navigation_live.hpp"
 #include "navigation_test_fixture.hpp"
 #include <cassert>
 #include <chrono>
@@ -258,8 +260,499 @@ static void replay_navigation() {
     }
 }
 
+static void replay_surface_pair() {
+    // Android 11 SF output. Keep display 9 distinct from stack 5 in the fixture.
+    const auto layer = [](const std::string &name) {
+        return "+ BufferQueueLayer (" + name + ")\nlayerStack=   5\n";
+    };
+    const auto name = activity() + "#0";
+    const auto child = layer("SurfaceView - " + name), parent = layer(name);
+    const auto pair = child + parent;
+    auto m = Measured::make().all;
+    auto &history = m.history;
+    auto &e = history["navigation"];
+    auto &surface = m.ivicast.value().surface;
+
+    surface.window.replace(surface.window.find("stack=23"), 8, "stack=5");
+    surface.layer = "SurfaceView - " + name + " | " + name;
+    e["candidate"]["window"] = surface.window;
+    e["candidate"]["layer"] = surface.layer;
+    history["navigation_layers"] = pair;
+    e["layers_after"] = pair;
+
+    for (auto index : {1, 4}) {
+        auto &text = e["samples"][index]["value"].get_ref<std::string &>();
+
+        for (auto at = text.find("layerStack 23"); at != text.npos;
+             at = text.find("layerStack 23")) {
+            text.replace(at, 13, "layerStack 5");
+        }
+    }
+
+    assert(admission_from_measurement(m));
+    const auto &samples = e.at("samples");
+    auto output = [&](const std::string &layers) {
+        std::string reason;
+
+        return navigation_output(history.at("presentation"), history.at("link"),
+                                 history.at("navigation_local").get<std::string>(), layers,
+                                 navigation_test::windows(),
+                                 samples[1].at("value").get<std::string>(),
+                                 navigation_test::processes(), reason);
+    };
+    assert(output(pair) && output(parent));
+    auto other = child;
+    other.replace(other.find("#0"), 2, "#1");
+    auto wrong_stack = child;
+    wrong_stack[wrong_stack.size() - 2] = '6';
+
+    for (const auto &invalid :
+         {child, parent + child, child + child, parent + parent, child + layer("foreign#0"),
+          layer("SurfaceView - foreign#0") + parent, other + parent, wrong_stack + parent,
+          pair + parent, pair + "tail", pair + "\n", pair.substr(0, pair.size() - 1)}) {
+        assert(!output(invalid));
+    }
+
+    e["layers_after"] = parent;
+    assert(!navigation_pair(history));
+    e["layers_after"] = layer("SurfaceView - " + activity() + "#1") + layer(activity() + "#1");
+    assert(!navigation_pair(history));
+    e["layers_after"] = pair;
+
+    auto reject = [&](int index, std::string_view from, std::string_view to) {
+        auto changed = history;
+        auto &text = changed["navigation"]["samples"][index]["value"].get_ref<std::string &>();
+        text.replace(text.find(from), from.size(), to);
+        assert(!navigation_pair(changed));
+    };
+    reject(3, "rootTaskId=41", "rootTaskId=42");
+    reject(3, "mDisplayId=9", "mDisplayId=0");
+    reject(3, "0xabc", "0xdef");
+    reject(3, "", navigation_test::windows());
+    reject(4, "displayId 9", "displayId 8");
+    reject(4, "layerStack 5", "layerStack 6");
+    reject(5, "start_ticks 123", "start_ticks 124");
+}
+
+// Reuse seq8 and view on purpose. Neither identifies the service or the TCP stream.
+static AdmissionMeasurements cast_measurement(std::string instance, unsigned ivc, bool later) {
+    auto m = Measured::make().all;
+    auto &h = m.history;
+
+    h["source_instance"] = m.instance = std::move(instance);
+    h["graphics_incarnations_sha256"] = "workers";
+    h["link"] = {{"state", "connected"}, {"generation", ivc},        {"reconnects", ivc - 1},
+                 {"malformed", 0},       {"heartbeat_replies", ivc}, {"last_reply_age_ms", 0u}};
+    const auto generation = std::to_string(ivc);
+    const std::string category = "qg.car.cluster.NAVI_FULL";
+    const auto request = " seq8=43 category=" + category;
+    const auto show = std::to_string(3 + later);
+    const auto identity = " ivc=" + generation + " show=" + show + request +
+                          " sub=4 pid=44 uid=10001";
+    h["presentation"] = navigation_test::journal(identity, " ivc=" + generation + request, category,
+                                                 101, 7 + later, 2 + later, 11 + later);
+    navigation_test::evidence(h, identity, false);
+    auto &k = *m.ivicast;
+    k.ivc = ivc;
+    k.show = 3 + later;
+    m.first = frame(generation + " " + show + " 43 4 44 10001 4 " + (later ? "8 3 12" : "7 2 11") +
+                    " 9 2 2 101 1 200 260\n" + std::string(16, '\xff'));
+    assert(admission_from_measurement(m)); // The Android and frame fences agree independently.
+
+    return m;
+}
+
+static void cast_sessions() {
+    const std::string a = "11111111-1111-4111-8111-111111111111";
+    const std::string b = "22222222-2222-4222-8222-222222222222";
+    const auto path =
+            std::filesystem::current_path() /
+            ("cast-" + std::to_string(ReadClock::now().time_since_epoch().count()) + ".bin");
+    enum Stream {
+        same,
+        reconnect,
+        fresh_monitor
+    };
+    struct Case {
+        const char *name;
+        Stream stream;
+        const std::string &instance;
+        unsigned ivc;
+        bool later, allowed;
+    };
+    // Without independent evidence even fresh observations cannot rebase the stream.
+    const Case cases[] = {
+            {"reconnect", reconnect, a, 2, true, true},
+            {"java", reconnect, b, 1, false, false},
+            {"qnx", fresh_monitor, a, 2, true, false},
+            {"old-source", reconnect, a, 1, false, false},
+            {"replay", same, a, 1, false, false},
+            {"new-show", same, a, 1, true, true},
+            {"uuid-new-show", same, b, 1, true, false},
+            {"uuid-replay", same, b, 1, false, false},
+    };
+
+    for (const auto &[name, stream, instance, ivc, later, allowed] : cases) {
+        {
+            LiveNavigation live(path, "session", 2);
+            graphics::ScreenNavigationFeed receiver(path);
+            CastFixture relay;
+            auto exchange = [&](unsigned start) {
+                relay.open();
+                relay.sync();
+                relay.ready();
+                const auto cast = relay.event(start);
+                assert(cast.request && cast.sequence == 43 && cast.view == 4);
+                live.observe(cast);
+
+                return cast;
+            };
+
+            if (stream != fresh_monitor) {
+                std::vector<std::uint8_t> receipt;
+                relay.wire = [&](bool qnx, const auto &packet) {
+                    if (!qnx) {
+                        receipt = packet;
+                    }
+
+                    relay.monitor.ethernet(packet, qnx, relay.now);
+                };
+                const auto old = exchange(9);
+                relay.wire = {};
+                auto first = cast_measurement(a, 1, false);
+                assert(live.publish(first, old) && receiver.poll().frame);
+
+                if (stream == reconnect) {
+                    relay.packet(false, 17, {});
+                    live.observe(relay.event(9));
+                    relay.connect();
+                    auto replay = relay;
+                    replay.open();
+                    replay.sync();
+                    // Replay the exact old segment, then cover even its payload length.
+                    assert(receipt.size() == 54 + CastFixture::receipt().size());
+                    replay.monitor.ethernet(receipt, false, replay.now);
+                    replay.sequence[0] += 20;
+                    replay.packet(true, 16, {});
+                    assert(!replay.event(17).request);
+                } else {
+                    live.observe(relay.event(19)); // STOP, no TCP disconnect
+                }
+
+                assert(receiver.poll().revoked && !live.snapshot().request);
+                live.observe(old);
+                assert(!live.snapshot().request && !live.publish(first, old));
+            }
+
+            const auto next = exchange(stream == fresh_monitor ? 9 : stream == reconnect ? 17 : 25);
+            assert(next.connection == (stream == reconnect ? 2 : 1));
+            auto m = cast_measurement(instance, ivc, later);
+
+            if (stream == reconnect && instance == b) {
+                for (auto &probe : m.history["navigation"]["samples"]) {
+                    if (probe.at("value") == navigation_test::processes()) {
+                        probe["value"] =
+                                "owner 77 10004 start_ticks 123\nowner 44 10001 start_ticks 42\n";
+                    }
+                }
+
+                m.ivicast->subscriber_start = 42;
+                assert(admission_from_measurement(m));
+            }
+
+            const bool accepted = live.publish(m, next);
+            const auto update = receiver.poll();
+            std::cerr << name << " generation=" << m.history.at("link").at("generation")
+                      << " connection=" << next.connection << " key=" << bool(m.ivicast)
+                      << " publish=" << accepted << " frame=" << update.frame << '\n';
+            assert(accepted == update.frame && accepted == allowed);
+
+            if (accepted) {
+                live.observe(relay.event(stream == reconnect ? 27 : 35));
+                assert(receiver.poll().revoked && !live.snapshot().request);
+            }
+        }
+        std::filesystem::remove(path);
+    }
+}
+
+static void stream_sessions() {
+    const auto path =
+            std::filesystem::current_path() /
+            ("proof-" + std::to_string(ReadClock::now().time_since_epoch().count()) + ".bin");
+    const std::string a = "first", b = "second";
+    bool correct = true;
+    auto check = [&](const char *name, unsigned connections, unsigned ivc, bool restart,
+                     bool expected) {
+        LiveNavigation live(path, "session", 2);
+        graphics::ScreenNavigationFeed receiver(path);
+        CastFixture relay;
+        auto show = [&](unsigned event) {
+            relay.open();
+            relay.sync();
+            relay.ready();
+            auto signal = relay.event(event);
+            assert(signal.request);
+            live.observe(signal);
+
+            return signal;
+        };
+        auto beat = [&](unsigned event) {
+            relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
+            relay.packet(true, 16, {10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13});
+            live.observe(relay.event(event));
+        };
+        auto trial = [&](unsigned n, unsigned generation, const std::string &instance, bool later) {
+            const unsigned start = 1 + 8 * n;
+            const auto first = show(start);
+            assert(first.connection == n);
+            auto m = cast_measurement(instance, generation, later);
+            // Same endpoint, byte-identical exchanges, different handshakes. A static transcript
+            // cannot establish ownership. Only the next drained round trip can.
+            auto probe = [&](unsigned tx, unsigned rx, unsigned empty, unsigned drains) {
+                m.history["stream_v1"] = m.history["navigation"]["stream_after"] =
+                        Json::array({0xac106415u, 0x1234u, 33u, 49u, tx, rx, empty, drains});
+                m.first = frame(m.first.bytes);
+                const bool ok = live.publish(m, live.snapshot());
+                assert(ok == receiver.poll().frame);
+
+                return ok;
+            };
+            const bool premature = probe(9, 11, 0, 2);
+            beat(start);
+            const bool stale = probe(9, 11, 0, 2);
+            const bool drained = probe(58, 44, 3, 4);
+            std::cerr << name << " generation=" << generation << " connection=" << n
+                      << " premature=" << premature << " stale=" << stale << " frame=" << drained
+                      << '\n';
+            correct &= !premature && !stale && drained == (n < connections || expected);
+
+            if (drained) {
+                const auto accepted = live.snapshot();
+
+                for (bool qnx : {true, false}) {
+                    relay.sequence[qnx] -= qnx ? 11 : 9;
+
+                    if (qnx) {
+                        relay.packet(true, 16, {10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13});
+                    } else {
+                        relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
+                    }
+
+                    live.observe(relay.event(start));
+                    assert(live.snapshot() == accepted && !receiver.poll().revoked);
+                }
+            }
+
+            if (n == connections && drained && !later) {
+                live.observe(relay.event(start + 10)); // STOP
+                assert(receiver.poll().revoked && !live.snapshot().request);
+                const auto next = show(start + 16);
+                auto again = [&](const std::string &owner, bool fresh, unsigned boundary) {
+                    auto after = cast_measurement(owner, generation, fresh);
+                    after.history["stream_v1"] = after.history["navigation"]["stream_after"] =
+                            Json::array({0xac106415u, 0x1234u, boundary, 98u, 58u, 44u, 3u, 6u});
+                    const bool ok = live.publish(after, next);
+                    assert(ok == receiver.poll().frame);
+
+                    return ok;
+                };
+                assert(!again(instance, false, 66));
+                assert(!again(instance, true, 33));
+                assert(!again(a, true, 66));
+                assert(again(instance, true, 66));
+                relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
+                relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
+                live.observe(relay.event(start + 16));
+                assert(!live.snapshot().request && receiver.poll().revoked);
+                std::cerr
+                        << "stream STOP: replay, old-boundary and retired source refused; new-show passed; ambiguous revoked\n";
+            }
+
+            if (n != connections) {
+                relay.packet(false, 17, {});
+                live.observe(relay.event(start));
+                assert(!live.snapshot().request && !receiver.poll().frame);
+                relay.connect();
+            }
+        };
+
+        if (connections > 1) {
+            trial(1, 1, a, false);
+        }
+
+        if (connections > 2) {
+            trial(2, 1, b, false);
+        }
+
+        trial(connections, ivc, restart ? b : a, ivc > 1);
+        live.close();
+    };
+
+    check("java", 2, 1, true, true);
+    check("reconnect", 3, 2, true, true);
+    check("qnx", 1, 2, false, true);
+    check("reuse", 2, 1, false, false);
+    std::filesystem::remove(path);
+    assert(correct);
+}
+
+static void delayed_heartbeat() {
+    CastFixture relay;
+
+    relay.open();
+    relay.ready();
+    auto ping = [&] {
+        relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
+    };
+    auto pong = [&] {
+        relay.packet(true, 16, {10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13});
+    };
+    auto advance = [&](unsigned ms) {
+        for (unsigned n = 0; n < ms; n += 100) {
+            relay.now += std::chrono::milliseconds(100);
+            assert(relay.event(9).connection == 1);
+        }
+    };
+    assert(relay.event(9).trip.ping);
+    ping();
+    const auto first = relay.sequence[0];
+    advance(1000);
+    ping();
+    advance(200);
+    relay.forced_ack = first;
+    pong();
+    assert(!relay.event(9).trip.ping);
+    const auto debt = relay;
+
+    for (int n = 0; n < 6; ++n) {
+        advance(1000);
+        ping();
+        pong();
+        assert(!relay.event(9).trip.ping); // One lost reply never ages out.
+    }
+
+    relay = debt;
+    relay.forced_ack = first;
+    pong(); // The final ACK does not cover the second send.
+    ping();
+    pong();
+    assert(!relay.event(9).trip.ping);
+    relay = debt;
+    pong();
+    assert(!relay.event(9).trip.ping);
+    advance(800);
+    ping();
+    pong();
+    assert(relay.event(9).trip.ping);
+    pong(); // Same payload at a new SEQ is an unsolicited application reply.
+    ping();
+    pong();
+    assert(!relay.event(9).trip.ping);
+}
+
+static void tcp_retransmissions() {
+    const std::vector<std::uint8_t> ping{10, 16, 0, 0, 2, 0x67, 1, 0, 13};
+    const std::vector<std::uint8_t> pong{10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13};
+    CastFixture f;
+
+    f.sequence[0] = UINT32_MAX - 33;
+    f.sequence[1] = UINT32_MAX - 37;
+    f.connect();
+    f.open();
+    f.ready(43, false);
+    // Re-segmented request with an updated ACK must not acknowledge readyToShow.
+    f.sequence[1] -= 22;
+    f.packet(true, 16, CastFixture::request());
+    assert(!f.event(9).request);
+    f.packet(true, 16, {});
+    assert(f.event(9).request);
+    f.packet(false, 16, ping);
+    f.packet(true, 16, pong);
+    const auto first = f.event(9);
+    assert(first.trip.ping == 38 && first.trip.pong == 44);
+
+    for (bool qnx : {false, true}) {
+        const auto &data = qnx ? pong : ping;
+        const auto size = static_cast<unsigned>(data.size());
+        assert(f.sequence[qnx] < size); // The replay straddles the 32-bit wrap.
+        auto bad = [&](unsigned back, unsigned flags, bool conflict) {
+            auto copy = f;
+            copy.sequence[qnx] -= back;
+            auto payload = data;
+
+            if (conflict) {
+                payload.back() ^= 1;
+            }
+
+            copy.packet(qnx, flags, payload);
+            assert(!copy.event(9).request);
+        };
+        bad(size, 16, true);
+        auto overlap = f;
+        overlap.sequence[qnx] -= size;
+        auto extended = data;
+        extended.push_back(10); // Even a matching prefix cannot introduce a new byte.
+        overlap.packet(qnx, 16, extended);
+        assert(!overlap.event(9).request);
+        bad(UINT32_MAX, 16, false);
+        bad(size, 17, false);
+        bad(size, 20, false);
+        auto old = f;
+        old.connect();
+        old.open();
+        old.ready();
+        assert(old.event(17).request);
+        old.sequence[qnx] = f.sequence[qnx] - size;
+        old.packet(qnx, 16, data);
+        assert(!old.event(17).request);
+        auto evicted = f;
+
+        for (int i = 0; i < 20; ++i) {
+            evicted.packet(false, 16, ping);
+            evicted.packet(true, 16, pong);
+        }
+
+        const auto recent = evicted.event(9);
+        assert(recent.request);
+        evicted.sequence[qnx] -= size;
+        evicted.packet(qnx, 16, data);
+        assert(evicted.event(9) == recent);
+        evicted.sequence[qnx] = f.sequence[qnx] - size;
+        evicted.packet(qnx, 16, data);
+        assert(!evicted.event(9).request);
+        f.sequence[qnx] -= size;
+        f.packet(qnx, 16, data);
+        assert(f.event(9) == first);
+    }
+
+    auto idle = f;
+
+    for (int i = 0; i < 35; ++i) {
+        idle.now += std::chrono::milliseconds(100);
+        idle.sequence[1] -= 11;
+        idle.packet(true, 16, pong);
+        assert(bool(idle.event(9).request) == (i < 34));
+    }
+
+    f.packet(false, 16, ping);
+    f.sequence[1] -= 11;
+    f.packet(true, 16, pong); // Old payload with a new ACK cannot settle the pending ping.
+    assert(f.event(9) == first);
+    f.packet(true, 16, pong);
+    const auto next = f.event(9);
+    assert(next.trip.ping == 47 && next.trip.pong == 55 && next.recovery == first.recovery);
+    f.packet(true, 16, pong);
+    assert(!f.event(9).trip.ping); // An unsolicited application reply is not a TCP repeat.
+}
+
 int main() try {
+    tcp_retransmissions();
+    delayed_heartbeat();
+    cast_sessions();
+    stream_sessions();
     replay_navigation();
+    replay_surface_pair();
     {
         // The entire after-fence plus Android residence must fit in the same 250 ms.
         auto m = Measured::make().all;

@@ -325,6 +325,8 @@ private:
     void save_placement();
     void apply_scale();
     void release_media();
+    bool media_focused() const;
+    void capture_media();
     bool media_event(const SDL_Event &event);
     void apply_shell_request();
     void draw_media(const media::WindowCanvas &canvas);
@@ -774,21 +776,29 @@ bool App::screens_event(const SDL_Event &event) {
         return true;
     }
 
-    const float density = SDL_GetWindowPixelDensity(screens_window_);
-    const double x = (motion ? event.motion.x : event.button.x) * density,
-                 y = (motion ? event.motion.y : event.button.y) * density;
-    int width = 0, height = 0;
-    SDL_GetWindowSizeInPixels(screens_window_, &width, &height);
-    const auto canvas = media::screens_canvas(screen_sizes(), zoom_);
-    const auto sizes = screen_sizes();
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+        if (screens_touch_) {
+            release_media();
+        }
 
-    if (!canvas || !multimedia) {
         return true;
     }
 
+    const auto size = voyemu::window::InputSize::read(screens_window_);
+    const auto sizes = screen_sizes();
+    const auto canvas = media::screens_canvas(sizes, zoom_);
+
+    if (!size || !canvas || !multimedia) {
+        return true;
+    }
+
+    const auto [x, y] = size.pixels(motion ? event.motion.x : event.button.x,
+                                    motion ? event.motion.y : event.button.y);
+
     if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
         release_media();
-        const auto point = media::screens_touch_point(x, y, width, height, *canvas, sizes);
+        const auto point = media::screens_touch_point(x, y, size.pixel_width, size.pixel_height,
+                                                      *canvas, sizes);
 
         if (!point || !extra_[point->screen].screen.android_display) {
             return true;
@@ -799,7 +809,7 @@ bool App::screens_event(const SDL_Event &event) {
 
         if (multimedia->press(touch)) {
             screens_touch_ = {point->screen, touch};
-            SDL_CaptureMouse(true);
+            capture_media();
         }
 
         return true;
@@ -809,14 +819,8 @@ bool App::screens_event(const SDL_Event &event) {
         return true;
     }
 
-    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-        release_media();
-
-        return true;
-    }
-
-    if (const auto point = media::screens_drag_point(x, y, width, height, *canvas, sizes,
-                                                     screens_touch_->first)) {
+    if (const auto point = media::screens_drag_point(x, y, size.pixel_width, size.pixel_height,
+                                                     *canvas, sizes, screens_touch_->first)) {
         screens_touch_->second.x = point->x;
         screens_touch_->second.y = point->y;
         multimedia->move(screens_touch_->second);
@@ -918,11 +922,29 @@ void App::release_media() {
     }
 
     if (touch_ || screens_touch_) {
-        SDL_CaptureMouse(false);
+        voyemu::window::capture_guest_mouse(false, SDL_GetCurrentVideoDriver(),
+                                            ImGui_ImplSDL3_SetMouseCaptureMode, SDL_CaptureMouse);
     }
 
     touch_.reset();
     screens_touch_.reset();
+}
+
+bool App::media_focused() const {
+    auto *owner = touch_ ? window_ : screens_window_;
+
+    return owner && owner == SDL_GetMouseFocus() && owner == SDL_GetKeyboardFocus();
+}
+
+void App::capture_media() {
+    if (!media_focused()) {
+        release_media();
+
+        return;
+    }
+
+    voyemu::window::capture_guest_mouse(true, SDL_GetCurrentVideoDriver(),
+                                        ImGui_ImplSDL3_SetMouseCaptureMode, SDL_CaptureMouse);
 }
 
 // Mouse and keyboard input addressed to the Android screens; true when consumed.
@@ -938,21 +960,29 @@ bool App::media_event(const SDL_Event &event) {
         return false;
     }
 
-    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_MOTION ||
-        event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
-        const float density = SDL_GetWindowPixelDensity(window_);
-        const float x = event.type == SDL_EVENT_MOUSE_MOTION ? event.motion.x : event.button.x,
-                    y = event.type == SDL_EVENT_MOUSE_MOTION ? event.motion.y : event.button.y;
-        int width = 0, height = 0;
-        SDL_GetWindowSizeInPixels(window_, &width, &height);
-        const auto canvas = media::window_canvas(zoom_, media_options_.value().with_cluster, width,
-                                                 height);
-
-        if (!canvas) {
-            return false;
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_UP && touch_) {
+        // Queue the position now, before later motion, leave or blur in the same batch.
+        if (media_focused()) {
+            voyemu::window::queue_mouse_position(event.button);
         }
 
-        const double px = x * density, py = y * density;
+        release_media();
+
+        return true;
+    }
+
+    if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN || event.type == SDL_EVENT_MOUSE_MOTION) {
+        const bool motion = event.type == SDL_EVENT_MOUSE_MOTION;
+        const auto size = voyemu::window::InputSize::read(window_);
+        const auto canvas = media::window_canvas(zoom_, media_options_.value().with_cluster,
+                                                 size.pixel_width, size.pixel_height);
+
+        if (!size || !canvas) {
+            return bool(touch_);
+        }
+
+        const auto [px, py] = size.pixels(motion ? event.motion.x : event.button.x,
+                                          motion ? event.motion.y : event.button.y);
         // The in-window About panel covers the multimedia screens.
         const bool covered = ui_ && ui_->about_open();
 
@@ -963,10 +993,9 @@ bool App::media_event(const SDL_Event &event) {
                                                         canvas->content.height,
                                                         media_options_.value().with_cluster, zoom_);
             media_keyboard_ = bool(point);
+            release_media();
 
             if (!point) {
-                release_media();
-
                 return false;
             }
 
@@ -982,7 +1011,7 @@ bool App::media_event(const SDL_Event &event) {
 
             if (multimedia->press(*point)) {
                 touch_ = *point;
-                SDL_CaptureMouse(true);
+                capture_media();
             }
 
             return true;
@@ -992,7 +1021,7 @@ bool App::media_event(const SDL_Event &event) {
             return false;
         }
 
-        if (event.type == SDL_EVENT_MOUSE_BUTTON_UP || covered) {
+        if (covered) {
             release_media();
 
             return true;
@@ -1403,39 +1432,33 @@ void App::schedule(double delay, std::function<void()> step) {
 // The center of an inspected UI item, from the logical canvas back into window coordinates.
 std::pair<float, float> App::window_point(const Json &item) const {
     const auto box = item.at("rect_points").get<std::array<double, 4>>();
-    int width = 0, height = 0;
+    const auto size = voyemu::window::InputSize::read(window_);
+    const auto canvas = media::window_canvas(zoom_, media_options_.value().with_cluster,
+                                             size.pixel_width, size.pixel_height);
 
-    SDL_GetWindowSizeInPixels(window_, &width, &height);
-    const auto canvas = media::window_canvas(zoom_, media_options_.value().with_cluster, width,
-                                             height);
-
-    if (!canvas) {
+    if (!size || !canvas) {
         throw voyemu::VoyemuError("WINDOW_INPUT_SMOKE", "canvas unavailable");
     }
 
-    const double scale = canvas->scale_x / std::max(SDL_GetWindowPixelDensity(window_), 1.f);
-
-    return {float((box[0] + box[2] / 2) * scale), float((box[1] + box[3] / 2) * scale)};
+    return size.window_point((box[0] + box[2] / 2) * canvas->scale_x,
+                             (box[1] + box[3] / 2) * canvas->scale_y);
 }
 
 // The OEM navigation corner (72, 660) of an Android screen, in window coordinates.
 std::pair<float, float> App::android_point(unsigned display) const {
-    int width = 0, height = 0;
+    const auto size = voyemu::window::InputSize::read(window_);
+    const auto canvas = media::window_canvas(zoom_, media_options_.value().with_cluster,
+                                             size.pixel_width, size.pixel_height);
 
-    SDL_GetWindowSizeInPixels(window_, &width, &height);
-    const auto canvas = media::window_canvas(zoom_, media_options_.value().with_cluster, width,
-                                             height);
-
-    if (!canvas) {
+    if (!size || !canvas) {
         throw voyemu::VoyemuError("WINDOW_INPUT_SMOKE", "canvas unavailable");
     }
 
     const auto row = media::media_row(canvas->content.width, canvas->content.height,
                                       media_options_.value().with_cluster, zoom_);
-    const double density = std::max(SDL_GetWindowPixelDensity(window_), 1.f);
 
-    return {float((row.value().x + (display * 1920 + 72) * row.value().width / 3840) / density),
-            float((row.value().y + 660 * row.value().height / 720) / density)};
+    return size.window_point(row.value().x + (display * 1920 + 72) * row.value().width / 3840,
+                             row.value().y + 660 * row.value().height / 720);
 }
 
 Uint64 App::push_mouse(SDL_EventType type, std::pair<float, float> point,
@@ -1806,7 +1829,9 @@ int App::run() {
         SDL_Event event;
 
         while (SDL_PollEvent(&event)) {
-            if (screens_event(event) || media_event(event)) {
+            if (screens_event(event) ||
+                voyemu::window::foreign_window_event(event, SDL_GetWindowID(window_)) ||
+                media_event(event)) {
                 continue;
             }
 
@@ -1821,9 +1846,15 @@ int App::run() {
                 closing_ = true;
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
-                release_media();
                 media_keyboard_ = false;
                 ui_->focus_lost();
+                [[fallthrough]];
+            case SDL_EVENT_WINDOW_HIDDEN:
+            case SDL_EVENT_WINDOW_MINIMIZED:
+                if (touch_) {
+                    release_media();
+                }
+
                 break;
             case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
                 apply_scale();
@@ -1834,6 +1865,10 @@ int App::run() {
             default:
                 break;
             }
+        }
+
+        if ((touch_ || screens_touch_) && !media_focused()) {
+            release_media();
         }
 
         if (save_deadline_ && SDL_GetTicks() >= save_deadline_) {
@@ -1981,16 +2016,14 @@ int App::run() {
 
         ImGui_ImplSDLRenderer3_NewFrame();
         ImGui_ImplSDL3_NewFrame();
-        int pixel_width = 0, pixel_height = 0, width = 0, height = 0;
-        SDL_GetWindowSizeInPixels(window_, &pixel_width, &pixel_height);
-        SDL_GetWindowSize(window_, &width, &height);
+        const auto size = voyemu::window::InputSize::read(window_);
 
-        if (width <= 0 || height <= 0) {
+        if (!size) {
             continue;
         }
 
-        const double density_x = double(pixel_width) / width,
-                     density_y = double(pixel_height) / height;
+        const auto [width, height, pixel_width, pixel_height] = size;
+        const double density_x = size.density_x(), density_y = size.density_y();
         std::optional<media::WindowCanvas> canvas;
 
         if (media_options_) {

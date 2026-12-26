@@ -18,7 +18,7 @@ Several processes of one user share state files: the CLI, the session supervisor
 
 ## Argument
 
-Taking the lock in readers costs a few microseconds on POSIX and makes the reader consistency of every host the one that the tests check on Linux CI. The stricter check of each host now applies everywhere: the owner of files and directories, files with a second name, the flush of the directory and the timeout. A refused replacement is retried for at most 250 ms and only while neither the target nor the staging file changed; POSIX never refuses, so the retry is a no-op there.
+Taking the lock in readers costs a few microseconds on POSIX and makes the reader consistency of every host the one that the tests check on Linux CI. The stricter check of each host now applies everywhere: the owner of files and directories, files with a second name, the flush of the directory and the timeout. On Windows, a transient sharing conflict is retried for at most 250 ms and only while neither the target nor the staging file changed; on POSIX, a failed `rename` is reported without retry.
 
 ## Consequences
 

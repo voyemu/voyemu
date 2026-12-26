@@ -56,7 +56,7 @@ inline std::string cli_help(cli::Language language = cli::Language::english) {
               {{"example", R"('{"speed":80}')"}}}});
     heading("help.prepare");
     entries({{"list", "help.list", {}},
-             {"deps [PROFILE]", "help.deps", {}},
+             {"deps [PROFILE [--target=TARGET]]", "help.deps", {}},
              {"build PROFILE [MACHINE_PATH] --source=SOURCE [--target=TARGET]",
               "help.build",
               {{"default", "machines/PROFILE"}, {"other", "machines/PROFILE-TARGET"}}},

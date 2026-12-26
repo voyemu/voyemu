@@ -5,6 +5,7 @@
 #include "process.hpp"
 #include "program_modes.hpp"
 #include "startup_animation_fixture.hpp"
+#include "window_canvas.hpp"
 #include "window_image.hpp"
 #include "window_input_sdl.hpp"
 #include <SDL3/SDL.h>
@@ -421,6 +422,61 @@ void screens_focus_smoke(std::vector<std::string> arguments, const std::filesyst
          "rear focus loss must release once and suppress motion from the previous gesture");
 }
 
+void guest_mouse_capture(SDL_Window *main, SDL_Window *screens) {
+    const window::InputSize size{800, 601, 1000, 751};
+
+    const auto [x, y] = size.pixels(400, 600.9f);
+    const std::array<media::ScreenSize, 1> sizes{{{1920, 720}}};
+    const auto canvas = media::screens_canvas(sizes, 100);
+    const auto point = media::screens_touch_point(x, y, size.pixel_width, size.pixel_height,
+                                                  canvas.value(), sizes);
+    need(point && point->x == 960 && point->y == 719, "fractional DPI lost the last guest row");
+    const auto [wx, wy] = size.window_point(500, 750);
+    need(wx == 400 && std::abs(wy - 750. * 601 / 751) < .0001,
+         "synthetic point did not invert both window axes");
+
+    constexpr auto disabled = ImGui_ImplSDL3_MouseCaptureMode_Disabled;
+    constexpr auto enabled = ImGui_ImplSDL3_MouseCaptureMode_Enabled;
+    need(window::default_capture_mode("x11") == ImGui_ImplSDL3_MouseCaptureMode_EnabledAfterDrag &&
+                 window::default_capture_mode("cocoa") == enabled &&
+                 window::default_capture_mode("wayland") == disabled,
+         "backend capture policy changed");
+
+    for (auto *owner : {main, screens}) {
+        auto *focus = owner;
+        auto mode = enabled;
+        bool captured = false, tracked = true;
+        const auto capture = [&](bool on) {
+            if (captured && !on && !tracked) {
+                focus = nullptr; // Windows cannot reacquire the owner outside the client area.
+            }
+
+            captured = on && focus;
+        };
+        const auto set_mode = [&](auto next) {
+            if (next == disabled && mode != disabled) {
+                capture(false);
+            }
+
+            mode = next;
+        };
+
+        window::capture_guest_mouse(true, "windows", set_mode, capture);
+        tracked = false;
+
+        for (int frame = 0; frame < 3; ++frame) {
+            if (mode != disabled) {
+                capture(false);
+            }
+
+            need(captured && focus == owner, "backend dropped guest capture outside the window");
+        }
+
+        window::capture_guest_mouse(false, "windows", set_mode, capture);
+        need(!captured && !focus && mode == enabled, "UI capture policy not restored");
+    }
+}
+
 // Draw an actual release-activated item through the SDL3 backend for each event order.
 void mouse_release_order_smoke() {
     constexpr ImVec2 button_position{20.f, 20.f};
@@ -435,12 +491,18 @@ void mouse_release_order_smoke() {
         outside_release,
         foreign_release,
         smoke_release_then_late_position,
-        normal_release_then_late_position
+        normal_release_then_late_position,
+        guest_release,
+        guest_then_motion,
+        guest_then_leave,
+        guest_then_blur,
+        guest_foreign_release
     };
     need(SDL_Init(SDL_INIT_VIDEO), "cannot initialize SDL input-order fixture");
     auto *window = SDL_CreateWindow("SDL input order", 200, 150, 0);
     auto *foreign = SDL_CreateWindow("SDL input order foreign", 100, 100, SDL_WINDOW_HIDDEN);
     need(window && foreign, "cannot create fixture windows");
+    guest_mouse_capture(window, foreign);
     auto *renderer = SDL_CreateRenderer(window, nullptr);
     need(renderer, "cannot create fixture renderer");
     const auto main_id = SDL_GetWindowID(window), foreign_id = SDL_GetWindowID(foreign);
@@ -470,8 +532,9 @@ void mouse_release_order_smoke() {
     for (const auto scenario :
          {Boundary::release_then_leave, Boundary::leave_then_release, Boundary::blur_then_release,
           Boundary::release_then_blur, Boundary::outside_release, Boundary::foreign_release,
-          Boundary::smoke_release_then_late_position,
-          Boundary::normal_release_then_late_position}) {
+          Boundary::smoke_release_then_late_position, Boundary::normal_release_then_late_position,
+          Boundary::guest_release, Boundary::guest_then_motion, Boundary::guest_then_leave,
+          Boundary::guest_then_blur, Boundary::guest_foreign_release}) {
         ImGui::CreateContext();
         auto &io = ImGui::GetIO();
         io.IniFilename = nullptr;
@@ -501,7 +564,18 @@ void mouse_release_order_smoke() {
             }
 
             const bool clear_hover = mouse_order.restore_position(200, 150);
-            media::normalize_mouse_events(*ImGui::GetCurrentContext(), mapped_through, 1, 1);
+
+            if (scenario == Boundary::guest_release) {
+                const window::InputSize size{800, 601, 1000, 751};
+                const auto canvas = media::window_canvas(100, true, size.pixel_width,
+                                                         size.pixel_height);
+                media::normalize_mouse_events(*ImGui::GetCurrentContext(), mapped_through,
+                                              size.density_x() / canvas.value().scale_x,
+                                              size.density_y() / canvas.value().scale_y);
+            } else {
+                media::normalize_mouse_events(*ImGui::GetCurrentContext(), mapped_through, 1, 1);
+            }
+
             smoke_click.new_frame();
 
             if (clear_hover) {
@@ -511,7 +585,8 @@ void mouse_release_order_smoke() {
             ImGui::SetNextWindowPos({0, 0});
             ImGui::SetNextWindowSize({200, 150});
             ImGui::Begin("fixed input target", nullptr, ImGuiWindowFlags_NoDecoration);
-            ImGui::SetCursorScreenPos(button_position);
+            ImGui::SetCursorScreenPos(scenario == Boundary::guest_release ? ImVec2(80, 60)
+                                                                          : button_position);
             clicks += ImGui::InvisibleButton("target", button_size);
             hovered = ImGui::IsItemHovered();
             ImGui::End();
@@ -520,6 +595,60 @@ void mouse_release_order_smoke() {
         frame();
         send(SDL_EVENT_WINDOW_FOCUS_GAINED, main_id);
         send(SDL_EVENT_WINDOW_MOUSE_ENTER, main_id);
+
+        if (scenario >= Boundary::guest_release) {
+            send(SDL_EVENT_MOUSE_MOTION, main_id, out_x);
+            frame();
+            SDL_Event up{};
+            up.type = SDL_EVENT_MOUSE_BUTTON_UP;
+            up.button.windowID = scenario == Boundary::guest_foreign_release ? foreign_id : main_id;
+            up.button.which = SDL_TOUCH_MOUSEID;
+            up.button.button = SDL_BUTTON_LEFT;
+            up.button.x = in_x;
+            up.button.y = scenario == Boundary::guest_release ? 25.5f : in_y;
+
+            if (!window::foreign_window_event(up, main_id)) {
+                window::queue_mouse_position(up.button);
+            }
+
+            if (scenario == Boundary::guest_then_motion) {
+                send(SDL_EVENT_MOUSE_MOTION, main_id, out_x);
+            } else if (scenario == Boundary::guest_then_leave) {
+                send(SDL_EVENT_WINDOW_MOUSE_LEAVE, main_id);
+            } else if (scenario == Boundary::guest_then_blur) {
+                send(SDL_EVENT_WINDOW_FOCUS_LOST, main_id);
+            }
+
+            frame();
+            need(hovered == (scenario == Boundary::guest_release) && clicks == 0 &&
+                         !io.MouseDown[0] && !ImGui::IsMouseClicked(0) &&
+                         !ImGui::IsMouseReleased(0),
+                 "guest release must restore hover only, respecting later motion, leave and blur");
+            need(!hovered || io.MouseSource == ImGuiMouseSource_TouchScreen,
+                 "guest release lost its mouse source");
+            need(scenario != Boundary::guest_then_motion || io.MousePos.x == out_x,
+                 "guest release overwrote later motion");
+
+            if (scenario == Boundary::guest_release) {
+                SDL_Event motion{};
+                motion.type = SDL_EVENT_MOUSE_MOTION;
+                motion.motion.windowID = main_id;
+                motion.motion.x = in_x;
+
+                for (float y : {25.f, 25.5f}) {
+                    motion.motion.y = y;
+                    need(SDL_PushEvent(&motion), "cannot queue fractional mouse motion");
+                    frame();
+                    need(hovered == (y > 25) && clicks == 0 && !io.MouseDown[0],
+                         "fractional motion did not cross the logical button edge");
+                }
+            }
+
+            ImGui_ImplSDL3_Shutdown();
+            ImGui::DestroyContext();
+            continue;
+        }
+
         send(SDL_EVENT_MOUSE_MOTION, main_id);
         send(SDL_EVENT_MOUSE_BUTTON_DOWN, main_id);
         frame();

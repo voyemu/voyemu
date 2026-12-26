@@ -65,7 +65,10 @@ int main(int argc, char **argv) try {
     };
     auto result = download_pinned(pin, root / "cache", false, 0, transport);
     assert(result.bytes == 3 && !result.cached && requests == 1 &&
-           sha256_file(result.file) == pin.sha256);
+           sha256_file(result.file) == pin.sha256 &&
+           std::filesystem::hard_link_count(result.file) == 1 &&
+           std::distance(std::filesystem::directory_iterator(root / "cache"),
+                         std::filesystem::directory_iterator{}) == 1);
     assert(download_pinned(pin, root / "cache", true, 0, transport).cached && requests == 1);
     auto rejects = [](const auto &action) {
         bool failed = false;
@@ -77,6 +80,35 @@ int main(int argc, char **argv) try {
 
         assert(failed);
     };
+
+    // A competitor that publishes during the transfer keeps its file. Only our part goes away.
+    const auto race = root / "race", winner = race / result.file.filename();
+    bool lost = false;
+    try {
+        download_pinned(pin, race, false, 0, [&](const auto &, const auto &sink) {
+            sink("abc");
+            std::ofstream(winner) << "other";
+        });
+    } catch (const VoyemuError &error) {
+        lost = error.code() == "DOWNLOAD_PUBLISH";
+    }
+
+    assert(lost && sha256_file(winner) == sha256_bytes("other") &&
+           std::distance(std::filesystem::directory_iterator(race),
+                         std::filesystem::directory_iterator{}) == 1);
+    // A pair left by an interrupted link/unlink is neither trusted nor repaired by name.
+    const auto alias = root / "cache/.part-old";
+    std::filesystem::create_hard_link(result.file, alias);
+    bool linked = false;
+    try {
+        download_pinned(pin, root / "cache", false, 0, transport);
+    } catch (const VoyemuError &error) {
+        linked = error.code() == "DOWNLOAD_CACHE";
+    }
+
+    assert(linked && requests == 1 && std::filesystem::equivalent(alias, result.file) &&
+           std::filesystem::hard_link_count(result.file) == 2 && sha256_file(alias) == pin.sha256);
+    std::filesystem::remove(alias);
 
     for (const auto &url : {"", "x", "http://example.invalid", "https://user@example.invalid/path",
                             "https:///empty", "https://example.invalid/#fragment"}) {

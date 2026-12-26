@@ -133,10 +133,7 @@ void Session::synchronize_android_clock() {
                          {"sample", "post-spawn-not-atomic"},
                          {"exit_code", result ? result->exit_code : -1},
                          {"timed_out", result && result->timed_out},
-                         {"merged_stdout_stderr",
-                          result ? result->output.substr(0, 8192) : std::string{}},
-                         {"output_bytes", result ? result->output.size() : 0},
-                         {"output_truncated", result && result->output.size() > 8192}});
+                         {"output_bytes", result ? result->output.size() : 0}});
             } catch (...) { /* Ignored: diagnostics cannot change clock delivery. */
             }
         };

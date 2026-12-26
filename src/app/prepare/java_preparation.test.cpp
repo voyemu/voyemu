@@ -90,6 +90,8 @@ int main(int argc, char **argv) {
             const auto dep = sha256_bytes("dependency");
             const auto spec = root / "src/prepare/libraries.json",
                        tools = root / "src/prepare/toolchain.json";
+            ensure_private_directory(root / "profiles");
+            ensure_private_directory(root / "src/app");
             ensure_private_directory(spec.parent_path());
             write_private_json(spec, Json::array({{{"filename", "fixture.jar"}, {"sha256", dep}}}));
             write_private_json(

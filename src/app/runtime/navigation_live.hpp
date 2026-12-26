@@ -2,6 +2,7 @@
 #include "ivicast.hpp"
 #include "navigation_admission.hpp"
 #include <mutex>
+#include <set>
 
 namespace voyemu {
 // Serialized with the relay, not the Android reader. STOP, a lost connection
@@ -15,6 +16,124 @@ class LiveNavigation {
     bool spent{};
     media::ReadClock::time_point renewed{}, expires{};
     NavigationGeneration feed;
+
+    // One warm-up per TCP incarnation. A static tuple and transcript are replayable, even
+    // when both ordinals happen to be equal. Require a new, independently counted round trip
+    // after an empty nonblocking read on the same channel, inside the same monitored flow.
+    struct Probe {
+        std::string source, boot;
+        std::uint64_t android{}, ivc{}, drains{};
+        IviCastEvidence cast;
+    };
+    std::optional<Probe> pending;
+    IviCastEvidence accepted;
+    std::set<std::string> retired;
+    bool versioned{}, proved{};
+
+    struct Progress {
+        CastRoundTrip trip;
+        std::uint64_t at_ping{}, drains{};
+    };
+
+    std::optional<Progress> progress(const Json &p) const {
+        const auto &stream = current.stream;
+
+        if (!p.is_array() || p.size() != 8 ||
+            !std::all_of(p.begin(), p.end(),
+                         [](const Json &n) {
+                             return n.is_number_unsigned() && n <= INT64_MAX;
+                         }) ||
+            p[0] != stream.client || p[1] != stream.port || p[2] != stream.show ||
+            p[3] != stream.ready || p[6] > p[7]) {
+            return {};
+        }
+
+        return Progress{{p[4], p[5]}, p[6], p[7]};
+    }
+
+    bool stream_matches(const AdmissionMeasurements &m, const media::NavigationKey &key,
+                        const IviCastEvidence &before, CastRoundTrip &observed) {
+        const auto &history = m.history;
+        const auto &nav = history.at("navigation");
+        const bool same = last && accepted.link == current.link &&
+                          accepted.connection == current.connection;
+
+        if (!history.contains("stream_v1") && !nav.contains("stream_after")) {
+            return !versioned && key.ivc == current.connection;
+        }
+
+        versioned = true;
+
+        if (!history.contains("stream_v1") || !nav.contains("stream_after") || !current.trip.ping ||
+            !current.trip.pong || !current.stream.client || !current.stream.port ||
+            !current.stream.show || !current.stream.ready ||
+            history.at("source_instance") != m.instance || retired.contains(m.instance)) {
+            return false;
+        }
+
+        const auto a = progress(history.at("stream_v1")), b = progress(nav.at("stream_after"));
+
+        if (!a || !b || a->drains > b->drains || a->trip.ping > b->trip.ping ||
+            a->trip.pong > b->trip.pong || a->at_ping > b->at_ping ||
+            (a->trip == b->trip && a->at_ping != b->at_ping)) {
+            return false;
+        }
+
+        observed = b->trip;
+
+        if (last && source == m.instance &&
+            (last->android_generation != key.android_generation ||
+             last->android_boot != key.android_boot)) {
+            return false;
+        }
+
+        if (same && (last->ivc != key.ivc || source != m.instance ||
+                     accepted.stream.client != current.stream.client ||
+                     accepted.stream.port != current.stream.port ||
+                     accepted.generation != current.generation || accepted.pid != current.pid)) {
+            return false;
+        }
+
+        if (before.recovery != current.recovery) {
+            return false;
+        }
+
+        if (same && proved && accepted.recovery == current.recovery) {
+            // A reply may cross the frame read or still be queued on Android. Allow only
+            // measured frontiers of this flow, never an arbitrary matching pair of ordinals.
+            const auto measured = [&](CastRoundTrip trip) {
+                return trip == accepted.trip || trip == before.trip || trip == current.trip;
+            };
+
+            return measured(a->trip) && measured(b->trip);
+        }
+
+        if (last && !same &&
+            (accepted.link != current.link || accepted.connection >= current.connection ||
+             (source == m.instance ? key.ivc <= last->ivc : retired.size() >= 256))) {
+            return false;
+        }
+
+        if (before.trip != current.trip || a->trip != current.trip || b->trip != current.trip) {
+            return false;
+        }
+
+        if (!pending) {
+            pending = Probe{m.instance, key.android_boot, key.android_generation,
+                            key.ivc,    b->drains,        current};
+
+            return false;
+        }
+
+        const auto &start = *pending;
+
+        return start.cast.same_show(current) && start.source == m.instance &&
+               start.boot == key.android_boot && start.android == key.android_generation &&
+               start.ivc == key.ivc && a->at_ping > start.drains &&
+               current.trip.ping > start.cast.trip.ping &&
+               current.trip.pong > start.cast.trip.pong &&
+               current.trip.ping > current.stream.ready && current.trip.pong > current.stream.show;
+    }
 
     bool expired() const {
         const auto now = media::ReadClock::now();
@@ -40,24 +159,30 @@ public:
     void observe(IviCastEvidence next) {
         std::lock_guard lock(mutex);
 
-        if (current == next && current.request && expired()) {
+        if (current.same_show(next) && current.request &&
+            (expired() || (versioned && (next.recovery != current.recovery ||
+                                         next.trip.ping < current.trip.ping ||
+                                         next.trip.pong < current.trip.pong)))) {
             spent = true;
             reject();
         }
 
         renewed = media::ReadClock::now();
 
-        if (current == next) {
+        if (current.same_show(next)) {
+            current = next;
+
             return;
         }
 
+        pending.reset();
         reject();
         current = next;
         spent = !next.request || next.request <= request;
         request = std::max(request, next.request);
     }
 
-    IviCastEvidence snapshot() {
+    IviCastEvidence snapshot(std::uint64_t *observed = nullptr) {
         std::lock_guard lock(mutex);
 
         if (current.request && expired()) {
@@ -65,7 +190,26 @@ public:
             reject();
         }
 
+        if (observed) {
+            *observed = current.request;
+        }
+
         return spent ? IviCastEvidence{} : current;
+    }
+
+    IviCastEvidence pull_snapshot(CastTrace &trace) {
+        if (!trace.sink) {
+            return snapshot();
+        }
+
+        std::uint64_t observed{};
+        const auto cast = snapshot(&observed);
+        trace.change(trace.pull, observed,
+                     cast.request ? "enter"
+                     : observed   ? "spent"
+                                  : "no_evidence");
+
+        return cast;
     }
 
     bool revoke() {
@@ -97,7 +241,7 @@ public:
                                   : navigation_pair(m.history);
         std::lock_guard lock(mutex);
 
-        if (spent || expired() || !pair || !current.request || before != current ||
+        if (spent || expired() || !pair || !current.request || !before.same_show(current) ||
             !current.connection || !current.link || !current.generation || !current.pid ||
             (current.event & 7) != 1 || !m.history.contains("graphics_incarnations_sha256")) {
             return reject();
@@ -116,8 +260,7 @@ public:
 
         if (inventory.empty() || x.seq != current.sequence ||
             static_cast<unsigned>(x.view) != current.view ||
-            m.history.at("link").at("generation") != x.ivc || x.ivc != current.connection ||
-            !healthy(m.history.at("link")) ||
+            m.history.at("link").at("generation") != x.ivc || !healthy(m.history.at("link")) ||
             !healthy(m.history.at("navigation").at("link_after")) || s.screen_pid == current.pid) {
             return reject();
         }
@@ -141,13 +284,24 @@ public:
                                  s.screen_nonce};
         key.surface.channel = std::string(admission_geometry_channel);
 
+        CastRoundTrip observed;
+
+        if (!stream_matches(m, key, before, observed)) {
+            return reject();
+        }
+
         if (feed.binding()) {
             if (last != key || source != m.instance || inventory != owners) {
                 return reject();
             }
-        } else if (last && last->android_generation == key.android_generation &&
-                   source == m.instance && last->ivc == key.ivc && last->show >= key.show) {
-            return reject();
+        } else if (last && (versioned ? accepted.link == current.link &&
+                                                accepted.connection == current.connection
+                                      : last->ivc == key.ivc)) {
+            // STOP retires a show, not the service that owns this TCP connection.
+            if (source != m.instance || last->android_generation != key.android_generation ||
+                last->android_boot != key.android_boot || last->show >= key.show) {
+                return reject();
+            }
         }
 
         m.ivicast = key;
@@ -171,6 +325,14 @@ public:
             return reject();
         }
 
+        if (versioned && last && source != m.instance) {
+            retired.insert(source);
+        }
+
+        accepted = current;
+        proved = versioned;
+        accepted.trip = observed;
+        pending.reset();
         owners = inventory;
         source = m.instance;
         last = std::move(key);
@@ -190,7 +352,7 @@ std::string navigation_cycle(LiveNavigation &feed, AdmissionMeasurements &measur
     measure.first = {};
     measure.ivicast.reset();
 
-    if (!cast.request || feed.snapshot() != cast) {
+    if (!cast.request || !feed.snapshot().same_show(cast)) {
         return "revoked.inactive";
     }
 
@@ -216,7 +378,7 @@ std::string navigation_cycle(LiveNavigation &feed, AdmissionMeasurements &measur
                     throw VoyemuError("CAN_STALE", "navigation device replaced");
                 }
 
-                if (feed.snapshot() != cast) {
+                if (!feed.snapshot().same_show(cast)) {
                     throw VoyemuError("CAN_STALE", "IVICAST revoked");
                 }
 

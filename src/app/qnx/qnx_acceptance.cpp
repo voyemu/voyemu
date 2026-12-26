@@ -356,25 +356,45 @@ Json run(const std::filesystem::path &root, const std::string &profile,
         frames::Reader reader(directory / "frame.bgra");
         bool captured = false;
         Json stable_owner;
-        std::string initial_png_sha;
+        QnxAcceptanceProbe input;
         std::optional<Clock::time_point> bright_since;
-        std::uint64_t first_bright_sequence = 0, probe_revision = 0;
-        Clock::time_point probe_sent{};
+        std::uint64_t first_bright_sequence = 0;
         progress::Elapsed elapsed("cold_boot_cluster");
 
         while (!session->stopped()) {
             elapsed.tick();
 
-            if (cancelled && cancelled()) {
-                throw VoyemuError("QNX_PACKAGE_ACCEPTANCE", "cancelled during cold boot");
+            const bool cancel = cancelled && cancelled();
+
+            if (!cancel) {
+                session->tick();
             }
 
-            session->tick();
             const auto status = session->handle({{"op", "status"}});
             const auto &qnx = status.at("deliveries").at("qnx");
-            need(qnx.value("status", std::string{}) != "exited" &&
-                         qnx.value("status", std::string{}) != "graphics_worker_exited",
-                 "owned QNX/graphics exited before frame");
+            const auto outcome = qnx_startup_outcome(qnx, input.generation, cancel);
+
+            switch (outcome) {
+            case QnxStartup::cancelled:
+                throw VoyemuError("QNX_PACKAGE_ACCEPTANCE", "cancelled during cold boot");
+            case QnxStartup::engine_exit:
+                throw VoyemuError("QNX_PACKAGE_ACCEPTANCE", "owned QEMU exited before frame");
+            case QnxStartup::worker_exit:
+                throw VoyemuError("QNX_PACKAGE_ACCEPTANCE",
+                                  "owned graphics worker exited before frame");
+            case QnxStartup::cont_rejected:
+                throw VoyemuError("QNX_PACKAGE_ACCEPTANCE", "owned QEMU rejected QMP cont");
+            case QnxStartup::generation_changed:
+                // A guest_reset can complete inside tick. Restart the frame proof.
+                input.restart(qnx, evidence);
+                stable_owner = nullptr;
+                bright_since.reset();
+                break;
+            case QnxStartup::pending:
+                break;
+            }
+
+            input.generation = qnx.at("generation").get<std::uint64_t>();
             const bool ack = qnx.contains("vehicle") &&
                              qnx.at("vehicle").value("status", std::string{}) ==
                                      "guest_acknowledged";
@@ -400,9 +420,11 @@ Json run(const std::filesystem::path &root, const std::string &profile,
                 const auto &producer = owner.at("producer_address");
 
                 if (const auto frame = reader.read_latest()) {
-                    if (!layout.projection.is_null() &&
-                        !qnx_qinggan11_post_ack_frame(qnx, owner, stable_owner, frame->timestamp_ns,
-                                                      probe_revision, layout.projection)) {
+                    if ((!input.revision && !qnx_probe_frame(qnx, 0, frame->timestamp_ns)) ||
+                        (!layout.projection.is_null() &&
+                         !qnx_qinggan11_post_ack_frame(qnx, owner, stable_owner,
+                                                       frame->timestamp_ns, input.revision,
+                                                       layout.projection))) {
                         std::this_thread::sleep_for(std::chrono::milliseconds(30));
                         continue;
                     }
@@ -431,14 +453,12 @@ Json run(const std::filesystem::path &root, const std::string &profile,
 
                     if (bright_since && frame->sequence > first_bright_sequence &&
                         Clock::now() - *bright_since >= std::chrono::seconds(5)) {
-                        if (!probe_revision) {
+                        if (!input.revision) {
                             const auto pixels = std::span(
                                     reinterpret_cast<const std::uint8_t *>(frame->bgra.data()),
                                     frame->bgra.size());
-                            voyemu::output::write_artifact(
-                                    output / "cluster-initial.png",
-                                    voyemu::output::png_frame(pixels, 1920, 720, true));
-                            initial_png_sha = sha256_file(output / "cluster-initial.png");
+                            input.begin(output, voyemu::output::png_frame(pixels, 1920, 720, true),
+                                        evidence);
                             const bool free = !layout.projection.is_null() && !passion;
                             Json probe = concept_patch(catalog, VehicleConcept::speed,
                                                        free ? 42 : 37);
@@ -453,53 +473,42 @@ Json run(const std::filesystem::path &root, const std::string &profile,
                             const auto patched =
                                     session->handle({{"op", "patch"}, {"values", probe}});
                             need(patched.value("ok", false), "input probe patch failed");
-                            probe_revision = patched.at("revision").get<std::uint64_t>();
-                            probe_sent = Clock::now();
-                            evidence["input_probe"] = {{"values", probe},
-                                                       {"revision", probe_revision}};
+                            input.patched(probe, patched.at("revision").get<std::uint64_t>(),
+                                          evidence);
                         }
 
-                        if (qnx.at("vehicle").value(layout.projection.is_null() ? "sequence"
-                                                                                : "source_sequence",
-                                                    std::uint64_t{}) < probe_revision ||
-                            Clock::now() - probe_sent < std::chrono::seconds(5)) {
+                        if (!input.ready(qnx, frame->timestamp_ns)) {
                             std::this_thread::sleep_for(std::chrono::milliseconds(30));
                             continue;
                         }
 
-                        evidence["input_probe"]["guest_acknowledged"] = true;
                         const auto pixels = std::span(
                                 reinterpret_cast<const std::uint8_t *>(frame->bgra.data()),
                                 frame->bgra.size());
                         const auto png = voyemu::output::png_frame(pixels, 1920, 720, true);
-                        voyemu::output::write_artifact(output / "cluster.png", png);
+                        need(!cancelled || !cancelled(), "cancelled during cold boot");
 
-                        if (!layout.projection.is_null()) {
-                            evidence["input_probe"].update(
-                                    {{"pixels_changed",
-                                      sha256_file(output / "cluster.png") != initial_png_sha},
-                                     {"visible_effect_verified", false},
-                                     {"scope",
-                                      "typed" + layout.projection.at("projected_fields").dump() +
-                                              " ACK and owned OEM frame after ACK; visual values require inspection"},
-                                     {"frame_timestamp_ns", frame->timestamp_ns}});
+                        if (!input.publish(output, png, evidence,
+                                           session->qnx_acceptance_frame_live(input.generation),
+                                           layout.projection, frame->timestamp_ns)) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(30));
+                            continue;
                         }
 
                         evidence["actual_exported_frame"] = true;
                         evidence["guest_ack"] = true;
-                        evidence["frame"] = {{"file", (output / "cluster.png").string()},
-                                             {"sha256", sha256_file(output / "cluster.png")},
-                                             {"sequence", frame->sequence},
-                                             {"bright_pixels", bright},
-                                             {"stable_bright_ms",
-                                              std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                      Clock::now() - *bright_since)
-                                                      .count()},
-                                             {"width", 1920},
-                                             {"height", 720},
-                                             {"source", owner.at("source")},
-                                             {"screen_stream", qnx_composed_screen_owner(owner)},
-                                             {"producer_address", producer}};
+                        evidence.at("frame").update(
+                                {{"sequence", frame->sequence},
+                                 {"bright_pixels", bright},
+                                 {"stable_bright_ms",
+                                  std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          Clock::now() - *bright_since)
+                                          .count()},
+                                 {"width", 1920},
+                                 {"height", 720},
+                                 {"source", owner.at("source")},
+                                 {"screen_stream", qnx_composed_screen_owner(owner)},
+                                 {"producer_address", producer}});
                         evidence["live_status"] = {{"qnx", qnx},
                                                    {"qnx_pid", status.at("qnx_pid")},
                                                    {"revision", status.at("revision")}};

@@ -16,7 +16,7 @@ Voyemu handles data with different lifetimes and owners: firmware that the user 
 
 ## Argument
 
-Each root has one rule. `build` can be deleted and rebuilt. `toolchains` holds one canonical copy of each pinned tool, shared by every machine. `profiles` holds inputs that do not change after import. `.local/machines/<name>` is recreated when absent, so a machine copy does not carry stale session state. `snapshots` holds user data that nothing rebuilds, so it cannot share the deletion rule of `build` or `machines`; it stays outside the machine directory so that a copy of a machine does not carry every saved set of its disks.
+Each root has one rule. Only remove reproducible outputs from `build` after checking that no job or machine still needs them. `toolchains` holds one canonical copy of each pinned tool, shared by every machine. `profiles` holds inputs that do not change after import. `.local/machines/<name>` is recreated when absent, so a machine copy does not carry stale session state. `snapshots` holds user data that nothing rebuilds, so it cannot share the deletion rule of `build` or `machines`; it stays outside the machine directory so that a copy of a machine does not carry every saved set of its disks.
 
 ## Consequences
 

@@ -60,6 +60,8 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
         check(bool(out));
     };
 
+    ensure_private_directory(root / "profiles");
+    ensure_private_directory(root / "src/app");
     put(root / "src/prepare/JavaHelperBuild.java",
         "package com.voyemu.prepare;\n\npublic final class JavaHelperBuild {\n}\n");
     put(root / "src/prepare/java/com/voyemu/prepare/PreparationMain.java", "class A {}\n");
@@ -256,6 +258,8 @@ void installed_helper_checks(const std::filesystem::path &source_root) {
     check(!owner.contains("inputs") && owner.at("helper_sha256") == sha256_bytes(jar));
     check(install_java_helper(root, pin, true, 0, {}) == folder && downloads == 1);
     // A ready launcher inside a checkout uses the asset as well.
+    ensure_private_directory(root / "profiles");
+    ensure_private_directory(root / "src/app");
     ensure_private_directory(root / "src/prepare");
 
     for (const auto *file : {"libraries.json", "toolchain.json"}) {

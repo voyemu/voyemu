@@ -116,7 +116,8 @@ int main(int argc, char **) {
                   install_pinned_asset(local, pin, true, 0, missing);
               }).starts_with("DOWNLOAD_OFFLINE:"),
               "an installation without src/ takes no local asset");
-        ensure_private_directory(local / "src");
+        ensure_private_directory(local / "profiles");
+        ensure_private_directory(local / "src/app");
         const auto installed = install_pinned_asset(local, pin, true, 0, missing);
         check(installed == pinned_asset_cache(local) / (pin.sha256 + ".blob") &&
                       text(installed) == bytes,

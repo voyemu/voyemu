@@ -186,6 +186,54 @@ final class WindowMetadata {
         }
     }
 
+    private static boolean inScope(Window window, java.util.Set<Integer> displays) {
+        return (window.display == null || displays.contains(window.display))
+                && !Boolean.FALSE.equals(window.hasSurface);
+    }
+
+    /** Explain a rejected fence without exporting window identifiers, titles or coordinates. */
+    static String rejectionDetail(
+            Map<String, Window> before,
+            Map<String, Window> after,
+            java.util.Set<Integer> displays) {
+        for (Window window : before.values()) {
+            if (!inScope(window, displays)) {
+                continue;
+            }
+
+            Window next = after.get(window.hash);
+
+            if (next == null || !inScope(next, displays)) {
+                return "window_left_scope";
+            }
+
+            if (!java.util.Objects.equals(window.display, next.display)) {
+                return "window_display_changed";
+            }
+
+            if (!java.util.Arrays.equals(window.frame, next.frame)
+                    || window.transformed != next.transformed) {
+                return "window_geometry_changed";
+            }
+
+            if (!identity(window).equals(identity(next))) {
+                return "window_identity_changed";
+            }
+        }
+
+        for (Window window : after.values()) {
+            Window previous = before.get(window.hash);
+
+            if (inScope(window, displays) && (previous == null || !inScope(previous, displays))) {
+                return "window_entered_scope";
+            }
+        }
+
+        return identities(before, displays).equals(identities(after, displays))
+                ? null
+                : "window_list_reordered";
+    }
+
     /**
      * The fence of one observation: the identity and geometry of every window with a surface, or
      * with an unknown surface, on the given displays or on no known display. Windows of other
@@ -199,39 +247,50 @@ final class WindowMetadata {
         StringBuilder result = new StringBuilder();
 
         for (Window window : windows.values()) {
-            if ((window.display != null && !displays.contains(window.display))
-                    || Boolean.FALSE.equals(window.hasSurface)) {
+            if (!inScope(window, displays)) {
                 continue;
             }
 
-            result.append(window.hash)
-                    .append(':')
-                    .append(window.display)
-                    .append(':')
-                    .append(window.title)
-                    .append(':')
-                    .append(java.util.Arrays.toString(window.frame))
-                    .append(':')
-                    .append(window.ownerUid)
-                    .append(':')
-                    .append(window.ownerPackage)
-                    .append(':')
-                    .append(window.type)
-                    .append(':')
-                    .append(window.transformed)
-                    .append(':')
-                    .append(window.sessionPid)
-                    .append(':')
-                    .append(window.sessionUid)
-                    .append(':')
-                    .append(window.sessionId)
-                    .append(':')
-                    .append(window.token)
-                    .append(':')
-                    .append(window.client)
-                    .append('\n');
+            appendIdentity(result, window);
         }
 
         return result.toString();
+    }
+
+    private static String identity(Window window) {
+        StringBuilder result = new StringBuilder();
+
+        appendIdentity(result, window);
+
+        return result.toString();
+    }
+
+    private static void appendIdentity(StringBuilder result, Window window) {
+        result.append(window.hash)
+                .append(':')
+                .append(window.display)
+                .append(':')
+                .append(window.title)
+                .append(':')
+                .append(java.util.Arrays.toString(window.frame))
+                .append(':')
+                .append(window.ownerUid)
+                .append(':')
+                .append(window.ownerPackage)
+                .append(':')
+                .append(window.type)
+                .append(':')
+                .append(window.transformed)
+                .append(':')
+                .append(window.sessionPid)
+                .append(':')
+                .append(window.sessionUid)
+                .append(':')
+                .append(window.sessionId)
+                .append(':')
+                .append(window.token)
+                .append(':')
+                .append(window.client)
+                .append('\n');
     }
 }

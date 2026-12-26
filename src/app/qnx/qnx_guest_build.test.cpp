@@ -8,6 +8,7 @@
 #include "qnx_lzo.hpp"
 #include "qnx_passion.hpp"
 #include "qnx_prepare.hpp"
+#include "scratch_directory.hpp"
 #include "toolchain_manifest.hpp"
 #include <fstream>
 #include <functional>
@@ -215,7 +216,10 @@ int main(int argc, char **argv) {
         // --verify-adapter ROOT PROFILE MODULES KIT reads the built modules of MODULES against the
         // pins of the hardware adapter and against the originals of the read-only KIT, without
         // installing the modules or requiring a second copy of the images in the checkout.
-        const bool verify = argc == 6 && std::string_view(argv[1]) == "--verify-adapter";
+        // --verify-theme-setters-adapter takes the same arguments but a distinct recipe.
+        const bool theme = argc == 6 &&
+                           std::string_view(argv[1]) == "--verify-theme-setters-adapter";
+        const bool verify = theme || (argc == 6 && std::string_view(argv[1]) == "--verify-adapter");
 
         if (verify || (argc == 5 && std::string_view(argv[1]) == "--run")) {
             const auto root = std::filesystem::canonical(argv[2]),
@@ -261,8 +265,36 @@ int main(int argc, char **argv) {
                                                       "lib64/libscreen.so.1");
 
             if (verify) {
-                check(qinggan11 && !spec.theme_original_setters, "Free NAV adapter required");
-                const auto files = qnx_guest_module_pins(spec.adapter).at("files");
+                if (theme) {
+                    check(qinggan11 && spec.hmi_navigation && spec.theme_original_setters,
+                          "Theme setters NAV adapter required");
+                } else {
+                    check(qinggan11 && !spec.theme_original_setters, "Free NAV adapter required");
+                }
+
+                const auto name = qnx_guest_modules_name(spec.adapter);
+                check(definition.at("guest_modules") == name &&
+                              name == (theme ? "qinggan11.theme-setters" : "qinggan11"),
+                      "NAV module recipe");
+                const auto pins = qnx_guest_module_pins(spec.adapter);
+                const auto &files = pins.at("files");
+                check(files.size() == 7 && qnx_guest_module_files(spec.adapter).size() == 7,
+                      "NAV module count");
+                check(definition.at("initial_native_state") == pins.at("initialNativeState") &&
+                              pins.at("initialNativeState") == Json{{"eps_calibrationFlag", 1}},
+                      "NAV initial state");
+                auto require_export = [](const auto &symbols, const char *symbol) {
+                    check(symbols.contains(symbol), "missing NAV ABI");
+                };
+                auto verify_export = [&](auto symbols, const char *symbol) {
+                    require_export(symbols, symbol);
+                    // Exercise the same guard on a reduced symbol set, never on modified OEM bytes.
+                    symbols.erase(symbol);
+                    check(failure([&] {
+                              require_export(symbols, symbol);
+                          }) == "missing NAV ABI",
+                          "missing export accepted");
+                };
 
                 for (const auto &file : qnx_guest_module_files(spec.adapter)) {
                     const auto module = read(std::filesystem::path(argv[4]) /
@@ -273,11 +305,19 @@ int main(int argc, char **argv) {
                     if (file == "front.so") {
                         verify_qnx_link_imports(module,
                                                 {{"libc.so.4", libc}, {"libscreen.so.1", screen}});
-                        check(qnx_link_exports(screen, "libscreen.so.1")
-                                      .contains("screen_flush_context"),
-                              "NAV flush ABI");
+                        qnx_link_exports(module, "libvoyemu-gl-client.so");
+                        verify_export(qnx_link_exports(screen, "libscreen.so.1"),
+                                      "screen_flush_context");
                     } else if (file.ends_with(".so")) {
                         verify_qnx_link_imports(module, {{"libc.so.4", libc}});
+
+                        if (file == "observer.so") {
+                            verify_export(qnx_link_exports(module, "libvoyemu-mcd-observer.so"),
+                                          "voyemu_qnx_setting_ready_v1");
+                        } else {
+                            check(file == "virtual_wfd.so", "unexpected NAV library");
+                            qnx_link_exports(module, "libopenwfd_qnx.so");
+                        }
                     }
 
                     std::cout << file << " " << sha256_bytes(module) << " OK\n";
@@ -371,18 +411,16 @@ int main(int argc, char **argv) {
                 put(phoff + 40, memsz);
                 write(target, bytes);
             };
-            const auto passing = std::filesystem::temp_directory_path() /
-                                 "voyemu-ram64-relro-passing.elf",
-                       failing = std::filesystem::temp_directory_path() /
-                                 "voyemu-ram64-relro-failing.elf";
+            ScratchDirectory scratch("voyemu-ram64-relro");
+            const auto passing = scratch.path() / "passing.elf",
+                       failing = scratch.path() / "failing.elf";
             elf(passing, 0x2000);
             elf(failing, 0x2000 - 1);
             check(elf64_gnu_relro_covers_page_rounded_read(passing),
                   "relro page-rounded read rejected a covering guest carrier");
             check(!elf64_gnu_relro_covers_page_rounded_read(failing),
                   "short relro tail accepted for preload");
-            std::filesystem::remove(passing);
-            std::filesystem::remove(failing);
+            scratch.cleanup();
         }
 
         check(!failure([] {

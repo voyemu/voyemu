@@ -353,7 +353,88 @@ public final class IpkLinkTest {
         check(link.send("raw", null, "test", new byte[0][], null) == 0, "no frames");
     }
 
+    static long[][] streamWitness() {
+        IpkLink link = new IpkLink(IpkLink.IVCD);
+
+        check(
+                link.streamWitness().length == 0 && !link.status().contains("stream"),
+                "private only");
+        IpkLink.StreamWitness stream = new IpkLink.StreamWitness();
+        InetSocketAddress client = new InetSocketAddress("172.16.100.21", 0x1234);
+        byte[] pong = IpkFrames.frame(0x87, 3);
+        byte[] show = IpkFrames.frame(0x80, 14);
+
+        for (byte[] frame : new byte[][] {pong, show}) {
+            frame[1] = 32;
+        }
+
+        show[2] = 43;
+        show[6] = 1;
+        show[8] = 4;
+        byte[] sync = IpkFrames.frame(0x60, 12);
+        sync[7] = 2;
+        byte[] ready = IpkFrames.frame(0x60, 12);
+        ready[2] = 43;
+        ready[8] = 4;
+        ready[11] = 1;
+        stream.sent(IpkFrames.heartbeat());
+        stream.received(pong);
+        stream.received(show);
+        stream.sent(sync);
+        stream.sent(ready);
+        stream.drained();
+        stream.drained();
+        long[] first = stream.snapshot(client, IpkLink.IVCD);
+        stream.drained();
+        stream.sent(IpkFrames.heartbeat());
+        stream.received(pong);
+        stream.drained();
+        long[] next = stream.snapshot(client, IpkLink.IVCD);
+        check(Arrays.equals(first, new long[] {0xac106415L, 0x1234, 33, 49, 9, 11, 0, 2}), "first");
+        check(
+                Arrays.equals(next, new long[] {0xac106415L, 0x1234, 33, 49, 58, 44, 3, 4}),
+                "progress");
+        check(stream.snapshot(client, client).length == 0, "foreign ivcd");
+        // Two outstanding heartbeats. Neither reply can witness a round trip.
+        stream.sent(IpkFrames.heartbeat());
+        stream.sent(IpkFrames.heartbeat());
+        check(stream.snapshot(client, IpkLink.IVCD).length == 0, "overlap");
+        stream.received(pong);
+        stream.drained();
+        check(stream.snapshot(client, IpkLink.IVCD).length == 0, "missing reply");
+        stream.received(pong);
+        check(stream.snapshot(client, IpkLink.IVCD).length == 0, "drain is not proof");
+        stream.received(show);
+        stream.sent(sync);
+        stream.sent(ready);
+        stream.drained();
+        stream.sent(IpkFrames.heartbeat());
+        stream.received(pong);
+        long[] warm = stream.snapshot(client, IpkLink.IVCD);
+        stream.drained();
+        stream.sent(IpkFrames.heartbeat());
+        stream.received(pong);
+        long[] recovered = stream.snapshot(client, IpkLink.IVCD);
+        stream.received(pong);
+        stream.sent(IpkFrames.heartbeat());
+        stream.received(pong);
+        check(stream.snapshot(client, IpkLink.IVCD).length == 0, "unpaired reply");
+        check(warm.length == 8 && recovered.length == 8, "late reply blocked new show");
+        IpkLink.StreamWitness lost = new IpkLink.StreamWitness();
+        lost.sent(IpkFrames.heartbeat());
+
+        for (int i = 0; i < 6; ++i) {
+            lost.sent(IpkFrames.heartbeat());
+            lost.received(pong);
+            lost.drained();
+            check(lost.snapshot(client, IpkLink.IVCD).length == 0, "one lost reply");
+        }
+
+        return new long[][] {first, next, warm, recovered};
+    }
+
     public static void main(String[] args) throws Exception {
+        streamWitness();
         classification();
         boundedQueue();
         heartbeatAndCache();

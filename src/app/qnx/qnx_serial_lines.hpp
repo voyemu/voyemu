@@ -11,6 +11,16 @@ namespace voyemu {
 // read, each without a slog2 header or CR. A shorter file is a new QEMU incarnation.
 class QnxSerialLines {
 public:
+    // Arm only before spawning the owned cold boot, after archiving the previous generation.
+    void watch_loader(const std::filesystem::path &path) {
+        watch_loader_ = std::filesystem::symlink_status(path).type() ==
+                        std::filesystem::file_type::not_found;
+    }
+
+    bool loader_failed() const {
+        return loader_failed_;
+    }
+
     std::string read(const std::filesystem::path &path) {
         std::error_code error;
 
@@ -43,7 +53,15 @@ public:
         for (const char c : bytes) {
             if (c == '\n') {
                 if (!discard_) {
-                    lines += text(line_) + '\n';
+                    const auto message = text(line_);
+
+                    // The manager's common failure exit, not an IRQ or GPT diagnostic.
+                    if (watch_loader_ &&
+                        message == "[tid=1]init_loader_and_launcher:1745 IFS2 loading failed") {
+                        loader_failed_ = true;
+                    }
+
+                    lines += message + '\n';
                 }
 
                 line_.clear();
@@ -80,5 +98,6 @@ private:
     std::uint64_t cursor_ = 0;
     std::string line_;
     bool discard_ = false;
+    bool watch_loader_ = false, loader_failed_ = false;
 };
 } // namespace voyemu

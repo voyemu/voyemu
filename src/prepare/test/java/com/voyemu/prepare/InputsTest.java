@@ -83,6 +83,33 @@ public final class InputsTest {
                 builder.resolve("original:owner").equals(owner),
                 "Owner artifact still uses imported originals");
 
+        Path kit = root.resolve(id).resolve("payload/originals");
+        Path fake = kit.resolve("sdk-companion/asset.bin");
+        Files.createDirectories(fake.getParent());
+        Files.copy(selected, fake);
+        Path external = Files.copy(owner, kit.resolve("owner.bin"));
+        Files.delete(owner);
+        Files.delete(selected);
+        HostTestRunner.require(
+                !Inputs.check(profile, storage, kit).ok(),
+                "Even identical kit and other-key files cannot replace the local companion");
+        Files.copy(fake, selected);
+        var externalBuilder =
+                new Artifacts(
+                        new Artifacts.PatchedProfile(profile, Map.of(), kit),
+                        storage,
+                        null,
+                        root,
+                        root.resolve("kit-artifacts"),
+                        name -> null,
+                        message -> {});
+        HostTestRunner.require(
+                Inputs.check(profile, storage, kit).ok()
+                        && externalBuilder.resolve("original:derived").equals(selected)
+                        && externalBuilder.resolve("original:owner").equals(external)
+                        && Inputs.check(profile, storage, kit).ok(),
+                "Only the OEM file comes from the kit, including on repeated verification");
+        Files.copy(external, owner);
         Files.writeString(selected, "untrusted companion");
         Files.writeString(
                 originals.getParent().resolve("receipt.json"),
@@ -95,8 +122,8 @@ public final class InputsTest {
                                 "pins",
                                 Map.of("derived", FilesSupport.hash(selected)))));
         HostTestRunner.require(
-                !Inputs.check(profile, storage).ok(),
-                "Owner receipt cannot override a companion pin");
+                !Inputs.check(profile, storage).ok() && !Inputs.check(profile, storage, kit).ok(),
+                "Neither an owner receipt nor an extra kit file can override a companion pin");
     }
 
     public static void main(String[] args) throws Exception {

@@ -146,6 +146,8 @@ public final class PassionDvrCamera {
     }
 
     private static String backCamera(CameraManager manager) throws CameraAccessException {
+        String candidate = null;
+
         for (String id : manager.getCameraIdList()) {
             CameraCharacteristics c = manager.getCameraCharacteristics(id);
             Integer facing = c.get(CameraCharacteristics.LENS_FACING);
@@ -157,11 +159,15 @@ public final class PassionDvrCamera {
                     && map != null
                     && map.getOutputSizes(ImageFormat.JPEG) != null
                     && map.getOutputSizes(ImageFormat.JPEG).length > 0) {
-                return id;
+                if (candidate != null) {
+                    return null;
+                }
+
+                candidate = id;
             }
         }
 
-        return null;
+        return candidate;
     }
 
     private static Size largest(CameraManager manager, String id) throws CameraAccessException {

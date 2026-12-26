@@ -14,12 +14,12 @@ Voyemu builds with the pinned Zig toolchain of its host, as described in [build]
 | Windows x64, natively or cross-built on Linux | `src/dev/toolchains/zig-windows-x64.cmake` |
 | Linux x64, build and tests | `src/dev/toolchains/zig-linux-x64.cmake` |
 
-On Linux, build and run the host tests with the following commands.
+After [setting up the tools](docs/dev/build.md#tools), run these commands from the project root on Linux:
 
 ```sh
 cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
 cmake --build .local/build/linux --parallel 2
-ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure
+ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
 ## Checks before commit

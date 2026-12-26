@@ -495,7 +495,8 @@ enum class WindowsStartupPhase {
     clock_service,
     framework_ready,
     startup_audio,
-    startup_interguest
+    startup_interguest,
+    display_confirm
 };
 
 // macOS runs these three startup services inside its guard stage: the qinggan09 canbus package

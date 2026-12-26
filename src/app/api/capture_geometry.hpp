@@ -143,9 +143,7 @@ inline Json capture_geometry(const Json &request, const Json &observation) {
     }
 
     for (const char *key : {"boot_id", "source_instance", "revision"}) {
-        if (!observation.contains(key) || !observation.at(key).is_string() ||
-            observation.at(key).get<std::string>().empty() ||
-            observation.at(key).get<std::string>().size() > 256) {
+        if (!observation.contains(key) || !bounded_identity(observation.at(key))) {
             blocked();
         }
     }
@@ -198,8 +196,7 @@ inline Json capture_geometry(const Json &request, const Json &observation) {
         }
 
         for (const char *key : {"boot_id", "source_instance", "revision"}) {
-            if (!expected.at(key).is_string() || expected.at(key).get<std::string>().empty() ||
-                expected.at(key).get<std::string>().size() > 256) {
+            if (!bounded_identity(expected.at(key))) {
                 throw VoyemuError("TEST_ARGUMENT", "expected identities must be bounded strings");
             }
         }

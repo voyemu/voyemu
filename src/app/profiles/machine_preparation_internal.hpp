@@ -118,7 +118,8 @@ struct Candidate {
     Json events = Json::array();
     unsigned boots = 0;
     std::function<bool()> cancelled;
-    bool capture_frames = false, retained_disks = false, watch_verified_boot = false;
+    bool capture_frames = false, retained_disks = false, watch_verified_boot = false,
+         offline = false;
     // A base whose first-stage mount verifies vbmeta: its stock boot parameters, the digest they
     // declare, the extents of the partitions its vbmeta chains to and the digest of the machine.
     std::string stock_boot_parameters, stock_vbmeta_digest, vbmeta_digest;
@@ -127,14 +128,25 @@ struct Candidate {
 
     Candidate(std::filesystem::path r, std::filesystem::path s, std::filesystem::path sdk_root,
               std::filesystem::path a, std::filesystem::path e, std::filesystem::path q, unsigned p,
-              int overall, std::function<bool()> cancel, bool capture = false)
+              int overall, std::function<bool()> cancel, bool capture = false,
+              bool offline_mode = false)
         : root(std::move(r)), stage(std::move(s)), machine(stage / "machine"),
           sdk(std::move(sdk_root)), adb(std::move(a)), emulator(std::move(e)),
           qemu_img(std::move(q)), port(p),
           deadline(Clock::now() + std::chrono::milliseconds(overall)), cancelled(std::move(cancel)),
-          capture_frames(capture) {}
+          capture_frames(capture), offline(offline_mode) {}
+
+    // Installs the pinned e2fs helper this candidate step needs; offline forbids any download.
+    std::filesystem::path e2fs_helper(const std::string &name, std::uint64_t reserve,
+                                      const DownloadTransport &transport = {}) const {
+        return install_e2fs_helper(root,
+                                   embedded_toolchain_manifest().at("e2fsprogs").at("helpers"),
+                                   name, offline, reserve, transport);
+    }
 
     void phase(const std::string &name) {
+        logging::write(logging::Level::info, "prepare", "candidate phase",
+                       {{"phase", name}, {"boot", boots}});
         write_private_json(stage / "phase.json", {{"schema", 1},
                                                   {"phase", name},
                                                   {"boots", boots},
@@ -158,8 +170,9 @@ struct Candidate {
         cmd.executable = executable;
         cmd.arguments = std::move(args);
         cmd.directory = stage;
-        cmd.environment = {
-                {"TMPDIR", stage.string()}, {"TMP", stage.string()}, {"TEMP", stage.string()}};
+        cmd.environment = {{"TMPDIR", path_utf8(stage)},
+                           {"TMP", path_utf8(stage)},
+                           {"TEMP", path_utf8(stage)}};
 
         if (executable == adb) {
             for (const auto &[key, value] : android_owned_adb_sdk_environment(adb_binding)) {
@@ -167,28 +180,28 @@ struct Candidate {
             }
         }
 
-        std::string description = executable.filename().string();
-
-        for (const auto &arg : cmd.arguments) {
-            if (description.size() > 1024) {
-                break;
-            }
-
-            description += " " + arg;
-        }
-
-        const auto operation = description.substr(0, 1024);
+        const std::string operation = executable == adb        ? "adb"
+                                      : executable == qemu_img ? "disk_image"
+                                      : cmd.arguments.size() == 3 && cmd.arguments[0] == "dump" &&
+                                                      cmd.arguments[1] == "packagename"
+                                              ? "apk_metadata"
+                                              : "helper";
         const auto effective_timeout = remaining(timeout);
         logging::write(logging::Level::debug, "prepare", "candidate command begin",
-                       {{"command", operation},
+                       {{"operation", operation},
                         {"boot", boots},
                         {"requested_timeout_ms", timeout},
                         {"effective_timeout_ms", effective_timeout}});
+        const auto start = Clock::now();
         auto result = execute(cmd, effective_timeout, 1 << 20);
+        const auto elapsed =
+                std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start);
         logging::write(logging::Level::debug, "prepare", "candidate command end",
-                       {{"command", operation},
+                       {{"operation", operation},
                         {"boot", boots},
                         {"exit_code", result.exit_code},
+                        {"elapsed_ms", elapsed.count()},
+                        {"output_bytes", result.output.size()},
                         {"timed_out", result.timed_out}});
 
         if (captured) {
@@ -211,7 +224,8 @@ struct Candidate {
         }
 
         need(!require_success || (!result.timed_out && result.exit_code == 0),
-             "host command failed: " + description + ": " + result.output.substr(0, 4096));
+             "host command failed: " + operation +
+                     (result.timed_out ? " timeout" : " exit " + std::to_string(result.exit_code)));
 
         return result;
     }
@@ -309,7 +323,7 @@ struct Candidate {
                 throw VoyemuError(
                         "ANDROID_VERIFIED_BOOT",
                         "the guest rejected the vbmeta digest and init requested a fatal reboot during " +
-                                what + "; kernel console: " + log.string());
+                                what + "; kernel console: " + path_utf8(log));
             }
 
             need(!cancelled || !cancelled(), "candidate preparation cancelled");
@@ -390,38 +404,32 @@ struct Candidate {
             need(bool(config), "owned AVD config rewrite");
         }
         write(stage / "avd-home" / (avd + ".ini"),
-              "avd.ini.encoding=UTF-8\npath=" + machine.string() + "\ntarget=android-" +
+              "avd.ini.encoding=UTF-8\npath=" + path_utf8(machine) + "\ntarget=android-" +
                       std::to_string(android_candidate_api(profile)) + "\n");
         ProcessSpec cmd;
         cmd.executable = emulator;
         cmd.directory = machine;
         cmd.output = stage / ("emulator-" + std::to_string(++boots) + ".log");
-        cmd.environment = {{"ANDROID_AVD_HOME", (stage / "avd-home").string()},
-                           {"ANDROID_EMULATOR_HOME", (stage / "emulator-home").string()},
-                           {"ANDROID_SDK_ROOT", sdk.string()},
-                           {"ANDROID_HOME", sdk.string()},
-                           {"TMPDIR", stage.string()},
-                           {"ANDROID_TMP", stage.string()}};
-        const char *inherited_path = std::getenv("PATH");
-#ifdef _WIN32
+        cmd.environment = {{"ANDROID_AVD_HOME", path_utf8(stage / "avd-home")},
+                           {"ANDROID_EMULATOR_HOME", path_utf8(stage / "emulator-home")},
+                           {"ANDROID_SDK_ROOT", path_utf8(sdk)},
+                           {"ANDROID_HOME", path_utf8(sdk)},
+                           {"TMPDIR", path_utf8(stage)},
+                           {"ANDROID_TMP", path_utf8(stage)}};
+
         for (const auto &[key, value] :
-             android_candidate_sdk_environment(sdk, true, inherited_path ? inherited_path : "")) {
+             android_candidate_sdk_environment(sdk, os::host_windows, android_inherited_path())) {
             cmd.environment[key] = value;
         }
-#else
-        for (const auto &[key, value] :
-             android_candidate_sdk_environment(sdk, false, inherited_path ? inherited_path : "")) {
-            cmd.environment[key] = value;
-        }
-#endif
+
         cmd.arguments = {"-avd",
                          avd,
                          "-port",
                          std::to_string(port),
                          "-sysdir",
-                         (machine / "base").string(),
+                         path_utf8(machine / "base"),
                          "-datadir",
-                         machine.string(),
+                         path_utf8(machine),
                          "-writable-system",
                          "-no-snapshot",
                          "-no-window",
@@ -583,7 +591,9 @@ adbd_lifetime() {
             }
 
             need(!result.timed_out && result.exit_code == 0,
-                 "adb root command failed: " + output.substr(0, 4096));
+                 result.timed_out
+                         ? "adb root command timed out"
+                         : "adb root command failed: exit " + std::to_string(result.exit_code));
 
             return output;
         };
@@ -738,7 +748,7 @@ getprop qemu.voyemu.token
         need(std::filesystem::is_regular_file(std::filesystem::symlink_status(overlay)),
              "remounted system overlay missing");
         std::filesystem::remove(raw);
-        host(qemu_img, {"convert", "-f", "qcow2", "-O", "raw", overlay.string(), raw.string()},
+        host(qemu_img, {"convert", "-f", "qcow2", "-O", "raw", path_utf8(overlay), path_utf8(raw)},
              600000);
         const auto chain = android_vbmeta_chain(raw_disk_reader(raw), vbmeta_partitions);
         std::filesystem::remove(raw);

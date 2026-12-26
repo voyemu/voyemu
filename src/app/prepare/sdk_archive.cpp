@@ -64,11 +64,20 @@ bool omit(const std::string &name) {
            path.filename() == "d8.bat" || path.filename() == "apksigner" ||
            path.filename() == "apksigner.bat";
 }
-} // namespace
 
-Json extract_sdk_archive(const std::filesystem::path &file, const std::string &pin,
-                         const std::filesystem::path &destination, std::uint64_t reserve,
-                         std::uint64_t maximum, bool strip_root) {
+struct SdkLayout {
+    Json epoch;
+    std::vector<ZipMember> layout;
+    std::uint64_t expanded;
+    unsigned omitted;
+    std::vector<ZipTreeEntry> selected;
+    std::vector<std::filesystem::path> directories, executables;
+    std::vector<std::pair<std::filesystem::path, std::filesystem::path>> copies;
+};
+
+SdkLayout sdk_layout(const std::filesystem::path &file, const std::string &pin,
+                     const std::filesystem::path &destination, std::uint64_t maximum,
+                     bool strip_root) {
     if (!sha256_text(pin) || !maximum || maximum > (16ULL << 30)) {
         throw VoyemuError("SDK_PIN", "bounded lowercase archive SHA256 required");
     }
@@ -85,12 +94,7 @@ Json extract_sdk_archive(const std::filesystem::path &file, const std::string &p
     }
 
     // Case aliases, as in the Linux NDK sysroot, extract only to a case-sensitive volume.
-    const auto layout = zip_layout(file, ZipNamePolicy::exact);
-
-    if (!destination.is_absolute() || destination.lexically_normal() != destination ||
-        std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
-        throw VoyemuError("SDK_OUTPUT", "fresh absolute destination required");
-    }
+    auto layout = zip_layout(file, ZipNamePolicy::exact);
 
     std::string wrapper;
     std::uint64_t expanded = 0;
@@ -201,6 +205,86 @@ Json extract_sdk_archive(const std::filesystem::path &file, const std::string &p
         copies.emplace_back(destination / target, destination / name);
     }
 
+    return {epoch,
+            std::move(layout),
+            expanded,
+            omitted,
+            std::move(selected),
+            std::move(directories),
+            std::move(executables),
+            std::move(copies)};
+}
+} // namespace
+
+void verify_sdk_archive(const std::filesystem::path &file, const std::string &pin,
+                        const std::filesystem::path &directory, std::uint64_t maximum) {
+    if (os::linked_ancestor(directory) || !std::filesystem::is_directory(directory)) {
+        throw VoyemuError("SDK_CACHE", "ordinary installation directory required");
+    }
+
+    const auto plan = sdk_layout(file, pin, directory, maximum, true);
+    std::map<std::string, const ZipMember *> members;
+    std::map<std::filesystem::path, const ZipMember *> expected;
+
+    for (const auto &member : plan.layout) {
+        members.emplace(member.name, &member);
+    }
+
+    for (const auto &entry : plan.selected) {
+        expected.emplace(entry.output, members.at(entry.name));
+    }
+
+    for (const auto &[from, to] : plan.copies) {
+        expected.emplace(to, expected.at(from));
+    }
+
+    std::ifstream archive(file, std::ios::binary);
+
+    for (const auto &entry : std::filesystem::recursive_directory_iterator(directory)) {
+        if (entry.is_symlink() || os::reparse_point(entry.path())) {
+            throw VoyemuError("SDK_CACHE", "linked installation entry");
+        }
+
+        if (entry.is_directory()) {
+            continue;
+        }
+
+        const auto found = expected.find(entry.path());
+
+        if (found == expected.end() || !entry.is_regular_file() || entry.hard_link_count() != 1 ||
+            entry.file_size() != found->second->bytes) {
+            throw VoyemuError("SDK_CACHE", "installed inventory differs from archive");
+        }
+
+        const auto before = cache_file_identity(entry.path());
+
+        if ((found->second->mode & 0111) && !os::has_execute_permission(entry.path())) {
+            throw VoyemuError("SDK_CACHE", "installed executable lacks execute permission");
+        }
+
+        if (sha256_file(entry.path()) != zip_member_sha256(archive, *found->second) ||
+            cache_file_identity(entry.path()) != before) {
+            throw VoyemuError("SDK_CACHE", "installed bytes differ from archive");
+        }
+
+        expected.erase(found);
+    }
+
+    if (!expected.empty() || cache_file_identity(file) != plan.epoch || sha256_file(file) != pin) {
+        throw VoyemuError("SDK_CACHE", "incomplete installation or changed archive");
+    }
+}
+
+Json extract_sdk_archive(const std::filesystem::path &file, const std::string &pin,
+                         const std::filesystem::path &destination, std::uint64_t reserve,
+                         std::uint64_t maximum, bool strip_root) {
+    if (!destination.is_absolute() || destination.lexically_normal() != destination ||
+        std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
+        throw VoyemuError("SDK_OUTPUT", "fresh absolute destination required");
+    }
+
+    const auto [epoch, layout, expanded, omitted, selected, directories, executables,
+                copies] = sdk_layout(file, pin, destination, maximum, strip_root);
     require_disk_space("SDK_SPACE", destination.parent_path(), expanded, reserve);
 
     ensure_private_directory(destination.parent_path());

@@ -6,6 +6,7 @@
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
 #include "qnx_guest_build.hpp"
+#include "qnx_originals_directory.hpp"
 #include "system_base.hpp"
 
 namespace voyemu {
@@ -227,6 +228,8 @@ void root_profile(const std::filesystem::path &root, std::string_view profile) {
     // An unknown profile fails as in fetch.
     if (!std::filesystem::exists(definition) && !std::filesystem::is_symlink(definition)) {
         (void)embedded_profile(profile);
+
+        return;
     }
 
     hash(definition, 1 << 20);
@@ -275,7 +278,7 @@ void publish(const std::filesystem::path &from, const std::filesystem::path &to)
     need(os::rename_exclusive(from, to), "exclusive profile publication failed");
 }
 
-Json copy_images(const std::filesystem::path &root, const std::filesystem::path &source,
+Json copy_images(const std::filesystem::path &allowed, const std::filesystem::path &source,
                  const Json &images, const std::filesystem::path &stage, const std::string &group,
                  const std::set<std::string> &roles, std::uint64_t reserve,
                  progress::Meter *meter) {
@@ -289,7 +292,7 @@ Json copy_images(const std::filesystem::path &root, const std::filesystem::path 
         need(relative == std::filesystem::path(group) / it.key(),
              "fixed guest image path required");
         const auto file = source / relative;
-        inside(root / ".local", file);
+        inside(allowed, file);
         const auto pin = hash(file);
         need(it.value().at("sha256") == pin &&
                      it.value().at("bytes") == std::filesystem::file_size(file),
@@ -763,11 +766,33 @@ Json profile_source_graphics_bindings(const std::filesystem::path &root, const J
     return result;
 }
 
+bool profile_has_android_base(const std::filesystem::path &root, std::string_view profile,
+                              std::string_view target) {
+    if (profile.empty()) {
+        return false;
+    }
+
+    const auto definition = dependency_profile(root, profile, target);
+
+    if (target.empty() &&
+        (definition.contains("targets") ||
+         (definition.value("status", "ready") == "incomplete" &&
+          (!definition.contains("android") || !definition.at("android").contains("clean_base"))))) {
+        return false;
+    }
+
+    (void)native_base_pin(definition.at("android"), "images", "system.img");
+
+    return true;
+}
+
 Json prepare_portable_base(const std::filesystem::path &root, std::string_view profile,
                            bool offline, std::uint64_t reserve, std::string_view selected) {
     root_profile(root, profile);
-    const auto definition = authoring_profile(root, profile, selected),
+    const auto definition = dependency_profile(root, profile, selected),
                descriptor = definition.at("android");
+    const auto clean = native_clean_base(descriptor);
+    (void)clean.pin("images", "system.img");
     const auto pin = descriptor.at("sha256").get<std::string>();
     const auto base = root / ".local/profiles/common/android-base" / pin;
 
@@ -776,17 +801,21 @@ Json prepare_portable_base(const std::filesystem::path &root, std::string_view p
                 download_pinned({descriptor.at("url").get<std::string>(), pin, 3ULL << 30},
                                 root / ".local/toolchains/downloads/native", offline, reserve)
                         .file;
-        prepare_native_base_image(descriptor, archive, base);
+        prepare_native_base_image(descriptor, archive, base, reserve);
     }
 
-    ordinary(base);
-    const auto receipt = read_private_json(base / "base.json", 512 * 1024);
-    need(receipt.at("schema") == 1 && receipt.at("archive_sha256") == pin &&
-                 receipt.at("prepared_VM") == false,
-         "public AOSP boot provenance differs");
+    const auto receipt = verify_native_base_image(descriptor, base);
+    const auto &files = receipt.at("files");
 
-    for (const auto &[name, expected] : portable_clean_boot_pins(descriptor)) {
-        need(hash(base / name, 64ULL << 20) == expected, "public AOSP boot file differs");
+    for (const auto &[name, expected] : clean.images) {
+        need(files.contains(name) && files.at(name).at("sha256") == expected,
+             "public AOSP image differs: " + name);
+    }
+
+    for (const auto &[name, expected] : clean.boot_files) {
+        need(files.contains(name) && files.at(name).at("bytes") <= (64ULL << 20) &&
+                     files.at(name).at("sha256") == expected,
+             "public AOSP boot file differs: " + name);
     }
 
     return {{"schema", 1},
@@ -820,17 +849,16 @@ std::filesystem::path checked_qnx_acceptance_proof(const std::filesystem::path &
 
     return path;
 }
+} // namespace profile_build_detail
 
-Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::string_view profile,
-                                   const std::filesystem::path &file, const std::string &expected,
-                                   const std::filesystem::path &payload_source, bool persistent) {
+Json validate_accepted_qnx_reuse(const std::filesystem::path &root, std::string_view profile,
+                                 const std::filesystem::path &file, const std::string &expected,
+                                 const std::filesystem::path &payload_source) {
     root_profile(root, profile);
     const auto qnx_file = root / "profiles" / std::string(profile) / "profile-qnx.json";
     const auto qnx_definition = read_private_json(qnx_file, 128 * 1024);
-    // A complete profile-qnx.json whose storage contract matches the requested closure.
-    need(qnx_definition.value("status", std::string("ready")) != "incomplete" &&
-                 qnx_definition.contains("persistence") == persistent,
-         "QNX closure reuse requires a complete QNX profile with this storage contract");
+    need(qnx_definition.value("status", std::string("ready")) != "incomplete",
+         "QNX closure reuse requires a complete QNX profile");
     inside(root / ".local", file);
     need(hash(file, 1 << 20) == expected, "accepted QNX receipt pin differs");
     const auto accepted = read_private_json(file, 1 << 20);
@@ -858,15 +886,40 @@ Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::strin
          "QNX effective startup state changed");
     const auto layout = qnx_runtime_layout(profile, source);
 
-    if (persistent) {
-        need(!layout.persistence.is_null() &&
-                     qnx_runtime_layout(profile, accepted).persistence == layout.persistence &&
-                     qnx_definition.at("persistence") == layout.persistence,
-             "persistent QNX closure contract differs");
+    const auto accepted_layout = qnx_runtime_layout(profile, accepted);
+    need(qnx_definition.contains("persistence") == !layout.persistence.is_null() &&
+                 qnx_definition.value("persistence", Json()) == layout.persistence &&
+                 accepted_layout.persistence == layout.persistence,
+         "QNX closure storage contract differs");
+
+    if (!layout.persistence.is_null()) {
+        const auto userdata = layout.persistence.at("userdata_image").get<std::string>();
+        const auto system = layout.persistence.at("system_image").get<std::string>();
+        const auto &images = accepted.at("images");
+        const auto &seeds = source.at("images");
+        const auto formatted = evidence.value("userdata_initialization", Json::object());
+        need(images.contains(userdata) &&
+                     formatted.value("seed_sha256", Json()) == seeds.at(userdata).at("sha256") &&
+                     formatted.value("formatted_sha256", Json()) ==
+                             images.at(userdata).at("sha256"),
+             "accepted QNX userdata differs from cold boot");
+        // Only the older platform initializes the persistent system partition during acceptance.
+        const auto seed = seeds.at(system).at("sha256");
+
+        if (qnx_adapter(layout.adapter).platform == QnxGuestPlatform::qinggan09) {
+            const auto initialized = evidence.value("system_initialization", Json::object());
+            need(images.contains(system) && initialized.value("seed_sha256", Json()) == seed &&
+                         initialized.value("stopped_sha256", Json()) ==
+                                 images.at(system).at("sha256"),
+                 "accepted QNX system differs from cold boot");
+        } else {
+            need(images.contains(system) && images.at(system).at("sha256") == seed,
+                 "accepted QNX system differs from source");
+        }
     }
 
     need(qnx_definition.at("hardware_adapter") == layout.adapter &&
-                 qnx_runtime_layout(profile, accepted).adapter == layout.adapter,
+                 accepted_layout.adapter == layout.adapter,
          "QNX adapter changed");
     need(source.at("guest_build").at("hardware_adapter") == layout.adapter &&
                  source.at("guest_build").at("mcu_projection") == layout.projection,
@@ -876,11 +929,12 @@ Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::strin
                  originals.size() == layout.originals.size(),
          "exact QNX OEM original roles required");
 
+    const auto qnx_originals = qnx_originals_directory(root, profile);
+
     for (const auto &name : layout.originals) {
         const auto pin = source.at("originals").at(name).at("sha256").get<std::string>();
         need(originals.at(name).at("file") == name && originals.at(name).at("sha256") == pin &&
-                     hash(root / ".local/profiles" / std::string(profile) / "qnx" / name,
-                          4ULL << 30) == pin,
+                     hash(qnx_originals / name, 4ULL << 30) == pin,
              "QNX OEM original changed");
     }
 
@@ -906,6 +960,17 @@ Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::strin
         const std::filesystem::path relative = image.at("file").get<std::string>();
         need(relative == std::filesystem::path("qnx") / name,
              "fixed accepted QNX image path required");
+
+        // The two persistent roles were checked against initialization evidence or the
+        // source above. All other accepted pins must come straight from the source build.
+        if (layout.persistence.is_null() || (layout.persistence.at("userdata_image") != name &&
+                                             layout.persistence.at("system_image") != name)) {
+            const auto &seed = source.at("images").at(name);
+            need(seed.at("file") == name && seed.at("sha256") == image.at("sha256") &&
+                         seed.at("bytes") == image.at("bytes"),
+                 "accepted QNX image differs from source");
+        }
+
         const auto path = directory / relative;
         need(hash(path) == image.at("sha256").get<std::string>() &&
                      std::filesystem::file_size(path) == image.at("bytes").get<std::uint64_t>(),
@@ -917,13 +982,6 @@ Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::strin
     return {{"kind", "reused-unchanged-accepted-qnx-closure"},
             {"acceptance_sha256", expected},
             {"cold_boot_evidence_sha256", accepted.at("cold_boot_evidence").at("sha256")}};
-}
-} // namespace profile_build_detail
-
-Json validate_accepted_qnx_reuse(const std::filesystem::path &root, std::string_view profile,
-                                 const std::filesystem::path &file, const std::string &expected,
-                                 const std::filesystem::path &payload_source) {
-    return validate_accepted_qnx_closure(root, profile, file, expected, payload_source, false);
 }
 
 Json build_profile(const std::filesystem::path &root, std::string_view profile,
@@ -983,16 +1041,25 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
             }
         }
 
-        validate_accepted_qnx_reuse(root, profile, reuse_qnx, reuse_qnx_pin, reuse_qnx_source);
-        const auto android = build_profile_android(root, profile, machine, offline,
-                                                   std::move(cancelled), {}, {}, selected, update,
-                                                   serial);
+        // As for a fresh cluster, import the selected archive before reading QNX OEM bytes.
+        // A vehicle supplies its originals during Android preparation; finalization always
+        // validates the closure against those inputs before staging either guest.
+        if (!update.empty()) {
+            (void)import_owner_profile_inputs(root, profile, update);
+        }
+
+        if (serial.empty()) {
+            validate_accepted_qnx_reuse(root, profile, reuse_qnx, reuse_qnx_pin, reuse_qnx_source);
+        }
+
+        const auto android = build_profile_android(root, profile, machine, offline, cancelled, {},
+                                                   {}, selected, update, serial);
         const std::filesystem::path candidate = android.at("candidate").get<std::string>();
 
         return release_build_generation(root,
                                         finalize_profile_build(root, profile, machine, candidate,
                                                                reuse_qnx, reuse_qnx_pin, true,
-                                                               reuse_qnx_source),
+                                                               reuse_qnx_source, cancelled),
                                         candidate);
     }
 
@@ -1000,9 +1067,8 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     need(multimedia, "cluster-only source publication is not implemented");
 
     if (!cluster) {
-        const auto android = build_profile_android(root, profile, machine, offline,
-                                                   std::move(cancelled), {}, {}, selected, update,
-                                                   serial);
+        const auto android = build_profile_android(root, profile, machine, offline, cancelled, {},
+                                                   {}, selected, update, serial);
 
         const std::filesystem::path candidate = android.at("candidate").get<std::string>();
 
@@ -1010,7 +1076,7 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
                 root,
                 finalize_android_profile_build(
                         root, profile, machine, candidate,
-                        android.at("candidate_receipt_sha256").get<std::string>()),
+                        android.at("candidate_receipt_sha256").get<std::string>(), cancelled),
                 candidate);
     }
 
@@ -1145,16 +1211,16 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
         throw VoyemuError("PROFILE_BUILD", "cancelled after QNX acceptance");
     }
 
-    const auto android = build_profile_android(root, profile, machine, offline,
-                                               std::move(cancelled), {}, {}, selected, update,
-                                               serial);
+    const auto android = build_profile_android(root, profile, machine, offline, cancelled, {}, {},
+                                               selected, update, serial);
     authoring_unchanged();
     const std::filesystem::path candidate = android.at("candidate").get<std::string>();
 
     return release_build_generation(
             root,
             finalize_profile_build(root, profile, machine, candidate, accepted / "acceptance.json",
-                                   hash(accepted / "acceptance.json", 1 << 20), false, {}),
+                                   hash(accepted / "acceptance.json", 1 << 20), false, {},
+                                   cancelled),
             candidate, qnx_source, accepted);
 }
 
@@ -1246,6 +1312,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
     request.sdk = artifacts.sdk;
     request.cancelled = std::move(cancelled);
     request.port = 0;
+    request.offline = offline;
 
     request.tool_pins = host_pins(artifacts.sdk, definition);
 

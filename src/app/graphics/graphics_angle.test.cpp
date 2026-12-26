@@ -17,7 +17,9 @@ using usize = std::size_t;
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
+#include <semaphore>
 #include <set>
 #include <sstream>
 #include <string>
@@ -512,6 +514,8 @@ static void owner_liveness_protocol(const std::filesystem::path &parent,
         options.worker_nonce = 73;
         options.guest_pid = legacy ? 0 : 41;
         options.producer_incarnation = legacy ? 0 : 91;
+        std::function<void(const std::filesystem::path &)> staged = [](const auto &) {};
+        options.owner_receipt_staged = std::ref(staged);
         Backend backend(options);
         auto rejected = [&](auto action) {
             bool failed = false;
@@ -526,17 +530,25 @@ static void owner_liveness_protocol(const std::filesystem::path &parent,
         rejected([&] {
             backend.dispatch(owner_liveness_request_opcode, {}, {});
         });
-        auto publish = [&](Backend &target) {
+        auto publish = [&](Backend &target, std::uint64_t sequence = 1) {
             const auto blob = target.dispatch(40, {bmp.size(), 0}, {}).result;
             std::array<std::uint64_t, 2> run{pixels, bmp.size()};
             std::vector<std::byte> descriptor(sizeof(run));
             std::memcpy(descriptor.data(), run.data(), sizeof(run));
             assert(target.dispatch(41, {blob, 1}, descriptor).result == 1);
-            assert(target.dispatch(354, {blob, bmp.size(), 1}, {}).result == 1);
+            assert(target.dispatch(354, {blob, bmp.size(), sequence}, {}).result == 1);
         };
-        publish(backend);
         const auto stream_receipt = directory / "producer-40010000" / "screen-stream.json";
+        publish(backend, 0);
+        assert(!std::filesystem::exists(stream_receipt));
+        rejected([&] {
+            backend.dispatch(owner_liveness_request_opcode, {}, {});
+        });
+        publish(backend);
         assert(std::filesystem::exists(stream_receipt) == !legacy);
+        publish(backend, 0);
+        const auto stream = frames::Reader(directory / "frame.bgra").read_latest();
+        assert(stream && stream->sequence == 2);
         assert(!backend.dispatch(owner_liveness_request_opcode, {}, {}).result);
         Json observer{{"nonce", options.worker_nonce},
                       {"producer_address", options.address},
@@ -627,6 +639,166 @@ static void owner_liveness_protocol(const std::filesystem::path &parent,
         rejected([&] {
             backend.dispatch(owner_liveness_request_opcode, {}, {});
         });
+
+        if (!legacy) {
+            // Another registered stream may check only the canonical Screen, not other clients.
+            census["owners"][0]["worker_pid"] = worker_pid;
+            census["owners"].push_back({{"nonce", 76u},
+                                        {"producer_address", foreign.address},
+                                        {"worker_pid", worker_pid + 2},
+                                        {"guest_pid", 43u},
+                                        {"producer_incarnation", 93u}});
+
+            for (unsigned i = 0; i < 4; ++i) {
+                census["owners"].push_back({{"nonce", 77u + i},
+                                            {"producer_address", foreign.address + 4096 * (i + 1)},
+                                            {"worker_pid", worker_pid + 3 + i},
+                                            {"guest_pid", 44u + i},
+                                            {"producer_incarnation", 94u + i}});
+            }
+
+            assert(census.at("owners").size() == 8);
+            census["challenge"] = 102;
+            write_private_json(active, census);
+            const auto claim = directory / "frame-owner.json";
+            write_private_json(claim, {{"schema", 1},
+                                       {"source", "original-OEM-Screen-BMP"},
+                                       {"producer_address", foreign.address},
+                                       {"screen_stream", true}});
+            const auto probe = backend.dispatch(owner_liveness_request_opcode, {}, {});
+            assert(probe.result && probe.payload.size() == 72);
+            report[1] = 102;
+            rejected([&] {
+                backend.dispatch(owner_liveness_report_opcode, report, {});
+            });
+            Arguments terminal{19, 102, 76, foreign.address, worker_pid + 2, 43, 93, UINT64_MAX, 3};
+            const auto pending = directory / "owner-death-76.json";
+            write_private_json(pending, {{"challenge", 102}, {"observer_nonce", 77}});
+            assert(!backend.dispatch(owner_liveness_report_opcode, terminal, {}).result);
+            assert(read_private_json(pending).at("observer_nonce") == 77);
+            census["challenge"] = 103;
+            write_private_json(active, census);
+            assert(backend.dispatch(owner_liveness_request_opcode, {}, {}).result);
+            terminal[1] = 103;
+            assert(!backend.dispatch(owner_liveness_report_opcode, terminal, {}).result);
+            assert(read_private_json(pending).at("challenge") == 102);
+
+            // Session archives the blocked receipt and issues a fresh challenge. A guest
+            // that already attempted 368 cannot retry 103, and a late 103 must fail.
+            std::filesystem::remove(pending);
+            census["challenge"] = 104;
+            write_private_json(active, census);
+            assert(!backend.dispatch(owner_liveness_report_opcode, terminal, {}).result);
+            assert(!std::filesystem::exists(pending));
+            assert(backend.dispatch(owner_liveness_request_opcode, {}, {}).payload.size() == 72);
+            terminal[1] = 104;
+            assert(backend.dispatch(owner_liveness_report_opcode, terminal, {}).result);
+            assert(read_private_json(pending).at("observer_nonce") == 73);
+            assert(read_private_json(pending).at("challenge") == 104);
+            assert(read_private_json(claim).at("producer_address") == foreign.address);
+
+            // B and C both obtain a challenge for A before either submits 368. Exercise
+            // both publication orders; only the winner may consume its challenge.
+            Options other = options;
+            other.address = foreign.address + 4096;
+            other.worker_nonce = 77;
+            other.guest_pid = 44;
+            other.producer_incarnation = 94;
+            Backend second(other);
+            publish(second);
+            census["owners"][4]["worker_pid"] = worker_pid;
+
+            for (bool reverse : {false, true}) {
+                auto &first = reverse ? second : backend;
+                auto &last = reverse ? backend : second;
+                std::filesystem::remove(pending);
+                census["challenge"] = ++terminal[1];
+                write_private_json(active, census);
+                assert(first.dispatch(owner_liveness_request_opcode, {}, {}).payload.size() == 72);
+                assert(last.dispatch(owner_liveness_request_opcode, {}, {}).payload.size() == 72);
+                // Pause the loser after its absence check. Both reports must be complete
+                // and the destination still absent when the winner reaches publication.
+                std::binary_semaphore ready(0), resume(0);
+                std::filesystem::path loser_path, winner_path;
+                staged = [&](const auto &path) {
+                    assert(!std::filesystem::exists(pending));
+
+                    if (loser_path.empty()) {
+                        loser_path = path;
+                        ready.release();
+                        assert(resume.try_acquire_for(std::chrono::seconds(10)));
+                    } else {
+                        winner_path = path;
+                        assert(read_private_json(loser_path).at("observer_nonce") ==
+                               (reverse ? 73 : 77));
+                        assert(read_private_json(winner_path).at("observer_nonce") ==
+                               (reverse ? 77 : 73));
+                    }
+                };
+                Reply lost;
+                std::thread contender([&] {
+                    lost = last.dispatch(owner_liveness_report_opcode, terminal, {});
+                });
+                assert(ready.try_acquire_for(std::chrono::seconds(10)));
+                assert(first.dispatch(owner_liveness_report_opcode, terminal, {}).result == 1);
+                const auto winner = read_private_json(pending);
+                assert(winner.at("observer_nonce") == (reverse ? 77 : 73) &&
+                       winner.at("challenge") == terminal[1] && winner.at("nonce") == 76);
+                resume.release();
+                contender.join();
+                staged = [](const auto &) {};
+                assert(!lost.result && lost.name == "owner-liveness-already-reported");
+                assert(read_private_json(pending) == winner);
+                assert(!std::filesystem::exists(loser_path) &&
+                       !std::filesystem::exists(winner_path));
+                assert(!first.dispatch(owner_liveness_request_opcode, {}, {}).result);
+                assert(last.dispatch(owner_liveness_request_opcode, {}, {}).result);
+            }
+
+            // A missing source is an I/O failure, not a competing publication. Neither
+            // that failure nor a foreign staging file may consume the challenge.
+            std::filesystem::remove(pending);
+            census["challenge"] = ++terminal[1];
+            write_private_json(active, census);
+            assert(backend.dispatch(owner_liveness_request_opcode, {}, {}).result);
+            std::filesystem::path source;
+            staged = [&](const auto &path) {
+                source = path;
+                throw std::runtime_error("Interrupted publication");
+            };
+            rejected([&] {
+                backend.dispatch(owner_liveness_report_opcode, terminal, {});
+            });
+            assert(!source.empty() && !std::filesystem::exists(source));
+            staged = [&](const auto &path) {
+                assert(path == source && std::filesystem::remove(path));
+            };
+            rejected([&] {
+                backend.dispatch(owner_liveness_report_opcode, terminal, {});
+            });
+            staged = [](const auto &) {};
+            assert(!source.empty() && !std::filesystem::exists(pending));
+            write_private_json(source, {{"foreign", true}});
+            rejected([&] {
+                backend.dispatch(owner_liveness_report_opcode, terminal, {});
+            });
+            assert(read_private_json(source).at("foreign") == true);
+            std::filesystem::remove(source);
+            assert(backend.dispatch(owner_liveness_report_opcode, terminal, {}).result);
+            assert(!std::filesystem::exists(source));
+
+            // A displaced window writer still maps its old file when the stream closes.
+            options.session = directory / "displaced";
+            ensure_private_directory(options.session);
+            Backend displaced(options);
+            publish(displaced, 0);
+            const auto backing = options.session / "frame.bgra";
+            std::filesystem::rename(backing, options.session / "old.bgra");
+            std::filesystem::remove(options.session / "frame-owner.json");
+            publish(displaced);
+            const auto resumed = frames::Reader(backing).read_latest();
+            assert(resumed && resumed->sequence == 2);
+        }
     }
 }
 

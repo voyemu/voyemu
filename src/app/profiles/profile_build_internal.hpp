@@ -89,7 +89,7 @@ std::map<std::string, std::string> host_pins(const std::filesystem::path &sdk,
                                              const Json &definition);
 void publish(const std::filesystem::path &from, const std::filesystem::path &to);
 // Copies the pinned guest images of group into stage; meter counts their bytes.
-Json copy_images(const std::filesystem::path &root, const std::filesystem::path &source,
+Json copy_images(const std::filesystem::path &allowed, const std::filesystem::path &source,
                  const Json &images, const std::filesystem::path &stage, const std::string &group,
                  const std::set<std::string> &roles, std::uint64_t reserve,
                  progress::Meter *meter = nullptr);
@@ -108,9 +108,6 @@ std::filesystem::path checked_qnx_acceptance_proof(const std::filesystem::path &
                                                    const std::filesystem::path &receipt_file,
                                                    const Json &receipt, const char *key,
                                                    const char *filename);
-Json validate_accepted_qnx_closure(const std::filesystem::path &root, std::string_view profile,
-                                   const std::filesystem::path &file, const std::string &expected,
-                                   const std::filesystem::path &payload_source, bool persistent);
 bool qinggan11_camera_delivery_required(const Json &definition);
 Json upgrade_pinned_json(const std::filesystem::path &root, const Json &descriptor,
                          std::uint64_t bound);

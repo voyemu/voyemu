@@ -1,6 +1,7 @@
 #include "inactive_profile.hpp"
 #include "os/current_user_windows.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "os/private_state_security.hpp"
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -108,7 +109,7 @@ void ordinary(const std::filesystem::path &path, bool directory) {
 }
 
 bool same_directory(const Json &recorded, const std::filesystem::path &directory) {
-    return same_directory_tail(std::filesystem::path(recorded.get<std::string>()), directory, 3);
+    return same_directory_tail(path_from_utf8(recorded.get<std::string>()), directory, 3);
 }
 
 void absent(const Json &pid) {
@@ -140,7 +141,7 @@ void unused(const std::filesystem::path &path) {
 }
 
 void endpoint_absent(const std::filesystem::path &endpoint, const std::string &id) {
-    require(endpoint.string() == "\\\\.\\pipe\\voyemu-" + id);
+    require(path_utf8(endpoint) == "\\\\.\\pipe\\voyemu-" + id);
     require(!WaitNamedPipeW(endpoint.c_str(), 1) && GetLastError() == ERROR_FILE_NOT_FOUND);
 }
 

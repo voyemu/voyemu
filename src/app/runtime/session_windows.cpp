@@ -1,6 +1,7 @@
 #include "session_windows.hpp"
 #include "error.hpp"
 #include "os/current_user_windows.hpp"
+#include "os/path_encoding.hpp"
 #include "os/private_state_security.hpp"
 
 // The parts of Session that differ on Windows, where Android runs through framed transactions of
@@ -56,7 +57,7 @@ std::chrono::milliseconds source_collector_budget(const std::string &id) {
 }
 
 std::string native_backend_path(const std::filesystem::path &path, bool diagnostic_native) {
-    return diagnostic_native ? wine_native_unix_path(path) : path.string();
+    return diagnostic_native ? wine_native_unix_path(path) : path_utf8(path);
 }
 
 std::string native_backend_avd_config(std::string text, bool diagnostic_native,
@@ -347,12 +348,12 @@ void Session::configure_android_native_backend(ProcessSpec &spec, const Json &sp
     if (specification.contains("diagnostic_native")) {
         const auto &native = specification.at("diagnostic_native");
 
-        if (native.at("schema") != 1 || native.at("executable") != spec.executable.string()) {
+        if (native.at("schema") != 1 || native.at("executable") != path_utf8(spec.executable)) {
             throw VoyemuError("WINE_NATIVE_DIAGNOSTIC", "host binding differs");
         }
 
         spec.wine_native_diagnostic = WineNativeDiagnostic{
-                native.at("launcher").get<std::string>(),
+                path_from_utf8(native.at("launcher").get<std::string>()),
                 directory_ / ("native-backend-g" + std::to_string(generation)),
                 {port, port + 1, specification.at("sdk_control").at("grpc_port").get<unsigned>()},
                 3600000};
@@ -633,7 +634,7 @@ void Session::configure_qnx_event_monitor(ProcessSpec &qemu, const std::string &
     if (cluster_boot_spec_.contains("diagnostic_native")) {
         const auto &native = cluster_boot_spec_.at("diagnostic_native");
 
-        if (native.at("schema") != 1 || native.at("executable") != qemu.executable.string() ||
+        if (native.at("schema") != 1 || native.at("executable") != path_utf8(qemu.executable) ||
             ram_backend != "file" || !cluster_boot_spec_.at("qmp").is_object()) {
             throw VoyemuError("QNX_NATIVE_DIAGNOSTIC",
                               "exact native engine/file RAM/TCP binding required");
@@ -645,9 +646,9 @@ void Session::configure_qnx_event_monitor(ProcessSpec &qemu, const std::string &
             native_ports.push_back(qnx_events_port_);
         }
 
-        qemu.wine_native_diagnostic = WineNativeDiagnostic{native.at("launcher").get<std::string>(),
-                                                           directory_ / "native-qnx-backend",
-                                                           std::move(native_ports), 3600000};
+        qemu.wine_native_diagnostic = WineNativeDiagnostic{
+                path_from_utf8(native.at("launcher").get<std::string>()),
+                directory_ / "native-qnx-backend", std::move(native_ports), 3600000};
     }
 }
 
@@ -709,10 +710,10 @@ void Session::configure_graphics_environment(ProcessSpec &spec, const Json &grap
         spec.environment["VOYEMU_RPC_PROFILE"] = "1";
     }
 
-    const auto icd = std::filesystem::path(graphics.at("angle").get<std::string>()) /
+    const auto icd = path_from_utf8(graphics.at("angle").get<std::string>()) /
                      "vk_swiftshader_icd.json";
-    spec.environment["VK_DRIVER_FILES"] = icd.string();
-    spec.environment["VK_ICD_FILENAMES"] = icd.string();
+    spec.environment["VK_DRIVER_FILES"] = path_utf8(icd);
+    spec.environment["VK_ICD_FILENAMES"] = path_utf8(icd);
 }
 
 void Session::stop_qnx_ready_collector() {}

@@ -77,13 +77,34 @@ int main() try {
         assert(sanitized.find(secret) == std::string::npos);
     }
 
+    const std::vector<std::string> known{"guest-marker", "nonce-marker", "session-marker",
+                                         "sdk-marker"};
+    const std::string sample =
+            "1760000000.124 84 84 F art: crash AuThOrIzAtIoN: bEaReR independent-marker, "
+            "Bearer standalone-marker; TOKEN:s:extra-marker guest-marker nonce-marker session-marker sdk-marker\n";
+    const auto detailed = parse_android_logs(sample, true, known);
+    assert(detailed.dump().find("-marker") == std::string::npos);
+    assert(detailed["events"][0]["message"].get<std::string>().starts_with(" crash ") &&
+           detailed["events"][0]["message_omitted"] == false);
+    const auto metadata = parse_android_logs(sample, false, known);
+    assert(metadata["events"][0]["message_omitted"] == true &&
+           !metadata["events"][0].contains("message") &&
+           !metadata["events"][0].contains("message_truncated") &&
+           metadata["message_scope"] == "metadata only" && metadata["cursor"].is_null() &&
+           metadata["gap"].is_null());
+    const auto bearer_boundary = parse_android_logs(
+            "1760000000.124 84 84 F art:" + std::string(2036, 'x') + " Bearer LEAK-marker end\n",
+            true);
+    assert(bearer_boundary["events"][0]["message_truncated"] == true &&
+           bearer_boundary["events"][0]["message"].get<std::string>().size() == 2048 &&
+           bearer_boundary.dump().find("LEAK") == std::string::npos);
     const auto boundary =
             parse_android_logs("1760000000.124 84 84 F art: " + std::string(2040, 'x') +
                                        "active-private-value\t\033\xff\n",
                                true, {"active-private-value"});
     assert(boundary["events"][0]["message"].get_ref<const std::string &>().size() == 2048);
     assert(boundary["events"][0]["message_truncated"] == true &&
-           boundary.dump().find("active-private-value") == std::string::npos);
+           boundary.dump().find("active-") == std::string::npos);
     assert(parse_android_logs("1760000000.124 84 84 F art: hidden abort reason\n")
                    .dump()
                    .find("hidden abort reason") == std::string::npos);
@@ -162,6 +183,67 @@ int main() try {
     assert(parse_system_anr(
                    "ACTIVITY MANAGER LAST ANR (dumpsys activity lastanr)\n  <no ANR has occurred since boot>\n")
                    ["status"] == "absent");
+    const std::string last_anr = "ACTIVITY MANAGER LAST ANR\nANR in guest-marker\nReason: " +
+                                 std::string(507, 'x') + "nonce-marker\nTime: Bearer time-marker\n";
+    const auto system_anr = parse_system_anr(last_anr, known);
+    assert(system_anr["status"] == "present" &&
+           system_anr.dump().find("-marker") == std::string::npos &&
+           system_anr.dump().find("nonce") == std::string::npos);
+    assert(parse_anr_diagnostics(last_anr, known)["summary"] == system_anr);
+    assert(parse_system_processes("PID PPID UID NAME\n2 1 0 sdk-marker\n", known)[0]["name"] ==
+           "[redacted]");
+    const auto components = parse_system_components(
+            "ACTIVITY MANAGER SERVICES\nServiceRecord{123 u0 com.example/.SyntheticMarker}\n", true,
+            {"SyntheticMarker"});
+    assert(components["items"].size() == 1 &&
+           components.dump().find("SyntheticMarker") == std::string::npos);
+    const auto retained =
+            parse_native_prefix("Timestamp: BeAreR time-marker\ntoken:s:extra-marker\n", known);
+    assert(retained.dump().find("-marker") == std::string::npos && retained["redacted"] == true);
+    const auto private_native = parse_native_prefix(std::string(32763, 'x') + "sdk-ma", known);
+    assert(private_native["captured_bytes"] == 32768 &&
+           private_native["excerpt_truncated"] == true &&
+           private_native.dump().find("sdk-") == std::string::npos);
+    Json deliveries = {{"android",
+                        {{"stage_errors", {{"guard", "CODE: Bearer stage-marker"}}},
+                         {"last_error", "CODE: guest-marker"},
+                         {"home_start", {{"exception_detail", "token:s:extra-marker"}}},
+                         {"interguest_network_failure", {{"output", "sdk-marker"}}},
+                         {"boot_id", "nonce-marker"},
+                         {"ownership_id", "session-marker"}}}};
+    deliveries["android"]["stage_errors"]["vehicle"] = std::string(2042, 'x') + "nonce-";
+    auto &live = deliveries["android"];
+    live["display_readiness_rejection"] = {{"raw", std::string(4090, 'x') + "guest-"},
+                                           {"raw_truncated", true}};
+    live["interguest_network_boot_readback_failure"]["reason"] =
+            "INTERGUEST_ANDROID: readback: " + std::string(250, 'x') + "nonce-";
+    live["interguest_network_last_failure"]["output"] = std::string(16380, 'x') + "sdk-";
+    live["transport_failure"]["reason"] = std::string(248, 'x') + "session-";
+    live["values"]["raw"] = 42;
+    const auto original = deliveries;
+    redact_delivery_diagnostics(deliveries, known);
+    const auto &delivery = deliveries.at("android");
+    assert(delivery.at("stage_errors").at("guard") == "CODE: [redacted]" &&
+           delivery.at("stage_errors").at("vehicle").get<std::string>().size() == 2048 &&
+           delivery.at("stage_errors").dump().find("nonce-") == std::string::npos &&
+           delivery.at("last_error") == "CODE: [redacted]" &&
+           delivery.at("home_start").dump().find("extra-marker") == std::string::npos &&
+           delivery.at("interguest_network_failure").at("output") == "[redacted]");
+    assert(delivery.at("display_readiness_rejection").at("raw_truncated") == true &&
+           delivery.at("display_readiness_rejection").at("raw").get<std::string>().size() == 4096 &&
+           delivery.at("display_readiness_rejection").dump().find("guest-") == std::string::npos &&
+           delivery.at("values").at("raw") == 42);
+    const auto reason =
+            delivery.at("interguest_network_boot_readback_failure").at("reason").get<std::string>();
+    assert(reason.starts_with("INTERGUEST_ANDROID: readback: ") &&
+           reason.size() == std::string_view("INTERGUEST_ANDROID: readback: ").size() + 256 &&
+           reason.find("nonce-") == std::string::npos &&
+           delivery.at("interguest_network_last_failure").dump().find("sdk-") ==
+                   std::string::npos &&
+           delivery.at("transport_failure").dump().find("session-") == std::string::npos);
+    assert(delivery.at("boot_id") == "nonce-marker" &&
+           delivery.at("ownership_id") == "session-marker" &&
+           original.at("android").at("interguest_network_failure").at("output") == "sdk-marker");
     const auto inventory = parse_anr_trace_inventory(
             "-rw------- 1 system system 20 2026-10-15 01:00 anr_2026-10-15-01-00-00-001\n-rw------- 1 system system 20 2026-10-15 02:00 anr_2026-10-15-02-00-00-001\nlrwxrwxrwx 1 root root 2 2026-10-15 03:00 evil -> /secret\n-rw------- 1 root root 2 2026-10-15 03:00 ../../secret\n-rw------- 1 root root 2 2026-10-15 03:00 traces.txt\n");
     assert(inventory["files"].size() == 3 &&
@@ -186,10 +268,12 @@ int main() try {
                         assert((args ==
                                 std::vector<std::string>{"shell", "ls", "-l", "/data/anr"}));
 
-                        return "-rw------- 1 root root 10 now traces.txt\n";
+                        return "-rw------- 1 root root 10 now anr_2026-10-15-02-00-00-private-sdk-bearer\n";
                     default:
-                        assert((args == std::vector<std::string>{"shell", "head", "-c", "131071",
-                                                                 "/data/anr/traces.txt"}));
+                        assert((args ==
+                                std::vector<std::string>{
+                                        "shell", "head", "-c", "131071",
+                                        "/data/anr/anr_2026-10-15-02-00-00-private-sdk-bearer"}));
 
                         return "private-sdk-bearer\n";
                     }
@@ -214,7 +298,7 @@ int main() try {
                     case 3:
                         assert(args[1].starts_with("value=$(ls -l /data/tombstones "));
 
-                        return "VOYEMU_NATIVE_UNAVAILABLE\n";
+                        return "-rw------- 1 private-sdk-bearer Bearer metadata-marker tombstone_09\n";
                     default:
                         assert(args[1].find("head -c 32769 /data/tombstones/tombstone_09") !=
                                std::string::npos);
@@ -223,6 +307,8 @@ int main() try {
                     }
                 });
         assert(reads == 4 && crashes.at("tombstone").at("basename") == tombstone &&
+               crashes.at("inventory").at("files").size() == 1 &&
+               crashes.dump().find("metadata-marker") == std::string::npos &&
                crashes.dump().find(bearer) == std::string::npos);
     }
     const auto activities = parse_system_components(

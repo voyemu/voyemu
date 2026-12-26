@@ -173,7 +173,7 @@ SourceSelection select_command_source(std::string_view text, bool allow_kit) {
     if (path_shape) {
         candidate = user_path(value, true);
     } else {
-        const auto absolute = std::filesystem::absolute(std::filesystem::path(value));
+        const auto absolute = std::filesystem::absolute(path_from_utf8(value));
 
         if (std::filesystem::exists(absolute) || std::filesystem::is_symlink(absolute)) {
             candidate = user_path(value, true);

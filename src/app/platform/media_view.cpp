@@ -4,6 +4,7 @@
 #include "logging.hpp"
 #include "media_capture.hpp"
 #include "media_readiness.hpp"
+#include "os/path_encoding.hpp"
 #include "os/process.hpp"
 #include "passion_native_power.hpp"
 #include "session.hpp"
@@ -41,12 +42,12 @@ MediaViewOptions media_view_options(int argc, const char *const *argv) {
         };
 
         if (name == "--session") {
-            options.session = value();
+            options.session = path_from_utf8(value());
         } else if (name == "--splash") {
-            options.splash = value();
+            options.splash = path_from_utf8(value());
         } else if (name == "--startup0" || name == "--startup1") {
             const auto text = value();
-            const std::filesystem::path path = text == "black" ? "" : text;
+            const std::filesystem::path path = path_from_utf8(text == "black" ? "" : text);
 
             if (!path.empty() && !path.is_absolute()) {
                 throw VoyemuError("MEDIA_ARGUMENT", "absolute startup animation required");
@@ -55,7 +56,7 @@ MediaViewOptions media_view_options(int argc, const char *const *argv) {
             options.startup[name == "--startup1"] = path;
         } else if (name == "--startup-cluster" || name == "--startup-video0" ||
                    name == "--startup-video1") {
-            const std::filesystem::path path = value();
+            const std::filesystem::path path = path_from_utf8(value());
 
             if (!path.is_absolute()) {
                 throw VoyemuError("MEDIA_ARGUMENT", "absolute startup video required");
@@ -68,7 +69,8 @@ MediaViewOptions media_view_options(int argc, const char *const *argv) {
             const auto role = value();
             const auto text = value();
             const bool video = name == "--startup-video-screen";
-            const std::filesystem::path path = !video && text == "black" ? "" : text;
+            const std::filesystem::path path = path_from_utf8(!video && text == "black" ? ""
+                                                                                        : text);
             const bool known = std::any_of(screen_roles.begin(), screen_roles.end(),
                                            [&](const auto &entry) {
                                                return entry.first == role;
@@ -84,13 +86,13 @@ MediaViewOptions media_view_options(int argc, const char *const *argv) {
 
             (video ? options.startup_video_screens : options.startup_screens)[role] = path;
         } else if (name == "--state") {
-            options.state = value();
+            options.state = path_from_utf8(value());
         } else if (name == "--endpoint") {
-            options.endpoint = value();
+            options.endpoint = path_from_utf8(value());
         } else if (name == "--assets") {
-            options.assets = value();
+            options.assets = path_from_utf8(value());
         } else if (name == "--fonts") {
-            options.fonts = value();
+            options.fonts = path_from_utf8(value());
         } else if (name == "--profile") {
             options.profile = value();
         } else if (name == "--seconds") {

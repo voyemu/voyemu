@@ -1,5 +1,6 @@
 #pragma once
 #include "machine_path.hpp"
+#include "os/path_encoding.hpp"
 #include "profile_runtime.hpp"
 namespace voyemu {
 inline void append_start_machine_identity(Json &output, const Json &status,
@@ -19,7 +20,7 @@ inline void append_start_machine_identity(Json &output, const Json &status,
 
     const auto selected = inspect_machine_path(owned_seed);
     output["machine"] = "";
-    output["machine_seed"] = selected.seed.string();
+    output["machine_seed"] = path_utf8(selected.seed);
     output["machine_manifest_sha256"] = sha256_file(selected.seed / "runtime.json");
 }
 } // namespace voyemu

@@ -1,6 +1,7 @@
 #include "check.hpp"
 #include "error.hpp"
 #include "host_payload.hpp"
+#include "os/path_encoding.hpp"
 #include "owner_lock.hpp"
 #include "qnx_host.hpp"
 #include "qnx_host_internal.hpp"
@@ -53,7 +54,7 @@ Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {
     }
 
     const auto engine = install_qnx_host(root, offline);
-    const auto qemu = std::filesystem::path(engine.at("executable").get<std::string>());
+    const auto qemu = path_from_utf8(engine.at("executable").get<std::string>());
     const auto graphics = host_program(root),
                angle = root / ".local/toolchains/native-sdk/emulator/lib64/gles_angle";
     Json pins = Json::array();
@@ -62,13 +63,13 @@ Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {
         require(std::filesystem::is_regular_file(std::filesystem::symlink_status(tool)) &&
                         std::filesystem::hard_link_count(tool) == 1,
                 "build host worker and run deps before source build");
-        pins.push_back({{"path", tool.string()}, {"sha256", sha256_file(tool)}});
+        pins.push_back({{"path", path_utf8(tool)}, {"sha256", sha256_file(tool)}});
     }
 
     Json bindings{{"schema", 1},
-                  {"qnx_qemu", qemu.string()},
-                  {"graphics", graphics.string()},
-                  {"angle", angle.string()},
+                  {"qnx_qemu", path_utf8(qemu)},
+                  {"graphics", path_utf8(graphics)},
+                  {"angle", path_utf8(angle)},
                   {"pins", pins}};
 
     if (engine.contains("qnx_file_backend")) {

@@ -5,6 +5,7 @@
 #include "fetch_segmented.hpp"
 #include "import_scope.hpp"
 #include "os/https.hpp"
+#include "os/platform.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "profile_originals.hpp"
@@ -12,6 +13,7 @@
 #include "qinggan11_startup.hpp"
 #include "quickboot.hpp"
 #include "sdk_companion.hpp"
+#include "source_selection.hpp"
 #include <algorithm>
 #include <array>
 #include <csignal>
@@ -166,6 +168,159 @@ static Json companion_definition() {
             {"install", Json::array()},
             {"targets", {{"sdk", {{"guestAbi", "arm64-v8a"}, {"preparation", "sdk"}}}}},
             {"recipe", {{"original", {{"copy", derived}}}, {"companion", companion}}}};
+}
+
+static void external_companion_inputs(const std::filesystem::path &root) {
+    const auto kit = root / "library" / "companion";
+    const auto originals = kit / "payload" / "originals";
+    const auto local = root / ".local" / "profiles" / "companion";
+    const auto fake = originals / "sdk-companion/asset.bin";
+    auto definition = companion_definition();
+    const Json from_owner = {{"source", {{"original", "owner"}}},
+                             {"transform", {{"operation", "packageDexLibrary"}}}};
+
+    definition["targets"]["x86"] = {{"guestAbi", "x86_64"},
+                                    {"preparation", "sdk"},
+                                    {"androidBase", "test-base"},
+                                    {"recipe", {{"companionFiles", {{"copy", from_owner}}}}}};
+    write_private_json(root / "profiles/common/android-bases/test-base.json",
+                       {{"package", "system-images;android-30;default;x86_64"},
+                        {"clean_base", Json::object()}});
+    write_private_json(root / "profiles/companion/profile.json", definition);
+    const auto arm = authoring_profile(root, "companion", "sdk");
+    const auto x86 = authoring_profile(root, "companion", "x86");
+    const auto cache_file = [&](const Json &profile) {
+        return local / "sdk-companion" /
+               profile.at("target").at("companionKey").get<std::string>() / "asset.bin";
+    };
+    check(cache_file(arm) != cache_file(x86), "target recipes must select distinct caches");
+    ensure_private_directory(fake.parent_path());
+    std::ofstream(fake) << "native";
+    std::ofstream(originals / "owner.bin") << "owner";
+    const Json owner = {{"path", "originals/owner.bin"},
+                        {"role", "android-original"},
+                        {"bytes", 5u},
+                        {"sha256", sha256_bytes("owner")}};
+    Json manifest = {{"schema", 1},
+                     {"profile", "companion"},
+                     {"format", "voyemu-prepared-profile"},
+                     {"files", Json::array({owner})}};
+    write_private_json(kit / "fetch.json", manifest);
+    const auto source = cli::select_command_source(kit.string(), true);
+    check(source.kind == cli::SourceSelection::Kind::FetchKit, "directory must select a kit");
+    const cli::ImportIntermediates reader(root, "companion",
+                                          cli::resolve_fetch_kit(source.path, "companion"));
+    const auto rejected = [](std::string_view code, const auto &call, const auto &...args) {
+        try {
+            call(args...);
+        } catch (const VoyemuError &error) {
+            check(error.code() == code, error.what());
+
+            return;
+        }
+
+        throw std::runtime_error("expected rejection: " + std::string(code));
+    };
+    const auto verify = [&](const Json &profile) {
+        check(external_profile_originals_directory(root, "companion", &profile) == originals,
+              "selected profile must use the kit in place");
+    };
+    const auto prepare = [&](const Json &profile) {
+        prepare_sdk_companion(root, profile, {}, true, 0);
+    };
+    auto changed = arm;
+    changed["original"]["owner"]["sha256"] = sha256_bytes("wrong");
+    rejected("PROFILE_ORIGINALS_MANIFEST", verify, changed);
+    changed = arm;
+    changed["original"]["copy"]["sha256"] = sha256_bytes("forged");
+    changed["target"]["companionKey"] = profile_companion_key(changed.at("target").at("companion"),
+                                                              changed.at("original"));
+    rejected("PROFILE_ORIGINALS_MANIFEST", verify, changed);
+    changed = arm;
+    changed["target"]["companionKey"] = x86.at("target").at("companionKey");
+    rejected("PROFILE_ORIGINALS_MANIFEST", verify, changed);
+    rejected("SDK_COMPANION", prepare, changed);
+    auto extra = manifest;
+    extra["files"].push_back({{"path", "originals/sdk-companion/asset.bin"},
+                              {"role", "android-original"},
+                              {"bytes", 6u},
+                              {"sha256", sha256_bytes("native")}});
+    write_private_json(kit / "fetch.json", extra);
+    rejected("PROFILE_ORIGINALS_MANIFEST", verify, arm);
+    write_private_json(kit / "fetch.json", manifest);
+    struct ReadOnlyKit {
+        std::vector<std::filesystem::path> paths;
+
+        ~ReadOnlyKit() {
+            std::error_code ignored;
+
+            for (const auto &path : paths) {
+                std::filesystem::permissions(path, std::filesystem::perms::owner_write,
+                                             std::filesystem::perm_options::add, ignored);
+            }
+        }
+    } restore;
+
+    if (!os::host_windows) {
+        restore.paths = {kit,
+                         kit / "payload",
+                         originals,
+                         originals / "owner.bin",
+                         kit / "fetch.json",
+                         fake.parent_path(),
+                         fake};
+
+        for (const auto &path : restore.paths) {
+            std::filesystem::permissions(path, std::filesystem::perms::owner_write,
+                                         std::filesystem::perm_options::remove);
+        }
+    }
+
+    for (const auto *profile : {&arm, &x86}) {
+        verify(*profile);
+        const auto file = cache_file(*profile);
+        rejected("DOWNLOAD_OFFLINE", prepare, *profile);
+        ensure_private_directory(file.parent_path());
+        std::ofstream(file) << "native";
+        prepare(*profile);
+        prepare(*profile);
+        const auto validate = [&](const std::filesystem::path &path) {
+            validate_external_original_artifact(
+                    root, originals, *profile, "original:copy",
+                    {{"file", path.string()}, {"bytes", 6u}, {"sha256", sha256_bytes("native")}});
+        };
+        validate(file);
+        rejected("PROFILE_BUILD", validate, fake);
+
+        if (profile == &x86) {
+            rejected("PROFILE_BUILD", validate, cache_file(arm));
+            std::ofstream(file) << "stale!";
+            rejected("PROFILE_BUILD", validate, file);
+            rejected("DOWNLOAD_OFFLINE", prepare, *profile);
+            check(!std::filesystem::exists(file), "damaged companion cache was reused");
+        }
+
+        validate_external_original_artifact(root, originals, *profile, "original:owner",
+                                            {{"file", (originals / "owner.bin").string()},
+                                             {"bytes", 5u},
+                                             {"sha256", sha256_bytes("owner")}});
+    }
+
+    {
+        const os::FileLock busy(local.parent_path() / "companion.companion.lock", true);
+        check(busy.held(), "local companion lock unavailable");
+        rejected("SDK_COMPANION", prepare, arm);
+    }
+
+    prepare(arm);
+    check(!os::FileLock(local.parent_path() / "companion.fetch.lock", true).held(),
+          "companion preparation lost the kit reader lock");
+    check(!std::filesystem::exists(local / "originals") && contents(fake) == "native" &&
+                  contents(originals / "owner.bin") == "owner" &&
+                  read_private_json(kit / "fetch.json", 4096) == manifest &&
+                  !std::filesystem::exists(kit / "payload/sdk-companion") &&
+                  !std::filesystem::exists(kit / "companion.fetch.lock"),
+          "kit must remain read-only and OEM inputs must not be copied");
 }
 
 static void companion_inputs(const std::filesystem::path &root) {
@@ -507,6 +662,148 @@ static void flat_owner_payload(const std::filesystem::path &project) {
     check(contents(repeat_destination / "originals" / "own.jar") == "tampered",
           "a refused standing import preserved the substituted directory");
     std::filesystem::remove_all(repeat_destination / "originals");
+
+    // A normal exception after publication must still unwind the command's own objects.
+    const auto originals = repeat_destination / "originals";
+    const auto raw = repeat_destination / "qnx";
+    const auto receipt = repeat_destination / "owner-inputs.json";
+    const auto asset = standing_cache / "asset.bin";
+    const auto asset_id = cache_file_identity(asset);
+    struct ConsumerFailure {};
+    try {
+        const cli::ImportIntermediates owner(root, repeat_id);
+        (void)import_owner_profile_inputs(root, repeat_id, zip, 0);
+        check(std::filesystem::exists(receipt) && contents(originals / "own.jar") == "native",
+              "rollback fixture did not publish");
+        throw ConsumerFailure{};
+    } catch (const ConsumerFailure &) {
+        check(!std::filesystem::exists(originals) && !std::filesystem::exists(raw) &&
+                      !std::filesystem::exists(receipt) && cache_file_identity(asset) == asset_id,
+              "ordinary rollback must keep only the companion");
+    }
+
+    // An old partial cleanup conveys no ownership, even if every remaining byte matches.
+    ensure_private_directory(originals);
+    std::ofstream(originals / "own.jar") << "native";
+    const auto leftover = cache_file_identity(originals / "own.jar");
+    bool rejected_partial = false;
+    try {
+        const cli::ImportIntermediates owner(root, repeat_id);
+        (void)import_owner_profile_inputs(root, repeat_id, zip, 0);
+    } catch (const std::exception &error) {
+        rejected_partial = message_code(error.what()) == "FETCH_UPDATE";
+    }
+
+    check(rejected_partial, "incomplete originals accepted");
+    check(cache_file_identity(originals / "own.jar") == leftover && !std::filesystem::exists(raw) &&
+                  !std::filesystem::exists(receipt),
+          "an incomplete unowned tree was adopted or modified");
+    std::filesystem::remove_all(originals);
+
+    // Do not move a substituted member or an unrecorded addition out of the active tree.
+    for (const bool replace : {false, true}) {
+        const auto foreign = originals / (replace ? "own.jar" : "extra.bin");
+        Json id;
+        {
+            const cli::ImportIntermediates owner(root, repeat_id);
+            (void)import_owner_profile_inputs(root, repeat_id, zip, 0);
+
+            if (replace) {
+                std::filesystem::rename(foreign, root / "old.jar");
+            }
+
+            std::ofstream(foreign) << "native";
+            id = cache_file_identity(foreign);
+        }
+        check(cache_file_identity(foreign) == id &&
+                      std::filesystem::exists(originals / "framework/framework.jar"),
+              "cleanup dismantled a tree with an unowned member");
+
+        for (const auto *name : {"originals", "qnx", "owner-update.json", "ext4-extraction.json",
+                                 "owner-inputs.json"}) {
+            std::filesystem::remove_all(repeat_destination / name);
+        }
+    }
+
+    // Model the durable state between exclusive renames without running an import destructor:
+    // the first rename transferred the complete originals tree, but not the main receipt.
+    check(cli::ImportIntermediates::publish(temporary / "originals", originals),
+          "stage interrupted originals");
+    const auto member = originals / "framework/framework.jar";
+    const auto refused_retry = [&] {
+        bool denied = false;
+        try {
+            const cli::ImportIntermediates owner(root, repeat_id);
+            (void)import_owner_profile_inputs(root, repeat_id, zip, 0);
+        } catch (const std::exception &error) {
+            const auto code = message_code(error.what());
+            denied = code == "FETCH_UPDATE" || code == "FETCH_SHA" || code == "FETCH_FILE";
+        }
+
+        check(denied && !std::filesystem::exists(receipt) &&
+                      !std::filesystem::exists(repeat_destination / "ext4-extraction.json") &&
+                      cache_file_identity(asset) == asset_id,
+              "an unverifiable partial publication must not acquire a receipt");
+    };
+    std::ofstream(member) << "wrong";
+    refused_retry();
+    check(contents(member) == "wrong" && !std::filesystem::exists(raw),
+          "same-size corruption in a retained subtree was not replaced");
+    std::ofstream(member) << "extra";
+    std::filesystem::create_hard_link(member, root / "other-owner");
+    refused_retry();
+    check(std::filesystem::equivalent(member, root / "other-owner"), "linked input was changed");
+    std::filesystem::remove(root / "other-owner");
+    const auto member_id = cache_file_identity(member);
+    std::ofstream(originals / "foreign") << "keep";
+    refused_retry();
+    check(contents(originals / "foreign") == "keep", "retained foreign member was lost");
+    std::filesystem::remove(originals / "foreign");
+    ensure_private_directory(raw);
+    refused_retry();
+    check(std::filesystem::is_empty(raw) && cache_file_identity(member) == member_id,
+          "a receiptless QNX directory missing its image was claimed or repaired");
+    std::ofstream(raw / "role.img") << "bad";
+    refused_retry();
+    check(contents(raw / "role.img") == "bad" && cache_file_identity(member) == member_id,
+          "an occupied next target was replaced or a prior input removed");
+    std::filesystem::remove_all(raw);
+    const auto sidecar = repeat_destination / "owner-update.json";
+    std::ofstream(sidecar) << "occupied";
+    refused_retry();
+    check(contents(sidecar) == "occupied" && !std::filesystem::exists(raw),
+          "a conflict after a missing target must not be overwritten");
+    std::filesystem::remove(sidecar);
+    {
+        const cli::ImportIntermediates owner(root, repeat_id);
+        const auto resumed = import_owner_profile_inputs(root, repeat_id, zip, 0);
+        check(!resumed.contains("cached") && resumed.at("originals") == archived.at("originals") &&
+                      resumed.at("qnx") == archived.at("qnx") &&
+                      read_private_json(receipt) == resumed &&
+                      contents(raw / "role.img") == "raw" &&
+                      cache_file_identity(member) == member_id &&
+                      import_owner_profile_inputs(root, repeat_id, zip, 0).at("cached") == true,
+              "a retry must finish and verify the interrupted publication in place");
+    }
+    check(cache_file_identity(member) == member_id && cache_file_identity(asset) == asset_id &&
+                  !std::filesystem::exists(raw) && !std::filesystem::exists(receipt),
+          "retry cleanup must not claim the pre-existing originals or companion");
+
+    // Repeat the same interruption after each subsequent rename short of the main receipt.
+    for (const auto *item : {"qnx", "owner-update.json", "ext4-extraction.json"}) {
+        const auto target = repeat_destination / item;
+        check(cli::ImportIntermediates::publish(temporary / item, target), "stage next input");
+        const auto pin = std::filesystem::is_directory(target) ? target / "role.img" : target;
+        const auto identity = cache_file_identity(pin);
+        {
+            const cli::ImportIntermediates owner(root, repeat_id);
+            const auto result = import_owner_profile_inputs(root, repeat_id, zip, 0);
+            check(read_private_json(receipt) == result, "incomplete resumed receipt");
+        }
+        check(cache_file_identity(pin) == identity && cache_file_identity(member) == member_id &&
+                      !std::filesystem::exists(receipt) && cache_file_identity(asset) == asset_id,
+              "retry took ownership of retained inputs");
+    }
 
     // An incomplete standing receipt names the retained cache it cannot verify: the import
     // refuses it with the standing data intact, and never takes it for a companion-only
@@ -1420,6 +1717,7 @@ int main(int argc, char **argv) {
         } cleanup{root};
         owner_binding_capabilities(root / "owner-boundary");
         companion_inputs(root / "companion-fixture");
+        external_companion_inputs(root / "external-companion-fixture");
         const auto originals = root / ".local/profiles/fixture/originals";
         ensure_private_directory(originals / "framework");
         {

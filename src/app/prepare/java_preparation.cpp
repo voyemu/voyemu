@@ -8,6 +8,7 @@
 #include "native_component.hpp"
 #include "original_navi_candidate.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "passion_generated_helper.hpp"
 #include "process.hpp"
@@ -158,7 +159,7 @@ std::string classpath(const std::filesystem::path &root, const JavaPreparationRu
 
     need(main, "PreparationMain class missing");
     const char separator = os::path_list_separator;
-    std::string result = runtime.helper.string();
+    std::string result = path_utf8(runtime.helper);
     need(receipt.at("dependencies").is_array() && receipt.at("dependencies").size() <= 64,
          "bounded helper dependencies");
     std::set<std::string> libraries;
@@ -174,7 +175,7 @@ std::string classpath(const std::filesystem::path &root, const JavaPreparationRu
         pinned(file, d.at("sha256").get<std::string>(), 256ULL << 20);
         need(d.at("bytes") == std::filesystem::file_size(file), "helper library extent mismatch");
         result += separator;
-        result += file.string();
+        result += path_utf8(file);
     }
 
     need(libraries.size() == expected_libraries.size() && !libraries.empty(),
@@ -256,7 +257,7 @@ void response(const std::filesystem::path &root, const JavaPreparationRequest &r
         need(item.is_object(), "artifact object");
 
         if (!originals.empty() && artifact.key().starts_with("original:")) {
-            validate_external_original_artifact(originals, profile, artifact.key(), item);
+            validate_external_original_artifact(root, originals, profile, artifact.key(), item);
             continue;
         }
 
@@ -356,7 +357,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
         const auto &output = receipt.at("files")[0];
         need(output == Json({{"id", patch.id},
                              {"api", 28},
-                             {"input", patch.input.string()},
+                             {"input", path_utf8(patch.input)},
                              {"input_sha256", patch.input_sha256},
                              {"output", patch.id + ".output"},
                              {"output_sha256", patch.output_sha256},
@@ -365,7 +366,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
         pinned(b.native_files_receipt.parent_path() / (patch.id + ".output"), patch.output_sha256,
                632488);
         expected.revalidate();
-        result = {{"receipt", b.native_files_receipt.string()},
+        result = {{"receipt", path_utf8(b.native_files_receipt)},
                   {"receipt_sha256", b.native_files_receipt_sha256}};
     }
 
@@ -413,7 +414,7 @@ Json java_preparation_native_files(const std::filesystem::path &root,
         }
 
         expected.revalidate();
-        result = {{"receipt", b.native_files_receipt.string()},
+        result = {{"receipt", path_utf8(b.native_files_receipt)},
                   {"receipt_sha256", b.native_files_receipt_sha256}};
     } else if (!codec) {
         need(b.native_files_receipt_sha256.empty(), "native file SHA without receipt");
@@ -432,7 +433,7 @@ static Json request_document(const std::filesystem::path &root,
     const auto profile = Json::parse(bytes);
     need(profile.at("schema") == 1, "profile schema");
     Json result = {{"schema", 1},
-                   {"root", root.string()},
+                   {"root", path_utf8(root)},
                    {"profile", request.profile},
                    {"profile_sha256", request.profile_sha256},
                    {"resolved_profile", std::move(bytes)}};
@@ -490,7 +491,7 @@ static Json request_document(const std::filesystem::path &root,
         need(inside(b.platform, root / ".local") && b.platform.filename() == "android.jar",
              "owned public Android platform JAR required");
         pinned(b.platform, b.platform_sha256, 128ULL << 20);
-        platform = {{"file", b.platform.string()}, {"sha256", b.platform_sha256}};
+        platform = {{"file", path_utf8(b.platform)}, {"sha256", b.platform_sha256}};
     } else {
         need(b.platform_sha256.empty(), "platform SHA without override path");
         need(files.contains("platforms/android-" + std::to_string(api) + "/android.jar"),
@@ -537,7 +538,7 @@ static Json request_document(const std::filesystem::path &root,
         pinned(file, spec.at("sha256").get<std::string>());
         need(spec.at("bytes") == std::filesystem::file_size(file),
              "extracted file extent mismatch");
-        android[logical] = {{"receipt", input.receipt.string()},
+        android[logical] = {{"receipt", path_utf8(input.receipt)},
                             {"receipt_sha256", input.receipt_sha256}};
     }
 
@@ -586,9 +587,9 @@ static Json request_document(const std::filesystem::path &root,
         pinned(item.receipt.parent_path() / proof.at("output").get<std::string>(),
                proof.at("sha256").get<std::string>());
         components[id] = {
-                {"receipt", item.receipt.string()}, {"receipt_sha256", item.receipt_sha256},
-                {"output_type", output_type},       {"abi", abi},
-                {"output", proof.at("output")},     {"sha256", proof.at("sha256")}};
+                {"receipt", path_utf8(item.receipt)}, {"receipt_sha256", item.receipt_sha256},
+                {"output_type", output_type},         {"abi", abi},
+                {"output", proof.at("output")},       {"sha256", proof.at("sha256")}};
     }
 
     need(components.size() == b.native_components.size(), "undeclared native component rejected");
@@ -597,19 +598,19 @@ static Json request_document(const std::filesystem::path &root,
         result["native_components"] = components;
     }
 
-    result["patch_data"] = b.patch_data.string();
+    result["patch_data"] = path_utf8(b.patch_data);
     result["patch_data_sha256"] = b.patch_data_sha256;
-    result["work"] = b.work.string();
+    result["work"] = path_utf8(b.work);
     result["android_inputs"] = android;
     // The helper takes the toolchain manifest from the request and never reads src/.
-    result["tools"] = {{"sdk", b.sdk.string()},
+    result["tools"] = {{"sdk", path_utf8(b.sdk)},
                        {"manifest", project_file_bytes(root, "src/app/toolchain.json", 1 << 20)},
                        {"manifest_sha256", b.tool_manifest_sha256},
                        {"files", files},
                        {"signing",
-                        {{"key", b.key.string()},
+                        {{"key", path_utf8(b.key)},
                          {"key_sha256", b.key_sha256},
-                         {"certificate", b.certificate.string()},
+                         {"certificate", path_utf8(b.certificate)},
                          {"certificate_sha256", b.certificate_sha256},
                          {"base_certificate_sha256", b.base_certificate_sha256}}}};
 
@@ -624,7 +625,7 @@ static Json request_document(const std::filesystem::path &root,
                      b.guest_java.filename() == "android-java.zip",
              "installed android-java asset required");
         pinned(b.guest_java, b.guest_java_sha256, 256ULL << 20);
-        result["tools"]["guest_java"] = {{"file", b.guest_java.string()},
+        result["tools"]["guest_java"] = {{"file", path_utf8(b.guest_java)},
                                          {"sha256", b.guest_java_sha256}};
     }
 
@@ -632,7 +633,7 @@ static Json request_document(const std::filesystem::path &root,
          "verified read-only originals directory required");
 
     if (!b.originals.empty()) {
-        result["originals"] = b.originals.string();
+        result["originals"] = path_utf8(b.originals);
     }
 
     need(result.dump().size() <= 2ULL << 20, "request byte budget");
@@ -692,9 +693,9 @@ Json prepare_java_artifacts(const std::filesystem::path &root,
                            {"JDK_JAVA_OPTIONS", ""},
                            {"_JAVA_OPTIONS", ""},
                            {"CLASSPATH", ""},
-                           {"TMPDIR", destination.string()},
-                           {"TMP", destination.string()},
-                           {"TEMP", destination.string()}};
+                           {"TMPDIR", path_utf8(destination)},
+                           {"TMP", path_utf8(destination)},
+                           {"TEMP", path_utf8(destination)}};
     command.arguments = {"--version"};
     const auto version = execute(command, 10000, 16 * 1024);
     write_log(destination / "java-version.log", version.output);
@@ -705,11 +706,11 @@ Json prepare_java_artifacts(const std::filesystem::path &root,
                  std::stoul(match[1].str()) >= 17,
          "Java version probe failed");
     command.arguments = {"-Xmx1g",
-                         "-Djava.io.tmpdir=" + destination.string(),
+                         "-Djava.io.tmpdir=" + path_utf8(destination),
                          "-cp",
                          cp,
                          "com.voyemu.prepare.PreparationMain",
-                         (destination / "request.json").string()};
+                         path_utf8(destination / "request.json")};
     const auto run = timeout > 600000 ? execute_artifact_preparation(command, timeout, 1 << 20)
                                       : execute(command, timeout, 1 << 20);
     write_log(destination / "helper.log", run.output);

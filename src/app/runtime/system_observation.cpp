@@ -89,7 +89,8 @@ Json parse_system_power(std::string_view text) {
     return result;
 }
 
-Json parse_system_components(std::string_view text, bool services) {
+Json parse_system_components(std::string_view text, bool services,
+                             const std::vector<std::string> &secrets) {
     const auto unavailable = [](const char *reason) {
         return Json{{"status", "unavailable"},
                     {"items", Json::array()},
@@ -148,7 +149,8 @@ Json parse_system_components(std::string_view text, bool services) {
         }
 
         if (seen.insert(key).second) {
-            items.push_back({{"user", std::stoll(match[1].str())}, {"component", component}});
+            items.push_back({{"user", std::stoll(match[1].str())},
+                             {"component", redact_diagnostic_text(component, secrets)}});
         }
     }
 
@@ -169,7 +171,7 @@ Json parse_system_components(std::string_view text, bool services) {
             {"coverage", "point sample; not continuous"}};
 }
 
-Json parse_system_processes(std::string_view text) {
+Json parse_system_processes(std::string_view text, const std::vector<std::string> &secrets) {
     if (text.size() > 128 * 1024) {
         throw VoyemuError("TEST_SYSTEM_FORMAT", "process inventory exceeds limit");
     }
@@ -201,7 +203,10 @@ Json parse_system_processes(std::string_view text) {
                               "complete unique numeric process rows required");
         }
 
-        result.push_back({{"pid", pid}, {"ppid", ppid}, {"uid", uid}, {"name", name}});
+        result.push_back({{"pid", pid},
+                          {"ppid", ppid},
+                          {"uid", uid},
+                          {"name", redact_diagnostic_text(name, secrets)}});
     }
 
     if (result.empty()) {
@@ -211,7 +216,7 @@ Json parse_system_processes(std::string_view text) {
     return result;
 }
 
-Json parse_system_anr(std::string_view text) {
+Json parse_system_anr(std::string_view text, const std::vector<std::string> &secrets) {
     if (text.size() > 128 * 1024) {
         throw VoyemuError("TEST_SYSTEM_FORMAT", "ANR dump exceeds limit");
     }
@@ -245,7 +250,7 @@ Json parse_system_anr(std::string_view text) {
                 return;
             }
 
-            value.erase(0, first);
+            value = redact_diagnostic_text(std::string_view(value).substr(first), secrets);
 
             if (value.size() > 512) {
                 value.resize(512);
@@ -334,7 +339,8 @@ Json parse_anr_trace_inventory(std::string_view text) {
             {"boot_association", "unknown"}};
 }
 
-std::string redact_diagnostic_text(std::string_view text, const std::vector<std::string> &secrets) {
+std::string redact_diagnostic_text(std::string_view text, const std::vector<std::string> &secrets,
+                                   bool clipped) {
     std::string sanitized(text);
 
     for (const auto &secret : secrets) {
@@ -348,12 +354,35 @@ std::string redact_diagnostic_text(std::string_view text, const std::vector<std:
         }
     }
 
-    const std::regex labeled(
-            R"((token|password|secret|authorization)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+))",
+    // A bounded source can stop inside an otherwise unlabelled credential.
+    if (clipped) {
+        std::size_t longest = 0;
+
+        for (const auto &secret : secrets) {
+            for (auto n = std::min(secret.size(), sanitized.size()); n > longest; --n) {
+                if (sanitized.ends_with(std::string_view(secret).substr(0, n))) {
+                    longest = n;
+                    break;
+                }
+            }
+        }
+
+        if (longest) {
+            sanitized.replace(sanitized.size() - longest, longest, "[redacted]");
+        }
+    }
+
+    // A bearer need not belong to this session or be preceded by an Authorization header.
+    static const std::regex bearer(R"(\bBearer\s+("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;"']+))",
+                                   std::regex::icase);
+    static const std::regex labeled(
+            R"(((?:token|password|secret|authorization|ownership_id)["']?\s*[:=]\s*)(?:s:\s*)?("[^"\r\n]*"?|'[^'\r\n]*'?|[^\s,;]+))",
             std::regex::icase);
-    const std::regex bearer(R"((authorization\s*[:=]\s*Bearer\s+)[^\s,;]+)", std::regex::icase);
-    sanitized = std::regex_replace(sanitized, bearer, "$1[redacted]");
-    sanitized = std::regex_replace(sanitized, labeled, "$1$2[redacted]");
+
+    if (sanitized.find_first_of(" \t\r\n\f\v:=") != std::string::npos) {
+        sanitized = std::regex_replace(sanitized, bearer, "[redacted]");
+        sanitized = std::regex_replace(sanitized, labeled, "$1[redacted]");
+    }
 
     for (auto &ch : sanitized) {
         const auto byte = static_cast<unsigned char>(ch);
@@ -364,6 +393,68 @@ std::string redact_diagnostic_text(std::string_view text, const std::vector<std:
     }
 
     return sanitized;
+}
+
+void redact_delivery_diagnostics(Json &deliveries, const std::vector<std::string> &secrets,
+                                 bool stopped) {
+    const auto project = [&](Json &value, std::size_t limit = std::string::npos) {
+        const auto &text = value.get_ref<const std::string &>();
+
+        // Terminal receipts retain private text, but the session credentials are gone.
+        if (stopped && !text.empty()) {
+            value = "[redacted]";
+
+            return;
+        }
+
+        auto result = redact_diagnostic_text(text, secrets, text.size() >= limit);
+
+        if (result.size() > limit) {
+            result.resize(limit);
+        }
+
+        value = std::move(result);
+    };
+
+    const auto visit = [&](auto &self, Json &node, std::string_view parent) -> void {
+        for (auto &[key, value] : node.items()) {
+            if (key == "stage_errors" && value.is_object()) {
+                for (auto &message : value) {
+                    if (message.is_string()) {
+                        project(message, 2048);
+                    }
+                }
+            } else if (value.is_structured()) {
+                self(self, value, node.is_array() ? parent : std::string_view(key));
+            } else if (!value.is_string()) {
+                continue;
+            } else if (key == "raw" && parent == "display_readiness_rejection") {
+                project(value, 4096);
+            } else if (key == "reason") {
+                if (parent == "interguest_network_boot_readback_failure") {
+                    // The command and exit status precede an already bounded 256-byte excerpt.
+                    const auto bytes = value.get_ref<const std::string &>().size();
+                    project(value, bytes >= 256 ? bytes : std::string::npos);
+                } else if (parent == "transport_failure") {
+                    project(value, 256);
+                } else if (parent.ends_with("_failure") || parent == "cleanup") {
+                    project(value);
+                } else {
+                    // Other reasons are structured lifecycle categories, not exception text.
+                    value = redact_diagnostic_text(value.get_ref<const std::string &>(), secrets);
+                }
+            } else if (key == "error" || key.ends_with("_error") || key == "message" ||
+                       key == "detail" || key == "exception_detail" || key == "output" ||
+                       (parent == "exception_frames" && (key == "method" || key == "source"))) {
+                project(value, key == "last_error"         ? 2048
+                               : key == "output"           ? 16384
+                               : key == "exception_detail" ? 192
+                                                           : std::string::npos);
+            }
+        }
+    };
+
+    visit(visit, deliveries, {});
 }
 
 std::string native_handler_diagnostics_command() {
@@ -388,7 +479,7 @@ Json parse_native_handler_diagnostics(std::string_view text,
     return result;
 }
 
-Json parse_native_inventory(std::string_view text) {
+Json parse_native_inventory(std::string_view text, const std::vector<std::string> &secrets) {
     if (text.size() >= 8192) {
         throw VoyemuError("TEST_LOGS_FORMAT", "native inventory exceeds bound");
     }
@@ -411,7 +502,8 @@ Json parse_native_inventory(std::string_view text) {
         }
 
         if (std::regex_match(last, name)) {
-            files.push_back({{"basename", last}, {"metadata", row}});
+            files.push_back(
+                    {{"basename", last}, {"metadata", redact_diagnostic_text(row, secrets)}});
         }
 
         if (files.size() > 100) {
@@ -432,7 +524,7 @@ Json parse_native_prefix(std::string_view text, const std::vector<std::string> &
 
     const bool truncated = text.size() > 32768;
     const auto captured = text.substr(0, 32768);
-    auto sanitized = redact_diagnostic_text(captured, secrets);
+    auto sanitized = redact_diagnostic_text(captured, secrets, truncated);
     Json pid = nullptr, timestamp = nullptr;
     const std::string original(captured);
     std::smatch match;
@@ -498,9 +590,6 @@ Json parse_android_logs(std::string_view text, bool details,
             R"(^\s*([0-9]+\.[0-9]+)\s+([0-9]+)\s+([0-9]+)\s+([VDIWEF])\s+([^ :]+)\s*:(.*)$)");
     const std::set<std::string> diagnostic_tags{"art",     "DEBUG",       "libc",
                                                 "dex2oat", "app_process", "AndroidRuntime"};
-    const std::regex labeled(
-            R"((token|password|secret|authorization)(\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;]+))",
-            std::regex::icase);
     std::size_t skipped = 0;
 
     while (std::getline(input, row)) {
@@ -524,24 +613,11 @@ Json parse_android_logs(std::string_view text, bool details,
                    {"pid", std::stoll(m[2].str())},
                    {"tid", std::stoll(m[3].str())},
                    {"level", m[4].str()},
-                   {"tag", m[5].str()},
+                   {"tag", redact_diagnostic_text(m[5].str(), secrets)},
                    {"message_omitted", true}};
 
         if (details && diagnostic_tags.contains(m[5].str())) {
-            auto message = m[6].str();
-
-            for (const auto &secret : secrets) {
-                if (!secret.empty()) {
-                    std::size_t at = 0;
-
-                    while ((at = message.find(secret, at)) != std::string::npos) {
-                        message.replace(at, secret.size(), "[redacted]");
-                        at += 10;
-                    }
-                }
-            }
-
-            message = std::regex_replace(message, labeled, "$1$2[redacted]");
+            auto message = redact_diagnostic_text(m[6].str(), secrets);
             const bool truncated = message.size() > 2048;
 
             if (truncated) {
@@ -635,7 +711,7 @@ Json collect_retained_android_diagnostics(
             result["inventory"] = {{"status", "unavailable"},
                                    {"reason", "not readable with existing SDK identity"}};
         } else {
-            result["inventory"] = parse_native_inventory(inventory);
+            result["inventory"] = parse_native_inventory(inventory, secrets);
         }
 
         if (!tombstone.empty()) {
@@ -657,6 +733,12 @@ Json collect_retained_android_diagnostics(
                 const auto captured =
                         read({"shell", "head", "-c", "131071", "/data/anr/" + basename});
                 const auto diagnostic = parse_anr_diagnostics(captured, secrets);
+                traces["selected"] = redact_diagnostic_text(basename, secrets);
+
+                for (auto &file : traces.at("files")) {
+                    file = redact_diagnostic_text(file.get_ref<const std::string &>(), secrets);
+                }
+
                 traces["prefix"] = {{"excerpt", diagnostic.at("excerpt")},
                                     {"excerpt_truncated", diagnostic.at("excerpt_truncated")},
                                     {"captured_bytes", captured.size()},

@@ -281,7 +281,8 @@ public final class IvokaBootTest {
                         "setContentIntent",
                         "setColor",
                         "setGroup",
-                        "setGroupAlertBehavior");
+                        "setGroupAlertBehavior",
+                        "setOnlyAlertOnce");
 
         if (!hooks.containsAll(
                         List.of(

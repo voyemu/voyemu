@@ -2,6 +2,7 @@
 #include "host_payload.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
+#include "portable_runtime.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "profile_runtime.hpp"
@@ -82,6 +83,7 @@ void cache_host_tools(const std::filesystem::path &root, const std::filesystem::
             cache / "native", "emulator",
             {{"emulator/source.properties", properties(tools["sdk"]["emulator"])},
              {"emulator/emulator", binary},
+             {"emulator/qemu-img", binary},
              {"emulator/lib64/gles_angle/libEGL" + std::string(os::shared_library_suffix), "EGL"},
              {"emulator/lib64/gles_angle/libGLESv2" + std::string(os::shared_library_suffix),
               "GLES"}});
@@ -166,6 +168,120 @@ void prepare_stopped_machine(const std::filesystem::path &source) {
                         {"qnx", cluster}});
 }
 
+void relocated_bindings(const std::filesystem::path &scratch) {
+    const Check require{"FIXTURE"};
+    const auto original = scratch / "original", copy = scratch / "copy", moved = scratch / "moved";
+    const auto seed = scratch / "external-machine";
+
+    prepare_stopped_machine(seed);
+    const auto &profile = fixture_profile();
+    const auto machine = machine_identity(profile, seed.filename().string());
+    const bool mac = os::platform_name == "macOS";
+    const std::string section = mac ? "macos_arm64" : "linux_x64";
+    const auto &recipe = qnx_host_catalog().at(section);
+    const auto archive = qnx_host_prebuilt_pin(section).at("sha256").get<std::string>();
+    const auto directory = prebuilt_qnx_directory({}, recipe, mac ? "macos" : "linux", archive);
+    const auto engine = directory / "qemu-system-aarch64";
+    const std::filesystem::path angle = ".local/toolchains/native-sdk/emulator/lib64/gles_angle";
+    ensure_private_directory(original / directory);
+    ensure_private_directory(original / angle);
+    write_private_json(host_program(original), {{"fixture", "launcher"}});
+    write_private_json(original / engine, {{"fixture", "engine"}});
+    write_private_json(original / directory / "qnx-host.json",
+                       {{"recipe", recipe},
+                        {"component_sha256", sha256_bytes(recipe.dump())},
+                        {"archive_sha256", archive},
+                        {"executable_sha256", sha256_file(original / engine)}});
+
+    for (const auto *name : {"libEGL", "libGLESv2"}) {
+        write_private_json(original / angle / (name + std::string(os::shared_library_suffix)),
+                           {{"fixture", name}});
+    }
+
+    const auto previous = ensure_qnx_host_bindings(original, true);
+    const auto bind = [&](const auto &root) {
+        return bind_machine_configuration(root, profile, machine, seed, host_program(root), false,
+                                          true) /
+               "cluster-launch.json";
+    };
+    const auto cached = bind(original);
+    const auto original_launch = cache_file_identity(cached);
+    const auto original_binding = cache_file_identity(qnx_host_bindings_path(original));
+    std::filesystem::copy(original, copy, std::filesystem::copy_options::recursive);
+    const auto destination = bind(copy);
+    const auto current = read_private_json(destination);
+    require(current.at("qemu").at("executable") == (copy / engine).string() &&
+                    current.at("graphics").at("angle") == (copy / angle).string() &&
+                    current.at("graphics").at("executable") == host_program(copy).string(),
+            "cached cluster mixed the original and copied installations");
+    require(cache_file_identity(cached) == original_launch &&
+                    cache_file_identity(qnx_host_bindings_path(original)) == original_binding,
+            "copy wrote to the original installation");
+    const auto binding = qnx_host_bindings_path(copy);
+    require(read_private_json(binding) == previous, "launch rewrote shared bindings");
+    const auto bad = [&] {
+        const auto unchanged = cache_file_identity(binding);
+
+        for (bool prepare : {false, true}) {
+            bool rejected = false;
+            try {
+                if (prepare) {
+                    (void)ensure_qnx_host_bindings(copy, true);
+                } else {
+                    (void)bind(copy);
+                }
+            } catch (const std::exception &) {
+                rejected = true;
+            }
+
+            require(rejected && cache_file_identity(binding) == unchanged &&
+                            read_private_json(destination) == current,
+                    "changed tool accepted or configuration rewritten");
+        }
+    };
+
+    for (const auto &file : {engine, directory / "qnx-host.json", std::filesystem::path("voyemu"),
+                             angle / ("libEGL" + std::string(os::shared_library_suffix)),
+                             angle / ("libGLESv2" + std::string(os::shared_library_suffix))}) {
+        const auto bytes = read_private_json_bytes(copy / file);
+        write_private_json(copy / file, {{"substitution", true}});
+        bad();
+        write_private_json_bytes(copy / file, bytes);
+    }
+
+    std::filesystem::rename(copy / angle, copy / "saved-angle");
+    std::filesystem::create_directory_symlink(original / angle, copy / angle);
+    bad();
+    std::filesystem::remove(copy / angle);
+    std::filesystem::rename(copy / "saved-angle", copy / angle);
+    auto mixed = previous;
+    mixed["graphics"] = host_program(copy).string();
+    mixed["pins"][1]["path"] = mixed.at("graphics");
+    write_private_json(binding, mixed);
+    bad();
+    write_private_json(binding, previous);
+    std::filesystem::rename(original, moved);
+    // No old tree or cached launch is available for this second machine.
+    const auto local_seed = moved / "machines/local-machine";
+    prepare_stopped_machine(local_seed);
+    const auto fresh = bind_machine_configuration(moved, profile,
+                                                  machine_identity(profile, "local-machine"),
+                                                  local_seed, host_program(moved), false, true);
+    const auto launch = read_private_json(fresh / "cluster-launch.json");
+    require(launch.at("qemu").at("executable") == (moved / engine).string() &&
+                    launch.at("graphics").at("angle") == (moved / angle).string(),
+            "initial cluster binding used old tools");
+    const auto refreshed = ensure_qnx_host_bindings(moved, true);
+    require(refreshed.at("qnx_qemu") == (moved / engine).string() &&
+                    refreshed.at("graphics") == host_program(moved).string() &&
+                    refreshed.at("angle") == (moved / angle).string() &&
+                    refreshed.at("factory") == previous.at("factory") &&
+                    read_private_json(qnx_host_bindings_path(moved)) == refreshed &&
+                    read_private_json(bind(moved)).at("qemu").at("executable") ==
+                            refreshed.at("qnx_qemu"),
+            "moved installation did not use current factory tools");
+}
+
 void exercise(const std::filesystem::path &launcher) {
     const auto scratch = std::filesystem::canonical(std::filesystem::current_path()) /
                          ".local/build/tmp" / ("qnx-portability-" + random_token());
@@ -177,6 +293,12 @@ void exercise(const std::filesystem::path &launcher) {
             std::filesystem::remove_all(path, error);
         }
     } cleanup{scratch};
+
+    if (launcher.empty()) {
+        relocated_bindings(scratch);
+
+        return;
+    }
 
     const auto root = scratch / "destination";
 
@@ -276,7 +398,8 @@ int main(int argc, char **argv) {
             throw VoyemuError("FIXTURE", "test launcher path required");
         }
 
-        exercise(std::filesystem::canonical(argv[1]));
+        exercise(std::string_view(argv[1]) == "--bindings" ? std::filesystem::path{}
+                                                           : std::filesystem::canonical(argv[1]));
 
         return 0;
     } catch (const std::exception &error) {

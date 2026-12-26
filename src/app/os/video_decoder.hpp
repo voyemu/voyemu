@@ -1,4 +1,5 @@
 #pragma once
+#include "error.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -8,6 +9,14 @@
 #include <vector>
 
 namespace voyemu::os {
+// Thrown by host_video_decoder only when the host positively reports that it has no H.264 decoder.
+// A library that fails to load, a missing export, an incompatible stream or any other decoder
+// failure is a VoyemuError rather than an absence.
+class VideoDecoderAbsent : public VoyemuError {
+public:
+    explicit VideoDecoderAbsent(const std::string &message)
+        : VoyemuError("STARTUP_VIDEO", message) {}
+};
 // One H.264 stream: its frame size, its range and its sequence and picture parameter sets as NAL
 // units without start codes.
 struct VideoStream {
@@ -40,8 +49,9 @@ public:
     virtual void flush(const VideoPictureSink &sink) = 0;
 };
 // The decoder of this host for the stream: VideoToolbox on macOS, the Media Foundation H.264
-// decoder on Windows and the system libavcodec on Linux. Throws when the host has none or it
-// refuses the stream.
+// decoder on Windows and the system libavcodec on Linux. Throws VideoDecoderAbsent only when the
+// host confirms that it has no H.264 decoder, and VoyemuError for any load, dependency,
+// registration, format or decoding failure.
 std::unique_ptr<VideoDecoder> host_video_decoder(const VideoStream &stream);
 
 // The Annex B byte stream of NAL units, as the Media Foundation and libavcodec decoders take it.

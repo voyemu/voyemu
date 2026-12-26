@@ -74,9 +74,22 @@ std::wstring win32_file_path(const std::filesystem::path &path) {
 }
 
 bool rename_exclusive(const std::filesystem::path &from, const std::filesystem::path &to) {
+    bool collision;
+
+    return rename_exclusive(from, to, collision);
+}
+
+bool rename_exclusive(const std::filesystem::path &from, const std::filesystem::path &to,
+                      bool &collision) {
+    const auto source = win32_file_path(from), destination = win32_file_path(to);
     // Without MOVEFILE_REPLACE_EXISTING the move fails when the destination exists.
-    return ::MoveFileExW(win32_file_path(from).c_str(), win32_file_path(to).c_str(),
-                         MOVEFILE_WRITE_THROUGH) != 0;
+    const bool renamed = ::MoveFileExW(source.c_str(), destination.c_str(),
+                                       MOVEFILE_WRITE_THROUGH) != 0;
+    const auto error = renamed ? ERROR_SUCCESS : ::GetLastError();
+
+    collision = error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS;
+
+    return renamed;
 }
 
 ExclusiveFile::ExclusiveFile(const std::filesystem::path &path, bool share_read, Owner owner)

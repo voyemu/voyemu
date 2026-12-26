@@ -1,6 +1,7 @@
 #include "deps.hpp"
 #include "check.hpp"
 #include "deps_metadata.hpp"
+#include "deps_replace.hpp"
 #include "error.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
@@ -114,6 +115,10 @@ void verify_component(const std::filesystem::path &root, const NativeDependency 
                                                  std::filesystem::perms::group_exec |
                                                  std::filesystem::perms::others_exec,
                                          std::filesystem::perm_options::add);
+        }
+
+        if (!os::has_execute_permission(file)) {
+            throw VoyemuError("DEPS_EXECUTABLE", "native binary is not executable: " + relative);
         }
     }
 }
@@ -242,7 +247,7 @@ std::vector<NativeDependency> native_dependencies(std::string_view host) {
             {"emulator",
              sdk.at("emulator"),
              native_pin(emulator, "Android Emulator", sdk.at("emulator")),
-             {"emulator" + suffix}},
+             {"emulator" + suffix, "qemu-img" + suffix}},
             {"build-tools/" + sdk.at("buildTools").get<std::string>(),
              sdk.at("buildTools"),
              native_pin(pins.at("buildTools"), "Android SDK Build-Tools", sdk.at("buildTools")),
@@ -525,6 +530,199 @@ Json verified_native_sdk_files(const std::filesystem::path &sdk) {
     return nullptr;
 }
 
+namespace sdk_replace {
+using Path = std::filesystem::path;
+
+static bool present(const Path &path) {
+    return std::filesystem::exists(std::filesystem::symlink_status(path));
+}
+
+Json identity(const Path &directory) {
+    const auto object = os::owned_file_object(directory, true).object;
+
+    if (!object) {
+        throw VoyemuError("DEPS_OUTPUT", "ordinary SDK directory required");
+    }
+
+    const auto receipt = read_private_json(directory / "native-deps.json", 8 * 1024 * 1024);
+
+    return {{"volume", object->volume},
+            {"index", object->index},
+            {"receipt", sha256_bytes(receipt.dump())}};
+}
+
+// A different recipe is not by itself permission to retire arbitrary files.
+static void confirm(const Path &directory, const Json &expected) {
+    if (identity(directory) != expected) {
+        throw VoyemuError("DEPS_CHANGED", "SDK instance changed");
+    }
+
+    const auto receipt = read_private_json(directory / "native-deps.json", 8 * 1024 * 1024);
+    const auto files = tree_manifest(directory);
+
+    if (!receipt.is_object() || !receipt.contains("schema") || receipt.at("schema") != 1 ||
+        !receipt.contains("components") || !receipt.at("components").is_array() ||
+        receipt.at("components").empty() || !receipt.contains("files") ||
+        receipt.at("files") != files.size() || !receipt.contains("tree_sha256") ||
+        receipt.at("tree_sha256") != sha256_bytes(files.dump()) ||
+        identity(directory) != expected) {
+        throw VoyemuError("DEPS_CHANGED", "SDK differs from its receipt");
+    }
+}
+
+// The receipt covers payload bytes, not replacement objects or empty directories.
+static std::string inventory(const Path &root) {
+    Json entries = Json::object();
+
+    for (const auto &item : std::filesystem::recursive_directory_iterator(root)) {
+        const bool directory = std::filesystem::is_directory(item.symlink_status());
+        const auto object = os::owned_file_object(item.path(), directory).object;
+
+        if (!object) {
+            throw VoyemuError("DEPS_CHANGED", "unexpected SDK entry");
+        }
+
+        const auto name = item.path().lexically_relative(root).generic_string();
+        entries[name] = {directory, object->volume, object->index};
+
+        if (!directory && (name == ".owner.json" || name == "platform-tools/package.xml")) {
+            entries[name].push_back(sha256_file(item.path()));
+        }
+    }
+
+    return sha256_bytes(entries.dump());
+}
+
+// The journal precedes either rename. No path is taken from disk, and a retry never
+// guesses which directory to restore from a name or timestamp.
+static std::string recover(const Path &sdk, const Move &move = move_exclusive,
+                           const Json &expected = nullptr,
+                           Cleanup cleanup = std::filesystem::remove_all) {
+    const auto journal = sdk.parent_path() / "native-sdk.replace.json";
+    const auto backup = sdk.parent_path() / "native-sdk.previous";
+
+    if (expected.is_null() && !present(journal) && !present(backup)) {
+        return {};
+    }
+
+    try {
+        const auto record = read_private_json(journal);
+
+        if (!expected.is_null() && record != expected) {
+            throw VoyemuError("DEPS_CHANGED", "SDK replacement record changed");
+        }
+
+        const auto &old = record.at("old"), &next = record.at("next");
+
+        if (record.at("schema") != 1 || old == next) {
+            throw VoyemuError("DEPS_OUTPUT", "invalid SDK replacement record");
+        }
+
+        const auto confirm_previous = [&](const Path &path) {
+            confirm(path, old);
+
+            if (record.at("inventory") != inventory(path) || read_private_json(journal) != record) {
+                throw VoyemuError("DEPS_CHANGED", "previous SDK entries changed");
+            }
+        };
+
+        if (present(backup)) {
+            if (!present(sdk)) {
+                confirm_previous(backup);
+
+                if (!move(backup, sdk)) {
+                    throw VoyemuError("DEPS_OUTPUT", "cannot restore previous SDK");
+                }
+
+                confirm_previous(sdk);
+            } else {
+                // Only the exact, complete published stage commits the replacement.
+                if (identity(sdk) != next || verified_native_sdk_files(sdk).is_null()) {
+                    throw VoyemuError("DEPS_CHANGED", "unexpected published SDK");
+                }
+
+                try {
+                    confirm_previous(backup);
+                } catch (const std::exception &error) {
+                    if (!expected.is_null() || identity(sdk) != next ||
+                        read_private_json(journal) != record) {
+                        throw;
+                    }
+
+                    return "SDK replacement pending; preserved " + backup.string() + " and " +
+                           journal.string() + ": " + error.what();
+                }
+
+                // Never resume recursive removal by name after a process interruption.
+                const auto retired = sdk.parent_path() / ("native-sdk.retired-" + random_token());
+
+                if (identity(sdk) != next || read_private_json(journal) != record ||
+                    identity(backup) != old || !move(backup, retired)) {
+                    throw VoyemuError("DEPS_CHANGED", "SDK replacement changed");
+                }
+
+                if (identity(retired) != old || record.at("inventory") != inventory(retired) ||
+                    identity(sdk) != next || read_private_json(journal) != record) {
+                    throw VoyemuError("DEPS_CHANGED", "preserved detached SDK " + retired.string());
+                }
+
+                cleanup(retired);
+            }
+        } else {
+            const auto current = identity(sdk);
+
+            if (current == old) {
+                confirm_previous(sdk);
+            } else if (current != next || verified_native_sdk_files(sdk).is_null()) {
+                throw VoyemuError("DEPS_CHANGED", "unexpected SDK destination");
+            }
+        }
+
+        if (read_private_json(journal) != record || !std::filesystem::remove(journal)) {
+            throw VoyemuError("DEPS_CHANGED", "SDK replacement record changed");
+        }
+    } catch (const std::exception &error) {
+        throw VoyemuError("DEPS_OUTPUT", "SDK recovery incomplete; check backup " +
+                                                 backup.string() + ": " + error.what());
+    }
+
+    return {};
+}
+
+void publish(const Path &sdk, const Path &stage, const Json &expected, const Move &move,
+             Cleanup cleanup) {
+    const auto journal = sdk.parent_path() / "native-sdk.replace.json";
+    const auto backup = sdk.parent_path() / "native-sdk.previous";
+    const auto pending = stage / ".replace.json";
+    const auto next = identity(stage);
+
+    confirm(sdk, expected);
+    const Json record = {
+            {"schema", 1}, {"old", expected}, {"next", next}, {"inventory", inventory(sdk)}};
+    write_private_json(pending, record);
+
+    if (present(backup) || !os::rename_exclusive(pending, journal)) {
+        throw VoyemuError("DEPS_OUTPUT", "SDK replacement path occupied; check " + backup.string());
+    }
+
+    try {
+        if (identity(sdk) != expected || !move(sdk, backup)) {
+            throw VoyemuError("DEPS_OUTPUT", "cannot save previous SDK");
+        }
+
+        if (identity(backup) != expected || record.at("inventory") != inventory(backup) ||
+            read_private_json(journal) != record || identity(stage) != next || !move(stage, sdk)) {
+            throw VoyemuError("DEPS_OUTPUT", "cannot publish staged SDK");
+        }
+    } catch (...) {
+        recover(sdk, move, record, cleanup);
+        throw;
+    }
+
+    recover(sdk, move, record, cleanup);
+}
+} // namespace sdk_replace
+
 Json install_native_dependencies(const std::filesystem::path &root, bool offline,
                                  std::uint64_t reserve) {
     if (!root.is_absolute() || std::filesystem::canonical(root) != root) {
@@ -549,25 +747,35 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                     {"scope", "native SDK dependencies"}};
     };
 
-    // An SDK whose receipt names other pins is reinstalled from the current pins and replaces it.
-    bool replace = false;
-
-    if (std::filesystem::exists(sdk) || std::filesystem::is_symlink(sdk)) {
-        const auto files = verified_native_sdk_files(sdk);
-
-        if (!files.is_null()) {
-            return result(true, files);
-        }
-
-        replace = true;
-    }
-
     const auto parent = root / ".local/toolchains";
     ensure_private_directory(parent);
     const auto lock = owner_lock(parent / "native-sdk.lock");
 
     if (!lock->held()) {
         throw VoyemuError("DEPS_LOCK", "installation already owned by another process");
+    }
+
+    const auto warning = sdk_replace::recover(sdk);
+    Json previous;
+
+    if (sdk_replace::present(sdk)) {
+        previous = sdk_replace::identity(sdk);
+        const auto files = verified_native_sdk_files(sdk);
+
+        if (!files.is_null()) {
+            auto cached = result(true, files);
+
+            if (!warning.empty()) {
+                cached["warning"] = warning;
+                progress::report("sdk_backup_retained");
+            }
+
+            return cached;
+        }
+    }
+
+    if (!warning.empty()) {
+        throw VoyemuError("DEPS_OUTPUT", warning);
     }
 
     const auto token = random_token();
@@ -627,21 +835,15 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                                                       {"files", files.size()},
                                                       {"tree_sha256", sha256_bytes(files.dump())}});
 
-    if (replace) {
-        // The earlier SDK leaves only after the new one is complete.
-        const auto previous = parent / ("native-sdk.replaced-" + token);
-        std::filesystem::rename(sdk, previous);
-        std::filesystem::rename(staging, sdk);
-        std::filesystem::remove_all(previous);
-    } else {
-        if (std::filesystem::exists(sdk) || std::filesystem::is_symlink(sdk)) {
-            throw VoyemuError("DEPS_OUTPUT", "destination appeared during install");
-        }
-
-        std::filesystem::rename(staging, sdk);
+    if (!previous.is_null()) {
+        sdk_replace::publish(sdk, staging, previous);
+    } else if (!os::rename_exclusive(staging, sdk)) {
+        throw VoyemuError("DEPS_OUTPUT", "cannot publish staged SDK exclusively");
     }
 
-    std::filesystem::remove(sdk / ".owner.json");
+    if (read_private_json(sdk / ".owner.json").at("token") == token) {
+        std::filesystem::remove(sdk / ".owner.json");
+    }
 
     return result(false, files);
 }

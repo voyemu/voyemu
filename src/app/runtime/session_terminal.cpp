@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
@@ -210,7 +211,7 @@ Json finalize_owned_qnx_session(const std::filesystem::path &directory,
 
     terminal_path_guard(expected);
     auto owner = read_private_json(session / "session-owner.json", 4096);
-    const auto owner_directory = std::filesystem::path(owner.value("directory", std::string{}));
+    const auto owner_directory = path_from_utf8(owner.value("directory", std::string{}));
 
     if (owner.value("schema", 0) != 1 || owner.value("session_id", std::string{}) != session_id ||
         !owner_directory.is_absolute() || owner_directory.lexically_normal() != session ||
@@ -262,7 +263,7 @@ Json finalize_owned_qnx_session(const std::filesystem::path &directory,
     record["schema"] = 1;
     record["session_id"] = session_id;
     record["updated_utc"] = utc_now();
-    record["ram_path"] = expected.string();
+    record["ram_path"] = path_utf8(expected);
     record["ram_present"] = exists;
     record["frames"] = terminal_frame_evidence(session);
     record["native_acks"] = terminal_native_acks(session);
@@ -293,7 +294,7 @@ Json finalize_owned_qnx_session(const std::filesystem::path &directory,
 
     return {{"status", exists ? "removed_after_handoff" : "ram_not_created"},
             {"ram_removed", exists},
-            {"handoff", handoff.string()},
+            {"handoff", path_utf8(handoff)},
             {"handoff_sha256", hash},
             {"processed", true}};
 }

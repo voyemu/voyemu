@@ -30,6 +30,19 @@ constexpr int error_again = -EAGAIN, error_eof = -int(unsigned('E') | unsigned('
     throw VoyemuError("STARTUP_VIDEO", "libavcodec " + reason);
 }
 
+// The glibc loader's exact message when none of its search paths holds the bare requested file.
+// Each requested library is judged on its own message: a failed dependency names another file, a
+// corrupt or truncated file reports another cause, and the loaders of other libcs or locales take
+// other forms, so anything but this one string leaves the host's state unknown and is never proof.
+bool missing_library(const char *name, const std::string &failure) {
+    return failure ==
+           std::string(name) + ": cannot open shared object file: No such file or directory";
+}
+
+[[noreturn]] void absent(const std::string &reason) {
+    throw VideoDecoderAbsent("libavcodec " + reason);
+}
+
 class LibavcodecDecoder final : public VideoDecoder {
 public:
     LibavcodecDecoder(std::unique_ptr<Library> library, const VideoStream &stream)
@@ -65,8 +78,9 @@ public:
         log_level(log_quiet);
         const auto *codec = find_decoder(codec_h264);
 
+        // The loaded library explicitly reports that it has no H.264 decoder.
         if (!codec) {
-            fail("has no H.264 decoder");
+            absent("has no H.264 decoder");
         }
 
         try {
@@ -226,6 +240,7 @@ private:
 
 std::unique_ptr<VideoDecoder> host_video_decoder(const VideoStream &stream) {
     std::string reasons;
+    bool missing = true;
 
     for (const auto *name : libavcodec_names) {
         auto library = std::make_unique<Library>(name);
@@ -235,8 +250,17 @@ std::unique_ptr<VideoDecoder> host_video_decoder(const VideoStream &stream) {
         }
 
         reasons += (reasons.empty() ? "" : "; ") + library->failure();
+        missing = missing && missing_library(name, library->failure());
     }
 
-    fail("absent: " + reasons);
+    // Only the loader's positive report that every requested library file is missing proves that
+    // the host holds none of them. A library that exists but does not load — a lost dependency, a
+    // corrupt file or any indistinguishable or unknown failure — keeps the host's state unknown,
+    // which is an error rather than an absence.
+    if (missing) {
+        absent("absent: " + reasons);
+    }
+
+    fail("cannot load libavcodec: " + reasons);
 }
 } // namespace voyemu::os

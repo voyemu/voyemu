@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "session_internal.hpp"
 
@@ -73,16 +74,26 @@ std::size_t response_limit(const Json &operation) {
     return maximum_message;
 }
 
-int cluster_remaining(ClusterDeadline deadline) {
-    const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
-                                   deadline - std::chrono::steady_clock::now())
-                                   .count();
-
-    if (remaining <= 0) {
+void ControlTimeout::timed_out(ControlPhase phase) const {
+    if (cluster) {
         throw VoyemuError("CLUSTER_UI_RESOURCE_LIMIT", "response transport deadline");
     }
 
-    return static_cast<int>(std::min<std::int64_t>(remaining, 30000));
+    if (phase == ControlPhase::before_send) {
+        throw VoyemuError("IPC_CONNECT", "local channel deadline before request");
+    }
+
+    throw VoyemuError("IPC_TIMEOUT_UNKNOWN", "local channel deadline");
+}
+
+int ControlTimeout::remaining(ControlPhase phase) const {
+    const auto left = std::chrono::ceil<std::chrono::milliseconds>(deadline - now()).count();
+
+    if (left <= 0) {
+        timed_out(phase);
+    }
+
+    return static_cast<int>(cluster ? std::min<std::int64_t>(left, 30000) : left);
 }
 
 std::string bounded_message(const Json &value, std::size_t limit) {
@@ -96,17 +107,16 @@ std::string bounded_message(const Json &value, std::size_t limit) {
 }
 
 Json ControlTimeout::parse(const std::string &bytes) const {
-    if (cluster) {
+    (void)remaining();
+    try {
+        auto result = Json::parse(bytes);
         (void)remaining();
-    }
 
-    auto result = Json::parse(bytes);
-
-    if (cluster) {
+        return result;
+    } catch (const Json::parse_error &) {
         (void)remaining();
+        throw;
     }
-
-    return result;
 }
 
 std::string replace_all(std::string value, const std::string &from, const std::string &to) {
@@ -131,7 +141,7 @@ void validate_pins(const Json &specification, bool machine_start) {
                 return;
             }
 
-            const std::filesystem::path file = object.at(key).get<std::string>();
+            const std::filesystem::path file = path_from_utf8(object.at(key).get<std::string>());
 
             if (!file.is_absolute() || !std::filesystem::is_regular_file(file)) {
                 throw VoyemuError("LAUNCH_FILE", std::string("executable unavailable: ") + key);
@@ -158,14 +168,14 @@ void validate_pins(const Json &specification, bool machine_start) {
     std::set<std::string> pinned;
 
     for (const auto &pin : specification["pins"]) {
-        auto path = std::filesystem::path(pin.at("path").get<std::string>());
+        auto path = path_from_utf8(pin.at("path").get<std::string>());
         auto expected = pin.at("sha256").get<std::string>();
 
         if (!path.is_absolute() || expected.size() != 64 || sha256_file(path) != expected) {
             throw VoyemuError("LAUNCH_PIN", "immutable input mismatch");
         }
 
-        pinned.insert(path.string());
+        pinned.insert(path_utf8(path));
     }
 
     auto require = [&](const Json &object, const char *key) {
@@ -182,12 +192,11 @@ void validate_pins(const Json &specification, bool machine_start) {
 
     if (specification.contains("graphics")) {
         require(specification["graphics"], "executable");
-        auto angle =
-                std::filesystem::path(specification["graphics"].at("angle").get<std::string>());
+        auto angle = path_from_utf8(specification["graphics"].at("angle").get<std::string>());
         const std::string suffix(os::shared_library_suffix);
 
         for (const auto *library : {"libEGL", "libGLESv2"}) {
-            if (!pinned.contains((angle / (library + suffix)).string())) {
+            if (!pinned.contains(path_utf8(angle / (library + suffix)))) {
                 throw VoyemuError("LAUNCH_PIN", "ANGLE library is not pinned");
             }
         }
@@ -198,7 +207,7 @@ ProcessSpec launch_spec(const Json &specification, const std::filesystem::path &
                         const std::string &token) {
     ProcessSpec process;
 
-    process.executable = specification.at("executable").get<std::string>();
+    process.executable = path_from_utf8(specification.at("executable").get<std::string>());
     process.directory = directory;
     auto replace = [&](std::string value) {
         return expand_session_path(std::move(value), directory, token);
@@ -249,11 +258,11 @@ std::uint64_t u64(const Json &value) {
 
 std::string expand_session_path(std::string value, const std::filesystem::path &directory,
                                 const std::string &token) {
-    value = replace_all(replace_all(std::move(value), "${SESSION}", directory.string()), "${TOKEN}",
-                        token);
+    value = replace_all(replace_all(std::move(value), "${SESSION}", path_utf8(directory)),
+                        "${TOKEN}", token);
 
     if (value.find("${RUNTIME}") != std::string::npos) {
-        value = replace_all(std::move(value), "${RUNTIME}", session_runtime_root().string());
+        value = replace_all(std::move(value), "${RUNTIME}", path_utf8(session_runtime_root()));
     }
 
     return value;
@@ -289,9 +298,9 @@ Json request(const std::filesystem::path &endpoint, const Json &operation, int t
         throw VoyemuError("IPC_BOUNDS", "timeout out of range");
     }
 
-    const ControlTimeout timeout{
-            name == "test_cluster_ui",
-            std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms), timeout_ms};
+    const ControlTimeout timeout{name == "test_cluster_ui",
+                                 std::chrono::steady_clock::now() +
+                                         std::chrono::milliseconds(timeout_ms)};
 
     return control_exchange(endpoint, bounded_message(operation), operation, timeout);
 }

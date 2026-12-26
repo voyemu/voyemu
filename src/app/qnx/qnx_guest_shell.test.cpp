@@ -5,6 +5,7 @@
 #include "qnx_passion_platform.hpp"
 #include "qnx_prepare.hpp"
 #include "qnx_qinggan11.hpp"
+#include "scratch_directory.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -81,17 +82,8 @@ void same_parse(const std::string &original, const std::string &installed,
         return;
     }
 
-    const auto directory = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                           ("voyemu-guest-shell-" + random_token());
-    std::filesystem::create_directory(directory);
-    struct Cleanup {
-        std::filesystem::path path;
-
-        ~Cleanup() {
-            std::error_code ignored;
-            std::filesystem::remove_all(path, ignored);
-        }
-    } cleanup{directory};
+    const ScratchDirectory scratch("voyemu-guest-shell");
+    const auto &directory = scratch.path();
     auto parse = [&](const std::string &script) {
         std::ofstream(directory / "script.sh", std::ios::binary) << script;
         auto result = shell("/bin/bash", {"--pretty-print", (directory / "script.sh").string()});

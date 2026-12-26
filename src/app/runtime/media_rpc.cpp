@@ -2,6 +2,7 @@
 #include "logging.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "os/private_region.hpp"
 #include "os/private_state_security.hpp"
 #include "process.hpp"
@@ -229,7 +230,7 @@ Connection read_connection(const std::filesystem::path &path, std::string_view s
     }
 
     const auto pid = record.at("vm_pid").get<unsigned>();
-    auto discovery = std::filesystem::path(record.at("discovery").get<std::string>());
+    auto discovery = path_from_utf8(record.at("discovery").get<std::string>());
 
     if (!discovery.is_absolute() || discovery.filename() != "pid_" + std::to_string(pid) + ".ini") {
         throw VoyemuError("MEDIA_DISCOVERY", "descriptor identity differs");

@@ -1,6 +1,7 @@
 #pragma once
 #include <optional>
 namespace voyemu::cli {
+int dispatch(int argc, char **argv);
 // The result of a host-only internal command of the launcher, none for every other command: the
 // _wine-native proxy on Windows in main_windows.cpp, none in main_posix.cpp.
 std::optional<int> host_command(int argc, char **argv);

@@ -120,8 +120,24 @@ navigation_output(const Json &events, const Json &link, std::string_view local,
 
         return row;
     };
-    const auto header = line(layers);
+    auto header = line(layers);
     auto field = line(layers);
+    std::string_view child;
+
+    if (!layers.empty()) {
+        // Only the ordered SurfaceView + Activity pair on one stack is unambiguous.
+        constexpr std::string_view queue = "+ BufferQueueLayer (";
+        const auto parent = line(layers);
+        const auto parent_field = line(layers);
+
+        if (!header.starts_with("+ BufferQueueLayer (SurfaceView - ") || !header.ends_with(')') ||
+            !parent.starts_with(queue) || field != parent_field) {
+            return {};
+        }
+
+        child = header.substr(queue.size(), header.size() - queue.size() - 1);
+        header = parent;
+    }
 
     if (!(header.starts_with("+ BufferQueueLayer (") ||
           header.starts_with("+ BufferStateLayer (")) ||
@@ -141,7 +157,7 @@ navigation_output(const Json &events, const Json &link, std::string_view local,
     const auto name = header.find('(') + 1;
     reason = "observation.window";
     auto candidate = media::navigation_candidate(
-            windows, std::string(header.substr(name, header.size() - name - 1)) + "\n");
+            windows, std::string(header.substr(name, header.size() - name - 1)) + "\n", child);
 
     if (!candidate) {
         return {};

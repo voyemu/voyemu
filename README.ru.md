@@ -2,7 +2,9 @@
 
 [English](README.md) | Русский | [История изменений](CHANGELOG.ru.md)
 
-Voyemu — эмулятор автомобилей Voyah на базе Android (Free, Dreamer, Passion) для macOS, Windows и Linux. Он запускает оригинальную прошивку мультимедиа (Android, два экрана) и приборки (QNX), скачанную с автомобиля пользователя или взятую из файлов OTA-обновления; сама прошивка в Voyemu не входит. Voyemu эмулирует нажатия кнопок руля и ввод параметров автомобиля. Через Voyemu API скрипты получают снимки экрана и дерево элементов интерфейса, передают ввод и читают сообщения CAN.
+Voyemu запускает штатную мультимедиа Voyah на Android. В профилях с поддержкой приборки она работает на QNX. Прошивка в Voyemu не входит. Для подготовки машины нужны оригиналы с автомобиля или из архива обновления (OTA).
+
+Voyemu эмулирует нажатия кнопок руля и ввод параметров автомобиля. Через Voyemu API скрипты получают снимки экрана и дерево элементов интерфейса, передают ввод и читают сообщения CAN.
 
 Профиль прошивки описывает оригиналы и их адаптацию; подготовленная машина содержит гостевые образы, ресурсы и записываемые диски.
 
@@ -23,23 +25,31 @@ Voyemu работает на macOS 15+ с Apple Silicon, на Windows x64 и н�
 | `free-11-russian-20260318-rc1` | Free Sport+ RC1 | Россия | 11 | экспериментальная | пока не готовится |
 | `passion-11-russian-20260403-2.1.4.80` | Passion 2.1.4.80 | Россия | 11 | поддержана | экспериментальная |
 
-[Страница каждого профиля](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.ru.md) описывает его гостей, оригиналы и особенности.
+Команда `./voyemu list` показывает профили установки. На [странице профиля](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.ru.md) указаны нужные оригиналы и архитектура гостя Android. Она должна совпадать с архитектурой процессора хоста.
 
 ## Установка
 
-[Voyemu 1.0.0-beta7](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta7) — предварительный релиз с архивами для macOS arm64 и Linux x64 (`.tar.xz`), а также Windows x64 (`.zip`). В [руководстве по релизам](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md) описаны контрольные суммы архивов и установка через Homebrew.
+[Voyemu 1.0.0-beta7](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta7) — предварительный релиз с архивами для macOS arm64 и Linux x64 (`.tar.xz`), а также Windows x64 (`.zip`).
+
+Сверить SHA-256 архива с `SHA256SUMS` того же релиза. Распаковать весь архив в доступный для записи каталог и перейти в папку с лаунчером и `profiles/`. В PowerShell вместо `./voyemu` использовать `.\voyemu.exe`.
+
+Другой способ на macOS и Linux — [Homebrew](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md#homebrew): `brew install voyemu/tap/voyemu`, затем `cd "$(brew --prefix)/var/voyemu"`.
 
 ## Быстрый старт
 
-Команды выполняются из корня установки, см. [релиз](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.ru.md#корень-установки); на Windows вместо `./voyemu` запускается `.\voyemu.exe` в PowerShell с теми же аргументами. `deps` устанавливает закреплённые инструменты, `build --source` за один шаг импортирует архив прошивки и подготавливает машину, а `start` открывает её окно.
+Сначала проверить `./voyemu --version` и `./voyemu help`. Пример ниже подходит для версий, где `build` принимает `--source`. В beta7 порядок другой: см. [быстрый старт для beta7](https://github.com/voyemu/voyemu/blob/v1.0.0-beta7/README.ru.md#быстрый-старт).
+
+Для примера нужен архив `update.zip` китайской прошивки Free 6.11.1. Заменить `path/to/update.zip` путём к этому файлу. На хосте x64 нужны аппаратное ускорение виртуализации и доступ к графическому процессору.
+
+`deps` загружает и устанавливает инструменты. `build` импортирует прошивку, подготавливает новую машину и проверяет запуск гостей. Только после успешной подготовки открыть окно командой `start`.
 
 ```sh
-./voyemu deps free-09-chinese-20260106-6.0.3
-./voyemu build free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
-./voyemu start machines/free-09-chinese-20260106-6.0.3
+./voyemu deps free-11-chinese-20250710-6.11.1
+./voyemu build free-11-chinese-20250710-6.11.1 machines/free-demo --source="path/to/update.zip"
+./voyemu start machines/free-demo
 ```
 
-`status`, `stop` и `check` принимают тот же путь машины, а `./voyemu help` выводит полный синтаксис.
+Для повторного запуска остановленной машины нужна только последняя команда. `start` принимает путь к каталогу с `runtime.json`, а не идентификатор профиля. `./voyemu status machines/free-demo` показывает состояние сеанса, `./voyemu stop machines/free-demo` останавливает его.
 
 ## Документация
 

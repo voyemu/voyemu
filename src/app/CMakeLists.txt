@@ -9,7 +9,7 @@ project(voyemu_native LANGUAGES C CXX)
 # release, core/version.cpp and src/dev/release/archive.sh read them. An undated version is a release in
 # preparation: VOYEMU_RELEASE_DATE is empty until version.sh dates the changelog heading.
 set(VOYEMU_VERSION "1.0.0-beta8")
-set(VOYEMU_RELEASE_DATE "2026-12-31")
+set(VOYEMU_RELEASE_DATE "2026-12-26")
 # Release optimizes for size: outside the per-frame window path the launcher waits on I/O, Java and the
 # guests. Sources that touch every pixel or byte of a frame take -O2 (voyemu_frame_path_sources and the
 # SDL3 pixel sources below). Own sections let ld.lld and lld-link drop unreferenced code and data; the
@@ -193,6 +193,9 @@ target_compile_options(voyemu_zip PRIVATE -Wall -Wextra -Wpedantic)
 
 set(voyemu_cli_sources cli/main.cpp cli/main_${voyemu_host_backend}.cpp cli/cli_commands.cpp cli/cli_session.cpp cli/cli_session_${voyemu_host_backend}.cpp)
 add_executable(voyemu ${voyemu_cli_sources})
+if(WIN32)
+    target_link_libraries(voyemu PRIVATE shell32)
+endif()
 get_filename_component(voyemu_project_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." REALPATH)
 set(VOYEMU_CLANG_FORMAT "" CACHE FILEPATH "clang-format 23.1.3 for the format targets; empty selects the pinned tool")
 set(VOYEMU_GOOGLE_JAVA_FORMAT "" CACHE FILEPATH "google-java-format 2.0.0 for the format targets; empty selects the pinned tool")
@@ -294,6 +297,10 @@ if(BUILD_TESTING)
         add_executable(main_host_test cli/main_posix.test.cpp cli/main_posix.cpp)
         target_link_libraries(main_host_test PRIVATE voyemu_core)
         voyemu_add_test(main_host LABELS host TIMEOUT 60 COMMAND main_host_test "${voyemu_project_root}/.local/build/tmp")
+    else()
+        add_executable(main_host_test cli/main_windows.test.cpp cli/main_windows.cpp)
+        target_link_libraries(main_host_test PRIVATE voyemu_core shell32)
+        voyemu_add_test(main_host LABELS host TIMEOUT 60 COMMAND main_host_test _supervise --root "Путь 中文 🚗" --session "Путь 中文 🚗/session")
     endif()
     add_executable(qnx_interguest_binding_test runtime/qnx_interguest_binding.test.cpp)
     target_link_libraries(qnx_interguest_binding_test PRIVATE voyemu_core)
@@ -320,6 +327,18 @@ if(BUILD_TESTING)
     add_executable(screen_owner_liveness_test "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/screen_owner_liveness.test.c")
     set_target_properties(screen_owner_liveness_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
     voyemu_add_test(qnx_screen_owner_liveness LABELS host TIMEOUT 10 COMMAND screen_owner_liveness_test)
+    add_executable(screen_navigation_test "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/screen_navigation.test.c")
+    set_target_properties(screen_navigation_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+    foreach(mode destroy-once destroy-initial destroy-read destroy-commit destroy-same destroy-restart
+                 destroy-always destroy-create destroy-budget destroy-gen destroy-invalid destroy-fault
+                 destroy-drop destroy-late-fault destroy-window destroy-context destroy-both destroy-stop
+                 destroy-resume destroy-break destroy-next-start destroy-early-start startup-wait
+                 retry retry-commit retry-same restart startup recreate budget retry-generation initial
+                 receipt always same generation equal hidden receipt-stop receipt-break fault receipt-reset
+                 first read commit churn stop break reset-error revoked lost reserve-first reserve-always
+                 reserve-same reserve-gen reserve-fault reserve-front reserve-reset)
+        voyemu_add_test(qnx_screen_navigation_${mode} LABELS host TIMEOUT 10 COMMAND screen_navigation_test "${mode}")
+    endforeach()
     foreach(name sysmgr_wait_compat sysmgr_tool_install)
         add_executable(${name}_test "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/${name}.test.c")
         set_target_properties(${name}_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
@@ -503,6 +522,9 @@ if(BUILD_TESTING)
     add_executable(usb_drive_media_test runtime/usb_drive_media.test.cpp)
     target_link_libraries(usb_drive_media_test PRIVATE voyemu_core voyemu_miniz)
     voyemu_add_test(usb_drive_media LABELS host TIMEOUT 120 COMMAND usb_drive_media_test)
+    add_executable(usb_drive_qmp_test runtime/usb_drive_qmp.test.cpp)
+    target_link_libraries(usb_drive_qmp_test PRIVATE voyemu_core)
+    voyemu_add_test(usb_drive_qmp LABELS host TIMEOUT 30 COMMAND usb_drive_qmp_test)
     add_executable(usb_drive_image_test runtime/usb_drive_image.test.cpp)
     target_link_libraries(usb_drive_image_test PRIVATE voyemu_core)
     voyemu_add_test(usb_drive_image LABELS host TIMEOUT 120 COMMAND usb_drive_image_test "${voyemu_project_root}/.local/build/tmp")
@@ -519,14 +541,45 @@ if(BUILD_TESTING)
     # The OEM startup videos of the imported Passion QNX image; skipped without it or a decoder.
     voyemu_add_test(startup_video_oem LABELS oem TIMEOUT 600 COMMAND startup_video_frames_test "${voyemu_project_root}" --oem ${voyemu_passion_profile})
     if(VOYEMU_LINUX)
-        # A stand-in system libavcodec that decodes the synthetic I_PCM videos, so that the Linux
-        # backend loads and drives it where no libavcodec is installed.
-        add_library(video_decoder_libavcodec_fake SHARED os/video_decoder_libavcodec_fake.test.cpp)
-        set_target_properties(video_decoder_libavcodec_fake PROPERTIES OUTPUT_NAME avcodec SUFFIX ".so.58" NO_SONAME ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/libavcodec-fake")
-        add_dependencies(startup_video_frames_test video_decoder_libavcodec_fake)
-        voyemu_add_test(startup_video_decode_libavcodec_fake LABELS host TIMEOUT 120 COMMAND startup_video_frames_test "${voyemu_project_root}" --decode --required)
-        set_tests_properties(startup_video_decode_libavcodec_fake PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=${CMAKE_CURRENT_BINARY_DIR}/libavcodec-fake")
+        # Stand-in system libavcodec libraries: the Linux backend loads them through the system
+        # loader, so its library selection and absence/error classification run against clean
+        # doubles without a real libavcodec. Each directory holds one stand-in; the test adds
+        # unloadable shadows of the newer sonames, so an installed libavcodec.so.63 cannot change
+        # the result.
+        function(voyemu_libavcodec_fake target mode suffix directory)
+            add_library(${target} SHARED os/video_decoder_libavcodec_fake.test.cpp)
+            target_compile_definitions(${target} PRIVATE VOYEMU_LIBAVCODEC_FAKE_MODE=${mode})
+            set_target_properties(${target} PROPERTIES OUTPUT_NAME avcodec SUFFIX "${suffix}" NO_SONAME ON LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/libavcodec-fake/${directory}")
+        endfunction()
+        set(voyemu_libavcodec_fake_root "${CMAKE_CURRENT_BINARY_DIR}/libavcodec-fake")
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake 0 ".so.58" working)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_absent 1 ".so.58" absent)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_incomplete 2 ".so.58" incomplete)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_open_failure 3 ".so.58" open-failure)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_decode_failure 4 ".so.58" decode-failure)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_unloadable 5 ".so.58" unloadable)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_newest_working 0 ".so.63" newest)
+        voyemu_libavcodec_fake(video_decoder_libavcodec_fake_newest_absent 1 ".so.58" newest)
+        # A valid shared object whose constructor calls an unresolved dependency: the loader
+        # rejects it, standing in for a missing, corrupt or dependency-broken library.
+        add_library(video_decoder_libavcodec_fake_shadow SHARED os/video_decoder_libavcodec_fake.test.cpp)
+        target_compile_definitions(video_decoder_libavcodec_fake_shadow PRIVATE VOYEMU_LIBAVCODEC_FAKE_MODE=5)
+        set_target_properties(video_decoder_libavcodec_fake_shadow PROPERTIES OUTPUT_NAME voyemu-libavcodec-shadow NO_SONAME ON LIBRARY_OUTPUT_DIRECTORY "${voyemu_libavcodec_fake_root}/shadow")
+        add_custom_target(video_decoder_libavcodec_fakes DEPENDS
+            video_decoder_libavcodec_fake video_decoder_libavcodec_fake_absent
+            video_decoder_libavcodec_fake_incomplete video_decoder_libavcodec_fake_open_failure
+            video_decoder_libavcodec_fake_decode_failure video_decoder_libavcodec_fake_unloadable
+            video_decoder_libavcodec_fake_newest_working video_decoder_libavcodec_fake_newest_absent
+            video_decoder_libavcodec_fake_shadow)
+        add_dependencies(startup_video_frames_test video_decoder_libavcodec_fakes)
+        voyemu_add_test(startup_video_decode_libavcodec_fake LABELS host TIMEOUT 120 COMMAND ${CMAKE_COMMAND}
+            "-DBINARY=$<TARGET_FILE:startup_video_frames_test>"
+            "-DROOT=${voyemu_project_root}"
+            "-DFAKE_ROOT=${voyemu_libavcodec_fake_root}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/os/video_decoder_libavcodec.test.cmake")
     endif()
+    add_executable(video_decoder_windows_registration_test os/video_decoder_windows_registration.test.cpp)
+    voyemu_add_test(video_decoder_windows_registration LABELS host TIMEOUT 60 COMMAND video_decoder_windows_registration_test)
     add_executable(profile_file_nodes_test profiles/profile_file_nodes.test.cpp)
     target_link_libraries(profile_file_nodes_test PRIVATE voyemu_zip)
     voyemu_add_test(profile_file_nodes LABELS host TIMEOUT 60 COMMAND profile_file_nodes_test)
@@ -661,6 +714,14 @@ if(BUILD_TESTING)
     add_executable(machine_host_ports_test profiles/machine_host_ports.test.cpp)
     target_include_directories(machine_host_ports_test PRIVATE core)
     voyemu_add_test(machine_host_ports LABELS host TIMEOUT 60 COMMAND machine_host_ports_test)
+    add_executable(session_control_test runtime/session_control.test.cpp)
+    target_link_libraries(session_control_test PRIVATE voyemu_core)
+    voyemu_add_test(session_control LABELS host TIMEOUT 10 COMMAND session_control_test)
+    if(NOT WIN32)
+        add_executable(session_control_posix_test runtime/session_control_posix.test.cpp)
+        target_link_libraries(session_control_posix_test PRIVATE voyemu_core)
+        voyemu_add_test(session_control_posix LABELS host TIMEOUT 10 COMMAND session_control_posix_test)
+    endif()
     add_executable(android_port_lease_test runtime/android_port_lease.test.cpp)
     target_link_libraries(android_port_lease_test PRIVATE voyemu_core)
     voyemu_add_test(android_port_lease LABELS host TIMEOUT 60 RUN_SERIAL COMMAND android_port_lease_test)
@@ -704,7 +765,7 @@ if(BUILD_TESTING)
     voyemu_add_test(passion_phone LABELS oem deps TIMEOUT 240 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/passion-phone/run.cmake")
     voyemu_add_test(qinggan09_home_preferred LABELS host TIMEOUT 60 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/qinggan09-home-preferred/run.cmake")
     if(NOT WIN32)
-        voyemu_add_test(qinggan09_backlight_jni LABELS host deps TIMEOUT 180 COMMAND ${CMAKE_COMMAND} "-DCC=${CMAKE_C_COMPILER}" "-DCOMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}" "-DHOST_SYSTEM=${CMAKE_SYSTEM_NAME}" "-DSYSROOT=${CMAKE_OSX_SYSROOT}" "-DZIG_LIBC=${VOYEMU_ZIG_LIBC}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/qinggan09-backlight/run.cmake")
+        voyemu_add_test(qinggan09_backlight_jni LABELS host TIMEOUT 180 COMMAND ${CMAKE_COMMAND} "-DCC=${CMAKE_C_COMPILER}" "-DCOMPILER_TARGET=${CMAKE_C_COMPILER_TARGET}" "-DHOST_SYSTEM=${CMAKE_SYSTEM_NAME}" "-DSYSROOT=${CMAKE_OSX_SYSROOT}" "-DZIG_LIBC=${VOYEMU_ZIG_LIBC}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/qinggan09-backlight/run.cmake")
     endif()
     voyemu_add_test(qinggan09_equipment_nvram LABELS host TIMEOUT 60 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/qinggan09-equipment-nvram/run.cmake")
     voyemu_add_test(qinggan09_equipment_artifacts LABELS deps source-fixture TIMEOUT 60 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/qinggan09-equipment-nvram/artifacts.cmake")
@@ -742,7 +803,7 @@ if(BUILD_TESTING)
     voyemu_add_test(check_platform_macros LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckPlatformMacrosTest.java" "${voyemu_project_root}/src/dev/checks/CheckPlatformMacros.java" "${voyemu_project_root}/.local/build/tmp/check-platform-macros")
     # The release version checker runs on synthetic trees; lint runs it on the project.
     voyemu_add_test(check_release_version LABELS host TIMEOUT 120 COMMAND "${voyemu_jdk}/bin/java" "${voyemu_project_root}/src/dev/checks/test/CheckReleaseVersionTest.java" "${voyemu_project_root}/src/dev/checks/CheckReleaseVersion.java" "${voyemu_project_root}/.local/build/tmp/check-release-version")
-    foreach(GROUP qinggan09 qinggan11_611 qinggan11_731 qinggan11_prepared_apks passion launcher_apps)
+    foreach(GROUP qinggan09 qinggan11_611 qinggan11_731 media_notification qinggan11_prepared_apks passion launcher_apps)
         voyemu_add_test(prepare_java_oem_${GROUP} LABELS oem deps TIMEOUT 3600 COMMAND ${CMAKE_COMMAND} -DGROUP=${GROUP} "-DEXT4_IMAGE=$<TARGET_FILE:ext4_image_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/java/oem/run.cmake")
     endforeach()
     voyemu_add_test(prepare_java_oem_qinggan11_settings LABELS oem deps TIMEOUT 240 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/java/oem/settings.cmake")
@@ -871,6 +932,7 @@ if(BUILD_TESTING)
         target_link_libraries(qnx_portability_cli PRIVATE voyemu_zip voyemu_api)
         add_executable(qnx_portability_test cli/qnx_portability.test.cpp)
         target_link_libraries(qnx_portability_test PRIVATE voyemu_zip)
+        voyemu_add_test(qnx_relocated_bindings LABELS host TIMEOUT 30 COMMAND qnx_portability_test --bindings)
         voyemu_add_test(qnx_portability LABELS host TIMEOUT 60
             COMMAND qnx_portability_test $<TARGET_FILE:qnx_portability_cli>)
     endif()
@@ -1124,7 +1186,7 @@ if((APPLE OR VOYEMU_LINUX) AND BUILD_TESTING)
     set_tests_properties(can_cold_boundary PROPERTIES ENVIRONMENT "CC=${CMAKE_C_COMPILER}")
 endif()
 if(BUILD_TESTING)
-    set(api_tests api api_error capture_png ui_tree capture_roi capture_age capture_geometry conditions event_journal admission can_observation can_guest can_model_observation watch source_registry provider_files provider_registry provider_process android_reboot full_restart can_restart_boundary ui_source system_observation pointer_drag input_fence tap_repeat ui_observer_shutdown ui_observer_diagnostics ui_observer_recovery android_stop_policy)
+    set(api_tests api api_effects api_error capture_png ui_tree capture_roi capture_age capture_geometry conditions event_journal admission can_observation can_guest can_model_observation watch source_registry provider_files provider_registry provider_process android_reboot full_restart can_restart_boundary ui_source system_observation pointer_drag input_fence tap_repeat ui_observer_shutdown ui_observer_diagnostics ui_observer_recovery android_stop_policy)
     if(VOYEMU_LINUX)
         # api and capture_png decode PNG frames with ImageIO.
         list(REMOVE_ITEM api_tests api capture_png)
@@ -1150,7 +1212,7 @@ if(BUILD_TESTING)
         target_sources(api_test PRIVATE api/api_macos.test.cpp)
     endif()
     # The CanBus observation schema test runs the can_observation consumer built above.
-    voyemu_add_test(canbus_observation_schema LABELS deps TIMEOUT 180 COMMAND ${CMAKE_COMMAND} "-DCAN_CONSUMER=$<TARGET_FILE:can_observation_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/canbus-observation/run.cmake")
+    voyemu_add_test(canbus_observation_schema LABELS deps source-fixture TIMEOUT 180 COMMAND ${CMAKE_COMMAND} "-DCAN_CONSUMER=$<TARGET_FILE:can_observation_test>" -P "${CMAKE_CURRENT_SOURCE_DIR}/../prepare/test/canbus-observation/run.cmake")
 endif()
 if(VOYEMU_BUILD_GRAPHICS)
     add_library(voyemu_graphics STATIC graphics/graphics.cpp graphics/graphics_protocol.cpp graphics/graphics_ram.cpp)
@@ -1325,6 +1387,9 @@ if(VOYEMU_BUILD_CLUSTER)
         add_executable(cluster_font_test ui/cluster_font.test.cpp)
         target_link_libraries(cluster_font_test PRIVATE voyemu_cluster_ui)
         voyemu_add_test(cluster_font LABELS host TIMEOUT 60 COMMAND cluster_font_test "${CMAKE_CURRENT_SOURCE_DIR}/ui/testdata/fonts")
+        add_executable(cluster_window_test runtime/cluster_window.test.cpp)
+        target_link_libraries(cluster_window_test PRIVATE voyemu_cluster_ui voyemu_media_view voyemu_window_image)
+        voyemu_add_test(cluster_window LABELS host TIMEOUT 30 COMMAND cluster_window_test "${voyemu_project_root}/.local/build/tmp")
         add_executable(cluster_ui_test ui/cluster_ui.test.cpp)
         target_link_libraries(cluster_ui_test PRIVATE voyemu_cluster_ui voyemu_window_image)
         voyemu_add_test(cluster_ui LABELS host TIMEOUT 60 COMMAND cluster_ui_test "${CMAKE_CURRENT_SOURCE_DIR}/../../profiles/common/wheels/free-2021" "${CMAKE_CURRENT_SOURCE_DIR}/ui/testdata/fonts")

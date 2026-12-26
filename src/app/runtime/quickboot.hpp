@@ -26,6 +26,9 @@ public:
             const; // Ordinary start checks disk identities without walking the snapshot.
     // Read-only reserve for a complete replacement snapshot; unknown space is not permission to
     // write.
+    Json snapshot_destination_budget(
+            const std::function<std::filesystem::space_info(const std::filesystem::path &,
+                                                            std::error_code &)> &probe = {}) const;
     Json snapshot_save_budget(std::optional<std::uint64_t> available) const;
     void begin();
     void commit(const std::string &boot_nonce, const std::string &session = {},

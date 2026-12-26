@@ -23,7 +23,7 @@ struct AndroidCandidateRequest {
     static constexpr int default_timeout_ms = 1800000;
     int overall_timeout_ms = default_timeout_ms;
     std::function<bool()> cancelled;
-    bool capture_frames = false;
+    bool capture_frames = false, offline = false;
     std::string target;
 };
 // Internal preparation cleanup helper, also exercised by retained fake-SDK host fixtures.

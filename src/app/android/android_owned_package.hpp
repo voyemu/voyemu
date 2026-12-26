@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "model.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "quickboot.hpp"
@@ -70,8 +71,9 @@ inline std::filesystem::path file(const Json &specification, const std::string &
     const auto &value = specification.at(key);
 
     descriptor(value, false, package, limit);
-    const std::filesystem::path machine = specification.at("machine").get<std::string>(),
-                                file = value.at("file").get<std::string>();
+    const std::filesystem::path machine = path_from_utf8(
+                                        specification.at("machine").get<std::string>()),
+                                file = path_from_utf8(value.at("file").get<std::string>());
 
     if (specification.value("api", 0) != static_cast<int>(expected_api) || !machine.is_absolute() ||
         machine.lexically_normal() != machine ||
@@ -274,7 +276,7 @@ inline Json ensure(const Json &specification, const std::string &nonce, const st
         }
 
         created = true;
-        checked({"push", file.string(), guest});
+        checked({"push", path_utf8(file), guest});
 
         if (digest(guest) != sha) {
             throw VoyemuError("ANDROID_OWNED_PACKAGE", "staged APK digest differs");

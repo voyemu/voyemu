@@ -195,6 +195,97 @@ final class IpkLink {
     private long sequence;
     // Link thread state, published under this lock for the snapshot.
     private SocketChannel channel;
+    private StreamWitness witness;
+
+    // Frame boundaries in each byte stream, not packet counts or the wrapping OEM sequence.
+    // Replace with the channel. Never append these fields to the public observation journal.
+    static final class StreamWitness {
+        private long tx, rx, show, ready, drains, pending, pendingDrain, ping, pong, pingDrain;
+        private long outstanding;
+        private boolean invalid;
+
+        void sent(byte[] frame) {
+            tx += frame.length;
+
+            if (frame[5] == 0x67) {
+                // One reply per ping. Discard the entire overlapping batch, not just its
+                // first reply. Only a later isolated exchange can supply evidence.
+                invalid |= ++outstanding > 4; // Same supervision window as the relay.
+                pending = outstanding == 1 ? tx : 0;
+
+                if (pending == 0) {
+                    ping = pong = 0;
+                }
+
+                pendingDrain = drains;
+            } else if (frame[5] == 0x60 && frame.length == 20 && frame[11] == 1) {
+                ready = tx;
+            }
+        }
+
+        void received(byte[] frame) {
+            rx += frame.length;
+            int command = frame[5] & 255;
+
+            if (command == 0x80) {
+                show = rx;
+                ready = 0;
+            } else if (command == 0x87 || command == 0x86) {
+                if (outstanding == 0) {
+                    invalid = true;
+
+                    return;
+                }
+
+                --outstanding;
+
+                if (pending == 0) {
+                    return;
+                }
+
+                ping = pending;
+                pong = rx;
+                pingDrain = pendingDrain;
+                pending = 0;
+            }
+        }
+
+        void drained() {
+            drains++;
+        }
+
+        long[] snapshot(InetSocketAddress local, SocketAddress peer) {
+            if (invalid
+                    || ping == 0
+                    || !IVCD.equals(peer)
+                    || local.isUnresolved()
+                    || local.getPort() == 0
+                    || local.getAddress().getAddress().length != 4) {
+                return new long[0];
+            }
+
+            long client = ByteBuffer.wrap(local.getAddress().getAddress()).getInt() & 0xffffffffL;
+
+            return new long[] {client, local.getPort(), show, ready, ping, pong, pingDrain, drains};
+        }
+    }
+
+    synchronized long[] streamWitness() {
+        if (connection() != 0 && channel.isOpen() && channel.isConnected()) {
+            try {
+                SocketAddress local = channel.getLocalAddress();
+
+                if (local instanceof InetSocketAddress) {
+                    return witness.snapshot((InetSocketAddress) local, channel.getRemoteAddress());
+                }
+            } catch (IOException closed) {
+                // A closing descriptor has no witness.
+            }
+        }
+
+        return new long[0];
+    }
+
     private Selector selector;
     private final ByteBuffer input = ByteBuffer.allocate(8192);
     private long generation, connects, reconnects, heartbeats, replies, malformed;
@@ -333,6 +424,7 @@ final class IpkLink {
 
             synchronized (this) {
                 channel = opened;
+                witness = new StreamWitness();
                 selector = waiting;
                 generation++;
 
@@ -429,6 +521,10 @@ final class IpkLink {
             if (written == 0) {
                 await(selector, deadline);
             }
+        }
+
+        synchronized (this) {
+            witness.sent(frame);
         }
 
         return true;
@@ -547,7 +643,16 @@ final class IpkLink {
 
     private void read() {
         try {
-            int count = channel.read(input);
+            int count;
+
+            synchronized (this) {
+                count = channel.read(input);
+
+                // A zero-length destination or a buffered prefix is not an empty checkpoint.
+                if (count == 0 && input.position() == 0 && input.hasRemaining()) {
+                    witness.drained();
+                }
+            }
 
             if (count < 0) {
                 disconnect(Reason.CLOSED);
@@ -598,6 +703,10 @@ final class IpkLink {
     }
 
     private void received(byte[] frame) {
+        synchronized (this) {
+            witness.received(frame);
+        }
+
         int cmd = frame[5] & 255;
 
         if (cmd == 0x87 || cmd == 0x86) {

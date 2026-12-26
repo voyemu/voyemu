@@ -258,8 +258,8 @@ void verify_candidate_apk_package_probe(const std::filesystem::path &self) {
         if (mode == "legacy" || mode == "nested") {
             check(error == "MACHINE_PREPARATION: privileged APK package metadata differs");
         } else if (mode == "tool-error" || mode == "timeout") {
-            check(error.starts_with("MACHINE_PREPARATION: host command failed:") &&
-                  error.find("dump packagename") != std::string::npos);
+            check(error == std::string("MACHINE_PREPARATION: host command failed: apk_metadata ") +
+                                   (mode == "timeout" ? "timeout" : "exit 74"));
         } else {
             check(error == "MACHINE_PREPARATION: APK package metadata missing");
         }
@@ -491,17 +491,20 @@ void verify_candidate_apk_timeout(const std::filesystem::path &self) {
         const auto record = Json::parse(line);
         const auto &fields = record.at("fields");
 
-        if (!fields.value("command", std::string{}).ends_with("timeout.apk")) {
+        check(!fields.contains("command") && line.find(".apk") == std::string::npos &&
+              line.find("com.example.") == std::string::npos);
+
+        if (fields.value("operation", std::string{}) != "apk_metadata") {
             continue;
         }
 
         if (record.at("message") == "candidate command begin") {
             const int effective = fields.value("effective_timeout_ms", 0);
-            check(fields.value("requested_timeout_ms", 0) == 180000 && effective > 0 &&
-                  effective <= 120);
-            began = true;
-        } else if (record.at("message") == "candidate command end") {
-            check(began && fields.value("timed_out", false) && fields.value("exit_code", 0) != 0);
+            check(fields.value("requested_timeout_ms", 0) == 180000 && effective > 0);
+            began = effective <= 120;
+        } else if (record.at("message") == "candidate command end" && fields.at("timed_out")) {
+            check(began && fields.value("exit_code", 0) != 0 && fields.at("elapsed_ms") >= 0 &&
+                  fields.at("output_bytes").is_number_integer());
             ended = true;
         }
     }

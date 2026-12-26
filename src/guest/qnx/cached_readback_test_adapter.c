@@ -24,9 +24,5 @@ void qgfx_test_fail_transport(void) {
 
 /* The readback step of eglSwapBuffers; a null result fails the present. */
 const void *qgfx_test_present(int width, int height) {
-    acquire();
-    int copied = cache_read(&frame, width, height);
-    release();
-
-    return copied ? frame.memory : 0;
+    return cache_read(&frame, width, height) ? frame.memory : 0;
 }

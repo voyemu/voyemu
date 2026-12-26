@@ -2,6 +2,9 @@
 #include "model.hpp"
 #include <filesystem>
 namespace voyemu {
+// Compare a stripped installation with the pinned ZIP without staging another copy.
+void verify_sdk_archive(const std::filesystem::path &archive, const std::string &sha256,
+                        const std::filesystem::path &directory, std::uint64_t maximum_bytes);
 // Fresh output only. Native compiler aliases are materialized; bundled interpreters/JAR tools are
 // omitted.
 Json extract_sdk_archive(const std::filesystem::path &archive, const std::string &sha256,

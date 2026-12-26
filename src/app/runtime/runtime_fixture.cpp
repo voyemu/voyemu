@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <mutex>
 #include <optional>
@@ -1484,11 +1485,13 @@ int fixture_main(int argc, char **argv) {
 
         std::mutex qmp_mutex;
         bool usb_block = false;
+        std::string usb_image;
         const auto usb_marker = root / "usb-drive-attached";
         std::filesystem::remove(usb_marker);
         auto qmp_client = [&](const fixture_wire::Peer &peer) {
-            peer.write("{\"QMP\":{\"version\":{\"qemu\":{\"micro\":0,\"minor\":12,\"major\":2}},"
-                       "\"capabilities\":[]}}\r\n");
+            peer.write(
+                    "{\"QMP\":{\"version\":{\"package\":\"\",\"qemu\":{\"micro\":0,\"minor\":12,\"major\":2}},"
+                    "\"capabilities\":[]}}\r\n");
 
             for (;;) {
                 const auto message = voyemu::Json::parse(peer.line());
@@ -1514,10 +1517,26 @@ int fixture_main(int argc, char **argv) {
                         reply["return"] = usb_block
                                                   ? "Duplicate ID 'voyemu-usb-drive' for drive\r\n"
                                                   : "OK\r\n";
-                        usb_block = true;
+
+                        if (!usb_block) {
+                            std::string options;
+                            std::istringstream(line.substr(12)) >> std::quoted(options);
+                            usb_image = options.substr(options.find("file=") + 5);
+
+                            for (auto i = usb_image.find(",,"); i != std::string::npos;
+                                 i = usb_image.find(",,", i + 1)) {
+                                usb_image.erase(i, 1);
+                            }
+
+                            usb_block = true;
+                        }
                     } else if (line == "drive_del voyemu-usb-drive") {
-                        reply["return"] = "";
-                        usb_block = false;
+                        if (!usb_block || std::filesystem::exists(usb_marker)) {
+                            reply["return"] = "Drive missing or busy\r\n";
+                        } else {
+                            reply["return"] = "";
+                            usb_block = false;
+                        }
                     } else {
                         error("unsupported monitor command");
                     }
@@ -1541,6 +1560,27 @@ int fixture_main(int argc, char **argv) {
                         event = "{\"event\":\"DEVICE_DELETED\",\"data\":{\"device\":"
                                 "\"voyemu-usb-stick\",\"path\":\"/machine/peripheral/voyemu-usb-"
                                 "stick\"},\"timestamp\":{\"seconds\":1,\"microseconds\":0}}\r\n";
+                    }
+                } else if (command == "qom-list" && arguments.at("path") == "/machine/peripheral") {
+                    reply["return"] = voyemu::Json::array();
+
+                    if (std::filesystem::exists(usb_marker)) {
+                        reply["return"].push_back(
+                                {{"name", "voyemu-usb-stick"}, {"type", "child<usb-storage>"}});
+                    }
+                } else if (command == "query-block") {
+                    reply["return"] = voyemu::Json::array();
+
+                    if (usb_block) {
+                        voyemu::Json block{
+                                {"device", "voyemu-usb-drive"},
+                                {"inserted", {{"file", usb_image}, {"drv", "raw"}, {"ro", false}}}};
+
+                        if (std::filesystem::exists(usb_marker)) {
+                            block["qdev"] = "voyemu-usb-stick";
+                        }
+
+                        reply["return"].push_back(block);
                     }
                 } else if (command != "qmp_capabilities") {
                     reply = {{"error", {{"class", "CommandNotFound"}, {"desc", command}}}};

@@ -119,6 +119,20 @@ Json checked_development_kernel(const std::filesystem::path &seed, const Json &d
 constexpr std::uint64_t mib = 1024 * 1024;
 const std::array<const char *, 4> android_names{"system.img", "vendor.img", "userdata-qemu.img",
                                                 "encryptionkey.img"};
+
+// A system upgrade publishes its own overlay. The binder creates every other layer together.
+inline bool android_layers_ready(bool versioned, const auto &present, Check check) {
+    const bool ready = present("userdata-qemu.img.qcow2");
+
+    check(present("encryptionkey.img.qcow2") == ready && present("vendor.img.qcow2") == ready &&
+                  present("system.img.qcow2") == (versioned || ready),
+          "incomplete Android writable layers; refusing to replace missing guest data");
+
+    return ready;
+}
+
+bool android_initial_state(const std::filesystem::path &seed, const std::filesystem::path &scope);
+
 // Keep the lock file between operations. Its lease ends when the holder exits.
 class PublicationLock {
 public:

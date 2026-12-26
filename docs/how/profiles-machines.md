@@ -16,7 +16,9 @@ A profile is the authoring directory `profiles/<profile>/`. Its name encodes the
 | `files/` | Small own files that preparation installs into the guest |
 | `targets/<target>/` | Files used only by a build target, where present |
 
-The `status` field of `profile.json` is `ready` when the multimedia is supported and `incomplete` while the OEM inputs of the profile are still being collected: then `build PROFILE --source=adb` reads them as `capture.json` lists. A profile whose `capture.json` declares the cluster in its `qnx` section, the qconn address of the cluster in the car and the partitions of its images, but which declares no cluster yet, is complete for the multimedia and captures its cluster the same way: `build PROFILE --source=adb` reads the Android files and the cluster images from the car, writes their new SHA-256 into `profile.json` and into a draft `profile-qnx.json` that names neither a hardware adapter nor an owner update, and marks both `incomplete`. The profile keeps building without the cluster until the adapter and the pins are contributed, see [contributing](../../CONTRIBUTING.md). A profile whose cluster has no qconn declares a `survey` section instead; for such a published profile the same command imports the pinned Android originals and records read-only how the multimedia reaches the cluster beside them, changing neither `profile.json` nor `profile-qnx.json`, see [preparation](preparation.md#vehicle-survey). The `status` field of `profile-qnx.json` is `incomplete` while the cluster is experimental. The support of each published profile is listed in [profiles](../profiles/index.md).
+`status: ready` in `profile.json` describes the Android inputs, not the level of support. For an incomplete profile, `build PROFILE --source=adb` uses `capture.json` to collect inputs. It also selects capture for a ready profile if `capture.json` specifies `qnx` but the profile does not yet declare a cluster. The capture writes new pins to `profile.json` and a draft `profile-qnx.json` without a hardware adapter or update, marking both `incomplete`. See [contributing](../../CONTRIBUTING.md).
+
+A profile declares a cluster if `profile-qnx.json` has a status other than `incomplete` (default: `ready`) or contains `hardware_adapter` or `update`. Even an incomplete cluster can therefore be selected for preparation. See [profile support](../profiles/index.md). A `survey` section requests a [vehicle survey](preparation.md#vehicle-survey) without changing the profile.
 
 The `title` field of `profile.json` names the profile in text for people, for example `Free 7.3.1`. `platform` is `qinggan09` or `qinggan11` for the Android 9 or Android 11 generation of the [Free/Dreamer platform](../GLOSSARY.md), or `passion` for Passion. `board` names the multimedia board: `8155` for Qualcomm SA8155 or `nxp` for NXP i.MX 8QuadMax. Voyemu rejects a published profile without these fields or with another value.
 
@@ -48,7 +50,7 @@ Declare OEM inputs that `build --source` and `export` must import from the firmw
 
 `build` verifies the imported OEM files before downloading a declared companion archive from its pinned source. It extracts the selected files from the verified Android images and derives files from the extracted bytes or imported OEM files. Several transforms can read the same image entry. An output that installs an entry unchanged must have its own entry. Preparation checks every result before publishing the group in the profile's cache. When a cached file no longer matches its pin, `build` discards the group and derives it again. An offline build needs the matching outputs or the pinned archive in the download cache.
 
-`deps` and `build` take the target whose guest ABI is that of the host processor. `--target` selects any declared target, but the pinned Android Emulator boots only a guest of the host processor ABI, see [guests](guests.md). The Passion, Free 7.3.1, Free RC1 and Free 6.11.1 profiles declare the `arm` and `x86` targets. See [selecting a target](preparation.md#build).
+All published Android 11 profiles declare `arm` and `x86`. The Android 9 profiles use only `arm64-v8a` and do not declare targets. The pinned Android Emulator requires a [compatible host](guests.md). See [target selection](preparation.md#build).
 
 The `wheel` field of `profile.json` names the steering-wheel artwork in `assets` and the Android key routes in `androidRoutes`; `provider` set to `com.voyemu.input.wheel` delivers the wheel to Android through that content provider of the profile instead of the routes.
 
@@ -56,7 +58,7 @@ Shared parts live outside the profiles: `profiles/common/` holds common componen
 
 The `fonts` field of `profile.json` names the fonts of the vehicle that the [window](window.md#fonts) draws with: `primary` for all text and `fallback` for the characters the primary font lacks, each with `regular`, `medium` and `bold`. A font is an OEM input of the profile or a file inside an OEM APK, each with its size and SHA-256.
 
-OEM inputs never enter the repository. The user imports them into `.local/profiles/<profile>/`, and the profile records only their names, sizes and SHA-256.
+OEM files stay outside the repository. `build` reads an [exported kit](preparation.md#export) in place. Direct imports use `.local/profiles/<profile>/` for intermediate files.
 
 ## Shared files
 
@@ -64,7 +66,7 @@ A file under `files`, a step under `patches` and a component under `components` 
 
 ## Machine
 
-A machine is a prepared directory under `machines/<name>/`. `voyemu build PROFILE` creates `machines/PROFILE` by default, also for the build target of the host ABI; a target of another ABI creates `machines/PROFILE-TARGET`. `build PROFILE machines/NAME` picks another name. The destination must be a new directory directly inside the installation's `machines/`.
+A machine is a prepared directory under `machines/<name>/`. `voyemu build PROFILE --source=SOURCE` creates `machines/PROFILE` by default, also for the build target of the host ABI; a target of another ABI creates `machines/PROFILE-TARGET`. `build PROFILE machines/NAME --source=SOURCE` picks another name. The destination must be a new directory directly inside the installation's `machines/`.
 
 | Path | Content |
 | --- | --- |
@@ -78,7 +80,9 @@ A machine is a prepared directory under `machines/<name>/`. `voyemu build PROFIL
 
 ## Android system generations
 
-A profile with the `system_upgrade` feature keeps the Android system of its machine as one generation per replacement, on Android 9 and Android 11 alike. The machine boots the generation its `runtime.json` names: the system of the first preparation as `android/system.img`, and every replacement as `android/system-versions/<SHA-256>/system.img` with its own QCOW2 overlay beside it. `voyemu build PROFILE MACHINE --force --cluster=off` prepares the Android system of the profile and publishes it as a new generation of the stopped machine, keeping the previous generation and every application disk. Only the generation the manifest names is read, so the previous ones stay on disk as rollback copies and take the space of one system image each.
+A profile with the `system_upgrade` feature keeps the Android system of its machine as one generation per replacement, on Android 9 and Android 11 alike. The machine boots the generation its `runtime.json` names: the system of the first preparation as `android/system.img`, and every replacement as `android/system-versions/<SHA-256>/system.img` with its own QCOW2 overlay beside it. `voyemu build PROFILE MACHINE_PATH --source=SOURCE --force --cluster=off` prepares the Android system of the profile and publishes it as a new generation of the stopped machine, keeping the previous generation and every application disk. Only the generation the manifest names is read, so the previous ones stay on disk as rollback copies and take the space of one system image each.
+
+Replacing the system does not update `userdata`. With `original_navi` enabled, Voyemu rejects a system replacement on an existing machine even when `system_upgrade` is `true`. For Free 6.11.1 and 7.3.1, [prepare a separate machine](preparation.md#build).
 
 ## Copying and moving a machine
 

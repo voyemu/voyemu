@@ -1,12 +1,28 @@
 #include "qmp_client.hpp"
 #include "error.hpp"
+#include <set>
+#include <vector>
 
 namespace voyemu::session_detail {
 namespace {
 Json message(const std::string &line) {
-    auto value = Json::parse(line, nullptr, false);
+    // Inspect decoded keys before the DOM keeps only the last occurrence.
+    std::vector<std::set<std::string>> keys;
+    bool duplicate = false;
+    const auto check = [&](int, Json::parse_event_t event, Json &value) {
+        if (event == Json::parse_event_t::object_start) {
+            keys.emplace_back();
+        } else if (event == Json::parse_event_t::key) {
+            duplicate |= !keys.back().insert(value.get_ref<const std::string &>()).second;
+        } else if (event == Json::parse_event_t::object_end) {
+            keys.pop_back();
+        }
 
-    return value.is_object() ? value : Json{};
+        return true;
+    };
+    auto value = Json::parse(line, check, false);
+
+    return !duplicate && value.is_object() ? value : Json{};
 }
 } // namespace
 
@@ -47,10 +63,31 @@ Json QmpClient::exchange(std::string_view command, const Json &arguments, const 
         request["arguments"] = arguments;
     }
 
-    stream_->write(request.dump() + "\n", read_timeout_ms);
+    const auto line = request.dump() + "\n";
+    Json reply;
+    try {
+        // From the first write attempt even a transport failure can mean partial delivery.
+        stream_->write(line, read_timeout_ms);
+        reply = read_reply(command, id, missing);
+    } catch (const std::exception &error) {
+        if (missing == "QMP_CONT_UNKNOWN" && message_code(error.what()) != missing) {
+            throw VoyemuError(missing.c_str(), error.what());
+        }
 
+        throw;
+    }
+
+    if (reply.contains("error")) {
+        throw VoyemuError(code.c_str(), std::string(command) + " rejected");
+    }
+
+    return std::move(reply.at("return"));
+}
+
+Json QmpClient::read_reply(std::string_view command, const std::string &id,
+                           const std::string &missing) {
     for (unsigned i = 0; i < reply_bound; ++i) {
-        const auto reply = message(stream_->read_line(read_timeout_ms));
+        auto reply = message(stream_->read_line(read_timeout_ms));
 
         if (reply.is_null()) {
             throw VoyemuError(missing.c_str(), std::string(command) + " reply malformed");
@@ -60,15 +97,25 @@ Json QmpClient::exchange(std::string_view command, const Json &arguments, const 
             continue; // An event or the reply to another id.
         }
 
-        if (reply.contains("error")) {
-            throw VoyemuError(code.c_str(), std::string(command) + " rejected");
-        }
-
-        if (!reply.contains("return")) {
+        // A matching id alone does not prove a change was refused.
+        if (reply.contains("event") || reply.contains("QMP") ||
+            reply.contains("error") == reply.contains("return")) {
             throw VoyemuError(missing.c_str(), std::string(command) + " reply malformed");
         }
 
-        return reply.at("return");
+        if (reply.contains("error")) {
+            const auto &error = reply.at("error");
+
+            if (!error.contains("class") || !error.at("class").is_string() ||
+                error.at("class") == "" || !error.contains("desc") ||
+                !error.at("desc").is_string()) {
+                throw VoyemuError(missing.c_str(), std::string(command) + " reply malformed");
+            }
+        } else if (command == "cont" && reply.at("return") != Json::object()) {
+            throw VoyemuError(missing.c_str(), std::string(command) + " reply malformed");
+        }
+
+        return reply;
     }
 
     throw VoyemuError(missing.c_str(), std::string(command) + " reply missing");

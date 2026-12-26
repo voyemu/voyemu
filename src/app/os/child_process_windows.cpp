@@ -1,4 +1,5 @@
 // The Windows backend of ChildProcess, process capture and the loopback port probe of process.hpp.
+#include "child_process_windows.hpp"
 #include "../platform/wine_native_backend_windows.hpp"
 #include "core/process.hpp"
 #include "core/process_internal.hpp"
@@ -32,6 +33,17 @@ struct ChildProcess::Impl {
     std::unique_ptr<WineNativeBackendWindows> wine_native;
     bool finished = false;
     int exit_code = -1;
+
+    ~Impl() {
+        // Also release ownership when a best-effort terminate fails during destruction or move.
+        if (job) {
+            CloseHandle(job);
+        }
+
+        if (process) {
+            CloseHandle(process);
+        }
+    }
 };
 
 std::string_view ChildProcess::pid_namespace() const {
@@ -57,34 +69,49 @@ static std::wstring wide(const std::string &value) {
     return output;
 }
 
-static ChildProcess::Impl *launch_native(const ProcessSpec &spec, HANDLE output) {
-    std::string command = windows_quote(spec.executable.string());
+std::wstring os::child_command_line(const ProcessSpec &spec) {
+    const auto path = spec.executable.u8string();
+    std::string command = windows_quote(std::string(path.begin(), path.end()));
 
     for (const auto &arg : spec.arguments) {
         command += " " + windows_quote(arg);
     }
 
-    auto cmd = wide(command);
-    std::map<std::wstring, std::wstring> variables;
-    auto environment = GetEnvironmentStringsW();
+    return wide(command);
+}
 
-    if (environment) {
-        for (auto p = environment; *p; p += wcslen(p) + 1) {
-            std::wstring row = p;
-            auto split = row.find(L'=', row.starts_with(L'=') ? 1 : 0);
-
-            if (split != std::wstring::npos) {
-                variables[row.substr(0, split)] = row.substr(split + 1);
-            }
-        }
-
-        FreeEnvironmentStringsW(environment);
+std::vector<wchar_t> os::child_environment(const ProcessSpec &spec, const wchar_t *inherited) {
+    if (!inherited) {
+        throw VoyemuError("PROCESS_ENV", "cannot read inherited environment");
     }
 
+    const auto less = [](const std::wstring &a, const std::wstring &b) {
+        const int order = CompareStringOrdinal(a.c_str(), -1, b.c_str(), -1, TRUE);
+
+        if (!order) {
+            throw VoyemuError("PROCESS_ENV", "cannot compare variable names");
+        }
+
+        return order == CSTR_LESS_THAN;
+    };
+    std::map<std::wstring, std::wstring, decltype(less)> variables(less);
+
+    // Insert overrides first so their spelling wins and explicit aliases are rejected.
     for (const auto &[key, value] : spec.environment) {
         check_process_variable(key, value);
 
-        variables[wide(key)] = wide(value);
+        if (!variables.emplace(wide(key), wide(value)).second) {
+            throw VoyemuError("PROCESS_ENV", "ambiguous variable name");
+        }
+    }
+
+    for (auto p = inherited; *p; p += wcslen(p) + 1) {
+        const std::wstring row = p;
+        const auto split = row.find(L'=', row.starts_with(L'=') ? 1 : 0);
+
+        if (split != std::wstring::npos) {
+            variables.try_emplace(row.substr(0, split), row.substr(split + 1));
+        }
     }
 
     std::vector<wchar_t> env;
@@ -95,7 +122,20 @@ static ChildProcess::Impl *launch_native(const ProcessSpec &spec, HANDLE output)
         env.push_back(0);
     }
 
+    if (env.empty()) {
+        env.push_back(0);
+    }
+
     env.push_back(0);
+
+    return env;
+}
+
+static ChildProcess::Impl *launch_native(const ProcessSpec &spec, HANDLE output) {
+    auto cmd = os::child_command_line(spec);
+    const std::unique_ptr<wchar_t, decltype(&FreeEnvironmentStringsW)> inherited(
+            GetEnvironmentStringsW(), &FreeEnvironmentStringsW);
+    auto env = os::child_environment(spec, inherited.get());
     SECURITY_ATTRIBUTES input_security{sizeof input_security, nullptr, TRUE};
     HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                &input_security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -153,6 +193,7 @@ static ChildProcess::Impl *launch_native(const ProcessSpec &spec, HANDLE output)
 
     PROCESS_INFORMATION info{};
     auto directory = spec.directory.wstring();
+    auto result = std::make_unique<ChildProcess::Impl>();
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
 
     if (!job) {
@@ -185,14 +226,17 @@ static ChildProcess::Impl *launch_native(const ProcessSpec &spec, HANDLE output)
         throw VoyemuError("PROCESS_JOB", "cannot claim process before run");
     }
 
-    ResumeThread(info.hThread);
-    CloseHandle(info.hThread);
-    auto result = new ChildProcess::Impl;
     result->process = info.hProcess;
     result->job = job;
     result->id = info.dwProcessId;
+    const auto suspended = ResumeThread(info.hThread);
+    CloseHandle(info.hThread);
 
-    return result;
+    if (suspended != 1) {
+        throw VoyemuError("PROCESS_SPAWN", "cannot resume owned process");
+    }
+
+    return result.release();
 }
 
 ChildProcess ChildProcess::launch(const ProcessSpec &spec) {
@@ -219,8 +263,8 @@ ChildProcess ChildProcess::launch(const ProcessSpec &spec) {
     return child;
 }
 
-static bool process_exited(HANDLE process) {
-    const auto state = WaitForSingleObject(process, 0);
+static bool process_exited(HANDLE process, DWORD timeout = 0) {
+    const auto state = WaitForSingleObject(process, timeout);
 
     if (state != WAIT_OBJECT_0 && state != WAIT_TIMEOUT) {
         throw VoyemuError("PROCESS_WAIT", "cannot wait for owned process");
@@ -239,6 +283,18 @@ static int completed_process_exit_code(HANDLE process) {
     return static_cast<int>(code);
 }
 
+static void record_exit(ChildProcess::Impl &child) {
+    child.exit_code = completed_process_exit_code(child.process);
+    child.finished = true;
+    CloseHandle(child.process);
+    child.process = nullptr;
+
+    if (child.job) {
+        CloseHandle(child.job);
+        child.job = nullptr;
+    }
+}
+
 bool ChildProcess::alive() {
     if (impl_ && impl_->wine_native) {
         return impl_->wine_native->alive();
@@ -252,15 +308,7 @@ bool ChildProcess::alive() {
         return true;
     }
 
-    impl_->exit_code = completed_process_exit_code(impl_->process);
-    impl_->finished = true;
-    CloseHandle(impl_->process);
-    impl_->process = nullptr;
-
-    if (impl_->job) {
-        CloseHandle(impl_->job);
-        impl_->job = nullptr;
-    }
+    record_exit(*impl_);
 
     return false;
 }
@@ -351,12 +399,20 @@ void ChildProcess::terminate(int grace_ms) {
     }
 
     // A retained kernel process handle cannot accidentally address a reused PID.
-    if (!TerminateJobObject(impl_->job, 0)) {
-        throw VoyemuError("PROCESS_STOP", "owned lifetime refused termination");
+    if (!TerminateJobObject(impl_->job, ERROR_PROCESS_ABORTED)) {
+        if (alive()) {
+            throw VoyemuError("PROCESS_STOP", "owned lifetime refused termination");
+        }
+
+        return;
     }
 
-    WaitForSingleObject(impl_->process, static_cast<DWORD>(std::max(grace_ms, 1000)));
-    alive();
+    if (!process_exited(impl_->process, static_cast<DWORD>(std::max(grace_ms, 1000)))) {
+        throw VoyemuError("PROCESS_STOP", "owned process did not exit");
+    }
+
+    // A natural exit may have won the race with job termination.
+    record_exit(*impl_);
 }
 
 void ChildProcess::detach() {
@@ -368,16 +424,12 @@ void ChildProcess::detach() {
         throw VoyemuError("DIAGNOSTIC_UNSUPPORTED", "owned native process cannot detach");
     }
 
-    if (impl_) {
-        if (impl_->job) {
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-            SetInformationJobObject(impl_->job, JobObjectExtendedLimitInformation, &limits,
-                                    sizeof limits);
-            CloseHandle(impl_->job);
-        }
+    if (impl_ && impl_->job) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
 
-        if (impl_->process) {
-            CloseHandle(impl_->process);
+        if (!SetInformationJobObject(impl_->job, JobObjectExtendedLimitInformation, &limits,
+                                     sizeof limits)) {
+            throw VoyemuError("PROCESS_DETACH", "cannot release owned process lifetime");
         }
     }
 
@@ -402,8 +454,6 @@ ProcessResult execute_capture(const ProcessSpec &spec, int timeout_ms, std::size
     Handle writer(write, &CloseHandle);
     SetHandleInformation(reader.get(), HANDLE_FLAG_INHERIT, 0);
     const std::unique_ptr<ChildProcess::Impl> child(launch_native(spec, writer.get()));
-    const Handle process(child->process, &CloseHandle);
-    const Handle job(child->job, &CloseHandle);
     writer.reset();
 
     const auto drain = [&]() {
@@ -440,11 +490,11 @@ ProcessResult execute_capture(const ProcessSpec &spec, int timeout_ms, std::size
         return had_output;
     };
 
-    while (!process_exited(process.get())) {
+    while (!process_exited(child->process)) {
         if (std::chrono::steady_clock::now() >= deadline) {
             result.timed_out = true;
-            TerminateJobObject(job.get(), 1);
-            WaitForSingleObject(process.get(), 1000);
+            TerminateJobObject(child->job, 1);
+            WaitForSingleObject(child->process, 1000);
 
             return result;
         }
@@ -456,9 +506,13 @@ ProcessResult execute_capture(const ProcessSpec &spec, int timeout_ms, std::size
 
     // Read the queued tail after the child exits, even if a descendant still holds the pipe.
     drain();
-    result.exit_code = completed_process_exit_code(process.get());
+    result.exit_code = completed_process_exit_code(child->process);
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-    SetInformationJobObject(job.get(), JobObjectExtendedLimitInformation, &limits, sizeof limits);
+
+    if (!SetInformationJobObject(child->job, JobObjectExtendedLimitInformation, &limits,
+                                 sizeof limits)) {
+        throw VoyemuError("PROCESS_DETACH", "cannot release captured process lifetime");
+    }
 
     return result;
 }
@@ -598,6 +652,10 @@ long long write_capture(FileHandle file, const char *data, std::size_t size) {
 
 bool set_environment_variable(const std::string &name, const std::string &value) {
     return _putenv_s(name.c_str(), value.c_str()) == 0;
+}
+
+bool export_empty_for_test(const char *) {
+    return false;
 }
 
 void binary_standard_output() {

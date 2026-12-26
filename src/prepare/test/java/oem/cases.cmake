@@ -60,6 +60,13 @@ set(CASES_qinggan11_611
     "OriginalNaviMatrixTest ROOT PLATFORM ${F611} x86 ANDROID_BASE:android-30-x86_64/system/system/framework/framework.jar ANDROID_BASE:android-30-x86_64/system/system/framework/services.jar NEW"
     "OriginalNaviVehicleGuardTest ROOT ${F611} ORIGINAL:${F611}/framework/QGAPI.jar WORK"
     "OriginalNaviOemRecipesTest ROOT PLATFORM ${F611} ORIGINAL:${F611}/framework/QGAPI.jar WORK")
+set(RC13 free-11-russian-20251113-rc13.1)
+set(RC1 free-11-russian-20260318-rc1)
+set(CASES_media_notification
+    "MediaNotificationGuardTest ROOT ${RC13} ORIGINAL:${RC13}/QGMedia.apk NEW ORIGINAL:${RC1}/QGMedia.apk"
+    "MediaNotificationGuardTest ROOT ${RC1} ORIGINAL:${RC1}/QGMedia.apk NEW ORIGINAL:${RC13}/QGMedia.apk"
+    "MediaNotificationGuardTest ROOT ${F611} ORIGINAL:${F611}/QGMedia.apk NEW ORIGINAL:${F731}/QGMedia.apk"
+    "MediaNotificationGuardTest ROOT ${F731} ORIGINAL:${F731}/QGMedia.apk NEW ORIGINAL:${F611}/QGMedia.apk")
 set(CASES_qinggan11_731
     "AudioPolicyGuardTest ${F731} ORIGINAL:${F731}/AudioPolicy-release.apk WORK ORIGINAL:${F611}/AudioPolicy-release.apk ORIGINAL:${F731}/framework/QGAPI.jar profiles/${F731}/patches/api30-audio-policy.json"
     "CanbusSeatBeltTest --oem ROOT ORIGINAL:${F731}/CanBusService-release.apk"
@@ -79,7 +86,7 @@ set(CASES_qinggan11_731
     "DriveModeStartupOemTest ROOT WORK ORIGINAL:${F731}/CanBusService-release.apk ${PEPS}/qinggan11/com/qinggan/canbus/service/PepsPowerMode.java ${H97C} dongfeng-h97c"
     "HiboardStartupGuardTest ORIGINAL:${F731}/Hiboard.apk WORK"
     "KeyManagerGuardTest ORIGINAL:${F731}/KeyManagerService.apk NEW"
-    "MediaNotificationGuardTest ORIGINAL:${F731}/QGMedia.apk NEW"
+    "MediaNotificationGuardTest ROOT ${F731} ORIGINAL:${F731}/QGMedia.apk NEW"
     "SettingsVoiceCloneGuardTest ORIGINAL:${F731}/Setting.apk WORK"
     "StockStatusBarGuardTest ANDROID:${F731}/system_ext/priv-app/SystemUI/SystemUI.apk NEW"
     "UsbPlayerGuardTest ORIGINAL:${F731}/QGMedia.apk ROOT PLATFORM NEW"

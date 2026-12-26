@@ -3,6 +3,7 @@
 #include "can_observation.hpp"
 #include "error.hpp"
 #include "logging.hpp"
+#include "passion_presentation.hpp"
 #include "profile_catalog.hpp"
 #include "qinggan09_canbus_startup.hpp"
 #include "qinggan11_startup.hpp"
@@ -1632,18 +1633,23 @@ void Session::advance_windows_android_transaction() {
 
                 if (multiple) {
                     const auto screens = android_multimedia_screens(android_spec_.at("screens"));
-                    const auto secondary = secondary_display_ready(screens.secondary, sections[4],
-                                                                   sections[5]);
+                    const AndroidDisplayObservation observation(android_spec_,
+                                                                passion_presentation(android_spec_),
+                                                                screens.secondary, sections[4]);
+                    const auto secondary = observation.visible(sections[5]);
 
-                    if (!secondary || (android_spec_.contains("systemui_adapter") &&
-                                       !oem_status_bars_ready(screens, sections[5], *secondary))) {
+                    // A changed binding must pass the separate post-window read before delivery.
+                    if (!secondary ||
+                        observation.needs_confirmation(android_displays_ready_, android) ||
+                        (android_spec_.contains("systemui_adapter") &&
+                         !oem_status_bars_ready(screens, sections[5], *secondary))) {
                         invalidate_windows_android_readiness();
                         transaction.phase = Phase::display_read;
                         break;
                     }
 
                     android_displays_ready_ = true;
-                    android["displays"] = android_displays_delivery(screens, *secondary);
+                    android["displays"] = observation.delivery(screens, *secondary);
 
                     if (android_spec_.contains("systemui_adapter")) {
                         android["systemui"] = oem_status_bars_delivery(screens, *secondary);
@@ -2170,7 +2176,7 @@ void Session::advance_windows_android_transaction() {
                     return;
                 }
 
-                record_home_start(android, *result, {session_id_, android_boot_nonce_});
+                record_home_start(android, *result, diagnostic_secrets());
                 transaction.phase = Phase::home_windows;
                 break;
             }
@@ -2194,17 +2200,25 @@ void Session::advance_windows_android_transaction() {
                 transaction.phase = Phase::display_windows;
                 break;
             }
-            case Phase::display_windows: {
-                auto result = read({"shell", "dumpsys", "window", "windows"});
+            case Phase::display_windows:
+            case Phase::display_confirm: {
+                const bool confirming = transaction.phase == Phase::display_confirm;
+                auto result = confirming ? read({"shell", "dumpsys", "display"})
+                                         : read({"shell", "dumpsys", "window", "windows"});
 
                 if (!result) {
                     return;
                 }
 
-                transaction.window_text = result->output;
+                if (!confirming) {
+                    transaction.window_text = result->output;
+                }
+
                 const auto screens = android_multimedia_screens(android_spec_.at("screens"));
-                const auto secondary = secondary_display_ready(
-                        screens.secondary, transaction.display_text, transaction.window_text);
+                const AndroidDisplayObservation observation(
+                        android_spec_, passion_presentation(android_spec_), screens.secondary,
+                        transaction.display_text);
+                const auto secondary = observation.visible(transaction.window_text);
 
                 if (!secondary ||
                     (android_spec_.contains("systemui_adapter") &&
@@ -2222,8 +2236,23 @@ void Session::advance_windows_android_transaction() {
                     return;
                 }
 
+                if (!confirming &&
+                    observation.needs_confirmation(android_displays_ready_, android)) {
+                    android_displays_ready_ = false;
+                    android.erase("displays");
+                    android.erase("systemui");
+                    transaction.phase = Phase::display_confirm;
+                    break;
+                }
+
+                if (confirming && !observation.confirmed(result->output)) {
+                    transaction.phase = Phase::display_read;
+
+                    return;
+                }
+
                 android_displays_ready_ = true;
-                android["displays"] = android_displays_delivery(screens, *secondary);
+                android["displays"] = observation.delivery(screens, *secondary);
 
                 if (android_spec_.contains("systemui_adapter")) {
                     android["systemui"] = oem_status_bars_delivery(screens, *secondary);

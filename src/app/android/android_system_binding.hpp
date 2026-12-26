@@ -2,6 +2,7 @@
 #include "base_image.hpp"
 #include "check.hpp"
 #include "model.hpp"
+#include "os/path_encoding.hpp"
 #include <stdexcept>
 namespace voyemu {
 struct AndroidSystemBinding {
@@ -9,10 +10,11 @@ struct AndroidSystemBinding {
 };
 
 inline AndroidSystemBinding android_system_binding(const Json &specification) {
-    const std::filesystem::path machine = specification.at("machine").get<std::string>();
+    const std::filesystem::path machine =
+            path_from_utf8(specification.at("machine").get<std::string>());
 
     if (!specification.contains("system_binding")) {
-        return {std::filesystem::path(specification.value("base", (machine / "base").string())) /
+        return {path_from_utf8(specification.value("base", path_utf8(machine / "base"))) /
                         "system.img",
                 machine / "system.img.qcow2"};
     }
@@ -30,8 +32,8 @@ inline AndroidSystemBinding android_system_binding(const Json &specification) {
          binding.at("sha256").is_string());
     const auto sha = binding.at("sha256").get<std::string>();
     need(sha256_text(sha));
-    const std::filesystem::path raw = binding.at("raw").get<std::string>(),
-                                overlay = binding.at("overlay").get<std::string>();
+    const std::filesystem::path raw = path_from_utf8(binding.at("raw").get<std::string>()),
+                                overlay = path_from_utf8(binding.at("overlay").get<std::string>());
     need(machine.is_absolute() && machine == machine.lexically_normal() && raw.is_absolute() &&
          raw == raw.lexically_normal() && overlay.is_absolute() &&
          overlay == overlay.lexically_normal());

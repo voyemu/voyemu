@@ -1,5 +1,6 @@
 #pragma once
 #include "model.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 #include "program_modes.hpp"
 #include <set>
@@ -16,7 +17,7 @@ inline void audit_launch_pins(const Json &specification) {
             const auto program = backend.at("executable").get<std::string>();
 
             if (backend.value("backend", std::string{}) == "voyemu" ||
-                builtin_program_name(program)) {
+                builtin_program_name(path_from_utf8(program))) {
                 current_programs.insert(program);
             }
         }
@@ -35,9 +36,9 @@ inline void audit_launch_pins(const Json &specification) {
         }
 
         for (const auto &pin : source.at("pins")) {
-            const auto file = std::filesystem::path(pin.at("path").get<std::string>());
+            const auto file = path_from_utf8(pin.at("path").get<std::string>());
 
-            if (current_programs.contains(file.string())) {
+            if (current_programs.contains(path_utf8(file))) {
                 continue;
             }
 
@@ -46,7 +47,7 @@ inline void audit_launch_pins(const Json &specification) {
             if (!file.is_absolute() || expected.size() != 64 ||
                 !std::filesystem::is_regular_file(file) || sha256_file(file) != expected) {
                 throw VoyemuError("LAUNCH_PIN",
-                                  "input integrity mismatch: " + file.filename().string());
+                                  "input integrity mismatch: " + path_utf8(file.filename()));
             }
         }
     };

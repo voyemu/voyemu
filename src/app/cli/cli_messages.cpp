@@ -24,6 +24,10 @@ std::string_view message_catalog(Language language) {
     return catalogs.at(static_cast<std::size_t>(language));
 }
 
+bool progress_message(std::string_view step) {
+    return catalog(Language::english).contains("progress." + std::string(step));
+}
+
 std::string message(Language language, std::string_view key, const MessageArguments &arguments) {
     const auto &texts = catalog(language);
     const auto found = texts.find(key);

@@ -1,6 +1,7 @@
 #include "ui_observer.hpp"
 #include "check.hpp"
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "profile_catalog.hpp"
 #include "ui_observer_recovery.hpp"
 #include "ui_observer_shutdown.hpp"
@@ -356,7 +357,7 @@ Json UiObserver::connection(int timeout_ms, bool recover) {
         throw VoyemuError("TEST_UNSUPPORTED", "profile UI observer is not prepared");
     }
 
-    const auto dex = std::filesystem::path(definition.at("dex").get<std::string>());
+    const auto dex = path_from_utf8(definition.at("dex").get<std::string>());
     const auto pin = definition.at("sha256").get<std::string>();
 
     if (!dex.is_absolute() || std::filesystem::is_symlink(dex) ||
@@ -372,7 +373,7 @@ Json UiObserver::connection(int timeout_ms, bool recover) {
 
     call({"shell", "mkdir", "-p", guest_});
     call({"shell", "chmod", "700", guest_});
-    call({"push", dex.string(), guest_ + "/classes.dex"}, 10000);
+    call({"push", path_utf8(dex), guest_ + "/classes.dex"}, 10000);
 
     if (!call({"shell", "sha256sum", guest_ + "/classes.dex"}).starts_with(pin + " ")) {
         throw VoyemuError("LAUNCH_PIN", "guest observer DEX mismatch");

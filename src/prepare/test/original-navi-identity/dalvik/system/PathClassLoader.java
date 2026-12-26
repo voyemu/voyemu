@@ -6,6 +6,7 @@ import java.nio.file.Path;
 
 public class PathClassLoader extends URLClassLoader {
     public static String fixture;
+    public static int loads;
 
     public PathClassLoader(String path, ClassLoader parent) {
         super(urls(), parent);
@@ -16,8 +17,9 @@ public class PathClassLoader extends URLClassLoader {
     }
 
     private static URL[] urls() {
-        // A null fixture models the firmware that ships no QGVehicle JAR: the class loader
-        // opens fine and every class lookup misses.
+        loads++;
+
+        // A null fixture simulates an unavailable external class.
         if (fixture == null) {
             return new URL[0];
         }

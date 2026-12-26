@@ -745,7 +745,7 @@ Json read_candidate_ui(const Json &connection, int timeout_ms,
         need(reason == "window_changed" || reason == "snapshot_busy",
              "rich UI observer rejected observation; " + diagnostic);
         logging::write(logging::Level::debug, "prepare", "rich UI observation rejected",
-                       {{"failure", diagnostic}});
+                       {{"code", reason}});
         const auto hello = exchange({{"op", "hello"}}, remaining(2000));
         need(valid_reply(hello), "invalid rich UI observer handshake");
         need(hello.at("ok") == true,
@@ -1772,7 +1772,7 @@ void apply_wallpaper(Candidate &c, const std::filesystem::path &image,
 
     for (int attempt = 1;; ++attempt) {
         logging::write(logging::Level::debug, "prepare", "wallpaper attempt",
-                       {{"attempt", attempt}, {"adbd_pid", adbd.pid}, {"boot_id", boot}});
+                       {{"attempt", attempt}});
         failure.clear();
 
         for (const auto &[source, target] :
@@ -1815,7 +1815,7 @@ void apply_wallpaper(Candidate &c, const std::filesystem::path &image,
         }
 
         logging::write(logging::Level::debug, "prepare", "wallpaper ADB transport lost",
-                       {{"attempt", attempt}, {"failure", failure.substr(0, 1024)}});
+                       {{"attempt", attempt}});
 
         if (attempt == wallpaper_attempts) {
             throw VoyemuError("MACHINE_PREPARATION",

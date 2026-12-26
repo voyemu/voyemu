@@ -13,6 +13,14 @@ public class JSONArray {
         values = new ArrayList<Object>();
     }
 
+    public JSONArray(long[] source) {
+        this();
+
+        for (long value : source) {
+            put(value);
+        }
+    }
+
     public JSONArray(Collection source) {
         values = new ArrayList<Object>();
 

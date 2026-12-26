@@ -2,7 +2,7 @@
 
 ## Decision
 
-Host code reports a failure as `VoyemuError("CODE", "message")`, whose text is `CODE: message`. The API turns the uppercase `CODE` into `error.code`, and the CLI maps the response to its exit code. A code ends with `_UNKNOWN` only when the effect of the failed operation is unknown, and exactly those failures carry `outcome: unknown`; every other failure carries `outcome: not_started`. An exception without a code gets `FILESYSTEM` or `SYSTEM` by its kind, on the command line also `JSON`, and any other one `INTERNAL_ERROR` with its text; code must not hide a known failure behind it. The API gives a JSON exception `TEST_ARGUMENT` before the first supervisor exchange and `IPC_PROTOCOL` after it, and appends `_UNKNOWN` to the code of such an exception once the operation has sent its action.
+Host code reports a failure as `VoyemuError("CODE", "message")`, whose text is `CODE: message`. The API turns the uppercase `CODE` into `error.code`, and the CLI maps the response to its exit code. When handling an exception, the API sets `outcome: unknown` for codes ending in `_UNKNOWN` and `outcome: not_started` otherwise. Separately, a failure to save the final receipt returns `TEST_OPERATION_RECORD` with `outcome: unknown`. An exception without a code gets `FILESYSTEM` or `SYSTEM` by its kind, on the command line also `JSON`, and any other one `INTERNAL_ERROR`; code must not hide a known failure behind it. The API gives a JSON exception `TEST_ARGUMENT` before the first supervisor exchange and `IPC_PROTOCOL` after it, and appends `_UNKNOWN` to the code of such an exception once the operation has sent its action.
 
 ## Context
 
@@ -18,8 +18,8 @@ API clients drive long-running guests: a reboot, a tap or a `flush` can fail aft
 
 ## Argument
 
-The suffix makes the outcome part of the name, so the throw site, the JSON response and the saved receipt cannot disagree. A reader of the code sees the classification where the failure happens. `not_started` tells a client that nothing happened; `unknown` forbids an automatic retry, and the client checks the guest state or reads the receipt with `operation.get`.
+The suffix shows how the API classifies an exception at the throw site. A client checks `error.outcome`, not just the suffix: for `unknown` it checks guest state or reads the receipt with `operation.get` instead of automatically repeating an action.
 
 ## Consequences
 
-A failure path that may have reached the guest needs an `_UNKNOWN` code. The `retryable` flag is set separately and only for failures where a retry is safe, such as a busy session or the timeout of a read-only observation. Repeating the same request returns its saved receipt instead of executing it again, see the [Voyemu API](api.md). [Errors](../how/errors.md) lists the error fields and common codes.
+A failure path that may have reached the guest needs an `_UNKNOWN` code. The `retryable` flag is set separately and only for failures where a retry is safe, such as a busy session or the timeout of a read-only observation. Repeating the same registered action returns its saved receipt instead of executing it again, see the [Voyemu API](../how/api.md). [Errors](../how/errors.md) lists the error fields and common codes.

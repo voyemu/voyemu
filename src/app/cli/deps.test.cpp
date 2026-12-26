@@ -1,4 +1,5 @@
 #include "deps.hpp"
+#include "deps_replace.hpp"
 #include "deps_test_host.hpp"
 #include "native_ndk_fixture.hpp"
 #include "os/fs.hpp"
@@ -54,6 +55,11 @@ static void runtime_binding_checks(const std::filesystem::path &root) {
         put(archive, std::string("pinned archive fixture ") + target);
         put(directory / "source.properties", "Pkg.Revision=1\n");
         put(directory / "tool", binary);
+
+        if (!os::host_windows) {
+            std::filesystem::permissions(directory / "tool", std::filesystem::perms::owner_all);
+        }
+
         std::vector<const char *> names{"source.properties", "tool"};
 
         if (std::string_view(target) == "platform-tools") {
@@ -168,7 +174,12 @@ static Json installed_sdk_fixture(const std::filesystem::path &project,
             "Pkg.Revision=" + component.revision + "\n");
 
         for (const auto &executable : component.executables) {
-            put(sdk / component.target / executable, binary);
+            const auto file = sdk / component.target / executable;
+            put(file, binary);
+
+            if (!os::host_windows) {
+                std::filesystem::permissions(file, std::filesystem::perms::owner_all);
+            }
         }
 
         receipt["components"].push_back({{"target", component.target},
@@ -255,10 +266,32 @@ static void installed_metadata_checks(const std::filesystem::path &root) {
         ensure_private_directory(file.parent_path());
         std::ofstream(file, std::ios::binary) << text;
     };
-    const auto files = installed_sdk_fixture(project,
-                                             native_dependencies(native_dependency_host()));
+    const auto recipe = native_dependencies(native_dependency_host());
+    const auto files = installed_sdk_fixture(project, recipe);
     check(install_native_dependencies(project, true, 0).at("ready") == true,
           "baseline installed fixture rejected");
+
+    if (!os::host_windows) {
+        for (const auto &component : recipe) {
+            for (const auto &name : component.executables) {
+                const auto tool = sdk / component.target / name;
+                const auto mode = std::filesystem::perms::owner_read |
+                                  std::filesystem::perms::owner_write;
+                std::filesystem::permissions(tool, mode);
+                bool refused = false;
+                try {
+                    install_native_dependencies(project, true, 0);
+                } catch (const VoyemuError &error) {
+                    refused = error.code() == "DEPS_EXECUTABLE";
+                }
+
+                check(refused && std::filesystem::status(tool).permissions() == mode,
+                      "a non-executable SDK tool was accepted or repaired on reuse");
+                std::filesystem::permissions(tool, std::filesystem::perms::owner_all);
+            }
+        }
+    }
+
     const std::string metadata =
             R"XML(<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ns2:repository xmlns:ns2="http://schemas.android.com/repository/android/common/02" xmlns:ns3="http://schemas.android.com/repository/android/common/01" xmlns:ns4="http://schemas.android.com/repository/android/generic/01" xmlns:ns5="http://schemas.android.com/repository/android/generic/02" xmlns:ns6="http://schemas.android.com/sdk/android/repo/addon2/01" xmlns:ns7="http://schemas.android.com/sdk/android/repo/addon2/02" xmlns:ns8="http://schemas.android.com/sdk/android/repo/addon2/03" xmlns:ns9="http://schemas.android.com/sdk/android/repo/repository2/01" xmlns:ns10="http://schemas.android.com/sdk/android/repo/repository2/02" xmlns:ns11="http://schemas.android.com/sdk/android/repo/repository2/03" xmlns:ns12="http://schemas.android.com/sdk/android/repo/sys-img2/04" xmlns:ns13="http://schemas.android.com/sdk/android/repo/sys-img2/03" xmlns:ns14="http://schemas.android.com/sdk/android/repo/sys-img2/02" xmlns:ns15="http://schemas.android.com/sdk/android/repo/sys-img2/01"><license id="license-2AAB78AE" type="text"/><localPackage path="platform-tools" obsolete="false"><type-details xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="ns5:genericDetailsType"/><revision><major>36</major><minor>0</minor><micro>0</micro></revision><display-name>Android SDK Platform-Tools 36</display-name><uses-license ref="license-2AAB78AE"/></localPackage></ns2:repository>)XML";
     const auto file = sdk / "platform-tools/package.xml";
@@ -325,8 +358,315 @@ static void installed_metadata_checks(const std::filesystem::path &root) {
           "restored generated metadata rejected");
 }
 
+static void interrupt_replacement(const std::filesystem::path &project) {
+    ProcessSpec command;
+
+    command.executable = os::executable_path();
+    command.arguments = {"--interrupt-sdk", project.string()};
+    command.directory = project;
+    command.output = project / "child.log";
+    check(execute(command, 10000).exit_code == 42, "did not interrupt SDK publication");
+}
+
+static void pending_backup_checks(const std::filesystem::path &root) {
+    const auto recipe = native_dependencies(native_dependency_host());
+
+    for (const std::string mode : {"receipt", "file", "directory", "owner", "empty", "invalid-next",
+                                   "other-recipe", "pending-recipe"}) {
+        const auto project = root / mode / "committed", parent = project / ".local/toolchains";
+        const auto sdk = parent / "native-sdk", backup = parent / "native-sdk.previous";
+        const auto journal = parent / "native-sdk.replace.json";
+        const auto component = backup / recipe.front().target;
+        const auto file = component / "source.properties";
+        installed_sdk_fixture(project, recipe);
+        auto staged = recipe;
+
+        if (mode == "other-recipe" || mode == "pending-recipe") {
+            staged.front().pin.sha256 = std::string(64, '0');
+        }
+
+        installed_sdk_fixture(project / "stage", staged);
+        const auto old = sdk_replace::identity(sdk);
+        const auto next = sdk_replace::identity(project / "stage/.local/toolchains/native-sdk");
+        interrupt_replacement(project);
+
+        if (mode == "receipt" || mode == "pending-recipe") {
+            std::filesystem::rename(backup / "native-deps.json", project / "saved");
+            auto record = read_private_json(journal);
+            record.erase("inventory");
+            write_private_json(journal, record);
+        } else if (mode == "file" || mode == "directory") {
+            const auto path = mode == "file" ? file : component;
+            std::filesystem::rename(path, project / "saved");
+            std::filesystem::copy(project / "saved", path,
+                                  std::filesystem::copy_options::recursive);
+        } else if (mode == "owner") {
+            write_private_json(backup / ".owner.json", {{"token", "foreign"}});
+        } else if (mode == "empty") {
+            ensure_private_directory(backup / "foreign");
+        } else if (mode == "invalid-next") {
+            std::ofstream(sdk / recipe.front().target / "source.properties") << "changed";
+        }
+
+        const auto record = sha256_file(journal), hash = sha256_file(file);
+
+        if (mode == "invalid-next" || mode == "other-recipe" || mode == "pending-recipe") {
+            bool refused = false;
+            try {
+                install_native_dependencies(project, true, 0);
+            } catch (const std::exception &error) {
+                refused = std::string(error.what()).find(backup.string()) != std::string::npos;
+            }
+
+            check(refused && (mode == "pending-recipe"
+                                      ? !std::filesystem::exists(backup / "native-deps.json")
+                                      : sdk_replace::identity(backup) == old &&
+                                                !verified_native_sdk_files(backup).is_null()),
+                  "unverified SDK endangered the only usable backup");
+        } else {
+            const auto result = install_native_dependencies(project, true, 0);
+            const auto warning = result.at("warning").get<std::string>();
+            check(result.at("cached") == true &&
+                          warning.find(backup.string()) != std::string::npos &&
+                          warning.find(journal.string()) != std::string::npos &&
+                          (mode != "owner" ||
+                           read_private_json(backup / ".owner.json").at("token") == "foreign") &&
+                          (mode != "empty" || std::filesystem::is_empty(backup / "foreign")),
+                  "ambiguous SDK backup not preserved with a diagnostic");
+        }
+
+        check(sdk_replace::identity(sdk) == next && sha256_file(journal) == record &&
+                      sha256_file(file) == hash,
+              "pending replacement changed during retry");
+    }
+}
+
+static void changed_inventory_checks(const std::filesystem::path &root) {
+    const auto recipe = native_dependencies(native_dependency_host());
+
+    for (const bool restored : {false, true}) {
+        for (const std::string change : {"owner", "object", "empty"}) {
+            const auto project = root / (change + (restored ? "-restored" : "-backup"));
+            const auto parent = project / ".local/toolchains", sdk = parent / "native-sdk";
+            const auto backup = parent / "native-sdk.previous";
+            const auto journal = parent / "native-sdk.replace.json";
+            const auto stage = project / "stage/.local/toolchains/native-sdk";
+            installed_sdk_fixture(project, recipe);
+            installed_sdk_fixture(project / "stage", recipe);
+            const auto old = sdk_replace::identity(sdk);
+            const auto directory = restored ? sdk : backup;
+            const auto marker = directory / ".owner.json";
+            bool refused = false;
+            try {
+                sdk_replace::publish(sdk, stage, old, [&](const auto &from, const auto &to) {
+                    if (from != stage) {
+                        return os::rename_exclusive(from, to);
+                    }
+
+                    if (restored) {
+                        std::filesystem::rename(backup, sdk);
+                    }
+
+                    if (change == "owner") {
+                        write_private_json(marker, {{"token", "foreign"}});
+                    } else if (change == "empty") {
+                        ensure_private_directory(directory / "foreign");
+                    } else {
+                        const auto file = directory / recipe.front().target / "source.properties";
+                        std::filesystem::rename(file, project / "original");
+                        std::filesystem::copy_file(project / "original", file);
+                    }
+
+                    return false;
+                });
+            } catch (const VoyemuError &) {
+                refused = true;
+            }
+
+            check(refused && std::filesystem::exists(journal), "changed SDK inventory accepted");
+            const auto hash = sha256_file(journal);
+
+            for (int retry = 0; retry < 2; ++retry) {
+                refused = false;
+                try {
+                    install_native_dependencies(project, true, 0);
+                } catch (const VoyemuError &) {
+                    refused = true;
+                }
+
+                check(refused && sdk_replace::identity(directory) == old &&
+                              std::filesystem::exists(sdk) == restored &&
+                              sha256_file(journal) == hash &&
+                              (change != "owner" ||
+                               read_private_json(marker).at("token") == "foreign") &&
+                              (change != "empty" ||
+                               std::filesystem::is_empty(directory / "foreign")),
+                      "retry reclaimed a changed SDK");
+            }
+        }
+    }
+}
+
+static void replacement_checks(const std::filesystem::path &root) {
+    const auto recipe = native_dependencies(native_dependency_host());
+
+    for (const std::string mode : {"publish", "throw", "occupied", "rollback", "crash", "committed",
+                                   "changed", "foreign-backup", "substituted", "cleanup"}) {
+        const auto project = root / mode, parent = project / ".local/toolchains";
+        const auto sdk = parent / "native-sdk", backup = parent / "native-sdk.previous";
+        const auto journal = parent / "native-sdk.replace.json";
+        const auto stage = project / "stage/.local/toolchains/native-sdk";
+        installed_sdk_fixture(project, recipe);
+        installed_sdk_fixture(project / "stage", recipe);
+        const auto old = sdk_replace::identity(sdk), next = sdk_replace::identity(stage);
+
+        if (mode == "crash" || mode == "committed" || mode == "cleanup") {
+            interrupt_replacement(project);
+
+            if (mode == "cleanup") {
+                const auto remains = parent /
+                                     read_private_json(parent / "cleanup.json").get<std::string>();
+                const auto file = remains / recipe.front().target / "source.properties";
+                const auto hash = sha256_file(file);
+                check(!std::filesystem::exists(remains / "native-deps.json"),
+                      "receipt not removed");
+                check(install_native_dependencies(project, true, 0).at("cached") == true &&
+                              sdk_replace::identity(sdk) == next && sha256_file(file) == hash &&
+                              !std::filesystem::exists(backup) && !std::filesystem::exists(journal),
+                      "cleanup interruption blocked retry or lost remnants");
+                continue;
+            }
+        } else {
+            os::FileLock lock(parent / "native-sdk.lock", true);
+            check(lock.held(), "fixture lock unavailable");
+
+            if (mode == "changed") {
+                std::filesystem::rename(sdk, project / "original");
+                installed_sdk_fixture(project, recipe);
+            }
+
+            if (mode == "foreign-backup") {
+                ensure_private_directory(backup);
+            }
+
+            std::string failure;
+            try {
+                sdk_replace::publish(sdk, stage, old, [&](const auto &from, const auto &to) {
+                    if (from == stage && mode == "throw") {
+                        throw std::runtime_error("injected publish failure");
+                    }
+
+                    if (from == stage && mode == "occupied") {
+                        ensure_private_directory(sdk);
+                    }
+
+                    if ((mode == "rollback" || mode == "substituted") && to == sdk) {
+                        return false;
+                    }
+
+                    return os::rename_exclusive(from, to);
+                });
+            } catch (const std::exception &error) {
+                failure = error.what();
+            }
+
+            if (mode == "publish") {
+                check(failure.empty() && sdk_replace::identity(sdk) == next &&
+                              !std::filesystem::exists(backup) && !std::filesystem::exists(journal),
+                      "SDK publication failed");
+                continue;
+            }
+
+            check(!failure.empty(), "injected SDK failure ignored");
+
+            if (mode == "throw" || mode == "changed" || mode == "foreign-backup") {
+                check(sdk_replace::identity(mode == "changed" ? project / "original" : sdk) ==
+                                      old &&
+                              std::filesystem::exists(sdk) && !std::filesystem::exists(journal) &&
+                              (mode != "foreign-backup" || std::filesystem::is_empty(backup)) &&
+                              (mode != "throw" || failure == "injected publish failure"),
+                      "failed SDK replacement changed existing paths");
+                continue;
+            }
+
+            check(failure.find(backup.string()) != std::string::npos, "missing backup diagnostic");
+        }
+
+        check(sdk_replace::identity(backup) == old && std::filesystem::exists(journal),
+              "interrupted SDK replacement lost its backup");
+
+        if (mode == "substituted") {
+            std::filesystem::rename(backup, project / "original");
+            std::filesystem::rename(stage, backup);
+        }
+
+        if (mode == "occupied" || mode == "substituted") {
+            bool refused = false;
+            try {
+                install_native_dependencies(project, true, 0);
+            } catch (const std::exception &error) {
+                refused = std::string(error.what()).find(backup.string()) != std::string::npos;
+            }
+
+            check(refused && std::filesystem::exists(journal), "unsafe recovery accepted");
+
+            if (mode == "occupied") {
+                check(std::filesystem::is_empty(sdk) && sdk_replace::identity(backup) == old,
+                      "occupied SDK overwritten");
+                std::filesystem::rename(sdk, project / "foreign");
+            } else {
+                check(!std::filesystem::exists(sdk) && sdk_replace::identity(backup) == next,
+                      "substitute backup restored");
+                continue;
+            }
+        }
+
+        check(install_native_dependencies(project, true, 0).at("cached") == true &&
+                      sdk_replace::identity(sdk) == (mode == "committed" ? next : old) &&
+                      !std::filesystem::exists(backup) && !std::filesystem::exists(journal),
+              "retry did not recover the expected SDK");
+    }
+}
+
 int main(int argc, char **argv) {
     try {
+        if (argc == 3 && std::string_view(argv[1]) == "--interrupt-sdk") {
+            const auto project = std::filesystem::canonical(argv[2]);
+            const auto parent = project / ".local/toolchains", sdk = parent / "native-sdk";
+            const auto stage = project / "stage/.local/toolchains/native-sdk";
+            os::FileLock lock(parent / "native-sdk.lock", true);
+            check(lock.held(), "child lock unavailable");
+
+            if (project.filename() == "cleanup") {
+                sdk_replace::publish(sdk, stage, sdk_replace::identity(sdk),
+                                     sdk_replace::move_exclusive,
+                                     [](const std::filesystem::path &path) -> std::uintmax_t {
+                                         write_private_json(path.parent_path() / "cleanup.json",
+                                                            path.filename().string());
+                                         check(std::filesystem::remove(path / "native-deps.json"),
+                                               "cleanup failed");
+                                         std::_Exit(42);
+                                     });
+
+                return 1;
+            }
+
+            sdk_replace::publish(
+                    sdk, stage, sdk_replace::identity(sdk), [&](const auto &from, const auto &to) {
+                        if (from == stage) {
+                            if (project.filename() == "committed") {
+                                check(os::rename_exclusive(from, to), "publish failed");
+                            }
+
+                            std::_Exit(42);
+                        }
+
+                        return os::rename_exclusive(from, to);
+                    });
+
+            return 1;
+        }
+
         if (argc == 3 && std::string_view(argv[1]) == "--fresh-external-ndk") {
             const auto root = std::filesystem::canonical(argv[2]);
             check(!std::filesystem::exists(root / ".local"),
@@ -502,6 +842,9 @@ int main(int argc, char **argv) {
                 std::filesystem::remove_all(path);
             }
         } cleanup{root};
+        replacement_checks(root);
+        changed_inventory_checks(root);
+        pending_backup_checks(root);
         runtime_binding_checks(root);
         installed_metadata_checks(root);
         retired_component_checks(root);

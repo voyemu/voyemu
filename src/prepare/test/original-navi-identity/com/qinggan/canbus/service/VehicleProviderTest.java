@@ -6,6 +6,8 @@ import android.os.Binder;
 
 import dalvik.system.PathClassLoader;
 
+import com.qinggan.os.SystemProperties;
+
 public class VehicleProviderTest {
     static void check(boolean x) {
         if (!x) {
@@ -24,26 +26,43 @@ public class VehicleProviderTest {
         }
     }
 
+    static void read(VinIdentityProvider p, int expected) {
+        int clears = Binder.clears;
+        int loads = PathClassLoader.loads;
+        int calls = VehicleFixtureState.calls;
+        var result = p.call("getVehicleType", null, null);
+
+        check(Binder.clears == clears + 1 && Binder.restores == clears + 1 && !Binder.cleared);
+        check(PathClassLoader.loads == loads + 1);
+        check(VehicleFixtureState.calls == calls + (PathClassLoader.fixture == null ? 0 : 1));
+        check(SystemProperties.nvramCalls == 0 && SystemProperties.calls == 0);
+        check(expected == 0 ? result.isEmpty() : result.getInt("vehicle_type") == expected);
+    }
+
     public static void main(String[] a) throws Exception {
-        PathClassLoader.fixture = a[0];
         Context c = new Context();
+
         ContentProvider.context = c;
         byte[] der = java.nio.file.Files.readAllBytes(java.nio.file.Path.of(a[1]));
         VinIdentityProvider p = new VinIdentityProvider(OemProviderTest.sha256(der));
         p.onCreate();
         Binder.uid = 10130;
         c.manager.signature = 0;
+        SystemProperties.nvram = "134";
+        PathClassLoader.fixture = null;
+        read(p, 0);
+        PathClassLoader.fixture = a[2];
+        read(p, 0);
+        PathClassLoader.fixture = a[0];
         VehicleFixtureState.value = 134;
-        check(p.call("getVehicleType", null, null).getInt("vehicle_type") == 134);
-        check(VehicleFixtureState.calls == 1 && Binder.clears == 1 && Binder.restores == 1);
+        read(p, 134);
         VehicleFixtureState.value = 135;
-        check(p.call("getVehicleType", null, null).isEmpty());
+        read(p, 0);
         VehicleFixtureState.value = 0;
-        check(p.call("getVehicleType", null, null).isEmpty());
+        read(p, 0);
         VehicleFixtureState.fail = true;
-        check(p.call("getVehicleType", null, null).isEmpty());
+        read(p, 0);
         VehicleFixtureState.fail = false;
-        check(Binder.clears == 4 && Binder.restores == 4);
         c.manager.packages = new String[] {"com.baidu.naviauto", "other"};
         reject(p);
         c.manager.packages = new String[] {"other"};
@@ -61,9 +80,7 @@ public class VehicleProviderTest {
         info.history = new android.content.pm.Signature[] {cert};
         c.manager.signingInfo = info;
         VehicleFixtureState.value = 134;
-        check(
-                p.call("getVehicleType", null, null).getInt("vehicle_type") == 134
-                        && !Binder.cleared);
+        read(p, 134);
         info.multiple = true;
         reject(p);
         int n = VehicleFixtureState.calls;
@@ -74,7 +91,14 @@ public class VehicleProviderTest {
         } catch (IllegalArgumentException expected) {
         }
 
-        check(VehicleFixtureState.calls == n);
+        check(VehicleFixtureState.calls == n && PathClassLoader.loads == 7);
+        check(Binder.clears == 7 && Binder.restores == 7 && !Binder.cleared);
+        info.multiple = false;
+        SystemProperties.value = "synthetic";
+        check("synthetic".equals(p.call("getVin", null, null).getString("vin")));
+        check(SystemProperties.calls == 1 && SystemProperties.nvramCalls == 0);
+        check(PathClassLoader.loads == 7 && VehicleFixtureState.calls == 6);
+        check(Binder.clears == 8 && Binder.restores == 8 && !Binder.cleared);
 
         try {
             Class.forName("com.qinggan.vehicle.VehicleConfigHelper", false, c.getClassLoader());
@@ -83,7 +107,7 @@ public class VehicleProviderTest {
         }
 
         System.out.println(
-                "PASS fixed vehicle getter: genuine 134, 0/other/error empty, caller gates,"
-                        + " identity and unmodified parent");
+                "PASS external: 134 only, missing class/error/wrong type empty, no key 43,"
+                        + " caller gates and identity");
     }
 }

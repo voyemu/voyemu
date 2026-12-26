@@ -174,7 +174,7 @@ Json read_json(const std::filesystem::path &path, std::size_t maximum) {
 }
 
 // Exclusive file creation makes producer claiming atomic across worker processes.
-bool exclusive_json(const std::filesystem::path &path, const Json &value) {
+bool exclusive_json(const std::filesystem::path &path, const Json &value, bool pending = false) {
     const auto text = value.dump() + "\n";
     os::ExclusiveFile file(path, true);
 
@@ -185,16 +185,30 @@ bool exclusive_json(const std::filesystem::path &path, const Json &value) {
     }
 
     const bool okay = file.write(text.data(), text.size()) && file.sync();
-    file.close();
-    need(okay, "Owner marker write");
+
+    if (!file.close() || !okay) {
+        if (pending) {
+            std::filesystem::remove(path);
+        }
+
+        throw VoyemuError("GRAPHICS", "Owner marker write");
+    }
 
     return true;
 }
 
-void replace_json(const std::filesystem::path &path, const Json &value, std::uint64_t address) {
+std::filesystem::path stage_json(const std::filesystem::path &path, const Json &value,
+                                 std::uint64_t address) {
     need(!std::filesystem::is_symlink(path), "Receipt symlink");
-    const auto pending = std::filesystem::path(path.string() + ".pending-" + hex_address(address));
-    need(exclusive_json(pending, value), "Receipt pending ownership");
+    auto pending = path;
+    pending += ".pending-" + hex_address(address);
+    need(exclusive_json(pending, value, true), "Receipt pending ownership");
+
+    return pending;
+}
+
+void replace_json(const std::filesystem::path &path, const Json &value, std::uint64_t address) {
+    const auto pending = stage_json(path, value, address);
 
     if (!os::replace_file(pending, path)) {
         std::filesystem::remove(pending);
@@ -249,7 +263,7 @@ struct Backend::Impl {
     std::unique_ptr<Profile> profile;
     std::optional<U> last_opcode, last_successful_sequence, last_state;
     bool input_request_seen = false, other_request_seen = false;
-    bool done = false, control_claimed = false;
+    bool done = false, control_claimed = false, live_screen = false;
     std::uint32_t last_seq = 0;
     std::uint64_t exported = 0, live_exported = 0, screen_sequence = 0, next_blob = 1;
     std::uint32_t clear_bits[4] = {0, 0, 0, 0};
@@ -3651,13 +3665,20 @@ struct Backend::Impl {
     }
 
     Reply owner_liveness(U op, const Arguments &a, std::span<const std::byte> data) {
-        need(!replaying && live_exported && options.generation && options.worker_nonce &&
-                     !options.session_id.empty(),
+        need(!replaying && live_screen && options.frame.empty() && options.generation &&
+                     options.worker_nonce && !options.session_id.empty(),
              "Owner liveness observer identity");
-        const auto claim = read_json(options.session / "frame-owner.json", 512);
-        need(claim.at("schema") == 1 && claim.at("producer_address") == options.address &&
-                     claim.at("source") == "original-OEM-Screen-BMP",
+        const auto marker = options.session / "frame-owner.json";
+
+        if (!std::filesystem::exists(marker) || !std::filesystem::file_size(marker)) {
+            return {0, {}, "owner-liveness-not-ready"};
+        }
+
+        const auto claim = read_json(marker, 512);
+        need(claim.at("schema") == 1 && claim.at("source") == "original-OEM-Screen-BMP",
              "Owner liveness Screen claim");
+        const auto &canonical = claim.at("producer_address");
+        const bool witness = canonical != options.address;
         need(data.empty(), "Owner liveness payload");
         const auto path = options.session / "active-owners.json";
 
@@ -3697,7 +3718,11 @@ struct Backend::Impl {
                        incarnation = owner.at("producer_incarnation").get<std::uint64_t>();
             need(bool(pid) == bool(incarnation), "Owner liveness partial guest identity");
 
-            if (pid && incarnation) {
+            // A second sequenced stream can only witness the canonical owner's exit.
+            if (pid && incarnation &&
+                (!witness ||
+                 (options.guest_pid && claim.value("screen_stream", false) &&
+                  owner.at("producer_address") == canonical && pid != options.guest_pid))) {
                 candidates.push_back(owner);
             }
 
@@ -3741,7 +3766,7 @@ struct Backend::Impl {
             }
 
             offered_owner_challenge = challenge;
-            offered_owners = owners;
+            offered_owners = Json::array({canonical, owners});
 
             return out;
         }
@@ -3758,7 +3783,7 @@ struct Backend::Impl {
         }
 
         need(a[1] == offered_owner_challenge && a[1] != consumed_owner_challenge &&
-                     offered_owners == owners,
+                     offered_owners == Json::array({canonical, owners}),
              "Owner liveness unissued or replayed challenge");
         const Json target{{"nonce", a[2]},
                           {"producer_address", a[3]},
@@ -3779,6 +3804,12 @@ struct Backend::Impl {
                 return {0, {}, "owner-liveness-stale-receipt"};
             }
 
+            // Two registered streams can observe the same exit before Session polls.
+            // Never replace the first report or fault the other worker for losing the race.
+            if (witness && previous.at("observer_nonce") != options.worker_nonce) {
+                return {0, {}, "owner-liveness-already-reported"};
+            }
+
             throw VoyemuError("GRAPHICS", "Owner liveness duplicate receipt");
         }
 
@@ -3794,7 +3825,30 @@ struct Backend::Impl {
                         {"observer_guest_pid", options.guest_pid},
                         {"observer_producer_incarnation", options.producer_incarnation},
                         {"observer_nonce", options.worker_nonce}});
-        replace_json(receipt_path, receipt, options.address);
+        const auto pending = stage_json(receipt_path, receipt, options.address);
+
+        // Another witness may have passed the same absence check. Only the worker
+        // that publishes the first complete receipt consumes its challenge.
+        bool published, collision;
+
+        try {
+            if (options.owner_receipt_staged) {
+                options.owner_receipt_staged(pending);
+            }
+
+            published = os::rename_exclusive(pending, receipt_path, collision);
+        } catch (...) {
+            std::filesystem::remove(pending);
+            throw;
+        }
+
+        if (!published) {
+            std::filesystem::remove(pending);
+            need(collision, "Owner liveness receipt publication");
+
+            return {0, {}, "owner-liveness-already-reported"};
+        }
+
         consumed_owner_challenge = challenge;
 
         return {1, {}, "owner-liveness-terminal"};
@@ -4384,6 +4438,14 @@ struct Backend::Impl {
                                 {"exported", exported}});
             }
 
+            // A provisional window mapping can have been displaced by another stream.
+            // Rejoin through the exclusive claim on the first live Screen publication.
+            if (a[2] && !live_screen && frame_writer && options.frame.empty() &&
+                !frame_writer->current(producer / "frame.bgra") &&
+                !frame_writer->current(options.session / "frame.bgra")) {
+                frame_writer.reset();
+            }
+
             if (!frame_writer) {
                 const bool canonical_screen = claim(options.session / "frame-owner.json",
                                                     options.address, "original-OEM-Screen-BMP");
@@ -4411,14 +4473,15 @@ struct Backend::Impl {
                                publish_underlay(a,
                                                 std::span<const std::byte>(b->bytes).subspan(54));
 
-            if (!mixed) {
+            // A later window post must not replace a sequenced Screen frame.
+            if (!mixed && (a[2] || !live_screen)) {
                 frame_writer->publish(pixels, ++exported, now_ns());
             }
 
             ++live_exported;
 
             if (a[2]) {
-                if (live_exported == 1 && options.frame.empty() && options.generation &&
+                if (!live_screen && options.frame.empty() && options.generation &&
                     options.worker_nonce && options.guest_pid && options.producer_incarnation &&
                     !options.session_id.empty()) {
                     // Only the sequenced native Screen readback is the live display capture.
@@ -4435,6 +4498,7 @@ struct Backend::Impl {
                                  options.address);
                 }
 
+                live_screen = true;
                 screen_sequence = a[2];
             }
 

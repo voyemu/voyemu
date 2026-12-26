@@ -4,16 +4,44 @@ Voyemu builds with CMake and Ninja from `src/app/`, always in Release and always
 
 ## Tools
 
-The build uses Zig 0.15.2, CMake 3.31.10, Ninja and a JDK 25 for the Java tests, checks and recipes, pinned per build host under `developerTools.macosBuild`, `developerTools.windowsBuild` and `developerTools.linuxBuild` in `src/app/toolchain.json`. Each pin names its URL, SHA-256 and the directory in `.local/toolchains/` where the archive is unpacked. The compiler wrappers in `src/dev/toolchains/` run Zig from that directory, so no system compiler is used. Their Zig cache stays in `.local/build/zig-cache/` unless the caller sets `ZIG_GLOBAL_CACHE_DIR`. `cmake -P src/dev/toolchains/install.cmake` installs them from these pins into their directories with any CMake 3.19 or newer and checks each SHA-256; a repeated run downloads nothing. It also installs the formatters and checkers of [checks](checks.md), the KornShell of [tests](tests.md) and, on Linux, the 7-Zip of the [ZIP packer](ci.md#packing-zip-archives); `-DTOOLS=profile` installs the APK tools of profile authoring, apktool, smali and baksmali. A user who only builds and runs machines needs none of them: `voyemu deps` installs the tools of preparation. Put the Ninja directory and the CMake `bin` directory (`CMake.app/Contents/bin` on macOS) on `PATH`. On macOS the build also needs the Command Line Tools SDK, which `xcode-select --install` installs; Xcode is not required. The macOS toolchain file takes the SDK from `xcrun --sdk macosx --show-sdk-path`, and `-DVOYEMU_MACOS_SDK=<path>` selects another `MacOSX.sdk`. By default, machine preparation runs on the Java runtime that `deps` installs.
+`src/app/toolchain.json` pins Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 and JDK 25.0.5+8 by build host under `developerTools.macosBuild`, `developerTools.windowsBuild` and `developerTools.linuxBuild`. The wrappers in `src/dev/toolchains/` run the pinned Zig instead of a system compiler. The Zig cache defaults to `.local/build/zig-cache/` unless `ZIG_GLOBAL_CACHE_DIR` is set.
+
+From the project root, run `cmake -P src/dev/toolchains/install.cmake` with CMake 3.19 or newer. The script checks downloaded archives against their SHA-256 pins and installs tools under `.local/toolchains/`. By default it also installs the tools for [checks](checks.md) and, on Linux, KornShell for [tests](tests.md) and 7-Zip for [ZIP packaging](ci.md#packing-zip-archives). For APK work, run `cmake -DTOOLS=profile -P src/dev/toolchains/install.cmake` separately to install apktool, smali and baksmali.
+
+Before configuring, prepend `.local/toolchains/ninja-1.13.1` and the CMake binary directory to `PATH`: `.local/toolchains/cmake-3.31.10/CMake.app/Contents/bin` on macOS or `.local/toolchains/cmake-3.31.10/bin` on Linux and Windows.
+
+On macOS the build also needs the Command Line Tools SDK, which `xcode-select --install` installs; Xcode is not required. The macOS toolchain file takes the SDK from `xcrun --sdk macosx --show-sdk-path`, and `-DVOYEMU_MACOS_SDK=<path>` selects another `MacOSX.sdk`. By default, machine preparation runs on the Java runtime that `deps` installs.
 
 ## Configure and build
 
+From the project root, run the configure command for your host.
+
+macOS (arm64):
+
 ```sh
 cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
-cmake --build .local/build/native
 ```
 
-The commands run from the project root; on Windows they run in PowerShell with `zig-windows-x64.cmake`, and on Linux with `zig-linux-x64.cmake`. `-DBUILD_TESTING=OFF` builds the launcher alone. Every configuration passes `-G Ninja` and a Zig toolchain file; CMake rejects another generator, so a tree configured with another generator needs a fresh build directory, and the build type is forced to Release. With the build tree `.local/build/native/` the launcher lands in the project root; any other tree keeps it inside the tree.
+Linux (x86-64):
+
+```sh
+cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+```
+
+Windows (x64, PowerShell):
+
+```powershell
+cmake -S src/app -B .local/build/native -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+```
+
+Then build and run the [host tests](tests.md):
+
+```sh
+cmake --build .local/build/native
+ctest --test-dir .local/build/native --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
+```
+
+`-DBUILD_TESTING=OFF` disables test builds. Every configuration passes `-G Ninja` and a Zig toolchain file; CMake rejects another generator, so a tree configured with another generator needs a fresh build directory, and the build type is forced to Release. With the build tree `.local/build/native/` the launcher lands in the project root; any other tree keeps it inside the tree.
 
 | Toolchain file | Target |
 | --- | --- |

@@ -48,7 +48,7 @@ static int setting_work(unsigned state, void *context) {
  * does NOT say that either setter succeeded, or that a frame was seen. */
 extern int pthread_self(void);
 static SettingCallbacks hmi_original, hmi_proxy;
-static unsigned hmi_registered, hmi_answer;
+static unsigned hmi_answer;
 static int hmi_caller;
 
 static void hmi_cancel(void) {
@@ -84,7 +84,7 @@ static void hmi_reply(unsigned msg, unsigned src, unsigned dst, unsigned bytes, 
 }
 
 static int hmi_message(unsigned msg, unsigned src, void *data, unsigned bytes, void *context) {
-    if (msg != 41 && msg != 42) {
+    if ((msg != 41 && msg != 42) || !hmi_observing()) {
         return hmi_original.message(msg, src, data, bytes, context);
     }
 
@@ -119,6 +119,11 @@ static int hmi_message(unsigned msg, unsigned src, void *data, unsigned bytes, v
     }
 
     int rc = hmi_original.message(msg, src, data, bytes, context);
+
+    if (!hmi_observing()) {
+        return rc;
+    }
+
     unsigned state = !rc && type && __atomic_load_n(&hmi_answer, __ATOMIC_ACQUIRE) == type ? type
                                                                                            : 7;
     __atomic_compare_exchange_n(&hmi_page->event, &busy, busy | state, 0, __ATOMIC_RELEASE,
@@ -129,7 +134,9 @@ static int hmi_message(unsigned msg, unsigned src, void *data, unsigned bytes, v
 }
 
 static int hmi_work(unsigned state, void *context) {
-    hmi_cancel();
+    if (hmi_observing()) {
+        hmi_cancel();
+    }
 
     return hmi_original.work(state, context);
 }
@@ -146,21 +153,22 @@ int Mcdif_init(const char *name, const SettingCallbacks *callbacks, void *contex
     }
 
 #ifdef QGFX_HMIG
-    if (hmi_page && name && !strcmp(name, "HMIG")) {
-        if (__atomic_exchange_n(&hmi_registered, 1, __ATOMIC_ACQ_REL) || !callbacks ||
-            !callbacks->message || context) {
-            __atomic_store_n(&hmi_page->magic, 0, __ATOMIC_RELEASE);
+    if (name && !strcmp(name, "HMIG")) {
+        unsigned unbound = 0;
+
+        if (!__atomic_compare_exchange_n(&hmi_state, &unbound, HMI_PENDING, 0, __ATOMIC_ACQ_REL,
+                                         __ATOMIC_ACQUIRE) ||
+            !callbacks || !callbacks->message || context || !hmi_prepare()) {
+            hmi_reject();
 
             return native(name, callbacks, context);
         }
 
+        /* The OEM may call back inline. Only its successful return confirms ownership. */
         hmi_original = *callbacks;
         hmi_proxy = (SettingCallbacks){hmi_message, callbacks->work ? hmi_work : 0};
         int rc = native(name, &hmi_proxy, context);
-
-        if (rc) {
-            __atomic_store_n(&hmi_page->magic, 0, __ATOMIC_RELEASE);
-        }
+        hmi_start(rc);
 
         return rc;
     }

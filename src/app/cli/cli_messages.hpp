@@ -15,6 +15,8 @@ using MessageArguments = std::map<std::string, std::string, std::less<>>;
 inline constexpr std::array languages{Language::english, Language::russian, Language::chinese};
 // Embedded cli/messages.<tag>.json of one language.
 std::string_view message_catalog(Language language);
+// Only catalogued progress steps may be named in diagnostic records.
+bool progress_message(std::string_view step);
 // Replaces each {name} with its argument; a missing key or argument is a programming error.
 std::string message(Language language, std::string_view key,
                     const MessageArguments &arguments = {});
@@ -30,7 +32,7 @@ Language resolve_language(std::optional<std::string_view> option,
 // Resolves the language of a command line from its first --lang=VALUE.
 Language select_language(int argc, char **argv, const EnvironmentLookup &environment,
                          const InterfaceLanguage &interface_language);
-// A user-facing CLI error: what() stays "CODE: English message" for JSON and logs, while human
+// A user-facing CLI error: what() stays "CODE: English message" for JSON, while human
 // output renders the same key in the selected language.
 class LocalizedError : public VoyemuError {
 public:

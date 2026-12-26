@@ -53,7 +53,7 @@ Json export_candidate_image(Candidate &c, const std::string &name,
          "required guest image/overlay unavailable");
     ordinary(source);
     const auto chain = Json::parse(
-            c.host(c.qemu_img, {"info", "--backing-chain", "--output=json", source.string()})
+            c.host(c.qemu_img, {"info", "--backing-chain", "--output=json", path_utf8(source)})
                     .output);
     need(chain.is_array() && chain.size() >= 1 && chain.size() <= 4,
          "bounded guest backing chain required");
@@ -75,10 +75,10 @@ Json export_candidate_image(Candidate &c, const std::string &name,
          "disk reserve before image export");
     const auto target = destination / "android" / name;
     need(!std::filesystem::exists(target), "fresh image export required");
-    c.host(c.qemu_img, {"convert", "-O", "raw", "-S", "4096", source.string(), target.string()},
+    c.host(c.qemu_img, {"convert", "-O", "raw", "-S", "4096", path_utf8(source), path_utf8(target)},
            300000);
     const auto info =
-            Json::parse(c.host(c.qemu_img, {"info", "--output=json", target.string()}).output);
+            Json::parse(c.host(c.qemu_img, {"info", "--output=json", path_utf8(target)}).output);
     need(info.at("format") == "raw" && !info.contains("backing-filename") &&
                  std::filesystem::file_size(target) > 0 &&
                  std::filesystem::file_size(target) <= 8ULL << 30,
@@ -216,7 +216,7 @@ void verify_cold_original_navi(Candidate &c, Json &checks, const std::string &bo
         spec.environment = android_owned_adb_sdk_environment(binding);
 
         for (const auto *key : {"TMPDIR", "TMP", "TEMP"}) {
-            spec.environment[key] = c.stage.string();
+            spec.environment[key] = path_utf8(c.stage);
         }
 
         spec.arguments = android_owned_adb_prefix(binding, true);
@@ -755,9 +755,8 @@ Json capture_candidate_frames(Candidate &c, const Json &profile) {
                displays = c.shell({"dumpsys", "display"});
     const auto second = android_candidate_secondary_display_ready(profile, displays, windows);
     need(second.has_value(), "secondary window/display must remain ready for native capture");
-    const auto os_root = std::getenv(std::string(os::sdk_discovery_root_variable).c_str());
-    const auto registration = sdk_registration_directory(os_root ? os_root : "",
-                                                         c.stage / "emulator-home");
+    const auto os_root = environment_path(os::sdk_discovery_root_variable);
+    const auto registration = sdk_registration_directory(os_root, c.stage / "emulator-home");
     const auto grpc = c.port + 30000;
     std::optional<media::Connection> connection;
     ensure_private_directory(c.stage / "sdk-metadata");
@@ -842,7 +841,7 @@ std::string avd_config(const Json &profile, const std::filesystem::path &base,
             {"AvdId", avd},
             {"avd.ini.displayname", "Voyemu preparation"},
             {"image.sysdir.1",
-             base.string() + std::string(1, std::filesystem::path::preferred_separator)},
+             path_utf8(base) + std::string(1, std::filesystem::path::preferred_separator)},
             {"abi.type", std::string(abi)},
             {"tag.id", "default"},
             {"hw.cpu.arch", std::string(android_avd_cpu_arch(abi))},
@@ -928,14 +927,12 @@ void prepare_api30_root_layout(Candidate &c, const CleanBasePartition &system,
     const auto before = read_lp_partition(image, image_pin, "system");
     need(before.offset == system.offset && before.bytes == system.bytes,
          "API30 system extent differs from the clean SDK pin");
-    const auto helper =
-            install_e2fs_helper(c.root, embedded_toolchain_manifest().at("e2fsprogs").at("helpers"),
-                                "api30-root-layout", false, reserve);
+    const auto helper = c.e2fs_helper("api30-root-layout", reserve);
     no_holders();
     read_lp_partition(image, image_pin, "system");
     c.host(helper,
-           {image.string(), image_pin, std::to_string(before.offset), std::to_string(before.bytes),
-            label},
+           {path_utf8(image), image_pin, std::to_string(before.offset),
+            std::to_string(before.bytes), label},
            timeout_ms, nullptr, "api30-root-layout.log");
     no_holders();
     const auto after_pin = sha256_file(image);

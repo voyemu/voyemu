@@ -232,6 +232,13 @@ int main() try {
            outbound_key.at("outbound_nic") == "virtio-net-pci-nat-v1" &&
            !outbound_key.contains("sdk_user_network") &&
            android_quickboot_key(spec).at("sdk_user_network") == "restricted-v1");
+    auto restored = outbound_spec;
+    apply_android_network(restored, false);
+    assert(!restored.contains("network") &&
+           android_quickboot_key(restored) == android_quickboot_key(spec));
+    apply_android_network(restored, true);
+    assert(restored.at("network") == android_network_contract() &&
+           android_quickboot_key(restored) == outbound_key);
     auto invalid_outbound = outbound_spec;
     invalid_outbound["network"]["address"] = "10.0.2.15";
     bool rejected_outbound = false;
@@ -326,6 +333,33 @@ int main() try {
            exact_budget.at("required_bytes") == 4 * gib + reserve);
     assert(cache.snapshot_save_budget(4 * gib + reserve - 1).at("allowed") == false);
     assert(cache.snapshot_save_budget(std::nullopt).at("allowed") == false);
+    {
+        const auto runtime = root / "separate-installation";
+        AndroidQuickBoot installed(machine, key, runtime);
+        assert(installed.snapshot_destination_budget().at("reason") == "disk_space_unknown");
+        installed.begin();
+        const auto destination = runtime / "snapshots" / AndroidQuickBoot::snapshot_name;
+        const auto budget = [&](std::uint64_t machine_bytes, std::uint64_t destination_bytes,
+                                bool fail = false) {
+            return installed.snapshot_destination_budget([&](const std::filesystem::path &path,
+                                                             std::error_code &error) {
+                assert(path == destination || path == machine);
+
+                if (fail) {
+                    error = std::make_error_code(std::errc::io_error);
+                }
+
+                return std::filesystem::space_info{
+                        8 * gib, 8 * gib, path == machine ? machine_bytes : destination_bytes};
+            });
+        };
+        assert(budget(8 * gib, 1).at("allowed") == false);
+        assert(budget(1, 8 * gib).at("allowed") == true);
+        const auto unknown = budget(8 * gib, 8 * gib, true);
+        assert(unknown.at("allowed") == false && unknown.at("available_bytes").is_null() &&
+               unknown.at("reason") == "disk_space_unknown");
+        assert(budget(8 * gib, std::uintmax_t(-1)).at("allowed") == false);
+    }
     const auto ram_size = std::filesystem::file_size(directory / "ram.bin");
 
     // The save budget of a sparse RAM file on the POSIX hosts.

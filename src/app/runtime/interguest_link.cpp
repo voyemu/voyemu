@@ -1,6 +1,7 @@
 #include "interguest_link.hpp"
 #include "error.hpp"
 #include "interguest_network.hpp"
+#include "ivicast_log.hpp"
 #include "os/fs.hpp"
 #include "os/held_file.hpp"
 #include "os/platform.hpp"
@@ -107,7 +108,7 @@ struct InterguestLink::Impl {
         return size && *size == ram_size;
     }
 
-    IviCastMonitor cast;
+    IviCastMonitor cast{cast_debug_sink()};
     IviCastEvidence last;
     std::chrono::steady_clock::time_point renewed{};
     std::function<void(IviCastEvidence)> notify;
@@ -132,7 +133,7 @@ struct InterguestLink::Impl {
 
     void release(bool signal) {
         publish_cast(false);
-        cast = {};
+        cast = IviCastMonitor{cast_debug_sink()};
         release_serial();
 
         if (page && signal && same_file() && load(page->magic) == 0x54454e51 &&

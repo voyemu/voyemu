@@ -1,5 +1,6 @@
 #include "check.hpp"
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
@@ -23,7 +24,7 @@ void android_regular_input(const std::filesystem::path &path) {
 void normalize_android_disk_backings(const std::filesystem::path &machine,
                                      const std::filesystem::path &qemu_img, unsigned api,
                                      const Json &binding) {
-    Json system_spec = {{"machine", machine.string()}, {"api", api}};
+    Json system_spec = {{"machine", path_utf8(machine)}, {"api", api}};
 
     if (!binding.is_null()) {
         system_spec["system_binding"] = binding;
@@ -96,7 +97,7 @@ void normalize_android_disk_backings(const std::filesystem::path &machine,
             continue;
         }
 
-        const auto previous = std::filesystem::path(backing);
+        const auto previous = path_from_utf8(backing);
 
         if ((selected && previous != raw) ||
             (!selected && (previous.filename() != name ||
@@ -107,8 +108,8 @@ void normalize_android_disk_backings(const std::filesystem::path &machine,
 
         ProcessSpec command;
         command.executable = qemu_img;
-        command.arguments = {"rebase", "-u", "-f",     "qcow2",         "-F",
-                             "raw",    "-b", relative, overlay.string()};
+        command.arguments = {"rebase", "-u", "-f",     "qcow2",           "-F",
+                             "raw",    "-b", relative, path_utf8(overlay)};
         command.directory = overlay.parent_path();
         const auto result = execute(command, 5000, 16384);
 
@@ -264,8 +265,8 @@ std::filesystem::path session_detail::prepare_android_avd_impl(
         throw VoyemuError("LAUNCH_PIN", "immutable AVD template mismatch");
     }
 
-    Json system_spec = {{"machine", machine.string()},
-                        {"base", (base.empty() ? machine / "base" : base).string()},
+    Json system_spec = {{"machine", path_utf8(machine)},
+                        {"base", path_utf8(base.empty() ? machine / "base" : base)},
                         {"api", api}};
 
     if (!binding.is_null()) {
@@ -490,11 +491,11 @@ std::filesystem::path session_detail::prepare_android_avd_impl(
     }
     write_private_json(home / "prepared-inputs.json",
                        {{"schema", 1},
-                        {"source_machine", machine.string()},
-                        {"content", content.string()},
-                        {"config_template", source.string()},
+                        {"source_machine", path_utf8(machine)},
+                        {"content", path_utf8(content)},
+                        {"config_template", path_utf8(source)},
                         {"template_sha256", config_sha256},
-                        {"userdata_path", (machine / "userdata-qemu.img").string()},
+                        {"userdata_path", path_utf8(machine / "userdata-qemu.img")},
                         {"disk_paths", android_disk_files},
                         {"system_specification", system_spec}});
 
@@ -518,9 +519,10 @@ void session_detail::verify_android_avd_storage_impl(const std::filesystem::path
                                                      const Json &specification) {
     auto inputs = read_private_json(home / "prepared-inputs.json", 4096);
 
-    if (inputs.at("source_machine").get<std::string>() != machine.string() ||
-        (!machine_start && sha256_file(inputs.at("config_template").get<std::string>()) !=
-                                   inputs.at("template_sha256").get<std::string>())) {
+    if (inputs.at("source_machine").get<std::string>() != path_utf8(machine) ||
+        (!machine_start &&
+         sha256_file(path_from_utf8(inputs.at("config_template").get<std::string>())) !=
+                 inputs.at("template_sha256").get<std::string>())) {
         throw VoyemuError("ANDROID_AVD_STORAGE", "immutable prepared template changed");
     }
 
@@ -530,8 +532,8 @@ void session_detail::verify_android_avd_storage_impl(const std::filesystem::path
         throw VoyemuError("ANDROID_AVD_STORAGE", "selected system binding changed");
     }
 
-    const auto locator_machine = native_backend_path(inputs.at("content").get<std::string>(),
-                                                     diagnostic_native);
+    const auto locator_machine = native_backend_path(
+            path_from_utf8(inputs.at("content").get<std::string>()), diagnostic_native);
     std::ifstream locator(home / (avd + ".ini"));
     std::string text{std::istreambuf_iterator<char>(locator), {}};
 
@@ -540,7 +542,7 @@ void session_detail::verify_android_avd_storage_impl(const std::filesystem::path
     }
 
     const auto system = android_system_binding(
-            inputs.value("system_specification", Json{{"machine", machine.string()}}));
+            inputs.value("system_specification", Json{{"machine", path_utf8(machine)}}));
 
     for (auto name : android_disk_files) {
         if (std::string_view(name) != "cache.img" && std::string_view(name) != "cache.img.qcow2") {

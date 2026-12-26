@@ -1,7 +1,21 @@
+#include "ivicast_log.hpp"
 #include "os/fs.hpp"
 #include "session_internal.hpp"
 
 namespace voyemu {
+std::string_view navigation_pull_result_state(std::string_view reason, bool revoked) {
+    if (reason.empty()) {
+        return "published";
+    }
+
+    return revoked ? "binding_lost" : reason;
+}
+
+void navigation_pull_result(CastTrace &trace, std::uint64_t request, std::string_view reason,
+                            bool revoked) {
+    trace.change(trace.result, request, navigation_pull_result_state(reason, revoked));
+}
+
 namespace {
 constexpr int navigation_pull_timeout_ms = 2000;
 } // namespace
@@ -13,6 +27,8 @@ void Session::attach_navigation_admission() {
 
     navigation_admission_ = std::make_unique<NavigationAdmissionStorage>(path, session_id_,
                                                                          cluster_generation_);
+
+    navigation_admission_->trace.sink = cast_debug_sink();
 
     if (interguest_link_) {
         interguest_link_->watch_navigation(
@@ -51,7 +67,7 @@ void Session::pull_navigation() {
     }
 
     auto &feed = *navigation_admission_->live;
-    const auto cast = feed.snapshot();
+    const auto cast = feed.pull_snapshot(navigation_admission_->trace);
 
     // No ADB polling or artificial two-second gap when the exchange is idle.
     if (!cast.request) {
@@ -70,6 +86,8 @@ void Session::pull_navigation() {
 
     if (android_spec_.empty() || !android_powered_ || !android_identity_ || !qnx_.alive() ||
         generation == navigation_admission_->unsupported_android_generation) {
+        navigation_pull_result(navigation_admission_->trace, cast.request, "android_not_ready",
+                               false);
         feed.revoke();
 
         return;
@@ -78,6 +96,8 @@ void Session::pull_navigation() {
     std::string phase = "observation";
     auto reject = [&](std::string reason) {
         const bool revoked = feed.revoke();
+
+        navigation_pull_result(navigation_admission_->trace, cast.request, reason, revoked);
 
         if (reason != "revoked.inactive" || revoked) {
             logging::try_write(
@@ -127,6 +147,7 @@ void Session::pull_navigation() {
         const auto index = screen();
 
         if (!index || !owned()) {
+            navigation_pull_result(navigation_admission_->trace, cast.request, "no_owner", false);
             feed.revoke();
 
             return;
@@ -164,6 +185,8 @@ void Session::pull_navigation() {
             return reject(reason);
         }
 
+        navigation_pull_result(navigation_admission_->trace, cast.request, {}, false);
+
         if (const auto active = feed.binding()) {
             if (previous != active) {
                 const auto &binding = *active;
@@ -182,7 +205,9 @@ void Session::pull_navigation() {
             }
         }
     } catch (const std::exception &error) {
-        feed.revoke();
+        const bool revoked = feed.revoke();
+
+        navigation_pull_result(navigation_admission_->trace, cast.request, "failed", revoked);
 
         if (message_code(error.what()) == "IPK_NAVIGATION_UNSUPPORTED") {
             navigation_admission_->unsupported_android_generation = generation;

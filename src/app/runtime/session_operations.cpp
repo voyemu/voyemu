@@ -1,4 +1,5 @@
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "os/process.hpp"
 #include "session_internal.hpp"
 
@@ -125,8 +126,8 @@ Json Session::cluster_ui_sample(bool diagnostics, std::chrono::steady_clock::tim
         throw VoyemuError("TEST_UNSUPPORTED", "Kanzi scene observation requires a cold QNX boot");
     }
 
-    const auto ram = std::filesystem::path(expand_session_path(
-            cluster_spec_.at("ram").get<std::string>(), directory_, session_id_));
+    const auto ram = path_from_utf8(expand_session_path(cluster_spec_.at("ram").get<std::string>(),
+                                                        directory_, session_id_));
     constexpr auto bytes = qnx_kanzi_ram_end - qnx_kanzi_ram_base;
     const auto read_file = owned_ram_reader(ram, bytes);
 
@@ -247,6 +248,7 @@ Json Session::handle(const Json &operation) {
     }
 
     const auto request_id = operation.value("request_id", Json(nullptr));
+    bool power_effects_started = false;
     try {
         if (!operation.is_object() || operation.value("schema", 1) != 1) {
             throw VoyemuError("IPC_SCHEMA", "operation object required");
@@ -290,6 +292,23 @@ Json Session::handle(const Json &operation) {
             throw VoyemuError("TEST_GENERATION", "stale QNX generation");
         }
 
+        // Fence public mutations here, not the internal cold attaches of a full restart.
+        const auto require_running = [this](const char *code) {
+            if (stopped_ || test_services_closed_ || test_stop_requested_) {
+                throw VoyemuError(code, "session is stopping");
+            }
+        };
+
+        if (op == "patch" || op == "wheel" || op == "wheel_pair") {
+            require_running("IPC_SESSION");
+        }
+
+        if ((op == "wheel" || op == "wheel_pair" || op == "release_owner") &&
+            operation.contains("ownership_id") &&
+            operation.at("owner") != operation.at("ownership_id")) {
+            throw VoyemuError("TEST_OWNERSHIP", "wheel owner differs from automation owner");
+        }
+
         if (op == "status") {
             if (operation.contains("owner")) {
                 events_.renew(operation.at("owner").get<std::string>());
@@ -308,6 +327,9 @@ Json Session::handle(const Json &operation) {
                     true, received + std::chrono::milliseconds(cluster_ui_timeout(operation)));
         } else if (op == "phone_control") {
             reply = phone_control(operation);
+        } else if (op == "usb_drive_reconcile") {
+            usb_drive(std::nullopt);
+            reply = snapshot();
         } else if (op == "usb_drive" || op == "test_usb_drive") {
             const bool api = op == "test_usb_drive";
 
@@ -369,70 +391,80 @@ Json Session::handle(const Json &operation) {
             } else {
                 reply = snapshot();
             }
-        } else if (op == "patch" && operation.at("values").is_object() &&
-                   operation.at("values").contains("power")) {
-            if ((passion_presentation(android_spec_) && !passion_mcu_available(android_spec_)) ||
-                nxp_presentation(android_spec_)) {
-                throw VoyemuError("TEST_UNSUPPORTED",
-                                  "selected presentation vehicle state delivery is unavailable");
-            }
-
-            // One field selects the power state; PowerEcu sets the ignition and READY from it.
-            const auto &values = operation.at("values");
-            const auto target = PowerEcu::parse(values.at("power"));
-
-            if (values.size() != 1 || !target) {
-                throw VoyemuError("VEHICLE_POWER", "power alone with off, acc, on or ready");
-            }
-
-            apply_power_outcome(power_.request(model_.state(), *target));
-            reply = snapshot();
         } else if (op == "patch") {
+            auto values = operation.at("values");
+
             if ((passion_presentation(android_spec_) && !passion_mcu_available(android_spec_)) ||
                 nxp_presentation(android_spec_)) {
                 throw VoyemuError("TEST_UNSUPPORTED",
                                   "selected presentation vehicle state delivery is unavailable");
             }
 
-            auto values = operation.at("values");
-            auto candidate = apply_patch(model_.state(), values);
+            const auto before = model_.state().at("sequence").get<std::uint32_t>();
+            auto pending_power = power_;
+            try {
+                if (values.is_object() && values.contains("power")) {
+                    // One field selects the power state; PowerEcu sets ignition and READY.
+                    const auto target = PowerEcu::parse(values.at("power"));
 
-            if (passion_mcu_has_tpms(android_spec_)) {
-                (void)passion_mcu_tire_pressures(candidate);
+                    if (values.size() != 1 || !target) {
+                        throw VoyemuError("VEHICLE_POWER",
+                                          "power alone with off, acc, on or ready");
+                    }
+
+                    apply_power_outcome(pending_power.request(model_.state(), *target));
+                } else {
+                    const auto candidate = apply_patch(model_.state(), values);
+
+                    if (passion_mcu_has_tpms(android_spec_)) {
+                        (void)passion_mcu_tire_pressures(candidate);
+                    }
+
+                    if (passion_mcu_schema(android_spec_) == PassionMcuSchema::vehicle) {
+                        (void)passion_mcu_usage_mode(candidate);
+                    }
+
+                    pending_power.observe(candidate);
+                    auto reconciled = adas_.reconcile(candidate);
+                    // Explicit raw ADAS status injection remains available for firmware display
+                    // tests.
+                    const bool raw_adas = values.contains("acc_mode") ||
+                                          values.contains("mpc_icaSts");
+
+                    if (!raw_adas) {
+                        values.update(reconciled.patch);
+                    }
+
+                    model_.patch(values);
+                    write_private_json(directory_ / "vehicle-state.json", model_.state(),
+                                       vehicle_state_bytes);
+                    schedule_android_state(before);
+
+                    if (cluster_requested_) {
+                        deliveries_["qnx"]["vehicle"] = qnx_vehicle_pending();
+                    }
+
+                    queue_cluster_language();
+
+                    if (!raw_adas && !reconciled.patch.empty()) {
+                        reconciled.receipt["before_revision"] = before;
+                        reconciled.receipt["after_revision"] = model_.state().at("sequence");
+                        deliveries_["adas_ecu"] = reconciled.receipt;
+                    }
+                }
+
+                power_ = pending_power;
+                reply = snapshot();
+            } catch (const std::exception &error) {
+                // VehicleModel advances only after the canonical write, even for OFF <-> ACC.
+                // A failed session copy or language command cannot undo that publication.
+                if (model_.state().at("sequence") == before) {
+                    throw;
+                }
+
+                power_ = pending_power;
+                throw VoyemuError("VEHICLE_SET_UNKNOWN", error.what());
             }
-
-            if (passion_mcu_schema(android_spec_) == PassionMcuSchema::vehicle) {
-                (void)passion_mcu_usage_mode(candidate);
-            }
-
-            auto reconciled = adas_.reconcile(candidate);
-
-            // Explicit raw ADAS status injection remains available for firmware display tests.
-            if (!values.contains("acc_mode") && !values.contains("mpc_icaSts")) {
-                values.update(reconciled.patch);
-            }
-
-            auto before = model_.state().at("sequence");
-            model_.patch(values);
-            power_.observe(model_.state());
-            write_private_json(directory_ / "vehicle-state.json", model_.state(),
-                               vehicle_state_bytes);
-            schedule_android_state(before.get<std::uint32_t>());
-
-            if (cluster_requested_) {
-                deliveries_["qnx"]["vehicle"] = qnx_vehicle_pending();
-            }
-
-            queue_cluster_language();
-
-            if (!reconciled.patch.empty() && !operation.at("values").contains("acc_mode") &&
-                !operation.at("values").contains("mpc_icaSts")) {
-                reconciled.receipt["before_revision"] = before;
-                reconciled.receipt["after_revision"] = model_.state().at("sequence");
-                deliveries_["adas_ecu"] = reconciled.receipt;
-            }
-
-            reply = snapshot();
         } else if (op == "wheel" || op == "wheel_pair") {
             const auto button = operation.at("id").get<std::string>();
             const bool monza_wheel = passion_mcu_wheel_route(android_spec_, button);
@@ -567,6 +599,20 @@ Json Session::handle(const Json &operation) {
             } else {
                 auto phase = operation.at("phase").get<std::string>();
 
+                if (phase == "down" && request_id.is_string()) {
+                    const auto issued = operation.value("press_us", std::uint64_t{});
+                    const auto cancelled = [&](const CancelledPress &press) {
+                        return operation.at("owner") == press.owner && request_id == press.request;
+                    };
+
+                    if ((operation.contains("ownership_id") && issued &&
+                         issued <= retired_press_us_) ||
+                        std::any_of(cancelled_presses_.begin(), cancelled_presses_.end(),
+                                    cancelled)) {
+                        throw VoyemuError("WHEEL_CANCELLED", "owner already released this press");
+                    }
+                }
+
                 if (phase == "down" && (qnx_events_.size() + android_events_.size() > 950)) {
                     throw VoyemuError("WHEEL_BACKPRESSURE",
                                       "delivery queues await guest acknowledgement");
@@ -578,8 +624,11 @@ Json Session::handle(const Json &operation) {
                     target = admit_monza_press();
                 }
 
+                const auto origin = operation.contains("ownership_id") && request_id.is_string()
+                                            ? request_id.get<std::string>()
+                                            : std::string{};
                 auto event = events_.submit(button, phase, operation.at("owner").get<std::string>(),
-                                            std::move(target));
+                                            std::move(target), origin);
 
                 if (phase == "down") {
                     remember_monza_press(event);
@@ -616,13 +665,47 @@ Json Session::handle(const Json &operation) {
             }
         } else if (op == "release_owner") {
             const auto owner = operation.at("owner").get<std::string>();
-            events_.release(owner);
+            const bool scoped = operation.contains("cancel_button");
+
+            if (scoped) {
+                if (!operation.contains("ownership_id") || !request_id.is_string() ||
+                    request_id.get_ref<const std::string &>().empty()) {
+                    throw VoyemuError("WHEEL_OWNER", "press identity required");
+                }
+
+                events_.release(owner, request_id.get_ref<const std::string &>(),
+                                operation.at("cancel_button").get_ref<const std::string &>());
+            } else {
+                events_.release(owner);
+            }
+
+            // The cleanup connection may overtake DOWN, even before events_ has a hold.
+            if (request_id.is_string() && request_id.get_ref<const std::string &>().size() <= 128) {
+                const auto released = std::chrono::duration_cast<std::chrono::microseconds>(
+                                              received.time_since_epoch())
+                                              .count();
+                cancelled_presses_.push_back({owner, request_id.get<std::string>(),
+                                              operation.contains("ownership_id")
+                                                      ? static_cast<std::uint64_t>(released)
+                                                      : 0});
+
+                // The API writer serializes presses in this session. Once a key retires, a DOWN
+                // sent before that release cannot be a new API press. UI edges have no such clock.
+                if (cancelled_presses_.size() > 64) {
+                    retired_press_us_ = std::max(retired_press_us_,
+                                                 cancelled_presses_.front().released_us);
+                    cancelled_presses_.pop_front();
+                }
+            }
+
             tick_inputs();
 
             for (const auto &[button, pending] : android_monza_pressed_) {
                 const auto &target = pending.target;
 
-                if (android_possible_pressed_.at(button) != owner) {
+                // A scoped cancellation already queued its matching edge. Never force a
+                // release against a newer Monza target belonging to the same owner.
+                if (scoped || android_possible_pressed_.at(button) != owner) {
                     continue;
                 }
 
@@ -644,6 +727,8 @@ Json Session::handle(const Json &operation) {
             close_cluster();
             reply = snapshot();
         } else if (op == "cluster_power" || op == "cluster_restart") {
+            require_running("QNX_LIFECYCLE");
+
             if (cluster_spec_.empty()) {
                 throw VoyemuError("QNX_LIFECYCLE", "no prepared cluster configured");
             }
@@ -721,9 +806,7 @@ Json Session::handle(const Json &operation) {
                                   "multimedia power requires explicit owned session");
             }
 
-            if (api_power && (stopped_ || test_services_closed_)) {
-                throw VoyemuError("ANDROID_LIFECYCLE", "session is stopping");
-            }
+            require_running("ANDROID_LIFECYCLE");
 
             if (android_spec_.empty()) {
                 throw VoyemuError("ANDROID_LIFECYCLE", "no prepared multimedia");
@@ -738,11 +821,18 @@ Json Session::handle(const Json &operation) {
             if (android_powered_ && (!enabled || op == "media_restart")) {
                 // Hide both old frames before any bounded guest shutdown work.
                 deliveries_["android"]["status"] = "stopping";
+                power_effects_started = true;
                 deliveries_["android"]["powered"] = false;
-                write_private_json(directory_ / "runtime.json", {{"schema", 1},
-                                                                 {"session_id", session_id_},
-                                                                 {"deliveries", deliveries_},
-                                                                 {"stopped", false}});
+                Json record{{"schema", 1},
+                            {"session_id", session_id_},
+                            {"endpoint", endpoint_.string()},
+                            {"android_pid", android_.pid()},
+                            {"qnx_pid", qnx_.pid()},
+                            {"revision", model_.state()["sequence"]},
+                            {"deliveries", deliveries_},
+                            {"stopped", stopped_}};
+                write_private_json(directory_ / "runtime.json", record);
+                runtime_record_ = std::move(record);
                 stop_android(lock);
                 flush_android_releases(true);
                 android_powered_ = false;
@@ -752,8 +842,10 @@ Json Session::handle(const Json &operation) {
             }
 
             if (enabled && !android_powered_) {
+                // stop_android can lend the state lock while a session stop begins.
+                require_running("ANDROID_LIFECYCLE");
                 auto specification = android_spec_;
-                attach_android(specification, true);
+                attach_android_impl(specification, true, power_effects_started);
             }
 
             if (!enabled) {
@@ -1010,6 +1102,7 @@ Json Session::handle(const Json &operation) {
                 }
             }
 
+            const bool starting_can_watch = op == "test_watch_start" && hub == test_can_watch_;
             identity_scope.reset();
             lock.unlock();
 
@@ -1072,7 +1165,7 @@ Json Session::handle(const Json &operation) {
                                          1000);
                 auto state = sources->snapshot(std::chrono::milliseconds(timeout), selected);
 
-                if (op == "test_watch_start" && hub == test_can_watch_) {
+                if (starting_can_watch) {
                     const auto coverage = state.value("sources", Json::object())
                                                   .value("can", Json::object())
                                                   .value("coverage", Json::object());
@@ -1177,8 +1270,8 @@ Json Session::handle(const Json &operation) {
             const auto port = specification.at("port").get<unsigned>();
             const auto pid = android_.pid();
             const auto generation = android_generation_;
-            const auto nonce = android_boot_nonce_, guest_auth = guest_auth_token_,
-                       bearer = sdk_descriptor_.bearer();
+            const auto nonce = android_boot_nonce_;
+            const auto secrets = diagnostic_secrets();
             const auto resumed = android_resume_;
 
             if (!android_.owns_tcp_listener(port) || !android_.owns_tcp_listener(port + 1)) {
@@ -1256,9 +1349,8 @@ Json Session::handle(const Json &operation) {
                 throw VoyemuError("TEST_LOGS_STALE", "diagnostic epoch differs");
             }
 
-            auto logs = retained ? collect_retained_android_diagnostics(
-                                           source, tombstone,
-                                           {guest_auth, nonce, session_id_, bearer}, read)
+            auto logs = retained ? collect_retained_android_diagnostics(source, tombstone, secrets,
+                                                                        read)
                                  : parse_android_logs(read({"shell",
                                                             "logcat",
                                                             "-d",
@@ -1280,8 +1372,7 @@ Json Session::handle(const Json &operation) {
                                                             "dex2oat:E",
                                                             "app_process:F",
                                                             "*:S"}),
-                                                      operation.value("details", false),
-                                                      {guest_auth});
+                                                      operation.value("details", false), secrets);
 
             if (line(read({"shell", "cat", "/proc/sys/kernel/random/boot_id"})) != boot ||
                 (retained && line(read({"shell", "getprop", "qemu.voyemu.token"})) != token)) {
@@ -1650,9 +1741,16 @@ Json Session::handle(const Json &operation) {
             lock.lock();
         }
 
+        std::string message = error.what();
+
+        if (name == "test_media_power" && power_effects_started &&
+            message_code(message) != "ANDROID_POWER_UNKNOWN") {
+            message = VoyemuError("ANDROID_POWER_UNKNOWN", message).what();
+        }
+
         reply = {{"ok", false},
                  {"session_id", session_id_},
-                 {"error", error.what()},
+                 {"error", redact_diagnostic_text(message, diagnostic_secrets())},
                  {"revision", model_.state()["sequence"]}};
     }
 

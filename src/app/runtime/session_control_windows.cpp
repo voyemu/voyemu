@@ -15,21 +15,37 @@ std::wstring pipe_name(const std::filesystem::path &endpoint) {
     return name;
 }
 
-HANDLE pipe_connect(const std::filesystem::path &endpoint, int timeout) {
+namespace {
+void pipe_pause(const ControlTimeout &timeout, ControlPhase phase, int milliseconds) {
+    (void)timeout.remaining(phase);
+    std::this_thread::sleep_until(
+            std::min(timeout.deadline, timeout.now() + std::chrono::milliseconds(milliseconds)));
+}
+
+HANDLE pipe_connect(const std::filesystem::path &endpoint, const ControlTimeout &timeout) {
+    constexpr auto phase = ControlPhase::before_send;
+
+    (void)timeout.remaining(phase);
     const auto name = pipe_name(endpoint);
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
 
-    while (std::chrono::steady_clock::now() < deadline) {
-        const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                       deadline - std::chrono::steady_clock::now())
-                                       .count();
+    for (;;) {
+        const auto wait = static_cast<DWORD>(std::min(timeout.remaining(phase), 50));
 
-        if (WaitNamedPipeW(name.c_str(),
-                           static_cast<DWORD>(std::clamp<std::int64_t>(remaining, 1, 50)))) {
+        if (WaitNamedPipeW(name.c_str(), wait)) {
+            (void)timeout.remaining(phase);
             HANDLE pipe = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                                       OPEN_EXISTING, 0, nullptr);
 
             if (pipe != INVALID_HANDLE_VALUE) {
+                // The server's PIPE_NOWAIT does not apply to the client handle. Neither the
+                // request nor the receipt may block in WriteFile when the peer stops reading.
+                DWORD mode = PIPE_READMODE_BYTE | PIPE_NOWAIT;
+
+                if (!SetNamedPipeHandleState(pipe, &mode, nullptr, nullptr)) {
+                    CloseHandle(pipe);
+                    throw VoyemuError("IPC_CONNECT", "cannot set nonblocking pipe mode");
+                }
+
                 return pipe;
             }
         }
@@ -42,51 +58,37 @@ HANDLE pipe_connect(const std::filesystem::path &endpoint, int timeout) {
                               "named pipe unavailable (" + std::to_string(error) + ")");
         }
 
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    }
-
-    throw VoyemuError("IPC_CONNECT", "named pipe connection timeout");
-}
-
-void pipe_write(HANDLE pipe, const std::string &text) {
-    DWORD count = 0;
-
-    if (!WriteFile(pipe, text.data(), static_cast<DWORD>(text.size()), &count, nullptr) ||
-        count != text.size()) {
-        throw VoyemuError("IPC_WRITE_UNKNOWN", "named pipe failed");
+        pipe_pause(timeout, phase, 5);
     }
 }
 
-void pipe_write_response(HANDLE pipe, const std::string &text, ClusterDeadline deadline) {
-    for (std::size_t offset = 0; offset < text.size();) {
-        if (std::chrono::steady_clock::now() >= deadline) {
-            throw VoyemuError("IPC_TIMEOUT_UNKNOWN", "named pipe write timeout");
-        }
-
+auto pipe_writer(HANDLE pipe, const ControlTimeout &timeout) {
+    return [pipe, &timeout](std::string_view text, ControlPhase phase) {
         DWORD count = 0;
-        const auto requested =
-                static_cast<DWORD>(std::min<std::size_t>(text.size() - offset, 16384));
+        const auto requested = static_cast<DWORD>(std::min<std::size_t>(text.size(), 16384));
 
-        if (!WriteFile(pipe, text.data() + offset, requested, &count, nullptr)) {
+        if (!WriteFile(pipe, text.data(), requested, &count, nullptr)) {
             throw VoyemuError("IPC_WRITE_UNKNOWN", "named pipe failed");
         }
 
         if (count == 0) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            pipe_pause(timeout, phase, 2);
         }
 
-        offset += count;
-    }
+        return count;
+    };
 }
 
-std::string pipe_read(HANDLE pipe, int timeout, std::size_t limit) {
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
+void pipe_write(HANDLE pipe, const std::string &text, const ControlTimeout &timeout) {
+    timeout.write_all(text, ControlPhase::sent, pipe_writer(pipe, timeout));
+}
+
+std::string pipe_read(HANDLE pipe, const ControlTimeout &timeout,
+                      std::size_t limit = maximum_message) {
     std::string output;
 
     while (output.size() < limit) {
-        if (std::chrono::steady_clock::now() >= deadline) {
-            throw VoyemuError("IPC_TIMEOUT_UNKNOWN", "named pipe timeout");
-        }
+        (void)timeout.remaining();
 
         DWORD available = 0;
 
@@ -95,7 +97,7 @@ std::string pipe_read(HANDLE pipe, int timeout, std::size_t limit) {
         }
 
         if (!available) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            pipe_pause(timeout, ControlPhase::sent, 2);
             continue;
         }
 
@@ -105,6 +107,8 @@ std::string pipe_read(HANDLE pipe, int timeout, std::size_t limit) {
         const auto requested = static_cast<DWORD>(
                 std::min<std::size_t>({available, sizeof buffer, limit - offset}));
 
+        (void)timeout.remaining();
+
         if (!ReadFile(pipe, buffer, requested, &count, nullptr)) {
             throw VoyemuError("IPC_READ_UNKNOWN", "named pipe failed");
         }
@@ -113,12 +117,15 @@ std::string pipe_read(HANDLE pipe, int timeout, std::size_t limit) {
         const auto end = output.find('\n', offset);
 
         if (end != std::string::npos) {
+            (void)timeout.remaining();
+
             return output.substr(0, end);
         }
     }
 
     throw VoyemuError("IPC_EXTENT", "named pipe input too large");
 }
+} // namespace
 } // namespace session_detail
 
 std::filesystem::path host_lease_directory() {
@@ -291,13 +298,13 @@ Json android_qmp_endpoint(const std::string &, unsigned console_port) {
 
 Json control_exchange(const std::filesystem::path &endpoint, const std::string &text,
                       const Json &operation, const ControlTimeout &timeout) {
-    HANDLE pipe = pipe_connect(endpoint, timeout.remaining());
+    HANDLE pipe = pipe_connect(endpoint, timeout);
 
     try {
-        pipe_write(pipe, text);
-        auto response =
-                timeout.parse(pipe_read(pipe, timeout.remaining(), response_limit(operation)));
-        pipe_write(pipe, "received\n");
+        auto response = timeout.exchange(text, response_limit(operation), ControlReply::receipt,
+                                         pipe_writer(pipe, timeout), [&](std::size_t limit) {
+                                             return pipe_read(pipe, timeout, limit);
+                                         });
         CloseHandle(pipe);
 
         return response;
@@ -505,12 +512,15 @@ void ControlServer::serve(std::atomic<bool> &stop) {
                 }
 
                 try {
-                    (void)pipe_read(pipe, 100);
-                    pipe_write(pipe, bounded_message(
-                                             Json{{"ok", false},
-                                                  {"error", "IPC_BUSY: active connection limit"}}));
+                    const auto busy = ControlTimeout::after(100);
+                    (void)pipe_read(pipe, busy);
+                    pipe_write(
+                            pipe,
+                            bounded_message(Json{{"ok", false},
+                                                 {"error", "IPC_BUSY: active connection limit"}}),
+                            busy);
 
-                    if (pipe_read(pipe, 100) != "received") {
+                    if (pipe_read(pipe, busy) != "received") {
                         throw VoyemuError("IPC_ACK", "response receipt required");
                     }
                 } catch (...) { /* Ignored: a busy reply cannot change the served session. */
@@ -533,7 +543,8 @@ void ControlServer::serve(std::atomic<bool> &stop) {
                         auto limit = maximum_message;
                         auto cluster_deadline = ClusterDeadline::max();
                         try {
-                            const auto input = Json::parse(pipe_read(channel, 2000));
+                            const auto input =
+                                    Json::parse(pipe_read(channel, ControlTimeout::after(2000)));
                             limit = response_limit(input);
 
                             cluster_deadline = control_response_deadline(input);
@@ -580,21 +591,12 @@ void ControlServer::serve(std::atomic<bool> &stop) {
                                                   : encode_qnx_kanzi_ui_json(response, limit,
                                                                              cluster_deadline);
 
-                        if (text.size() > maximum_message ||
-                            cluster_deadline != ClusterDeadline::max()) {
-                            pipe_write_response(channel, text,
-                                                cluster_deadline == ClusterDeadline::max()
-                                                        ? std::chrono::steady_clock::now() +
-                                                                  std::chrono::seconds(2)
-                                                        : cluster_deadline);
-                        } else {
-                            pipe_write(channel, text);
-                        }
+                        const auto timeout = cluster_deadline == ClusterDeadline::max()
+                                                     ? ControlTimeout::after(2000)
+                                                     : ControlTimeout{true, cluster_deadline};
+                        pipe_write(channel, text, timeout);
 
-                        if (pipe_read(channel, cluster_deadline == ClusterDeadline::max()
-                                                       ? 2000
-                                                       : cluster_remaining(cluster_deadline)) !=
-                            "received") {
+                        if (pipe_read(channel, timeout) != "received") {
                             throw VoyemuError("IPC_ACK", "response receipt required");
                         }
                     } catch (...) { /* Ignored: diagnostics are best-effort. */

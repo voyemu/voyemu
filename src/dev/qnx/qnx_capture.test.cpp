@@ -1,6 +1,7 @@
 #include "qnx_capture.hpp"
 #include "process.hpp"
 #include "qnx_checkpoint.hpp"
+#include "scratch_directory.hpp"
 #include <cassert>
 #include <fstream>
 #include <functional>
@@ -9,7 +10,8 @@
 
 int main(int argc, char **argv) try {
     using namespace voyemu;
-    auto root = std::filesystem::temp_directory_path() / "owned-capture-fixture";
+    const ScratchDirectory root_owner("owned-capture-fixture");
+    const auto &root = root_owner.path();
     auto session = root / ".local/machines/test-profile/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     auto output = root / ".local/build/tmp/result";
     assert(qnx_capture_project(session, output) == root);
@@ -99,9 +101,8 @@ int main(int argc, char **argv) try {
     });
 
     if (argc == 2) {
-        const auto directory = std::filesystem::temp_directory_path() /
-                               ("qnx-capture-signal-" + random_token());
-        ensure_private_directory(directory);
+        ScratchDirectory directory_owner("qnx-capture-signal");
+        const auto &directory = directory_owner.path();
         const auto output = directory / "stdout.log";
         ProcessSpec spec;
         spec.executable = argv[1];
@@ -184,7 +185,7 @@ int main(int argc, char **argv) try {
         assert(result.exit_code == 0 &&
                Json::parse(result.output) ==
                        Json::array({{{"address", 0x40000000ULL}, {"bytes", 8}}}));
-        std::filesystem::remove_all(directory);
+        directory_owner.cleanup();
     }
 
     return 0;

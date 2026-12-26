@@ -1,10 +1,10 @@
 # OEM cloud services
 
-OEM applications that work with the cloud of the vehicle maker are prepared, started and observed like every other OEM application: they run unchanged and show their own offline, no-account or connection screens. Voyemu imitates no server of a vehicle maker and supplies no account.
+OEM applications show their own offline, sign-in or connection error screens. Voyemu does not emulate the vehicle maker’s servers or supply an account. Profiles can adapt individual applications, for example by removing an online music source.
 
 ## Network of the guest
 
-The Android emulator gives the multimedia a Wi-Fi network and a mobile data network with their usual addresses. Without `--network=yes` of [`start`](launch.md#launch-options), both reach neither the host nor the internet, so the OEM applications see the same offline network on every host. `--network=yes` adds the outbound NAT of the host: OEM applications then reach the servers of the vehicle maker with the identity of the emulated vehicle, and what they show depends on those servers.
+The Android emulator gives the multimedia a Wi-Fi network and a mobile data network with their usual addresses. Use [`start --network=no`](launch.md#launch-options) for an offline launch. By default (`--network=yes`), the guest uses outbound NAT: OEM applications then reach the servers of the vehicle maker with the identity of the emulated vehicle, and what they show depends on those servers.
 
 ## Telematics unit
 
@@ -25,7 +25,7 @@ The table lists the installed OEM applications whose function depends on the clo
 | Message center, voice clone, user setting tracking, analytics | Free 6.0.3 | Cloud messages, cloud voice cloning and synthesis, the upload of settings and usage data |
 | Navigation `com.pateonavi.naviapp` | Free 6.0.3, NXP RC45 | Online search, routing and traffic |
 | Baidu Maps `com.baidu.naviauto` | Free 7.3.1 | Online maps, search and routing |
-| Music `com.qinggan.app.music` | Free 6.0.3, 6.11.1, 7.3.1, RC1 | Kuwo online music, which these profiles keep off, and on Free 6.11.1 and 7.3.1 the CloudListen online radio, which preparation removes; the USB drive and Bluetooth sources remain |
+| Music `com.qinggan.app.music` | Free 6.0.3, 6.11.1, 7.3.1, Free Sport+ | These profiles disable Kuwo online music. On Free 6.11.1 and 7.3.1, preparation also removes CloudListen online radio. The USB drive and Bluetooth are separate sources |
 | HUAWEI HiCar `com.huawei.hicar` | Free 6.0.3, NXP RC45, 6.11.1, 7.3.1 | Projection of a Huawei phone, which needs a real phone |
 
-The OEM `SystemPolicy` of the Free profiles checks the internet by pinging public DNS servers every few seconds and reports the network offline to the other OEM applications. The Passion applications of the vehicle maker have not been checked yet.
+The OEM `SystemPolicy` of the Free profiles checks the internet by pinging public DNS servers every few seconds and, without internet access, reports the network offline to the other OEM applications. The Passion applications of the vehicle maker have not been checked yet.

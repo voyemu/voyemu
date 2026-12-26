@@ -14,7 +14,7 @@ set(tests phone_control host_payload android_engine windows_startup
     qnx_runtime_layout qnx_mcu_projection machine_host_ports android_port_lease
     zip_inventory zip_archive window_layout
     wheel_geometry wheel_column ui_localization texture_pixels frame_transport qmp_client)
-set(programs ${tests} model voyemu)
+set(programs ${tests} model wine_native_root_guard voyemu)
 # Validate the whole selection before running anything; a missing executable is never a skip.
 foreach(name IN LISTS programs)
     if(NOT EXISTS "${BUILD}/${name}_test.exe" AND NOT name STREQUAL "voyemu")
@@ -55,5 +55,7 @@ run(version voyemu.exe --version)
 foreach(name IN LISTS tests)
     run("${name}" "${name}_test.exe")
 endforeach()
+# The guard recreates its own directory and probes it through the Wine Z: mapping.
+run(wine_native_root_guard wine_native_root_guard_test.exe "C:/voyemu-tests/root-guard")
 # This exercises unchanged ftCreationTime/incarnation checks through actual Windows APIs.
 run(state_replace model_test.exe --replace-regression "C:/voyemu-tests/tmp")

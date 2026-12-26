@@ -2,7 +2,7 @@
 
 Experimental profile. End-to-end factory and cold-boot acceptance is pending.
 
-The Russian factory firmware Free Sport+ 2025-05-10 RC7.1 on Android 11. The profile takes the OEM originals from the firmware update archive and builds without the cluster.
+The Russian factory firmware Free Sport+ 2025-05-10 RC7.1 on Android 11. Prepare multimedia only with `--cluster=off`.
 
 ## Guests
 
@@ -24,7 +24,7 @@ Import the pinned inner firmware archive `update.zip` from a local path. `build 
 
 ```sh
 ./voyemu deps free-11-russian-20250510-rc7.1
-./voyemu build free-11-russian-20250510-rc7.1 --source=path/to/update.zip
+./voyemu build free-11-russian-20250510-rc7.1 --source=path/to/update.zip --cluster=off
 ```
 
 ## Notes

@@ -1,9 +1,11 @@
 #pragma once
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
 #include "screens.hpp"
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -146,15 +148,15 @@ inline std::filesystem::path android_sdk_ext4_config(const std::filesystem::path
 
 inline std::vector<std::string> android_sdk_ext4_arguments(const std::filesystem::path &image,
                                                            bool windows) {
-    return windows ? std::vector<std::string>{"-t", "ext4", "-F", "-q", image.string()}
-                   : std::vector<std::string>{"-F", "-q", image.string()};
+    return windows ? std::vector<std::string>{"-t", "ext4", "-F", "-q", path_utf8(image)}
+                   : std::vector<std::string>{"-F", "-q", path_utf8(image)};
 }
 
 inline std::map<std::string, std::string>
 android_sdk_ext4_environment(const std::filesystem::path &sdk, bool windows) {
     return windows ? std::map<std::string, std::string>{{"MKE2FS_CONFIG",
-                                                         android_sdk_ext4_config(sdk, true)
-                                                                 .string()}}
+                                                         path_utf8(android_sdk_ext4_config(sdk,
+                                                                                           true))}}
                    : std::map<std::string, std::string>{};
 }
 
@@ -222,6 +224,15 @@ inline std::vector<std::string> android_network_arguments(bool qemu_boundary_pre
     return result;
 }
 
+inline void append_android_wan(std::vector<std::string> &arguments, bool outbound) {
+    if (outbound) {
+        const bool boundary = std::find(arguments.begin(), arguments.end(), "-qemu") !=
+                              arguments.end();
+        const auto network = android_network_arguments(boundary);
+        arguments.insert(arguments.end(), network.begin(), network.end());
+    }
+}
+
 // Fixed second NIC; the legacy SDK eth0/router and its backend remain unchanged.
 inline constexpr bool android_interguest_listener = os::host_windows;
 
@@ -256,10 +267,10 @@ inline std::map<std::string, std::string> android_sdk_environment(const std::fil
 
     const auto emulator = sdk / "emulator";
 
-    return {{"ANDROID_EMULATOR_LAUNCHER_DIR", emulator.string()},
-            {"PATH", (emulator / "lib64").string() + ";" +
-                             (emulator / "lib64" / "qt" / "lib").string() + ";" +
-                             emulator.string() +
+    return {{"ANDROID_EMULATOR_LAUNCHER_DIR", path_utf8(emulator)},
+            {"PATH", path_utf8(emulator / "lib64") + ";" +
+                             path_utf8(emulator / "lib64" / "qt" / "lib") + ";" +
+                             path_utf8(emulator) +
                              (inherited_path.empty() ? "" : ";" + std::string(inherited_path))}};
 }
 } // namespace voyemu

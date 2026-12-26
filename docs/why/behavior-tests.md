@@ -20,4 +20,4 @@ A source-text test passes whenever the text exists, whether or not the code work
 
 ## Consequences
 
-Fixtures are synthetic or built by the test itself. Tests that need OEM inputs or real graphics exit with the skip code 77 when their pinned inputs are absent. A bug fix starts from a failing regression test when practical. Host tests check host behavior; a guest scenario still needs acceptance on a running machine. The same rule keeps [pins](pins.md) limited to external inputs. [Tests](../dev/tests.md) describes where tests live and how they run.
+Tests use synthetic or locally generated fixtures where possible. If required inputs are missing, strict tests fail. Some tests instead return 77, which CTest records as a skip, not a pass. A bug fix starts from a failing regression test when practical. Host tests check host behavior; a guest scenario still needs acceptance on a running machine. The same rule keeps [pins](pins.md) limited to external inputs. [Tests](../dev/tests.md) describes where tests live and how they run.

@@ -224,6 +224,15 @@ int main(int argc, char **argv) try {
                       {"events", {event}},
                       {"next_cursor", {{"source_instance", "service"}, {"after_seq", "2"}}}};
     assert(parse_ipk_history(ipk) == ipk);
+    rejects([&] {
+        validate_ipk_request(
+                {{"schema", 1}, {"navigation", true}, {"stream_v1", std::string(32, 'a')}});
+    });
+    rejects([&] {
+        auto leaked = ipk;
+        leaked["stream_v1"] = Json::array();
+        parse_ipk_history(leaked);
+    });
     assert(parse_ipk_history({{"schema", 1},
                               {"source", "android:qg.canbus:ipk"},
                               {"status", "not-ready"}})["status"] == "not-ready");

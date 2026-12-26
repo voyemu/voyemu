@@ -2,7 +2,7 @@
 
 Экспериментальный профиль. Заводская сборка и холодный старт ещё не прошли полную приёмку.
 
-Русская заводская прошивка Free Sport+ 2025-05-10 RC7.1 на Android 11. Профиль берёт оригиналы из архива обновления прошивки и собирается без приборки.
+Русская заводская прошивка Free Sport+ 2025-05-10 RC7.1 на Android 11. Для подготовки только мультимедиа нужен `--cluster=off`.
 
 ## Гости
 
@@ -18,13 +18,13 @@
 
 Профиль объявляет [цели сборки](../how/profiles-machines.ru.md#цели-сборки) `arm` и `x86` других профилей Free на Android 11 с теми же базами Android и ядром разработки `qinggan-11`, см. [free-11-russian-20260318-rc1](free-11-russian-20260318-rc1.ru.md#цели-сборки).
 
-## Входы OEM
+## Оригиналы
 
-Импортируйте закреплённый внутренний архив прошивки `update.zip` по локальному пути. `build --source` извлекает из него объявленные в `profile.json` Android-оригиналы и QNX-образы `hyp_la.img`, `ifs2_la.img` и `system_la.img`.
+Команда `build` извлекает из внутреннего архива прошивки `update.zip` оригиналы Android, перечисленные в `profile.json`, и образы QNX `hyp_la.img`, `ifs2_la.img` и `system_la.img`.
 
 ```sh
 ./voyemu deps free-11-russian-20250510-rc7.1
-./voyemu build free-11-russian-20250510-rc7.1 --source=path/to/update.zip
+./voyemu build free-11-russian-20250510-rc7.1 --source=path/to/update.zip --cluster=off
 ```
 
 ## Заметки

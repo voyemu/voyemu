@@ -44,7 +44,9 @@ std::filesystem::path checked(const std::filesystem::path &root, std::string_vie
 } // namespace
 
 bool project_source_checkout(const std::filesystem::path &root) {
-    return std::filesystem::is_directory(root / "src");
+    return std::filesystem::is_directory(std::filesystem::symlink_status(root / "profiles")) &&
+           std::filesystem::is_directory(std::filesystem::symlink_status(root / "src")) &&
+           std::filesystem::is_directory(std::filesystem::symlink_status(root / "src/app"));
 }
 
 std::string project_file_sha256(const std::filesystem::path &root, std::string_view name,

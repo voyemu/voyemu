@@ -912,6 +912,36 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             throw VoyemuError("FETCH_UPDATE", "acquisition source changed");
         }
     };
+    const auto verify_inventory = [](const std::filesystem::path &directory, const Json &profile,
+                                     std::set<std::string> expected) {
+        std::set<std::string> expected_dirs;
+
+        for (const auto &file : expected) {
+            for (auto parent = std::filesystem::path(file).parent_path(); !parent.empty();
+                 parent = parent.parent_path()) {
+                expected_dirs.insert(parent.generic_string());
+            }
+        }
+
+        visit_owner_input_tree(directory, profile, [&](const auto &entry) {
+            const auto relative = entry.path().lexically_relative(directory).generic_string();
+            const auto status = entry.symlink_status();
+
+            const bool known =
+                    (std::filesystem::is_regular_file(status) && expected.erase(relative)) ||
+                    (std::filesystem::is_directory(status) && expected_dirs.erase(relative));
+
+            if (!known || os::reparse_point(entry.path())) {
+                throw VoyemuError("FETCH_UPDATE", "retained input inventory differs");
+            }
+
+            ordinary_ancestors(entry.path());
+        });
+
+        if (!expected.empty() || !expected_dirs.empty()) {
+            throw VoyemuError("FETCH_UPDATE", "incomplete retained input inventory");
+        }
+    };
     auto verify = [&](const std::filesystem::path &directory, const Json &expected_definition,
                       const std::string &expected_sha) {
         ordinary_ancestors(directory);
@@ -978,42 +1008,14 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             expected.insert("native-inputs.json");
         }
 
-        std::set<std::string> actual, actual_dirs, expected_dirs;
-
-        for (const auto &file : expected) {
-            for (auto parent = std::filesystem::path(file).parent_path(); !parent.empty();
-                 parent = parent.parent_path()) {
-                expected_dirs.insert(parent.generic_string());
-            }
-        }
-
-        visit_owner_input_tree(directory, expected_definition, [&](const auto &entry) {
-            ordinary_ancestors(entry.path());
-
-            if (!entry.is_directory() && !entry.is_regular_file()) {
-                throw VoyemuError("FETCH_UPDATE", "ordinary input tree required");
-            }
-
-            const auto relative = entry.path().lexically_relative(directory).generic_string();
-
-            if (entry.is_regular_file()) {
-                actual.insert(relative);
-            } else {
-                actual_dirs.insert(relative);
-            }
-        });
-
-        if (actual != expected || actual_dirs != expected_dirs) {
-            throw VoyemuError("FETCH_UPDATE", "retained input inventory differs");
-        }
+        verify_inventory(directory, expected_definition, std::move(expected));
 
         return receipt;
     };
 
-    // A standing directory without its receipt is the companion cache that a derived SDK
-    // companion kept after the cleanup of the temporary originals of its finished import, or a
-    // directory with foreign data: the import below verifies its inputs fully and publishes them
-    // beside what stands there, keeping present objects and replacing no directory.
+    // A receiptless directory may hold a companion and inputs from an interrupted import.
+    // Keep its identity through extraction; never replace it or infer ownership from its contents.
+    Json standing_identity;
     const bool standing = std::filesystem::exists(destination) ||
                           std::filesystem::is_symlink(destination);
     const bool standing_receipt =
@@ -1022,9 +1024,12 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
     if (standing && !standing_receipt) {
         ordinary_ancestors(destination);
 
-        if (!std::filesystem::is_directory(std::filesystem::symlink_status(destination))) {
+        if (!std::filesystem::is_directory(std::filesystem::symlink_status(destination)) ||
+            os::reparse_point(destination)) {
             throw VoyemuError("FETCH_UPDATE", "ordinary retained import directory required");
         }
+
+        standing_identity = owner_update_directory_identity(destination);
     }
 
     if (standing_receipt) {
@@ -1693,50 +1698,85 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
 
     write_private_json(pending / "owner-inputs.json", result);
     verify(pending, definition, acquisition_sha);
-    unchanged();
 
     if (!standing || standing_receipt) {
-        if (!cli::ImportIntermediates::publish(pending, destination)) {
+        unchanged();
+
+        if (!cli::ImportIntermediates::publish_scatter(pending, destination)) {
             throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
         }
     } else {
-        // No foreign object may stand in the directory: everything beside the derived companion
-        // cache and the paths this import owns fails it before any staged object lands.
-        for (const auto &entry : std::filesystem::directory_iterator(destination)) {
-            const auto name = entry.path().filename().string();
-            const bool known = (entry.is_directory() && (name == "originals" || name == "qnx" ||
-                                                         name == sdk_companion_directory)) ||
-                               name == "owner-inputs.json" || name == "owner-update.json" ||
-                               name == "ext4-extraction.json";
+        // An interrupted command can leave a prefix of these exclusive renames beside its
+        // companion. Match it against this fresh, verified import, never against its own claims.
+        const auto check_destination = [&] {
+            if (owner_update_directory_identity(destination) != standing_identity) {
+                throw VoyemuError("FETCH_UPDATE_CAS", "retained input directory changed");
+            }
+        };
+        check_destination();
+        const auto companion = destination / sdk_companion_directory;
+        const bool resume =
+                definition.value("recipe", Json::object()).contains("companion") &&
+                std::filesystem::is_directory(std::filesystem::symlink_status(companion));
+        struct RetainedPin {
+            std::string sha;
+            std::uint64_t bytes;
+        };
+        std::vector<std::string> missing;
+        std::map<std::string, RetainedPin> pins;
 
-            if (!known) {
-                throw VoyemuError("FETCH_UPDATE", "retained input inventory differs: " + name);
+        for (const std::string item :
+             {"originals", "qnx", "owner-update.json", "ext4-extraction.json"}) {
+            if (!std::filesystem::exists(std::filesystem::symlink_status(destination / item))) {
+                missing.push_back(item);
+                continue;
+            }
+
+            if (!resume || !missing.empty()) {
+                throw VoyemuError("FETCH_UPDATE", "unexpected retained input: " + item);
+            }
+
+            if (item == "originals" || item == "qnx") {
+                for (const auto &file : result.at(item).at("files")) {
+                    const auto name = item + "/" + file.at("file").get<std::string>();
+                    pins[name] = {file.at("sha256"), file.at("bytes")};
+                }
+            } else {
+                const auto key = item == "owner-update.json" ? "owner_update_receipt_sha256"
+                                                             : "ext4_receipt_sha256";
+                pins[item] = {result.at(key), std::filesystem::file_size(pending / item)};
             }
         }
 
-        // Beside the standing objects of the profile, each verified input lands only where its
-        // own path is still absent; a present path, such as a companion cache the owner kept,
-        // keeps its data and fails the import. The main receipt lands last, and the whole
-        // directory is verified again just as an ordinary cached import would be.
-        for (const auto *item : {"originals", "qnx"}) {
-            if (std::filesystem::exists(pending / item) &&
-                !cli::ImportIntermediates::publish(pending / item, destination / item)) {
+        std::set<std::string> expected;
+
+        for (const auto &[name, pin] : pins) {
+            expected.insert(name);
+        }
+
+        verify_inventory(destination, definition, std::move(expected));
+
+        for (const auto &[name, pin] : pins) {
+            if (verify_file(destination / name, pin.sha, pin.bytes) != pin.bytes) {
+                throw VoyemuError("FETCH_UPDATE", "retained input extent differs");
+            }
+        }
+
+        // Only new objects belong to this command's cleanup. Commit the main receipt last.
+        unchanged();
+        missing.emplace_back("owner-inputs.json");
+
+        for (const auto &item : missing) {
+            check_destination();
+
+            if (!cli::ImportIntermediates::publish_scatter(pending / item, destination / item)) {
                 throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
             }
         }
 
-        for (const auto *item : {"owner-update.json", "ext4-extraction.json"}) {
-            if (!cli::ImportIntermediates::publish(pending / item, destination / item)) {
-                throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
-            }
+        if (verify(destination, definition, acquisition_sha) != result) {
+            throw VoyemuError("FETCH_UPDATE_CAS", "published receipt changed");
         }
-
-        if (!cli::ImportIntermediates::publish(pending / "owner-inputs.json",
-                                               destination / "owner-inputs.json")) {
-            throw VoyemuError("FETCH_UPDATE", "exclusive input publication failed");
-        }
-
-        verify(destination, definition, acquisition_sha);
     }
 
     meter.reset();

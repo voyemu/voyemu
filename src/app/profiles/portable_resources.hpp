@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "logging.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "portable_runtime.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
@@ -282,7 +283,7 @@ inline Json portable_startup_video_paths(const std::filesystem::path &seed) {
         const bool present = manifest.contains("resources") &&
                              manifest.at("resources").is_object() &&
                              manifest.at("resources").contains(name);
-        videos[screen] = present ? Json(portable_resource_path(seed, name).string()) : Json();
+        videos[screen] = present ? Json(path_utf8(portable_resource_path(seed, name))) : Json();
         any = any || present;
     }
 
@@ -323,14 +324,14 @@ inline Json portable_startup_screens_frontend(const std::filesystem::path &seed)
 
     for (const auto &[role, screen] : portable_startup_screens) {
         if (const auto name = portable_startup_screen_resource(screen); present(name)) {
-            fields["startup_screens"][screen] = portable_resource_path(seed, name).string();
+            fields["startup_screens"][screen] = path_utf8(portable_resource_path(seed, name));
         }
     }
 
     for (const auto &[screen, name] : portable_startup_videos) {
         if (screen != std::string_view("display0") && screen != std::string_view("display1") &&
             screen != std::string_view("cluster") && present(name)) {
-            fields["startup_video_screens"][screen] = portable_resource_path(seed, name).string();
+            fields["startup_video_screens"][screen] = path_utf8(portable_resource_path(seed, name));
         }
     }
 
@@ -348,7 +349,7 @@ inline Json portable_startup_animations(const std::filesystem::path &seed) {
         const bool present = manifest.contains("resources") &&
                              manifest.at("resources").is_object() &&
                              manifest.at("resources").contains(name);
-        startup.push_back(present ? Json(portable_resource_path(seed, name).string()) : Json());
+        startup.push_back(present ? Json(path_utf8(portable_resource_path(seed, name))) : Json());
         any = any || present;
     }
 

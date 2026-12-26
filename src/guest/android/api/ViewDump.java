@@ -75,6 +75,13 @@ final class ViewDump {
         }
     }
 
+    static void discardBridge(Node node) {
+        node.properties.keySet().removeIf(key -> key.startsWith("voyemu:"));
+        // The writer emits View.VISIBLE as zero. Losing its privacy verdict must not turn a
+        // nonempty window into a successful empty read.
+        node.properties.replace("getVisibility()", "0", "VISIBLE");
+    }
+
     static List<Node> parse(String dump) {
         if (dump.length() > 3 * 1024 * 1024) {
             throw new IllegalArgumentException("dump_limit");

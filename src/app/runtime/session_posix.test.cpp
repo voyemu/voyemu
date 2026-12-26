@@ -142,8 +142,14 @@ void project_socket_root_guard() {
 
         // macOS bounds sun_path at 104 bytes and falls back to its caches.
         if (os::platform_name == "macOS" &&
-            (expected / (id + "-qmp.sock")).string().size() >= 104) {
-            expected = std::filesystem::path(std::getenv("HOME")) / "Library/Caches/voyemu/runtime";
+            (expected / (id + "-media-qmp.sock")).string().size() >= 104) {
+            expected = std::filesystem::canonical(std::getenv("HOME")) /
+                       "Library/Caches/voyemu/runtime";
+
+            if ((expected / (id + "-media-qmp.sock")).string().size() >= 104) {
+                expected = std::filesystem::canonical("/tmp") /
+                           ("voyemu-" + std::to_string(::geteuid()));
+            }
         }
 
         assert(session.endpoint() == expected / (id + ".sock"));
@@ -232,6 +238,27 @@ void project_socket_root_guard() {
                              (status.st_mode & 0777) == 0700;
         assert(::setenv("TMPDIR", deep.c_str(), 1) == 0 && ::unsetenv("XDG_RUNTIME_DIR") == 0 &&
                ::setenv("HOME", deep.c_str(), 1) == 0);
+
+        if (os::platform_name == "macOS") {
+            // A short but linked cache must not prevent the final /tmp candidate.
+            char pattern[] = "/tmp/vXXXXXX";
+
+            if (!::mkdtemp(pattern)) {
+                throw std::runtime_error("cannot create short socket fixture");
+            }
+
+            const auto home = std::filesystem::canonical(pattern);
+            const auto cache = home / "Library/Caches/voyemu/runtime";
+            assert((cache / (id + "-media-qmp.sock")).string().size() < 104);
+            ensure_private_directory(cache.parent_path());
+            std::filesystem::create_directory_symlink(deep, cache);
+            assert(::setenv("HOME", home.c_str(), 1) == 0);
+            assert(native_socket_root() == std::filesystem::canonical("/tmp") / suffix);
+            assert(std::filesystem::is_symlink(cache));
+            std::filesystem::remove_all(home);
+            assert(::setenv("HOME", deep.c_str(), 1) == 0);
+        }
+
         std::filesystem::path fallback;
         std::string refusal;
         try {

@@ -1,5 +1,6 @@
 #include "api_internal.hpp"
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 #include <algorithm>
 #include <array>
 #include <span>
@@ -144,9 +145,8 @@ Json Api::cluster_tree(const Json &request, Clock::time_point deadline) {
         // A local profile copy reaches the Kanzi scene through its retained machine whose
         // profile names a reference profile with the Kanzi Gauge observer.
         const auto record = session_record(request, false);
-        const auto selection_file =
-                std::filesystem::path(record.at("directory").get<std::string>()) /
-                "machine-selection.json";
+        const auto selection_file = path_from_utf8(record.at("directory").get<std::string>()) /
+                                    "machine-selection.json";
 
         if (!ordinary_native_launch_file(selection_file)) {
             throw VoyemuError("TEST_UNSUPPORTED", "Kanzi requires a pinned machine selection");
@@ -414,7 +414,7 @@ Json Api::tree(const Json &request, Clock::time_point deadline, bool parallel) {
         return static_cast<int>(value);
     };
     const auto record = session_record(request, false);
-    const auto metadata_path = std::filesystem::path(record.at("directory").get<std::string>()) /
+    const auto metadata_path = path_from_utf8(record.at("directory").get<std::string>()) /
                                "ui-observer.json";
     Json owner;
 
@@ -935,7 +935,7 @@ Json Api::session_ui(const Json &request, Clock::time_point deadline) {
 
     const auto active_session = [&] {
         auto record = session_record(request, false);
-        const auto terminal = std::filesystem::path(record.at("directory").get<std::string>()) /
+        const auto terminal = path_from_utf8(record.at("directory").get<std::string>()) /
                               "runtime.json";
 
         if (ordinary_native_launch_file(terminal)) {
@@ -980,11 +980,11 @@ Json Api::session_ui(const Json &request, Clock::time_point deadline) {
 
         return slot;
     };
-    const auto read = [this](auto observation) {
+    const auto read = [this, &request](auto observation) {
         try {
             return observation();
         } catch (const std::exception &) {
-            auto detail = operation_error(std::current_exception());
+            auto detail = operation_error(std::current_exception(), request);
             const auto &code = detail.at("code");
 
             if (code == "TEST_SESSION" || code == "TEST_OWNERSHIP" || code == "PROFILE_NAME") {

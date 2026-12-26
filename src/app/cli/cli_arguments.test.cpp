@@ -1,7 +1,11 @@
 #include "cli_arguments.hpp"
+#include "android_engine.hpp"
 #include "help.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
+#include "qnx_interguest_contract.hpp"
+#include "start_machine_identity.hpp"
 #include <cassert>
 #include <cstdlib>
 #include <exception>
@@ -86,6 +90,21 @@ int main(int argc, char **argv) try {
             {"status", external.lexically_relative(std::filesystem::current_path()).string()});
     assert(relative.machine_path == external &&
            relative.machine.name == external.filename().string());
+    const auto mixed = root / u8"Путь 中文 🚗";
+    const auto seed = mixed / "machines" / profile;
+    ensure_private_directory(seed);
+    write_private_json(seed / "runtime.json", read_private_json(machine / "runtime.json"));
+    const auto session = mixed / "session";
+    const auto start =
+            parse({"_start", "--root", path_utf8(mixed), "--profile", profile, path_utf8(seed)});
+    const auto supervisor = parse({"_supervise", "--root", path_utf8(mixed), "--profile", profile,
+                                   "--session", path_utf8(session)});
+    assert(start.root == mixed && start.machine_path == seed && start.machine.name == profile);
+    assert(supervisor.root == start.root && supervisor.session == session);
+    Json status = Json::object();
+    append_start_machine_identity(status, {}, machine_identity(profile, ""), seed);
+    assert(status.at("machine_seed") == path_utf8(seed));
+    assert(machine_session_matches(mixed, {seed, profile}, Json::parse(status.dump())));
     const MachinePathSelection canonical{machine, profile}, other{variant, profile};
     assert(machine_selector_matches(root, canonical, "") &&
            machine_selector_matches(root, canonical, profile) &&
@@ -118,14 +137,69 @@ int main(int argc, char **argv) try {
     reject({"start", machine.string(), "--cluster=on", "--cluster=off"}, "CLI_ARGUMENT:");
     reject({"status", machine.string(), "--background"}, "CLI_ARGUMENT:");
     reject({"check", machine.string(), "--seconds", "2"}, "CLI_ARGUMENT:");
-    assert(!parse({"start", machine.string()}).network);
-    assert(parse({"start", machine.string(), "--network=yes"}).network);
+
+    for (const std::string command : {"start", "restart"}) {
+        for (const bool resume : {false, true}) {
+            std::vector<std::string> launch{command, machine.string()};
+
+            if (resume) {
+                launch.push_back("--resume");
+            }
+
+            auto explicit_launch = launch;
+            explicit_launch.push_back("--network=no");
+            Json specification{{"network", android_network_contract()}};
+            const auto backend = [&](const auto &options, bool enabled) {
+                apply_android_network(specification, options.network);
+                const auto outbound = specification.contains("network");
+                auto args = android_sdk_network_arguments(outbound);
+                append_android_wan(args, outbound);
+                assert(outbound == enabled);
+                assert(std::count(args.begin(), args.end(), "restrict=on") == int(!enabled));
+                assert(std::count(args.begin(), args.end(), "user,id=voyemu-wan") == int(enabled));
+
+                return args;
+            };
+            backend(parse(explicit_launch), false);
+            const auto defaults = parse(launch);
+            explicit_launch.back() = "--network=yes";
+            assert(defaults.network && !defaults.network_explicit);
+            const auto restored_args = backend(defaults, true);
+            assert(restored_args == backend(parse(explicit_launch), true));
+        }
+    }
+
+    assert(start.network && supervisor.network);
+    assert(!parse({"_supervise", "--root", path_utf8(mixed), "--profile", profile, "--session",
+                   path_utf8(session), "--network=no"})
+                    .network);
+    const auto build = parse({"build", profile, "--source=" + path_utf8(mixed)});
+    assert(build.source == path_utf8(mixed));
     reject({"start", machine.string(), "--network=maybe"}, "CLI_ARGUMENT:");
     reject({"start", machine.string(), "--network="}, "CLI_ARGUMENT:");
     reject({"start", machine.string(), "--network", "yes"}, "CLI_ARGUMENT:");
     reject({"status", machine.string(), "--network=no"}, "CLI_ARGUMENT:");
     const auto off = parse({"start", machine.string(), "--network=no"});
     assert(off.network_explicit);
+
+    for (const bool enabled : {true, false}) {
+        const Json live{{"network", enabled}};
+        cli::check_live_network(parse({"start", machine.string()}), live);
+        const auto explicit_start =
+                parse({"start", machine.string(), enabled ? "--network=yes" : "--network=no"});
+        cli::check_live_network(explicit_start, live);
+
+        for (const auto &status :
+             {Json{{"network", !enabled}}, Json::object(), Json{{"network", nullptr}}}) {
+            try {
+                cli::check_live_network(explicit_start, status);
+                assert(false);
+            } catch (const cli::LocalizedError &error) {
+                assert(error.code() == "MACHINE_SCOPE");
+            }
+        }
+    }
+
     reject({"start", machine.string(), "--network=yes", "--network=no"}, "CLI_ARGUMENT:");
     assert(!parse({"start", machine.string()}).microphone);
     assert(parse({"start", machine.string(), "--microphone=yes"}).microphone);
@@ -211,6 +285,24 @@ int main(int argc, char **argv) try {
     ensure_private_directory(real);
     write_private_json(real / "owner.zip", Json::object());
     std::filesystem::create_directory_symlink(real, root / "linked");
+    assert(cli::local_state(root) && !cli::local_state(real));
+    ensure_private_directory(real / ".local/profiles");
+    assert(!cli::local_state(real));
+
+    if (os::platform_name == "macOS") {
+        set_home((root / "linked").string());
+        const auto fallback = real / "Library/Application Support/Voyemu";
+        assert(cli::macos_installation_root().empty() && !std::filesystem::exists(fallback));
+        ensure_private_directory(fallback / "profiles");
+        assert(cli::macos_installation_root().empty());
+        write_private_json(host_program(fallback), Json::object());
+        assert(cli::macos_installation_root() == fallback);
+        set_home(previous_home);
+    }
+
+    std::filesystem::create_directory_symlink(real, root / "profiles");
+    reject({"list"}, "STATE_PATH:");
+    std::filesystem::remove(root / "profiles");
     assert(parse({"build", profile, "--source=" + (root / "linked").string(), "--target=x86"})
                    .source == (root / "linked").string());
     // The kit classification below exercises the same path semantics without --source.

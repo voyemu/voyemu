@@ -10,10 +10,11 @@ A session is one run of a machine's guests under a supervisor process. Lifecycle
 | `restart MACHINE_PATH` | Validates the selection, stops the session and starts it again | The session and its subsystems |
 | `status MACHINE_PATH` | Shows the active session | The machine, the session state and the state of each guest |
 | `stop MACHINE_PATH` | Stops the session and its guest processes | `Session stopped:` and the machine |
-| `check MACHINE_PATH` | Verifies stored files and the launch configuration; never installs or starts anything | The profile, the installation and whether each subsystem can launch |
+| `check MACHINE_PATH` | Audits machine integrity without installing tools or starting guests | The profile, installation root and whether each subsystem has a launch configuration |
 | `patch MACHINE_PATH --values JSON` | Applies values to the [vehicle model](vehicle.md) | `Vehicle state updated:` and the machine |
 
 ```sh
+./voyemu check machines/free-09-chinese-20260106-6.0.3
 ./voyemu start machines/free-09-chinese-20260106-6.0.3
 ./voyemu status machines/free-09-chinese-20260106-6.0.3
 ./voyemu patch machines/free-09-chinese-20260106-6.0.3 --values '{"speed":80}'
@@ -26,7 +27,7 @@ Lifecycle commands take the path of a machine directory with `runtime.json`, rel
 
 ## Subsystems
 
-`--multimedia=on|off` and `--cluster=on|off` select the guests of `start` and `restart`. The multimedia is on by default, and the cluster is on when the machine has one. At least one subsystem stays enabled, and a disabled subsystem starts no guest process. To change the selection, stop the session first or use `restart` with the new flags.
+`--multimedia=on|off` and `--cluster=on|off` select the guests of `start` and `restart`. The multimedia is on by default, and the cluster is on when the machine has one. At least one subsystem stays enabled, and a disabled subsystem starts no guest process. To change the selection, stop the session first or use `restart` with the new flags. If the host has no QNX engine pin and multimedia is enabled, Voyemu skips the cluster by default and prints a warning. Use `--cluster=on` to require it. On a machine with both subsystems, `--multimedia=off` runs the cluster alone.
 
 Android starts the HOME activity that the machine holds. Preparation sets the HOME of the firmware; when the user selects another HOME in Android, later sessions start that one. The multimedia is ready once the selected HOME is visible on the main screen; while Android still offers a choice, the multimedia waits.
 
@@ -40,12 +41,12 @@ Different machines run at the same time, each in its own session. Every start cl
 
 | Option | Effect |
 | --- | --- |
-| `--network=yes\|no` | Outbound NAT for the guest; off by default, and then the Android network reaches neither the host nor the internet |
+| `--network=yes\|no` | Outbound NAT is on by default. `--network=no` disables internet access for this launch only. A restart or snapshot restore without the option uses `yes` again. For a running session, `status` shows the current mode. If an explicit choice conflicts, `start` leaves the session unchanged and asks for `restart` |
 | `--microphone=yes\|no` | Host microphone input for Android; off by default, see [microphone](#microphone) |
 | `--background` | Keeps the window and audio in the background |
 | `--resume` | Restores the saved vehicle scenario instead of default vehicle values |
-| `--seconds 1..3600` | Bounds QNX execution time |
-| `--provider FILE` | Registers a provider manifest, up to four; the path follows the [path rule](preparation.md) |
+| `--seconds 1..3600` | Bounds QNX execution time in seconds; requires the cluster |
+| `--provider FILE` | `start` only: registers a provider manifest, up to four; the path follows the [path rule](preparation.md) |
 | `--verbose` | Prints the session details after a successful `start` and the log records on `stderr`, see [logs](logs.md) |
 
 On Linux without an X11 or Wayland display, use `--background` to run a machine without a visible window. The frontend uses SDL offscreen. With `gpuMode: host`, Android uses ANGLE over Vulkan and needs a working Vulkan driver. Run `voyemu deps` to install Android Emulator 37.4.4 before starting. The SDK still links to X11 libraries. Leave explicit SDL, EGL, ANGLE and Qt driver overrides unset for automatic selection.
@@ -68,7 +69,7 @@ Android records through its ordinary sound device, so any Android application th
 
 ## Output language
 
-Commands print text; only `test` writes JSON, see [Voyemu API](api.md). Help, output and errors of the commands are in English, Russian or Chinese. `--lang=en|ru|zh` anywhere on the command line selects the language; without it the first non-empty `LC_ALL`, `LC_MESSAGES` or `LANG` decides, then the interface language of the host. A `C` or `POSIX` locale, an unknown language and no setting at all mean English. Error codes and the JSON of `test` are the same in every language. The [window](window.md) keeps its own interface language.
+Commands print text; only `test` writes JSON, see [Voyemu API](api.md). Help, output and errors of the commands are in English, Russian or Chinese. `--lang=en|ru|zh` anywhere on the command line selects the language; without it the first non-empty `LC_ALL`, `LC_MESSAGES` or `LANG` decides, then the interface language of the host. A `C` or `POSIX` locale, an unknown language and no setting at all mean English. Error codes and the JSON of `test` are the same in every language. The [window](window.md) keeps its own interface language. With either `voyemu --lang=ru test` or `voyemu test --lang=ru`, argument and request parsing errors produce JSON and exit code `4`.
 
 ## Android checkpoint
 
@@ -82,7 +83,7 @@ For a stopped machine prepared with Android and QNX, `voyemu machine snapshot MA
 
 ## Failures
 
-A failed command prints `Voyemu:` followed by `CODE: message` on `stderr` and exits with code `4`; see [errors](errors.md). `start`, `restart`, `stop` and `patch` then also print the path of their [command log](logs.md#command-log). Session logs stay in the session directory, see [logs](logs.md).
+A successful `check` does not prove that the guests will boot: it never starts them. See [errors](errors.md#command-line) for exit codes. If a command has opened a [log](logs.md#command-log), it prints the path when it reports an exception.
 
 ## QNX frames over gRPC
 

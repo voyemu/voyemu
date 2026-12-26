@@ -2,7 +2,9 @@
 
 English | [Русский](README.ru.md) | [Changelog](CHANGELOG.md)
 
-Voyemu emulates Android-based Voyah vehicles (Free, Dreamer, Passion) on macOS, Windows and Linux. It runs the original multimedia (Android, two screens) and instrument cluster (QNX) firmware, downloaded from the user's vehicle or taken from OTA update files; no firmware is included. Voyemu emulates steering-wheel button presses and vehicle parameter input. Through the Voyemu API, scripts take screenshots, read the UI element tree, send input and observe CAN messages.
+Voyemu runs the original Android multimedia software of Voyah vehicles and, where the profile supports it, the QNX instrument cluster. Firmware is not included. Preparing a machine requires OEM inputs from the vehicle or an over-the-air (OTA) update archive.
+
+Voyemu emulates steering-wheel button presses and vehicle parameter input. Through the Voyemu API, scripts take screenshots, read the UI element tree, send input and observe CAN messages.
 
 A firmware profile describes the original inputs and their adaptations; a prepared machine contains the guest images, resources and writable disks.
 
@@ -23,23 +25,31 @@ Voyemu runs on macOS 15+ with Apple Silicon, on Windows x64 and on Linux x64 wit
 | `free-11-russian-20260318-rc1` | Free Sport+ RC1 | Russia | 11 | experimental | not prepared yet |
 | `passion-11-russian-20260403-2.1.4.80` | Passion 2.1.4.80 | Russia | 11 | supported | experimental |
 
-Each [profile page](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.md) describes the guests, the OEM inputs and the notes of one profile.
+`./voyemu list` shows the installed profiles. Check the [profile page](https://github.com/voyemu/voyemu/blob/main/docs/profiles/index.md) for the required OEM inputs and Android guest architecture. It must match the host processor architecture.
 
 ## Install
 
-[Voyemu 1.0.0-beta7](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta7) is a prerelease with archives for macOS arm64 and Linux x64 (`.tar.xz`) and Windows x64 (`.zip`). The [release guide](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md) describes archive checksums and Homebrew installation.
+[Voyemu 1.0.0-beta7](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta7) is a prerelease with archives for macOS arm64 and Linux x64 (`.tar.xz`) and Windows x64 (`.zip`).
+
+Compare the archive's SHA-256 with `SHA256SUMS` from the same release. Extract the entire archive to a writable location and enter the directory containing the launcher and `profiles/`. In PowerShell, use `.\voyemu.exe` instead of `./voyemu`.
+
+Alternatively, on macOS and Linux, install with [Homebrew](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md#homebrew): `brew install voyemu/tap/voyemu`, then `cd "$(brew --prefix)/var/voyemu"`.
 
 ## Quick start
 
-Run the commands from the installation root, see [release](https://github.com/voyemu/voyemu/blob/main/docs/dev/release.md#installation-root); on Windows run `.\voyemu.exe` in PowerShell with the same arguments. `deps` installs the pinned tools, `build --source` imports the OEM firmware archive and prepares the machine in one step, and `start` opens its window.
+Check `./voyemu --version` and `./voyemu help` first. The example below applies when `build` accepts `--source`. For beta7, follow the [beta7 quick start](https://github.com/voyemu/voyemu/blob/v1.0.0-beta7/README.md#quick-start) instead.
+
+Replace `path/to/update.zip` with the path to the `update.zip` archive for the Chinese Free 6.11.1 firmware. On x64 hosts, this example requires hardware virtualization and access to the host GPU.
+
+`deps` downloads and installs the tools. `build` imports the firmware, prepares a new machine and checks that the guests boot. Once preparation succeeds, `start` opens the window.
 
 ```sh
-./voyemu deps free-09-chinese-20260106-6.0.3
-./voyemu build free-09-chinese-20260106-6.0.3 --source=path/to/update.zip
-./voyemu start machines/free-09-chinese-20260106-6.0.3
+./voyemu deps free-11-chinese-20250710-6.11.1
+./voyemu build free-11-chinese-20250710-6.11.1 machines/free-demo --source="path/to/update.zip"
+./voyemu start machines/free-demo
 ```
 
-`status`, `stop` and `check` take the same machine path, and `./voyemu help` prints the complete syntax.
+To run the stopped machine again, repeat only the last command. `start` takes the path to the directory containing `runtime.json`, not a profile ID. `./voyemu status machines/free-demo` shows the session status and `./voyemu stop machines/free-demo` stops it.
 
 ## Documentation
 

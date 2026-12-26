@@ -3,6 +3,7 @@
 #include "export_kit.hpp"
 #include "fetch.hpp"
 #include "import_scope.hpp"
+#include "os/path_encoding.hpp"
 #include "source_selection.hpp"
 #include "vehicle_capture.hpp"
 
@@ -145,12 +146,7 @@ int deps_command(const Arguments &args, const Emit &emit) {
         result["qnx_host"] = {{"status", "unavailable"}, {"reason", error.what()}};
     }
 
-    const auto profile_file = args.root / "profiles" / args.profile / "profile.json";
-
-    if ((!target.empty() && std::filesystem::exists(profile_file)) ||
-        (!args.profile.empty() &&
-         voyemu::portable_runtime_available(args.root, args.profile,
-                                            voyemu::machine_identity(args.profile, {})))) {
+    if (voyemu::profile_has_android_base(args.root, args.profile, target)) {
         result["guest_base"] = step("guest_base", [&] {
             return voyemu::prepare_portable_base(args.root, args.profile, args.offline,
                                                  preparation_margin, target);
@@ -445,7 +441,7 @@ int check_command(const Arguments &args, const Emit &emit) {
                            voyemu::canonical_machine_name(
                                    args.profile, activation.value("machine", std::string{})) ==
                                    args.machine.name &&
-                           activation.value("seed", std::string{}) == seed.string() &&
+                           activation.value("seed", std::string{}) == path_utf8(seed) &&
                            same_manifest;
         }
     }
@@ -466,7 +462,7 @@ int check_command(const Arguments &args, const Emit &emit) {
     }
 
     Json output{{"profile", args.profile},
-                {"root", args.root.string()},
+                {"root", path_utf8(args.root)},
                 {"native_runtime", true},
                 {"android_launch_spec",
                  !portable.is_null() ||

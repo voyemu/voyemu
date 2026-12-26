@@ -47,37 +47,54 @@ Json Api::dispatch_input(const std::string &op, const Json &request, Clock::time
             }
         }
 
-        auto down = control(
-                request, {{"op", "wheel"}, {"id", id}, {"phase", "down"}, {"owner", owner}}, true);
+        Json down, up;
+        const auto issued = monotonic_us();
         try {
+            down = control(request,
+                           {{"op", "wheel"},
+                            {"id", id},
+                            {"phase", "down"},
+                            {"owner", owner},
+                            {"press_us", issued}},
+                           true);
             std::this_thread::sleep_for(std::chrono::milliseconds(hold));
-            auto up = control(request,
-                              {{"op", "wheel"}, {"id", id}, {"phase", "up"}, {"owner", owner}},
-                              true);
-
-            return {{"down", down},
-                    {"up", up},
-                    {"released", true},
-                    {"guest_acknowledged", false},
-                    {"visible_effect_verified", false}};
+            up = control(request, {{"op", "wheel"}, {"id", id}, {"phase", "up"}, {"owner", owner}},
+                         true);
         } catch (const std::exception &failure) {
+            const auto code = message_code(failure.what());
+            const bool unknown = code.ends_with("_UNKNOWN");
+
+            // A lost DOWN reply can leave a hold; a rejected DOWN cannot.
+            if (down.is_null() && !unknown) {
+                throw;
+            }
+
             try {
-                control(request, {{"op", "release_owner"}, {"owner", owner}}, true);
+                // State can advance during the hold. Keep the session and ownership checks.
+                auto cleanup = request;
+                cleanup.erase("expected_revision");
+                cleanup.erase("expected_generation");
+                control(cleanup, {{"op", "release_owner"}, {"owner", owner}, {"cancel_button", id}},
+                        true);
             } catch (const std::exception &) {
-                throw VoyemuError("TEST_INPUT_CLEANUP_UNKNOWN",
-                                  "wheel release unverified; owner lease remains active");
+                throw VoyemuError("TEST_INPUT_CLEANUP_UNKNOWN", "wheel release unverified");
             }
 
-            if (qinggan11_wheel_provider_profile(profile(request)) &&
-                (id == "volume_up" || id == "volume_down") && hold > 200 &&
-                std::string_view(failure.what()).starts_with("WHEEL_OWNER:")) {
-                throw VoyemuError(
-                        "TEST_INPUT_CANCELLED_UNKNOWN",
-                        "accepted DOWN; hold released before UP; inspect delivery receipts");
+            // Uncoded failures after dispatch are already classified as unknown by the API.
+            if (unknown || code.empty()) {
+                throw;
             }
 
-            throw;
+            throw VoyemuError("TEST_INPUT_CANCELLED_UNKNOWN", "accepted DOWN; UP unconfirmed (" +
+                                                                      std::string(code) +
+                                                                      "); owner release accepted");
         }
+
+        return {{"down", down},
+                {"up", up},
+                {"released", true},
+                {"guest_acknowledged", false},
+                {"visible_effect_verified", false}};
     }
 
     if (op == "input.tap" || op == "input.drag" || op == "input.gesture" ||

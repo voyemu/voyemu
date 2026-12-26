@@ -5,6 +5,7 @@
 #include "android_identity_probe.hpp"
 #include "android_incidents.hpp"
 #include "android_port_lease.hpp"
+#include "android_usb_drive.hpp"
 #include "body_ecu.hpp"
 #include "interguest_link.hpp"
 #include "media_discovery.hpp"
@@ -127,8 +128,10 @@ struct WheelEvent {
 class EventQueue {
 public:
     WheelEvent submit(const std::string &id, const std::string &phase, const std::string &owner,
-                      std::optional<MonzaWheelTarget> monza_target = std::nullopt);
-    void release(const std::string &owner);
+                      std::optional<MonzaWheelTarget> monza_target = std::nullopt,
+                      std::string origin = {});
+    void release(const std::string &owner, std::string_view origin = {},
+                 std::string_view button = {});
     void release_all();
     WheelEvent force_release(const std::string &id, const std::string &owner,
                              std::optional<MonzaWheelTarget> monza_target = std::nullopt);
@@ -144,7 +147,7 @@ public:
 
 private:
     struct Held {
-        std::string owner;
+        std::string owner, origin;
         std::chrono::steady_clock::time_point renewed;
         std::optional<MonzaWheelTarget> monza_target;
     };
@@ -163,9 +166,32 @@ struct AndroidMultimediaScreens {
     std::array<std::int64_t, 2> extent() const;
 };
 AndroidMultimediaScreens android_multimedia_screens(const Json &displays);
+struct AndroidDisplayRoles {
+    unsigned secondary;
+    std::optional<unsigned> rear;
+    bool operator==(const AndroidDisplayRoles &) const = default;
+};
+std::optional<AndroidDisplayRoles> android_display_roles(const Screen &secondary,
+                                                         const std::optional<Screen> &rear,
+                                                         const std::string &displays);
+class AndroidDisplayObservation {
+    const Screen &secondary_;
+    const std::string &displays_;
+    bool passion_, strict_;
+    std::optional<Screen> rear_;
+    std::optional<AndroidDisplayRoles> roles_;
+
+public:
+    AndroidDisplayObservation(const Json &spec, bool passion, const Screen &secondary,
+                              const std::string &displays);
+    std::optional<unsigned> visible(const std::string &windows, std::string_view holder = {}) const;
+    bool needs_confirmation(bool ready, const Json &android) const;
+    bool confirmed(const std::string &after) const;
+    Json delivery(const AndroidMultimediaScreens &screens, unsigned secondary) const;
+};
 // The secondary display shows the stock secondary HOME of the firmware or, when given, the activity
 // that holds the secondary HOME role, such as one the user selected.
-std::optional<unsigned> secondary_display_ready(const Screen &expected, const std::string &displays,
+std::optional<unsigned> api28_secondary_display(const Screen &expected, const std::string &displays,
                                                 const std::string &windows,
                                                 std::string_view holder = {});
 std::optional<unsigned> passion_secondary_display_ready(const Screen &expected,
@@ -323,6 +349,7 @@ public:
     void set_media_input(std::function<Json(const Json &)> handler);
     void tick();
     void tick_inputs();
+    bool qnx_acceptance_frame_live(std::uint64_t generation);
     // One bounded step of the admitted navigation show: pull the measured CanBus
     // binding, publish it and its newest frame, revoke on any loss of the owner.
     void pull_navigation();
@@ -334,8 +361,7 @@ public:
     void attach_cluster(const Json &specification, std::optional<unsigned> seconds = std::nullopt,
                         bool explicit_cold_boot = false);
     void attach_frontend(const Json &specification, bool cluster_panel, bool background = false);
-    void set_ui(const std::filesystem::path &executable, const std::filesystem::path &assets,
-                std::string profile_title = {});
+    void set_ui(ProcessSpec window);
     bool stopped() const;
 
     const std::filesystem::path &endpoint() const {
@@ -357,6 +383,8 @@ private:
     Session(std::filesystem::path directory, std::string session_id, MachineStart);
     bool machine_start_ = false;
     std::filesystem::path machine_program_;
+    void attach_android_impl(const Json &input, bool explicit_cold_boot, bool &effects_started);
+    std::vector<std::string> diagnostic_secrets() const;
     Json snapshot() const;
     void ensure_test_services();
     std::shared_ptr<UiObserver> test_ui_observer_locked();
@@ -416,13 +444,15 @@ private:
     Json phone_control(const Json &operation);
     // Plugs the USB drive into the multimedia guest or unplugs it; the receipt reports whether
     // the port changed.
-    Json usb_drive(bool attached);
-    void plug_usb_drive(bool attached);
+    // An empty target only reconciles an uncertain state for the window.
+    Json usb_drive(std::optional<bool> attached);
+    bool plug_usb_drive(std::optional<bool> attached);
     // The state of the guest volume of the drive in vold; empty without a volume or transport.
     std::optional<std::string>
     usb_drive_volume_state(std::chrono::steady_clock::time_point deadline);
     Json android_qmp_;
-    bool usb_drive_attached_ = false;
+    bool release_usb_drive();
+    UsbPort usb_port_ = UsbPort::detached;
     std::string phone_control_boot_;
     std::uint64_t phone_control_sequence_ = 0;
     std::int64_t phone_provider_pid_ = 0;
@@ -677,7 +707,7 @@ private:
     std::vector<GraphicsOwner> graphics_owners_;
     std::set<std::pair<std::uint64_t, std::uint64_t>> retired_producers_;
     Json retired_graphics_ = Json::array();
-    std::uint64_t graphics_owner_challenge_ = 0;
+    std::uint64_t graphics_owner_challenge_ = 0, frame_retired_ns_ = 0;
     // One empty transport per cluster generation, populated only by live measurements.
     struct NavigationAdmissionStorage;
     std::unique_ptr<NavigationAdmissionStorage> navigation_admission_;
@@ -686,6 +716,12 @@ private:
     void attach_navigation_admission();
     void remove_navigation_backing();
     void publish_graphics_owners();
+    bool graphics_slot_available(
+            std::uint64_t pid, std::uint64_t incarnation,
+            const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram);
+    std::filesystem::path verified_screen_source(
+            std::size_t index,
+            const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram);
     void promote_live_screen(
             const std::function<std::size_t(std::uint64_t, std::span<std::byte>)> &read_ram);
     void retire_dead_graphics(
@@ -711,8 +747,7 @@ private:
     std::optional<WheelEvent> issued_;
     std::optional<ThemeState> theme_;
     std::optional<unsigned> oem_language_, cluster_language_;
-    std::filesystem::path ui_executable_, assets_;
-    std::string ui_profile_title_;
+    ProcessSpec cluster_window_;
     std::chrono::steady_clock::time_point next_android_, next_oem_settings_,
             next_display_activation_, next_qnx_, qnx_deadline_, qnx_started_;
     std::chrono::steady_clock::time_point android_started_;
@@ -720,6 +755,8 @@ private:
                   android_input_sequence_ = 0;
     std::optional<unsigned> cluster_seconds_;
     std::uint64_t cluster_generation_ = 0;
+    // A new QMP connection is not a new launch. Never replay an uncertain startup cont.
+    std::optional<std::uint64_t> qmp_cont_unknown_generation_, qmp_cont_rejected_generation_;
     bool android_identity_ = false, qmp_cont_ = false, stopped_ = false, cluster_requested_ = false;
     bool wheel_provisioned_ = false;
     bool android_clock_observed_ = false, android_clock_correction_attempted_ = false;
@@ -747,5 +784,11 @@ private:
     inline static thread_local std::unique_lock<std::recursive_mutex> *android_io_state_lock_ =
             nullptr;
     mutable std::recursive_mutex mutex_;
+    struct CancelledPress {
+        std::string owner, request;
+        std::uint64_t released_us;
+    };
+    std::deque<CancelledPress> cancelled_presses_;
+    std::uint64_t retired_press_us_ = 0;
 };
 } // namespace voyemu

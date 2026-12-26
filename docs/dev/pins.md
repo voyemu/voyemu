@@ -1,6 +1,6 @@
 # Pins
 
-Every external input has an exact version, a URL and a SHA-256, recorded in one of the files below. Tools check the SHA-256 before using a file, and a mismatch stops the step. The rule and its reasons are in [pins for external inputs](../why/pins.md).
+Downloads have a pinned version, URL and SHA-256. Profiles identify OEM files by name and verification data, not by URL. Tools check the SHA-256 before using a file, and a mismatch stops the step. The rule and its reasons are in [pins for external inputs](../why/pins.md).
 
 ## Where pins live
 
@@ -49,7 +49,7 @@ These pins stay on their upstream host, so the mirror never copies them. OEM fil
 
 1. Take the latest release of the dependency unless a recorded reason requires another version.
 2. Change its version, URL and SHA-256 together in the one file that pins it.
-3. For a third-party file, replace its entry in `src/app/mirror.json` and point the pin at its asset `https://github.com/voyemu/voyemu-deps/releases/download/mirror-<h>/<sha256>-<file>`; the push of the change runs the [mirror workflow](ci.md#the-mirror-workflow), which uploads the new file.
+3. For a mirrored third-party file, replace its entry in `src/app/mirror.json` and point the pin at its asset `https://github.com/voyemu/voyemu-deps/releases/download/mirror-<h>/<sha256>-<file>`; the push of the change runs the [mirror workflow](ci.md#the-mirror-workflow), which uploads the new file.
 4. Update the files that consume the pin, such as a toolchain file or a recipe, in the same change.
 5. Build and run the affected [tests](tests.md) and [checks](checks.md).
 

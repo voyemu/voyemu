@@ -1,7 +1,10 @@
 #pragma once
+#include "capture_png.hpp"
 #include "error.hpp"
 #include "model.hpp"
+#include "process.hpp"
 #include "qnx_mcu_projection.hpp"
+#include <chrono>
 #include <cstddef>
 #include <functional>
 #include <limits>
@@ -136,6 +139,55 @@ inline bool qnx_acceptance_frame_owner(QnxGuestPlatform platform, const Json &ow
     return true;
 }
 
+enum class QnxStartup {
+    pending,
+    cancelled,
+    generation_changed,
+    engine_exit,
+    worker_exit,
+    cont_rejected
+};
+
+// Session has already verified the QMP peer and drained the owned child's
+// shutdown events. Silence, an unknown cont outcome and a reboot are not
+// evidence that the guest failed.
+inline QnxStartup qnx_startup_outcome(const Json &qnx, std::uint64_t generation, bool cancelled) {
+    if (cancelled) {
+        return QnxStartup::cancelled;
+    }
+
+    if (generation && qnx.at("generation") != generation) {
+        return QnxStartup::generation_changed;
+    }
+
+    const auto &status = qnx.at("status");
+
+    if (status == "exited") {
+        return QnxStartup::engine_exit;
+    }
+
+    if (status == "graphics_worker_exited") {
+        return QnxStartup::worker_exit;
+    }
+
+    if (status == "booting" && message_code(qnx.value("last_error", std::string{})) == "QMP_CONT") {
+        return QnxStartup::cont_rejected;
+    }
+
+    return QnxStartup::pending;
+}
+
+// The MCU wire sequence is not the model revision. Reject a buffered pre-probe
+// frame even without a typed projection, and never use an ACK from an earlier
+// boot.
+inline bool qnx_probe_frame(const Json &qnx, std::uint64_t revision, std::uint64_t timestamp) {
+    const auto &presentation = qnx.at("presentation");
+    const auto after = presentation.value("after_timestamp_ns", std::uint64_t{});
+
+    return presentation.at("generation") == qnx.at("generation") && after && timestamp > after &&
+           qnx.at("vehicle").value("source_sequence", std::uint64_t{}) >= revision;
+}
+
 // Free acceptance is typed ACK plus an owned native frame after that revision.
 inline bool qnx_qinggan11_post_ack_frame(const Json &qnx, const Json &owner,
                                          const Json &stable_owner, std::uint64_t timestamp_ns,
@@ -177,6 +229,66 @@ inline bool qnx_qinggan11_post_ack_frame(const Json &qnx, const Json &owner,
 
     return after > 0 && timestamp_ns > after;
 }
+
+struct QnxAcceptanceProbe {
+    std::uint64_t generation = 0, revision = 0;
+    std::chrono::steady_clock::time_point sent{};
+
+    void restart(const Json &qnx, Json &evidence) {
+        evidence["restart"] = qnx.value("reboot", Json{{"from_generation", generation},
+                                                       {"to_generation", qnx.at("generation")}});
+        evidence.erase("input_probe");
+        *this = {qnx.at("generation").get<std::uint64_t>()};
+    }
+
+    void begin(const std::filesystem::path &output, std::span<const std::uint8_t> png,
+               Json &evidence) const {
+        const auto initial = output / ("cluster-initial-" + std::to_string(generation) + ".png");
+        output::write_artifact(initial, png);
+        evidence["input_probe"] = {
+                {"generation", generation},
+                {"initial_frame", {{"file", initial.string()}, {"sha256", sha256_file(initial)}}}};
+    }
+
+    void patched(const Json &values, std::uint64_t source_revision, Json &evidence) {
+        revision = source_revision;
+        sent = std::chrono::steady_clock::now();
+        evidence.at("input_probe").update({{"values", values}, {"revision", revision}});
+    }
+
+    bool ready(const Json &qnx, std::uint64_t timestamp) const {
+        return revision && generation == qnx.at("generation") &&
+               qnx_probe_frame(qnx, revision, timestamp) &&
+               std::chrono::steady_clock::now() - sent >= std::chrono::seconds(5);
+    }
+
+    bool publish(const std::filesystem::path &output, std::span<const std::uint8_t> png,
+                 Json &evidence, bool live, const Json &projection, std::uint64_t timestamp) const {
+        if (!live) {
+            return false;
+        }
+
+        const auto final = output / "cluster.png";
+        output::write_artifact(final, png);
+        auto &proof = evidence.at("input_probe");
+        proof["guest_acknowledged"] = true;
+        evidence["frame"] = {{"file", final.string()},
+                             {"sha256", sha256_file(final)},
+                             {"generation", generation}};
+
+        if (!projection.is_null()) {
+            const auto &initial = proof.at("initial_frame").at("sha256");
+            proof.update({{"pixels_changed", evidence.at("frame").at("sha256") != initial},
+                          {"visible_effect_verified", false},
+                          {"scope", "typed" + projection.at("projected_fields").dump() +
+                                            " ACK and owned OEM frame after ACK; visual values "
+                                            "require inspection"},
+                          {"frame_timestamp_ns", timestamp}});
+        }
+
+        return true;
+    }
+};
 
 // Bounded cold acceptance: original OEM Screen frame, guest input ACK, shutdown.
 // The request is generated from the current source build and local host bindings.

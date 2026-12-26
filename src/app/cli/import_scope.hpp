@@ -22,12 +22,20 @@ public:
     // Record the objects of an exclusive publication, never the difference of two cache scans.
     static bool publish(const std::filesystem::path &from, const std::filesystem::path &to);
 
+    static bool publish_scatter(const std::filesystem::path &from, const std::filesystem::path &to);
+
 private:
     struct Object {
         std::filesystem::path path;
         Json identity;
         bool directory;
+        Json stamp(const std::filesystem::path &at) const;
     };
+    static bool publish_owned(const std::filesystem::path &from, const std::filesystem::path &to,
+                              bool scatter);
+    void detach_scatter();
+    std::vector<Object> scatter_;
+    Json scatter_parent_;
     void prepare_parent(const std::filesystem::path &directory);
     void release() noexcept;
     std::filesystem::path directory_;

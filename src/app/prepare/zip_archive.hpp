@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <iosfwd>
 #include <map>
 #include <string>
 #include <vector>
@@ -45,6 +46,8 @@ void extract_pinned_zip_members(const std::filesystem::path &source,
                                 std::uint64_t reserve_bytes,
                                 const std::function<bool()> &cancelled = {},
                                 const std::function<void(std::uint64_t)> &advance = {});
+// Streams a regular member of an already authenticated archive without extracting it.
+std::string zip_member_sha256(std::ifstream &input, const ZipMember &member);
 struct ZipTreeEntry {
     std::string name;
     std::filesystem::path output;

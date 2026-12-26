@@ -80,7 +80,7 @@ int screen_create_window_buffers(void *window, int count) {
             format);
     emit(detail);
 
-    if (set_rc) {
+    if (set_rc || set_fmt_rc) {
         return -1;
     }
 
@@ -128,9 +128,12 @@ static char *qgfx_present_getenv(const char *name) {
 }
 
 #include "present_export.h"
-static unsigned present_export_checked, present_export_active;
+static unsigned char present_export_busy;
 
+/* Only the scratch owner reads or initializes the cached setting. */
 static int present_export_on(void) {
+    static unsigned present_export_checked, present_export_active;
+
 #ifdef QGFX_QINGGAN09
     /* The qinggan09 Screen carrier owns the composed frame; individual windows must not claim it.
      */
@@ -148,22 +151,42 @@ static int present_export_on(void) {
     return present_export_active;
 }
 
-/* Relay one snapshotted presented frame. Serialises through the channel lock
- * (upload/call/drop take it internally); a[2]==0 on the wire keeps the present
- * exporter out of the carrier's strict screen-sequence namespace. A diagnostic
- * failure inside the export must not poison the OEM transport: transport_error
- * is saved first and restored only after every cleanup call, so cleanup
- * failures surface only their own relay failure (return 0) and OEM paths stay
- * exactly as clean as they arrived. Registration hygiene is retained on
- * every failure path: a nonzero op40 registration is dropped by op42 with the
- * SAME id; op42 never sees id 0. Non-Passion builds keep the original
- * upload/drop relay untouched (their scratch is ordinary malloc). */
-static int export_present_frame(unsigned char *bmp) {
-    if (!present_export_on() || !bmp) {
+/* Never wait for a diagnostic. The owner keeps the snapshot across the Screen post and
+ * the complete relay; other windows can still present without touching this mapping. */
+static unsigned char *stage_present_frame(const void *pixels, int width, int height, int stride) {
+    static unsigned char *bmp;
+
+    if (width != 1920 || height != 720 ||
+        __atomic_test_and_set(&present_export_busy, __ATOMIC_ACQUIRE)) {
         return 0;
     }
 
-    /* transport_error is the qdiag accessor macro yielding the slot pointer. */
+    if (present_export_on()) {
+        /* Allocate lazily: reserving the BMP before Screen creates its buffers can exhaust
+         * the guest pool. A failed allocation is retried on the next eligible swap. */
+        if (!bmp) {
+#ifdef QGFX_PASSION_ROOT_IMAGEFS
+            bmp = qsm_allocate(54 + (usize)7680 * 720);
+#else
+            extern void *malloc(usize);
+            bmp = malloc(54 + (usize)7680 * 720);
+#endif
+        }
+
+        if (present_export_snapshot(bmp, pixels, width, height, stride)) {
+            return bmp;
+        }
+    }
+
+    __atomic_clear(&present_export_busy, __ATOMIC_RELEASE);
+
+    return 0;
+}
+
+/* Hold the channel lock from saving the OEM error through cleanup and restoration.
+ * A failed diagnostic must neither set nor clear an error from another swap. */
+static int export_present_frame(unsigned char *bmp) {
+    acquire();
     int saved_error = transport_error;
 #ifdef QGFX_PASSION_ROOT_IMAGEFS
     /* Single-copy relay: the scratch was already filled by
@@ -171,7 +194,6 @@ static int export_present_frame(unsigned char *bmp) {
      * Register the scratch mapping itself through the same op40/op41
      * descriptor walk upload() uses, then relay op354 (a[2]==0, outside the
      * carrier's strict sequence namespace) and drop the registration. */
-    acquire();
     usize size = 54 + (usize)7680 * 720;
     u64 ra[] = {size, 0};
     u64 id = call(40, ra, 2, 0, 0);
@@ -230,8 +252,6 @@ static int export_present_frame(unsigned char *bmp) {
     return 1;
 #else
     /* Non-Passion build: exactly the original upload/drop relay path. */
-    (void)bmp;
-    acquire();
     u64 id = upload(bmp, 54 + 7680 * 720);
 
     if (!id) {
@@ -243,8 +263,8 @@ static int export_present_frame(unsigned char *bmp) {
 
     u64 args[] = {(u64)id, 54 + 7680u * 720u, 0};
     (void)call(354, args, 3, 0, 0);
-    transport_error = saved_error;
     drop_blob(id);
+    transport_error = saved_error;
     release();
 
     return 1;
@@ -259,8 +279,29 @@ typedef struct {
     int width, height;
     ReadbackCache readback;
     PresentLogState present_log;
+    int swapping;
 } WindowSurface;
 static WindowSurface window_surfaces[16];
+
+/* api_lock protects lookup, publication and ownership. Destroy detaches the remote handle,
+ * but the window reserves the slot until the last user has finished disposing the cache. */
+static WindowSurface *find_window_surface(EGLSurface surface) {
+    for (unsigned i = 0; i < 16; i++) {
+        if (surface && window_surfaces[i].remote == surface) {
+            return &window_surfaces[i];
+        }
+    }
+
+    return 0;
+}
+
+/* Called without api_lock, only by the exclusive owner of a detached slot. */
+static void dispose_window_surface(WindowSurface *w) {
+    cache_dispose(&w->readback);
+    acquire();
+    *w = (WindowSurface){0};
+    release();
+}
 
 EGLBoolean eglGetConfigs(EGLDisplay d, EGLConfig *configs, EGLint cap, EGLint *count) {
     if (cap < 0 || cap > 256 || !count) {
@@ -415,15 +456,19 @@ EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig cfg, void *window, con
         return 0;
     }
 
+    acquire();
+
     for (unsigned i = 0; i < 16; i++) {
-        if (!window_surfaces[i].remote) {
+        if (!window_surfaces[i].window) {
             window_surfaces[i] = (WindowSurface){
                     .remote = surface, .window = window, .width = size[0], .height = size[1]};
+            release();
 
             return surface;
         }
     }
 
+    release();
     eglDestroySurface(d, surface);
     transport_error = 1;
 
@@ -452,54 +497,56 @@ EGLSurface eglCreateWindowSurface(EGLDisplay d, EGLConfig cfg, void *window, con
 #include "manager_observe.c"
 #include "mcd_observer_worker.c"
 
-EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface surface) {
+/* Serialize swap errors with export_present_frame's save/restore pair. */
+static EGLBoolean fail_present(void) {
+    acquire();
+    transport_error = 1;
+    release();
+
+    return 0;
+}
+
+static EGLBoolean swap_buffers(EGLDisplay d, EGLSurface surface, WindowSurface *w) {
     start_theme_worker();
     start_language_worker();
     refresh_native_mcu();
     observe_ign();
-    WindowSurface *w = 0;
-
-    for (unsigned i = 0; i < 16; i++) {
-        if (window_surfaces[i].remote == surface) {
-            w = &window_surfaces[i];
-        }
-    }
-
     acquire();
     u64 a[] = {(u64)d, (u64)surface};
-    u64 ok = call(69, a, 2, 0, 0);
-    int trace = ok && w ? present_trace_enabled(&w->present_log) : 0;
+    /* A destroy during worker startup may already have retired this handle. */
+    u64 ok = w && !w->remote ? 0 : call(69, a, 2, 0, 0);
     release();
 
     if (!ok || !w) {
         return ok;
     }
 
+    int trace = present_trace_enabled(&w->present_log);
+
     if (trace) {
         emit("QG3 PRESENT begin-buffer level=DEBUG\n");
     }
 
     void *buffer = 0, *pixels = 0;
-    int stride = 0;
+    int size[2] = {0}, format = 0, stride = 0;
 
-    if (first_render_buffer(w->window, &buffer) || !buffer ||
-        screen_get_buffer_property_pv(buffer, 0x22, &pixels) || !pixels ||
-        screen_get_buffer_property_iv(buffer, 0x2c, &stride) || stride < w->width * 4) {
+    /* The window's requested layout need not describe the selected render buffer. */
+    if (first_render_buffer(w->window, &buffer) || screen_get_buffer_property_iv(buffer, 5, size) ||
+        size[0] != w->width || size[1] != w->height ||
+        screen_get_buffer_property_iv(buffer, 0xe, &format) || format != 8 ||
+        screen_get_buffer_property_iv(buffer, 0x2c, &stride) || stride < w->width * 4 ||
+        stride > 65536 || (usize)stride * w->height > MAX_BULK ||
+        screen_get_buffer_property_pv(buffer, 0x22, &pixels) || !pixels) {
         emit("QG3 PRESENT fail=buffer-property level=ERROR\n");
-        transport_error = 1;
 
-        return 0;
+        return fail_present();
     }
 
     if (trace) {
         emit("QG3 PRESENT buffer-ready level=DEBUG\n");
     }
 
-    acquire();
-    int copied = cache_read(&w->readback, w->width, w->height);
-    release();
-
-    if (!copied) {
+    if (!cache_read(&w->readback, w->width, w->height)) {
         return 0;
     }
 
@@ -507,34 +554,11 @@ EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface surface) {
 
     /* OEM Screen's 32-bit software path uses BGRA bytes, with alpha at byte3. */
     if (!screen_copy_rgba(pixels, stride, temporary, w->width, w->height)) {
-        transport_error = 1;
-
-        return 0;
+        return fail_present();
     }
 
-    /* Snapshot the presented pixels while the client still owns the buffer,
-     * before screen_post_window hands it back to the compositor.
-     * Lazy one-shot scratch: NOTHING is reserved before the first post-
-     * create_buffers swap (that static 5 529 774 B BSS held from dlopen was
-     * the 3/3 ENOMEM(12) correlate at screen_create_window_buffers#2); the
-     * first exporting swap allocates the scratch once through the qsm anon
-     * pool and every later frame reuses the same mapping. If allocation
-     * fails, THIS frame simply is not exported; present is untouched. */
-    static unsigned char *present_export_bmp;
-    static int present_export_staged;
-
-    if (!present_export_bmp && present_export_on()) {
-#ifdef QGFX_PASSION_ROOT_IMAGEFS
-        present_export_bmp = (unsigned char *)qsm_allocate(54 + (usize)7680 * 720);
-#else
-        extern void *malloc(usize);
-        present_export_bmp = (unsigned char *)malloc(54 + (usize)7680 * 720);
-#endif
-    }
-
-    present_export_staged = present_export_bmp && present_export_on() &&
-                            present_export_snapshot(present_export_bmp, pixels, w->width, w->height,
-                                                    stride);
+    /* Snapshot before screen_post_window returns the pixels to the compositor. */
+    unsigned char *staged = stage_present_frame(pixels, w->width, w->height, stride);
 
     if (trace) {
         emit("QG3 PRESENT before-post level=DEBUG\n");
@@ -572,18 +596,55 @@ EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface surface) {
         emit(line);
     }
 
-    if (posted) {
-        transport_error = 1;
+    if (staged) {
+        if (!posted) {
+            (void)export_present_frame(staged);
+        }
 
-        return 0;
+        __atomic_clear(&present_export_busy, __ATOMIC_RELEASE);
     }
 
-    (void)(present_export_staged ? export_present_frame(present_export_bmp) : 0);
+    if (posted) {
+        return fail_present();
+    }
+
 #ifdef QGFX_KANZI_UI
     kanzi_snapshot(packet, w->width, w->height);
 #endif
 
     return 1;
+}
+
+EGLBoolean eglSwapBuffers(EGLDisplay d, EGLSurface surface) {
+    acquire();
+    WindowSurface *w = find_window_surface(surface);
+
+    if (w) {
+        /* Do not wait for a reentrant swap or let it overwrite the active readback. */
+        if (w->swapping) {
+            release();
+
+            return 0;
+        }
+
+        w->swapping = 1;
+    }
+
+    release();
+    EGLBoolean ok = swap_buffers(d, surface, w);
+
+    if (w) {
+        acquire();
+        w->swapping = 0;
+        int detached = !w->remote;
+        release();
+
+        if (detached) {
+            dispose_window_surface(w);
+        }
+    }
+
+    return ok;
 }
 
 EGLBoolean eglCopyBuffers(EGLDisplay d, EGLSurface s, void *pixmap) {
@@ -600,16 +661,18 @@ EGLBoolean eglDestroySurface(EGLDisplay d, EGLSurface surface) {
     u64 args[] = {(u64)d, (u64)surface};
     u64 ok = call(11, args, 2, 0, 0);
 
-    if (ok) {
-        for (unsigned i = 0; i < 16; i++) {
-            if (window_surfaces[i].remote == surface) {
-                cache_dispose(&window_surfaces[i].readback);
-                window_surfaces[i] = (WindowSurface){0};
-            }
-        }
+    WindowSurface *w = ok ? find_window_surface(surface) : 0;
+
+    if (w) {
+        w->remote = 0;
     }
 
+    int dispose = w && !w->swapping;
     release();
+
+    if (dispose) {
+        dispose_window_surface(w);
+    }
 
     return ok;
 }

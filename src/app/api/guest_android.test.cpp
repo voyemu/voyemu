@@ -468,6 +468,17 @@ void usb_drive(const std::filesystem::path &base) {
     const auto off = instance.call(owned.request("multimedia.usb.attach")).at("error");
     assert(off.at("code") == "USB_DRIVE" && off.at("outcome") == "not_started");
 
+    struct Unknown final : api::FakeGuestAndroid {
+        Json usb_drive(const Json &request, bool attached, int timeout) override {
+            auto receipt = FakeGuestAndroid::usb_drive(request, attached, timeout);
+            receipt["attached"] = nullptr;
+
+            return receipt;
+        }
+    };
+    Observed unknown(base, std::make_shared<Unknown>());
+    assert(code(unknown.instance.call(unknown.owned.request("multimedia.usb.detach"))) ==
+           "USB_DRIVE_UNKNOWN");
     Observed unconfirmed(base, std::make_shared<Unconfirmed>());
     assert(code(unconfirmed.instance.call(unconfirmed.owned.request("multimedia.usb.attach"))) ==
            "USB_DRIVE_UNKNOWN");

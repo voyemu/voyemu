@@ -4,7 +4,9 @@ string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef TOKEN)
 set(WORK "${ROOT}/.local/build/tmp/camera-virtual-${TOKEN}")
 file(MAKE_DIRECTORY "${WORK}")
 file(GLOB_RECURSE TEST_SOURCES "${CMAKE_CURRENT_LIST_DIR}/*.java")
-execute_process(COMMAND "${JAVAC}" -J-Xmx128m --release 25 -d "${WORK}" ${TEST_SOURCES} "${ROOT}/profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/src/com/voyemu/camera/BackCameraProbe.java" TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
+execute_process(COMMAND "${JAVAC}" -J-Xmx128m --release 25 -d "${WORK}" ${TEST_SOURCES} "${ROOT}/profiles/free-11-chinese-20260731-7.3.1/patches/api30-camera-virtual/src/com/voyemu/camera/BackCameraProbe.java"
+    "${ROOT}/profiles/free-11-chinese-20260731-7.3.1/patches/api30-dvr-camera-virtual/src/com/voyemu/camera/DvrBackCamera.java"
+    "${ROOT}/profiles/passion-11-russian-20260403-2.1.4.80/patches/passion-api30-dvr-virtual/src/com/voyemu/passion/dvr/PassionDvrCamera.java" TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
 if(NOT RESULT EQUAL 0)
  message(FATAL_ERROR "camera test compile: ${RESULT}\n${OUTPUT}\n${ERROR}")
 endif()

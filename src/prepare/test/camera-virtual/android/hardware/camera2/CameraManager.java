@@ -6,7 +6,15 @@ import java.util.Map;
 public class CameraManager {
     public final Map<String, CameraCharacteristics> cameras = new LinkedHashMap<>();
 
-    public String[] getCameraIdList() {
+    public CameraDevice opened;
+
+    public void openCamera(
+            String id, CameraDevice.StateCallback callback, android.os.Handler handler) {
+        opened = new CameraDevice(id);
+        callback.onOpened(opened);
+    }
+
+    public String[] getCameraIdList() throws CameraAccessException {
         return cameras.keySet().toArray(new String[0]);
     }
 

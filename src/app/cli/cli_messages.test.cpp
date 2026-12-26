@@ -208,7 +208,7 @@ void help() {
         rendered.insert(text);
 
         for (const auto *syntax :
-             {"start MACHINE_PATH",
+             {"start MACHINE_PATH", "deps [PROFILE [--target=TARGET]]",
               "build PROFILE [MACHINE_PATH] --source=SOURCE [--target=TARGET]",
               "export PROFILE --source=SOURCE --output=ROOT", "--cluster=on|off",
               "--multimedia=on|off", "--network=yes|no", "--lang=en|ru|zh", R"('{"speed":80}')",
@@ -270,17 +270,16 @@ void errors() {
                   Language::chinese) == "Voyemu: PIN_PATH: retained input missing\n",
           "uncatalogued errors keep English");
     // With the log file of the command, a catalog error names it, and an uncatalogued error shows
-    // only its code and points to the log, which keeps its English text.
+    // only its code and points to the local log.
     const std::filesystem::path log = "/root/.local/build/logs/build-20261120-101512.log";
     check(human_cli_error(std::make_exception_ptr(error), Language::russian, log) ==
                   "Voyemu: CLI_ARGUMENT: неизвестный параметр --x\nЛог: " + log.string() + "\n",
           "a catalog error names the log");
     check(human_cli_error(
                   std::make_exception_ptr(std::runtime_error("PIN_PATH: retained input missing")),
-                  Language::english,
-                  log) == "Voyemu: PIN_PATH: the operation failed.\nDetails are in the log: " +
-                                  log.string() +
-                                  ". If the error persists, attach the log to a problem report.\n",
+                  Language::english, log) ==
+                  "Voyemu: PIN_PATH: the operation failed.\nReport only the error code and the failed step. Do not attach logs or console output.\nLog: " +
+                          log.string() + "\n",
           "an uncatalogued error keeps its code and names the log");
     const auto unaccelerated = std::make_exception_ptr(
             VoyemuError("ANDROID_ACCELERATION", "private technical detail"));
@@ -336,31 +335,42 @@ void errors() {
               "a thrown filesystem error names its operation and both paths");
     }
 
-    const std::system_error refused(std::make_error_code(std::errc::connection_refused), "connect");
-    check(human_cli_error(std::make_exception_ptr(refused), Language::english, log) ==
-                  "Voyemu: SYSTEM: a system operation failed: " + std::string(refused.what()) +
-                          ".\nIf the error persists, attach the log to a problem report.\nLog: " +
-                          log.string() + "\n",
-          "a system error shows its reason");
+    const std::system_error refused(std::make_error_code(std::errc::connection_refused), "PRIVATE");
+    std::exception_ptr malformed;
     try {
-        static_cast<void>(Json::parse("{\"schema\": }"));
+        static_cast<void>(Json::parse("{\"PRIVATE\": }"));
         check(false, "malformed JSON throws");
-    } catch (const Json::exception &error) {
-        const std::string text = error.what();
-        const auto rendered = human_cli_error(std::current_exception(), Language::chinese);
-        check(rendered.starts_with("Voyemu: JSON: 无法读取 JSON 数据：parse error at line 1") &&
-                      rendered.find("[json.exception.") == std::string::npos &&
-                      rendered.ends_with("。\n如果错误再次出现，请在问题报告中附上日志。\n"),
-              "a JSON error shows its parse position without the library prefix: " + rendered +
-                      " from " + text);
+    } catch (const Json::exception &) {
+        malformed = std::current_exception();
     }
 
-    check(human_cli_error(std::make_exception_ptr(std::logic_error("vector index out of range.")),
-                          Language::russian, log) ==
-                  "Voyemu: INTERNAL_ERROR: непредвиденный сбой: vector index out of range.\nЕсли "
-                  "ошибка повторится, приложите лог к сообщению о проблеме.\nЛог: " +
-                          log.string() + "\n",
-          "another error without a code shows its text with INTERNAL_ERROR");
+    for (const auto language : cli::languages) {
+        const auto advice = cli::message(language, "error.report");
+        const auto warning = language == Language::english   ? "Do not attach logs"
+                             : language == Language::russian ? "Не прикладывайте логи"
+                                                             : "请勿附上日志";
+        check(advice.find(warning) != std::string::npos, "report guidance excludes raw logs");
+        const auto command = std::make_exception_ptr(VoyemuError("MACHINE_PREPARATION", "PRIVATE"));
+
+        for (const auto &failure :
+             {command, malformed, std::make_exception_ptr(refused),
+              std::make_exception_ptr(std::logic_error("PRIVATE")),
+              std::make_exception_ptr(std::runtime_error("PRIVATE_CODE: PRIVATE"))}) {
+            const auto rendered = human_cli_error(failure, language, log);
+            check(rendered.starts_with("Voyemu: " + logging::diagnostic_code(failure) + ": ") &&
+                          rendered.find(advice) != std::string::npos &&
+                          rendered.ends_with(log.string() + "\n") &&
+                          rendered.find("PRIVATE") == std::string::npos,
+                  "a failed command keeps its code, local hint and guidance without raw input");
+        }
+
+        check(human_cli_error(command, language, {}, true).find("PRIVATE") == std::string::npos,
+              "log creation failure does not reveal command output");
+    }
+
+    check(human_cli_error(std::make_exception_ptr(refused), Language::english, log)
+                          .find(failure_reason(refused.code().message())) != std::string::npos,
+          "a system error shows its system cause");
     check(human_cli_error(
                   std::make_exception_ptr(cli::LocalizedError("INTERRUPTED", "error.interrupted")),
                   Language::chinese,

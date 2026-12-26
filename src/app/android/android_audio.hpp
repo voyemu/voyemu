@@ -3,6 +3,7 @@
 #include "model.hpp"
 #include "os/audio.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -61,8 +62,8 @@ inline void configure_android_wav_audio(ProcessSpec &process, const std::filesys
     process.environment["QEMU_AUDIO_OUT_DRV"] = "wav";
     process.environment["QEMU_AUDIO_IN_DRV"] = "none";
     process.environment["QEMU_AUDIO_ADC_VOICES"] = "0";
-    process.environment["QEMU_WAV_PATH"] = wave.string();
-    process.environment["QEMU_WAV_IN_PATH"] = input.string();
+    process.environment["QEMU_WAV_PATH"] = path_utf8(wave);
+    process.environment["QEMU_WAV_IN_PATH"] = path_utf8(input);
     process.environment["QEMU_WAV_FREQUENCY"] = "44100";
     process.environment["QEMU_WAV_FORMAT"] = "S16";
     process.environment["QEMU_WAV_DAC_FIXED_CHANNELS"] = "2";

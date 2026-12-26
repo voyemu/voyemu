@@ -2,7 +2,7 @@
 #include "check.hpp"
 #include "error.hpp"
 #include "os/fs.hpp"
-#include "profile_identity.hpp"
+#include "profile_catalog.hpp"
 #include <cstdlib>
 #include <map>
 #include <stdexcept>
@@ -95,10 +95,34 @@ inline std::filesystem::path external_profile_originals_directory(const std::fil
         !fetch.contains("files") || !fetch.at("files").is_array() ||
         fetch.at("files").size() > 4096 || !definition.contains("original") ||
         !definition.at("original").is_object() || definition.at("original").size() > 4096 ||
-        (selected && ((selected->contains("id") && selected->at("id") != profile) ||
-                      selected->at("original") != definition.at("original")))) {
+        (selected && selected->contains("id") && selected->at("id") != profile)) {
         throw VoyemuError("PROFILE_ORIGINALS_MANIFEST",
                           "matching prepared-profile fetch manifest required");
+    }
+
+    if (selected) {
+        // Only the authoring recipe can add derived pins. Never subtract a list supplied by
+        // the caller or the kit: it could hide an owner input or substitute another target.
+        const Check need{"PROFILE_ORIGINALS_MANIFEST"};
+        const auto target = selected->value("target", Json::object());
+        auto owner = selected->at("original");
+        const bool has_recipe = definition.value("recipe", Json::object()).contains("companion");
+
+        if (target.contains("companion") || target.contains("companionKey") ||
+            (has_recipe && selected->contains("target"))) {
+            const auto name = target.value("name", std::string{});
+            need(has_recipe && !name.empty() && selected->contains("id"),
+                 "authoring companion recipe required");
+            const auto resolved = authoring_profile(root, profile, name);
+            need(target == resolved.at("target") && owner == resolved.at("original"),
+                 "selected companion or output pins differ from target");
+
+            for (const auto &file : resolved.at("target").at("companion").at("files").items()) {
+                owner.erase(file.key());
+            }
+        }
+
+        need(owner == definition.at("original"), "selected owner inputs differ from profile");
     }
 
     struct Expected {
@@ -208,7 +232,8 @@ void validate_external_original_coverage(const std::filesystem::path &root,
                                          const Json &artifacts);
 
 // Only the directory returned by external_profile_originals_directory for this profile is trusted.
-void validate_external_original_artifact(const std::filesystem::path &originals,
+void validate_external_original_artifact(const std::filesystem::path &root,
+                                         const std::filesystem::path &originals,
                                          const Json &profile, const std::string &reference,
                                          const Json &artifact);
 

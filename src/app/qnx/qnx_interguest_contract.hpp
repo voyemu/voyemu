@@ -36,6 +36,15 @@ inline Json android_network_contract() {
     return {{"schema", 1}, {"transport", "slirp-user-nat-v1"}};
 }
 
+// A machine or restored snapshot never supplies the policy for the next launch.
+inline void apply_android_network(Json &specification, bool outbound) {
+    if (outbound) {
+        specification["network"] = android_network_contract();
+    } else {
+        specification.erase("network");
+    }
+}
+
 inline void validate_android_network_contract(const Json &contract) {
     if (contract != android_network_contract() || !contract.at("schema").is_number_integer()) {
         throw VoyemuError("ANDROID_NETWORK_CONTRACT", "unsupported outbound network transport");

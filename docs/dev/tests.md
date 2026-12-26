@@ -2,8 +2,10 @@
 
 All tests run through CTest from a build tree configured with `BUILD_TESTING=ON`, see [build](build.md). Tests check behavior: they run code and compare results, and never read source files or pin repository files by hash; see [tests check behavior](../why/behavior-tests.md).
 
+The full suite includes tests that require OEM files and additional dependencies. For host-only checks, see the [build commands](build.md#configure-and-build).
+
 ```sh
-ctest --test-dir .local/build/native --output-on-failure --parallel 1
+ctest --test-dir .local/build/native --output-on-failure --parallel 1 --no-tests=error
 ```
 
 The Windows startup fence test needs KornShell on POSIX hosts. On Linux it runs the KornShell pinned under `developerTools.linuxBuild.ksh` in `src/app/toolchain.json`, which `cmake -P src/dev/toolchains/install.cmake` installs; `-DVOYEMU_TEST_KSH=<path>` at configuration selects another one. macOS uses its `/bin/ksh`. A configured shell that does not exist fails the test.
@@ -34,7 +36,7 @@ voyemu_add_test(java_helper_installed_asset LABELS deps TIMEOUT 60 COMMAND java_
 Select tests by label with `ctest --label-regex` and `--label-exclude`; [CI](ci.md) runs the tests without the `oem` and `deps` labels in the Linux, macOS and Windows native build jobs (the host-only layer):
 
 ```sh
-ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure
+ctest --test-dir .local/build/native --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
 ## Java tests
@@ -58,7 +60,7 @@ Java tests run on the pinned JDK of the host; `VOYEMU_JDK` selects another JDK h
 
 ## Tests that need inputs
 
-Some legacy tests that need OEM inputs, a real ANGLE build or other pinned inputs exit with code `77` when those inputs are absent, and CTest reports them as skipped. Strict phone, native handoff and Free 7.3.1 Settings runners instead fail on missing prerequisites; selection by label does not change their behavior. Legacy CMake test scripts that skip exit with `cmake_language(EXIT 77)`. A skipped test is not a pass: the report of a check run names every skip and its reason. For grouped `prepare_java_oem_*` suites, run `ctest --verbose -R '^prepare_java_oem_'` to see individual case outcomes. A group reports a pass if at least one case passed and no case failed, even when some cases skipped. Record those cases and the missing inputs from the verbose output in the verification report. Host tests do not replace acceptance of a guest scenario on a running machine.
+Some legacy tests that need OEM inputs, a real ANGLE build or other pinned inputs exit with code `77` when those inputs are absent, and CTest reports them as skipped. Strict phone and native handoff tests fail on missing prerequisites. The Free 7.3.1 Settings test fails if it cannot find the required APK in the default location. With an explicit originals selection, it returns 77 if no verified source matches the selection. Legacy CMake test scripts that skip exit with `cmake_language(EXIT 77)`. A skipped test is not a pass: the report of a check run names every skip and its reason. For grouped `prepare_java_oem_*` suites, run `ctest --test-dir .local/build/native --verbose -R '^prepare_java_oem_'` to see individual case outcomes. A group reports a pass if at least one case passed and no case failed, even when some cases skipped. Record those cases and the missing inputs from the verbose output in the verification report. Host tests do not replace acceptance of a guest scenario on a running machine.
 
 ## Temporary files
 

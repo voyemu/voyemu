@@ -1,6 +1,7 @@
 #pragma once
 #include "error.hpp"
 #include "interguest_link.hpp"
+#include "os/path_encoding.hpp"
 #include "process.hpp"
 #include "qnx_adapter.hpp"
 #include "qnx_interguest_contract.hpp"
@@ -137,7 +138,7 @@ inline std::optional<Json> qnx_someip_gateway(const Json &runtime) {
         throw VoyemuError("SOMEIP_GATEWAY_PIN", "file and sha256 beside the interguest network");
     }
 
-    const std::filesystem::path file = entry.at("file").get<std::string>();
+    const std::filesystem::path file = path_from_utf8(entry.at("file").get<std::string>());
 
     if (!file.is_absolute() || !std::filesystem::is_regular_file(file) ||
         std::filesystem::file_size(file) > 4 * 1024 * 1024 ||

@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "error.hpp"
 #include "os/fs.hpp"
+#include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
 #include "qnx_interguest_contract.hpp"
@@ -182,7 +183,7 @@ std::pair<std::size_t, std::uint64_t> omit_restored_ram_loaders(Json &launch,
                 fields->at("force-raw") == "on" &&
                 (fields->size() == 3 ||
                  (fields->contains("cpu-num") && fields->at("cpu-num") == "0"))) {
-                const auto file = std::filesystem::path(fields->at("file"));
+                const auto file = path_from_utf8(fields->at("file"));
                 const auto address_text = fields->at("addr");
                 std::uint64_t address = 0;
                 const auto begin = address_text.data() +
@@ -191,7 +192,7 @@ std::pair<std::size_t, std::uint64_t> omit_restored_ram_loaders(Json &launch,
                         begin, address_text.data() + address_text.size(), address, 16);
                 const bool pinned = std::any_of(launch.at("pins").begin(), launch.at("pins").end(),
                                                 [&](const Json &pin) {
-                                                    return pin.at("path") == file.string();
+                                                    return pin.at("path") == path_utf8(file);
                                                 });
 
                 if (address_text.starts_with("0x") && parsed.ec == std::errc{} &&
@@ -204,7 +205,7 @@ std::pair<std::size_t, std::uint64_t> omit_restored_ram_loaders(Json &launch,
 
                     if (omit && omitted_roms) {
                         omitted_roms->push_back(
-                                {{"address", address}, {"bytes", size}, {"name", file.string()}});
+                                {{"address", address}, {"bytes", size}, {"name", path_utf8(file)}});
                     }
                 }
             }
@@ -325,7 +326,7 @@ QnxCheckpoint runtime_qnx_checkpoint(const Json &cold, const std::string &profil
     }
 
     try {
-        result.directory = cold.at("quickboot").at("directory").get<std::string>();
+        result.directory = path_from_utf8(cold.at("quickboot").at("directory").get<std::string>());
 
         if (!result.directory.is_absolute() || std::filesystem::is_symlink(result.directory)) {
             throw VoyemuError("QNX_CACHE", "absolute ordinary directory required");
@@ -442,8 +443,8 @@ QnxCheckpoint runtime_qnx_checkpoint(const Json &cold, const std::string &profil
         result.launch["qemu"]["args"].push_back("-incoming");
         result.launch["qemu"]["args"].push_back(
                 result.external_ram ? "defer"
-                                    : "file:" + (result.directory / "vmstate.bin").string());
-        result.launch["graphics"]["replay"] = (result.directory / "gpu").string();
+                                    : "file:" + path_utf8(result.directory / "vmstate.bin"));
+        result.launch["graphics"]["replay"] = path_utf8(result.directory / "gpu");
 
         if (cache_file_identity(file) != identity) {
             throw VoyemuError("QNX_CACHE", "configuration changed");
@@ -496,7 +497,7 @@ QnxCheckpoint inspect_qnx_checkpoint(const Json &cold, const std::string &profil
     }
 
     try {
-        result.directory = cold.at("quickboot").at("directory").get<std::string>();
+        result.directory = path_from_utf8(cold.at("quickboot").at("directory").get<std::string>());
 
         if (!result.directory.is_absolute() || std::filesystem::is_symlink(result.directory)) {
             throw VoyemuError("QNX_CACHE", "absolute ordinary directory required");
@@ -650,8 +651,8 @@ QnxCheckpoint inspect_qnx_checkpoint(const Json &cold, const std::string &profil
 
         result.launch["qemu"]["args"].push_back("-incoming");
         result.launch["qemu"]["args"].push_back(result.external_ram ? "defer"
-                                                                    : "file:" + vm.string());
-        result.launch["graphics"]["replay"] = (result.directory / "gpu").string();
+                                                                    : "file:" + path_utf8(vm));
+        result.launch["graphics"]["replay"] = path_utf8(result.directory / "gpu");
 
         if (cache_file_identity(file) != manifest_identity ||
             !files_match(result.directory, files)) {

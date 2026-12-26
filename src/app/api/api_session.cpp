@@ -1,5 +1,6 @@
 #include "api_internal.hpp"
 #include "error.hpp"
+#include "os/path_encoding.hpp"
 
 namespace voyemu::api {
 using namespace detail;
@@ -28,7 +29,7 @@ Json Api::dispatch_session(const std::string &op, const Json &request, Clock::ti
                 }
 
                 const auto path = value.get<std::string>();
-                const std::filesystem::path file = path;
+                const std::filesystem::path file = path_from_utf8(path);
 
                 if (path.empty() || path.size() > 4096 || !file.is_absolute() ||
                     file.lexically_normal() != file ||
@@ -84,7 +85,8 @@ Json Api::dispatch_session(const std::string &op, const Json &request, Clock::ti
         std::filesystem::path selected_seed;
 
         if (explicit_path) {
-            const auto selected = inspect_machine_path(text(request, "machine_path", 4096));
+            const auto selected =
+                    inspect_machine_path(path_from_utf8(text(request, "machine_path", 4096)));
 
             if (selected.profile != name) {
                 throw VoyemuError("MACHINE_SOURCE", "canonical profile differs");
@@ -148,11 +150,12 @@ Json Api::dispatch_session(const std::string &op, const Json &request, Clock::ti
         auto created = request;
 
         if (explicit_path) {
-            created["machine_path"] = selected_seed.string();
+            created["machine_path"] = path_utf8(selected_seed);
         }
 
         created["background"] = boolean(request, "background", true);
         created["microphone"] = boolean(request, "microphone", false);
+        created["network"] = boolean(request, "network", true);
 
         if (!created.contains("ownership_id")) {
             created["ownership_id"] = random_token();
@@ -164,7 +167,7 @@ Json Api::dispatch_session(const std::string &op, const Json &request, Clock::ti
 
         if (machine.selected &&
             (canonical_machine_name(name, result.value("machine", std::string{})) != machine.name ||
-             result.value("machine_seed", std::string{}) != selected_seed.string() ||
+             result.value("machine_seed", std::string{}) != path_utf8(selected_seed) ||
              result.value("machine_manifest_sha256", std::string{}) != machine_sha)) {
             throw MachineIdentityError(result, created);
         }
@@ -177,6 +180,7 @@ Json Api::dispatch_session(const std::string &op, const Json &request, Clock::ti
                 {"boot_policy", "auto"},
                 {"background", created["background"]},
                 {"microphone", created["microphone"]},
+                {"network", created["network"]},
                 {"readiness", "session.reachable"},
                 {"visible_effect_verified", false},
                 {"actual_boot", "read session.status deliveries.*.quickboot after readiness"}};
@@ -239,9 +243,8 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
                              Clock::time_point deadline) {
     if (op == "session.stop") {
         const auto record = session_record(request, true);
-        const auto selection_path =
-                std::filesystem::path(record.at("directory").get<std::string>()) /
-                "machine-selection.json";
+        const auto selection_path = path_from_utf8(record.at("directory").get<std::string>()) /
+                                    "machine-selection.json";
         const auto machine = machine_identity(
                 profile(request),
                 std::filesystem::exists(selection_path)
@@ -254,6 +257,7 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
                                                        active_directory, failed_stop);
 
             if (terminal) {
+                *terminal = public_snapshot(std::move(*terminal), request);
                 (*terminal)["accepted"] = true;
                 (*terminal)["cleanup"] = {{"verified", true},
                                           {"supervisor_endpoint_closed", true},
@@ -287,11 +291,11 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
             throw;
         }
 
-        const auto directory = std::filesystem::path(record.at("directory").get<std::string>());
+        const auto directory = path_from_utf8(record.at("directory").get<std::string>());
         const auto end = Clock::now() + std::chrono::seconds(30);
 
         while (Clock::now() < end) {
-            const auto terminal = read_private_json(directory / "runtime.json");
+            auto terminal = read_private_json(directory / "runtime.json");
 
             if (terminal.at("session_id") != record.at("session_id")) {
                 throw VoyemuError("TEST_SESSION", "terminal epoch differs");
@@ -306,6 +310,7 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
                     continue;
                 }
 
+                terminal = public_snapshot(std::move(terminal), request);
                 const auto deliveries = terminal.at("deliveries"),
                            qnx = deliveries.value("qnx", Json::object());
                 const bool cleanup_failed =
@@ -329,6 +334,12 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
     }
 
     if (op == "session.restart") {
+        if (request.contains("network")) {
+            throw VoyemuError(
+                    "TEST_ARGUMENT",
+                    "session.restart retains network; use session.stop and session.start to change it");
+        }
+
         for (const char *key : {"mode", "boot", "with_cluster", "scenario", "machine_path", "start",
                                 "shell", "arguments"}) {
             if (request.contains(key)) {
@@ -432,8 +443,8 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
         const auto timeout = number(request, "timeout_ms", 20000, 1, 25000);
         auto result = transports_.android->usb_drive(request, attached, static_cast<int>(timeout));
 
-        if (result.value("attached", !attached) != attached ||
-            !result.value("changed", Json()).is_boolean() ||
+        if (!result.contains("attached") || !result.at("attached").is_boolean() ||
+            result.at("attached") != attached || !result.value("changed", Json()).is_boolean() ||
             !(result.value("volume", Json()).is_null() || result.at("volume").is_object())) {
             throw VoyemuError("USB_DRIVE_UNKNOWN", "invalid USB drive receipt after dispatch");
         }
@@ -755,7 +766,7 @@ Json Api::run(const Json &request, const std::filesystem::path &operation_path,
                                       "run capture retention bound reached");
                 }
 
-                step["artifact_dir"] = (output / ("case-" + std::to_string(index))).string();
+                step["artifact_dir"] = path_utf8(output / ("case-" + std::to_string(index)));
             }
 
             try {
@@ -774,7 +785,7 @@ Json Api::run(const Json &request, const std::filesystem::path &operation_path,
                     break;
                 }
             } catch (const std::exception &) {
-                auto failure = operation_error(std::current_exception());
+                auto failure = operation_error(std::current_exception(), context);
                 report["cases"][index].update(
                         {{"status",
                           failure.at("code") == "TEST_UNSUPPORTED" ? "unavailable" : "failed"},
@@ -790,12 +801,13 @@ Json Api::run(const Json &request, const std::filesystem::path &operation_path,
 
         if (report.at("preflight").at("status") == "not-run") {
             report["preflight"] = {{"status", "failed"},
-                                   {"error", operation_error(std::current_exception())}};
+                                   {"error", operation_error(std::current_exception(), context)}};
         } else if (index < report.at("cases").size()) {
             report["cases"][index].update(
-                    {{"status", "failed"}, {"error", operation_error(std::current_exception())}});
+                    {{"status", "failed"},
+                     {"error", operation_error(std::current_exception(), context)}});
         } else {
-            report["error"] = operation_error(std::current_exception());
+            report["error"] = operation_error(std::current_exception(), context);
         }
     }
 
@@ -832,14 +844,13 @@ Json Api::run(const Json &request, const std::filesystem::path &operation_path,
     if (failed && context.contains("session")) {
         try {
             const auto record = session_record(context, false);
-            const auto logs =
-                    read_logs(std::filesystem::path(record.at("directory").get<std::string>()) /
-                                      "supervisor.log",
-                              Json::object());
+            const auto logs = read_logs(path_from_utf8(record.at("directory").get<std::string>()) /
+                                                "supervisor.log",
+                                        {{"session", context.at("session")}});
             new_json(output / "logs.json", logs);
-            report["logs"] = (output / "logs.json").string();
+            report["logs"] = path_utf8(output / "logs.json");
         } catch (const std::exception &) {
-            report["logs_unavailable"] = error(std::current_exception());
+            report["logs_unavailable"] = error(std::current_exception(), false, false, context);
         }
     }
 
@@ -871,7 +882,7 @@ Json Api::run(const Json &request, const std::filesystem::path &operation_path,
         } catch (const std::exception &) {
             failed = true;
             report["cleanup"] = {{"status", "failed"},
-                                 {"error", operation_error(std::current_exception())}};
+                                 {"error", operation_error(std::current_exception(), context)}};
         }
     } else {
         report["cleanup"] = {
@@ -886,7 +897,7 @@ Json Api::run(const Json &request, const std::filesystem::path &operation_path,
 
     report["status"] = failed ? "failed" : "passed";
     report["completed_utc"] = utc_now();
-    report["report"] = (output / "report.json").string();
+    report["report"] = path_utf8(output / "report.json");
     new_json(output / "report.json", report);
     Json summary{{"status", report.at("status")},
                  {"report", report.at("report")},

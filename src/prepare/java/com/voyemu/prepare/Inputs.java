@@ -61,20 +61,11 @@ final class Inputs {
         String relative = Json.str(definition, "file");
         var target = Json.object(profile.data().getOrDefault("target", Map.of()));
 
-        if (originalsRoot != null) {
-            Failure.require(
-                    !target.containsKey("companion")
-                            || !Json.obj(Json.obj(target, "companion"), "files").containsKey(id),
-                    "INPUT_ORIGINALS",
-                    "External originals cannot supply a companion output",
-                    3);
-
-            return new Source(Storage.confined(originalsRoot, relative), false);
-        }
-
         if (!target.containsKey("companion")
                 || !Json.obj(Json.obj(target, "companion"), "files").containsKey(id)) {
-            return new Source(Storage.confined(originals(profile, storage), relative), false);
+            Path owner = originalsRoot == null ? originals(profile, storage) : originalsRoot;
+
+            return new Source(Storage.confined(owner, relative), false);
         }
 
         ProfileRegistry.validId(profile.id());
@@ -150,7 +141,10 @@ final class Inputs {
             if (Files.exists(source)) {
                 Object actual = hashes(source, definition);
                 actualPins.put(entry.getKey(), actual);
-                valid = actual.equals(expected);
+                valid =
+                        actual.equals(expected)
+                                && (!input.companion()
+                                        || Files.size(source) == Json.integer(definition, "bytes"));
             }
 
             ok &= valid;

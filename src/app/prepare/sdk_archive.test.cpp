@@ -1,4 +1,5 @@
 #include "sdk_archive.hpp"
+#include "os/platform.hpp"
 #include "process.hpp"
 #include <fstream>
 #include <iostream>
@@ -69,11 +70,27 @@ int main(int argc, char **argv) {
             if (name == "good") {
                 check(!failed && result.at("files") == 4 && result.at("omitted") == 2,
                       "native payload and aliases extracted without interpreters");
+                verify_sdk_archive(file, sha256_file(file), destination, 1 << 20);
 
                 for (const auto *item : {"tool", "alias", "chain"}) {
-                    check(sha256_file(destination / "bin" / item) == sha256_bytes("native") &&
-                                  !std::filesystem::is_symlink(destination / "bin" / item),
+                    const auto tool = destination / "bin" / item;
+                    check(sha256_file(tool) == sha256_bytes("native") &&
+                                  !std::filesystem::is_symlink(tool),
                           "aliases are ordinary exact copies");
+
+                    if (!os::host_windows) {
+                        const auto mode = std::filesystem::status(tool).permissions();
+                        std::filesystem::permissions(tool, std::filesystem::perms::owner_read);
+                        bool refused = false;
+                        try {
+                            verify_sdk_archive(file, sha256_file(file), destination, 1 << 20);
+                        } catch (const VoyemuError &error) {
+                            refused = error.code() == "SDK_CACHE";
+                        }
+
+                        check(refused, "non-executable tool or alias accepted");
+                        std::filesystem::permissions(tool, mode);
+                    }
                 }
 
                 check(!std::filesystem::exists(destination / "lib/unneeded.jar") &&
