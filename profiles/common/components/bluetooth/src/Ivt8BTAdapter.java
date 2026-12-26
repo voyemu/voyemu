@@ -5,6 +5,7 @@ import android.os.Looper;
 
 import com.qinggan.bluetooth.BTConst;
 import com.qinggan.bluetooth.BTDeviceManager;
+import com.qinggan.bluetooth.bean.BTCallLogItem;
 import com.qinggan.bluetooth.bean.BTContactItem;
 import com.qinggan.bluetooth.bean.BTPhoneNumber;
 import com.qinggan.bluetooth.profile.A2dp;
@@ -27,10 +28,14 @@ import com.qinggan.bluetooth.profile.Spp;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -394,6 +399,10 @@ public final class Ivt8BTAdapter extends BTAdapter {
                     peer,
                     args.has("peer_name") ? string(args, "peer_name") : "Voyemu Phone",
                     contacts);
+        } else if ("call_log".equals(method)) {
+            // The entries replace the whole configured call log; an empty list clears it.
+            keys(args, "entries");
+            configuration.callLog(peer, callLogEntries(args));
         } else if ("incoming".equals(method)) {
             keys(args, "number");
             peer.incoming(string(args, "number"));
@@ -435,6 +444,139 @@ public final class Ivt8BTAdapter extends BTAdapter {
         return (String) value;
     }
 
+    /** Closed host vocabulary of call log directions; the codes are the donor BTConst types. */
+    private static int callLogDirection(Object value) {
+        if ("outgoing".equals(value)) {
+            return BTConst.CALLLOG_TYPE_OUTGOING;
+        }
+
+        if ("incoming".equals(value)) {
+            return BTConst.CALLLOG_TYPE_INCOMING;
+        }
+
+        if ("missed".equals(value)) {
+            return BTConst.CALLLOG_TYPE_MISSED;
+        }
+
+        throw new IllegalArgumentException("PHONE_CALL_LOG_DIRECTION");
+    }
+
+    private static String callLogDirection(int value) {
+        if (value == BTConst.CALLLOG_TYPE_OUTGOING) {
+            return "outgoing";
+        }
+
+        if (value == BTConst.CALLLOG_TYPE_INCOMING) {
+            return "incoming";
+        }
+
+        if (value == BTConst.CALLLOG_TYPE_MISSED) {
+            return "missed";
+        }
+
+        throw new IllegalArgumentException("PHONE_CALL_LOG_DIRECTION");
+    }
+
+    /** Validates one host multimedia.phone.call_log payload of up to 16 entries. */
+    private static List<SyntheticPhonePeer.CallLogEntry> callLogEntries(JSONObject args)
+            throws Exception {
+        Object value = args.get("entries");
+
+        if (!(value instanceof JSONArray)) {
+            throw new IllegalArgumentException("PHONE_CALL_LOG_ENTRIES");
+        }
+
+        JSONArray array = (JSONArray) value;
+
+        if (array.length() > 16) {
+            throw new IllegalArgumentException("PHONE_CALL_LOG_ENTRIES");
+        }
+
+        List<SyntheticPhonePeer.CallLogEntry> entries = new ArrayList<>();
+
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.getJSONObject(i);
+
+            keys(item, "number", "direction", "date_epoch_ms");
+
+            if (item.length() != 3) {
+                throw new IllegalArgumentException("PHONE_CALL_LOG_ENTRY");
+            }
+
+            String number = string(item, "number");
+
+            SyntheticPhonePeer.validateNumber(number);
+            entries.add(
+                    new SyntheticPhonePeer.CallLogEntry(
+                            number,
+                            callLogDirection(item.get("direction")),
+                            epochMs(item, "date_epoch_ms")));
+        }
+
+        return entries;
+    }
+
+    private static long epochMs(JSONObject object, String key) throws Exception {
+        long value = integer(object, key);
+
+        if (value < 0 || value > SyntheticPhonePeer.CallLogEntry.DATE_EPOCH_MS_MAXIMUM) {
+            throw new IllegalArgumentException("PHONE_CALL_LOG_DATE");
+        }
+
+        return value;
+    }
+
+    /** Mirrored peer snapshots carry the same closed entry envelope as the host command. */
+    private static List<SyntheticPhonePeer.CallLogEntry> remoteCallLog(JSONArray array)
+            throws Exception {
+        if (array.length() > 16) {
+            throw new IllegalArgumentException("PHONE_PEER_CALL_LOG");
+        }
+
+        List<SyntheticPhonePeer.CallLogEntry> entries = new ArrayList<>();
+
+        for (int i = 0; i < array.length(); i++) {
+            JSONObject item = array.getJSONObject(i);
+
+            keys(item, "number", "direction", "date_epoch_ms");
+
+            if (item.length() != 3) {
+                throw new IllegalArgumentException("PHONE_PEER_CALL_LOG");
+            }
+
+            String number = string(item, "number");
+
+            SyntheticPhonePeer.validateNumber(number);
+            entries.add(
+                    new SyntheticPhonePeer.CallLogEntry(
+                            number,
+                            callLogDirection(item.get("direction")),
+                            epochMs(item, "date_epoch_ms")));
+        }
+
+        return entries;
+    }
+
+    /**
+     * Donor conversion: the adapter formats date_epoch_ms into the OEM "MM月dd日 HH:mm" time string
+     * in the guest timezone and repeats the dialed number as the shown item name.
+     */
+    private static final DateTimeFormatter CALL_LOG_TIME =
+            DateTimeFormatter.ofPattern("MM\u6708dd\u65e5 HH:mm", Locale.CHINA)
+                    .withZone(ZoneId.systemDefault());
+
+    private static BTCallLogItem callLogItem(SyntheticPhonePeer.CallLogEntry entry) {
+        // The donor bean exposes public fields and only the default constructor.
+        BTCallLogItem item = new BTCallLogItem();
+
+        item.name = entry.number;
+        item.number = entry.number;
+        item.time = CALL_LOG_TIME.format(Instant.ofEpochMilli(entry.dateEpochMs));
+        item.type = entry.direction;
+
+        return item;
+    }
+
     private static void keys(JSONObject object, String... allowed) {
         java.util.Iterator<String> it = object.keys();
 
@@ -461,7 +603,15 @@ public final class Ivt8BTAdapter extends BTAdapter {
                 .put("hfp_listeners", hfp.callbacks.size())
                 .put("hfp_last_state", hfp.lastDeliveredState);
 
-        return wireSnapshot().put("diagnostics", diagnostics);
+        // The closed host vocabulary of this adapter: structured contacts and call log entries,
+        // no vCard.
+        JSONObject capabilities =
+                new JSONObject()
+                        .put("contact_structured", true)
+                        .put("contact_vcard", false)
+                        .put("call_log_entries", true);
+
+        return wireSnapshot().put("capabilities", capabilities).put("diagnostics", diagnostics);
     }
 
     private JSONObject wireSnapshot() throws Exception {
@@ -487,7 +637,18 @@ public final class Ivt8BTAdapter extends BTAdapter {
             contacts.put(new JSONObject().put("name", c.name).put("number", c.number));
         }
 
+        JSONArray callLog = new JSONArray();
+
+        for (SyntheticPhonePeer.CallLogEntry entry : peer.callLog()) {
+            callLog.put(
+                    new JSONObject()
+                            .put("number", entry.number)
+                            .put("direction", callLogDirection(entry.direction))
+                            .put("date_epoch_ms", entry.dateEpochMs));
+        }
+
         result.put("contacts", contacts)
+                .put("call_log", callLog)
                 .put("outgoing", new JSONArray(peer.outgoing()))
                 .put("events", new JSONArray(peer.journal()));
 
@@ -532,6 +693,8 @@ public final class Ivt8BTAdapter extends BTAdapter {
 
         requireRemoteJournal(value.getJSONArray("outgoing"), value.getJSONArray("events"));
         List<SyntheticPhonePeer.Contact> contacts = remoteContacts(value.getJSONArray("contacts"));
+        List<SyntheticPhonePeer.CallLogEntry> callLog =
+                remoteCallLog(value.getJSONArray("call_log"));
         boolean before = peer.connected();
         int previousState = peer.state();
         String previousNumber = peer.number();
@@ -544,10 +707,10 @@ public final class Ivt8BTAdapter extends BTAdapter {
                 string(value, "peer_name"),
                 contacts,
                 (Boolean) connected,
-                callState,
-                string(call, "number"),
-                (Boolean) call.get("outgoing"),
-                next);
+                new SyntheticPhonePeer.RemoteCall(
+                        callState, string(call, "number"), (Boolean) call.get("outgoing")),
+                next,
+                callLog);
         pbap.connected = (Boolean) pbapConnected;
         pbap.syncState = (int) sync;
         activeStartedElapsed = callStart;
@@ -570,11 +733,12 @@ public final class Ivt8BTAdapter extends BTAdapter {
                 "peer_address",
                 "call",
                 "contacts",
+                "call_log",
                 "outgoing",
                 "events");
 
         if (authority
-                || value.length() != 12
+                || value.length() != 13
                 || !Boolean.TRUE.equals(value.get("ok"))
                 || !SyntheticPhonePeer.ADDRESS.equals(value.get("peer_address"))) {
             throw new IllegalArgumentException("PHONE_PEER_SNAPSHOT");
@@ -652,7 +816,7 @@ public final class Ivt8BTAdapter extends BTAdapter {
             if (!(item instanceof String)
                     || !((String) item)
                             .matches(
-                                    "[0-9]{1,19}:(configure|connect|disconnect|incoming|dial|answer|hangup|pbap_contacts)")) {
+                                    "[0-9]{1,19}:(configure|call_log|connect|disconnect|incoming|dial|answer|hangup|pbap_contacts)")) {
                 throw new IllegalArgumentException("PHONE_PEER_EVENT");
             }
         }
@@ -1606,29 +1770,73 @@ public final class Ivt8BTAdapter extends BTAdapter {
             }
 
             final long epoch = syncEpoch.incrementAndGet();
-            contactRequest.incrementAndGet();
-            mHandler.post(() -> {
-                if (!peer.connected() || !connected || epoch != syncEpoch.get()) {
-                    return;
-                }
+            final long request = contactRequest.incrementAndGet();
+            mHandler.post(() -> callLogStart(epoch, request));
 
-                callLogPending = true;
+            return true;
+        }
 
-                for (IPbapCallback c : listeners()) {
-                    c.onSyncStateChanged(95, 96);
-                }
+        private void callLogStart(long epoch, long request) {
+            if (!peer.connected()
+                    || !connected
+                    || epoch != syncEpoch.get()
+                    || request != contactRequest.get()) {
+                return;
+            }
+
+            for (IPbapCallback c : listeners()) {
+                bindSyncDevice(c);
+            }
+
+            // The OEM call log worker may still be inserting; the next contacts sync waits for it.
+            callLogPending = true;
+
+            syncState = 96;
+
+            for (IPbapCallback c : listeners()) {
+                c.onSyncStateChanged(95, 96);
+            }
+
+            for (IPbapCallback c : listeners()) {
+                c.onCallLogItemCountUpdated(0, peer.callLog().size());
+            }
+
+            // The donor fetches one history row at a time with a fixed per-item interval.
+            scheduleCallLogItem(epoch, request, 0);
+        }
+
+        private void scheduleCallLogItem(long epoch, long request, int index) {
+            mHandler.postDelayed(() -> deliverCallLogItem(epoch, request, index), 1000);
+        }
+
+        private void deliverCallLogItem(long epoch, long request, int index) {
+            if (!connected
+                    || !peer.connected()
+                    || epoch != syncEpoch.get()
+                    || request != contactRequest.get()) {
+                return;
+            }
+
+            List<SyntheticPhonePeer.CallLogEntry> entries = peer.callLog();
+
+            if (index < entries.size()) {
+                BTCallLogItem item = callLogItem(entries.get(index));
 
                 for (IPbapCallback c : listeners()) {
                     bindSyncDevice(c);
-                    c.onCallLogItemCountUpdated(0, 0);
+                    c.onCallLogItemFetched(item);
                 }
 
-                for (IPbapCallback c : listeners()) {
-                    c.onSyncStateChanged(96, 97);
-                }
-            });
+                scheduleCallLogItem(epoch, request, index + 1);
 
-            return true;
+                return;
+            }
+
+            syncState = 97;
+
+            for (IPbapCallback c : listeners()) {
+                c.onSyncStateChanged(96, 97);
+            }
         }
 
         @Override

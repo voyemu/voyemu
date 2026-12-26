@@ -276,14 +276,30 @@ public final class PhoneControlProviderTest {
         reject(p, "bootstrap", bootstrap());
         need(success(p, "snapshot", request(1)));
         checks++;
+
+        // The closed operation list grows with call_log; no vcard verb exists.
+        Bundle callLog = request(2);
+        callLog.putString("method", "call_log");
+        callLog.putString(
+                "payload",
+                "{\"entries\":[{\"number\":\"+70000000001\",\"direction\":\"missed\","
+                        + "\"date_epoch_ms\":1700000000000}]}");
+        need(
+                p.call("control", null, callLog)
+                        .getString("json")
+                        .contains("\"method\":\"call_log\""));
+        checks++;
+        bad = control(3);
+        bad.putString("method", "vcard");
+        reject(p, "control", bad);
         p.fail = true;
         int before = p.calls;
-        need(!success(p, "control", control(2)));
+        need(!success(p, "control", control(3)));
         need(p.calls == before + 1);
         checks++;
         p.fail = false;
         reject(p, "control", control(3));
-        need(success(p, "snapshot", request(2)));
+        need(success(p, "snapshot", request(3)));
         checks++;
     }
 

@@ -88,7 +88,7 @@ public final class SyntheticPhonePeerTwoProcessTest {
             String active =
                     wire(boundary, (String) invoke(pp, authority, "control", "answer", "{}"));
             expect(lp, client, "lastCall", "128:" + NUMBER, "Launcher active callback");
-            assertWire(boundary, (String) runtime.getField("lastSnapshot").get(null));
+            assertWire(boundary, (String) runtime.getField("lastSnapshot").get(null), 13);
             checkDiagnostics(boundary, pp, authority, lp, client);
             checkLateAndDuplicate(runtime, lp, client, active, incoming);
             rejectMaliciousBinder(boundary, runtime, active);
@@ -172,7 +172,7 @@ public final class SyntheticPhonePeerTwoProcessTest {
                 "130:" + NUMBER,
                 "independent main executes initial activation before Binder worker returns"
                         + " from post");
-        assertWire(boundary, (String) runtime.getField("lastSnapshot").get(null));
+        assertWire(boundary, (String) runtime.getField("lastSnapshot").get(null), 13);
         assertLogs(boundary, 192);
         System.out.println("SyntheticPhonePeerTwoProcessTest PASS immediate");
     }
@@ -188,7 +188,8 @@ public final class SyntheticPhonePeerTwoProcessTest {
                 "128:" + NUMBER,
                 "snapshot N+1 received before authenticated response N must survive without"
                         + " another publish");
-        assertWire(boundary, (String) runtime.getField("lastSnapshot").get(null));
+        // The broadcast wire carries the 13 data fields, no capabilities or diagnostics.
+        assertWire(boundary, (String) runtime.getField("lastSnapshot").get(null), 13);
         assertLogs(boundary, 192);
         System.out.println("SyntheticPhonePeerTwoProcessTest PASS early");
     }
@@ -440,23 +441,31 @@ public final class SyntheticPhonePeerTwoProcessTest {
         Object object = json(boundary, privileged);
 
         check(
-                ((Number) object.getClass().getMethod("length").invoke(object)).intValue() == 13,
+                ((Number) object.getClass().getMethod("length").invoke(object)).intValue() == 15,
                 "root diagnostic snapshot outer schema");
         Object diagnostics =
                 object.getClass().getMethod("remove", String.class).invoke(object, "diagnostics");
         check(((Number) get(diagnostics, "schema")).intValue() == 1, "root diagnostic schema");
+        Object announcements =
+                object.getClass().getMethod("remove", String.class).invoke(object, "capabilities");
+        check(
+                ((Number) announcements.getClass().getMethod("length").invoke(announcements))
+                                .intValue()
+                        == 3,
+                "three closed capability booleans");
         String text = object.toString();
-        assertWire(boundary, text);
+        assertWire(boundary, text, 13);
 
         return text;
     }
 
-    private static void assertWire(ClassLoader boundary, String text) throws Exception {
+    private static void assertWire(ClassLoader boundary, String text, int fields) throws Exception {
         Object object = json(boundary, text);
 
         check(
-                ((Number) object.getClass().getMethod("length").invoke(object)).intValue() == 12,
-                "wire must stay12fields");
+                ((Number) object.getClass().getMethod("length").invoke(object)).intValue()
+                        == fields,
+                "wire must stay" + fields + "fields");
         check(
                 Boolean.FALSE.equals(
                         object.getClass()

@@ -21,7 +21,37 @@ public final class SyntheticPhonePeer {
         }
     }
 
+    /**
+     * One synthetic call log entry; the direction and date keep the API wire shape and the adapter
+     * owns the donor {@code BTCallLogItem} conversion.
+     */
+    public static final class CallLogEntry {
+        // Donor BTConst direction codes: CALLLOG_TYPE_OUTGOING, _INCOMING and _MISSED.
+        public static final long DATE_EPOCH_MS_MAXIMUM = 4102444800000L;
+
+        public final String number;
+        public final int direction;
+        public final long dateEpochMs;
+
+        public CallLogEntry(String number, int direction, long dateEpochMs) {
+            validateNumber(number);
+
+            if (direction != 80 && direction != 81 && direction != 82) {
+                throw new IllegalArgumentException("PHONE_CALL_LOG_DIRECTION");
+            }
+
+            if (dateEpochMs < 0 || dateEpochMs > DATE_EPOCH_MS_MAXIMUM) {
+                throw new IllegalArgumentException("PHONE_CALL_LOG_DATE");
+            }
+
+            this.number = number;
+            this.direction = direction;
+            this.dateEpochMs = dateEpochMs;
+        }
+    }
+
     private volatile List<Contact> contacts = Collections.emptyList();
+    private volatile List<CallLogEntry> callLog = Collections.emptyList();
     private final List<String> outgoing = new ArrayList<>(), journal = new ArrayList<>();
     private volatile boolean connected, outgoingCall;
     private volatile int state = TERMINATED;
@@ -78,6 +108,26 @@ public final class SyntheticPhonePeer {
         contacts = Collections.unmodifiableList(new ArrayList<>(values));
         peerName = name;
         record("configure");
+    }
+
+    /** Replaces the whole configured call log; an empty list clears it. */
+    public void configureCallLog(List<CallLogEntry> values) {
+        if (connected || state != TERMINATED) {
+            throw new IllegalStateException("PHONE_CONNECTED");
+        }
+
+        if (values == null || values.size() > 16) {
+            throw new IllegalArgumentException("PHONE_CALL_LOG_ENTRIES");
+        }
+
+        for (CallLogEntry entry : values) {
+            if (entry == null) {
+                throw new IllegalArgumentException("PHONE_CALL_LOG_ENTRY");
+            }
+        }
+
+        callLog = Collections.unmodifiableList(new ArrayList<>(values));
+        record("call_log");
     }
 
     public void connect() {
@@ -160,15 +210,31 @@ public final class SyntheticPhonePeer {
         }
     }
 
+    /** The mirrored call state of one remote snapshot: state, number and direction. */
+    static final class RemoteCall {
+        final int state;
+
+        final String number;
+
+        final boolean outgoing;
+
+        RemoteCall(int state, String number, boolean outgoing) {
+            this.state = state;
+            this.number = number;
+            this.outgoing = outgoing;
+        }
+    }
+
     /** Immutable remote snapshots are views; only the Phone authority executes transitions. */
     void mirror(
             String name,
             List<Contact> values,
             boolean connected,
-            int state,
-            String number,
-            boolean outgoing,
-            long revision) {
+            RemoteCall call,
+            long revision,
+            List<CallLogEntry> entries) {
+        int state = call.state;
+
         validateLabel(name, 64, 64);
 
         if (values == null
@@ -183,20 +249,31 @@ public final class SyntheticPhonePeer {
             throw new IllegalArgumentException("PHONE_PEER_STATE");
         }
 
-        if (!number.isEmpty()) {
-            validateNumber(number);
+        if (!call.number.isEmpty()) {
+            validateNumber(call.number);
         }
 
-        if (state != TERMINATED && number.isEmpty()) {
+        if (state != TERMINATED && call.number.isEmpty()) {
             throw new IllegalArgumentException("PHONE_PEER_CALL");
         }
 
+        if (entries == null || entries.size() > 16) {
+            throw new IllegalArgumentException("PHONE_PEER_CALL_LOG");
+        }
+
+        for (CallLogEntry entry : entries) {
+            if (entry == null) {
+                throw new IllegalArgumentException("PHONE_PEER_CALL_LOG");
+            }
+        }
+
         this.contacts = Collections.unmodifiableList(new ArrayList<>(values));
+        this.callLog = Collections.unmodifiableList(new ArrayList<>(entries));
         this.peerName = name;
         this.connected = connected;
-        this.state = state;
-        this.number = number;
-        this.outgoingCall = outgoing;
+        this.state = call.state;
+        this.number = call.number;
+        this.outgoingCall = call.outgoing;
         this.sequence.set(revision);
     }
 
@@ -233,6 +310,10 @@ public final class SyntheticPhonePeer {
 
     public List<Contact> contacts() {
         return contacts;
+    }
+
+    public List<CallLogEntry> callLog() {
+        return callLog;
     }
 
     public List<String> outgoing() {

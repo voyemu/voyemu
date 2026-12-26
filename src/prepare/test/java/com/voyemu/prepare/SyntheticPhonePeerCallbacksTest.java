@@ -158,6 +158,15 @@ public final class SyntheticPhonePeerCallbacksTest {
         check(!pbap.startCallLogSyncByRange(-1, 200));
         check(pbap.startCallLogSyncByRange(0, 200));
         Handler.drain();
+
+        // The donor fetch paces each history row by a fixed real interval.
+        long callLogEnd = System.nanoTime() + 8_000_000_000L;
+
+        while (sync.size() < 4 && System.nanoTime() < callLogEnd) {
+            Thread.sleep(10);
+            Handler.drain();
+        }
+
         check(
                 count[0] == 2
                         && contacts.get(0).equals("First Contact")

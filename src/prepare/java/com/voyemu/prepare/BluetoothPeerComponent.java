@@ -91,6 +91,10 @@ final class BluetoothPeerComponent {
             "CALL_STATE_DIALING",
             "CALL_STATE_INCOMING",
             "CALL_STATE_TERMINATED",
+            "CALLLOG_TYPE_OUTGOING",
+            "CALLLOG_TYPE_INCOMING",
+            "CALLLOG_TYPE_MISSED",
+            "CALLLOG_TYPE_ALL",
             "CONNECTION_STATE_CONNECTED",
             "CONNECTION_STATE_DISCONNECTED",
             "PBAP_RESPONSE_TYPE_CALLBACK",
@@ -100,7 +104,7 @@ final class BluetoothPeerComponent {
             "PBAP_SYNC_STATE_ABORTED",
             "PHONE_NUMBER_TYPE_CELL"
         };
-        int[] values = {128, 129, 130, 131, 16, 19, 176, 95, 96, 97, 98, 160};
+        int[] values = {128, 129, 130, 131, 80, 81, 82, 83, 16, 19, 176, 95, 96, 97, 98, 160};
 
         for (int i = 0; i < names.length; i++) {
             constant(classes, names[i], values[i]);
@@ -118,6 +122,13 @@ final class BluetoothPeerComponent {
                 "currentSyncDevice",
                 PREFIX + "profile/BTDevice;");
         field(classes, "bean/BTContactItem", "numbers", "Ljava/util/List;");
+        // Call history ABI: public name/number/time strings and an int type; the adapter repeats
+        // the dialed number as the shown name and formats date_epoch_ms into the donor
+        // "MM月dd日 HH:mm" time string in the guest timezone.
+        field(classes, "bean/BTCallLogItem", "name", "Ljava/lang/String;");
+        field(classes, "bean/BTCallLogItem", "number", "Ljava/lang/String;");
+        field(classes, "bean/BTCallLogItem", "time", "Ljava/lang/String;");
+        field(classes, "bean/BTCallLogItem", "type", "I");
         method(
                 classes,
                 "profile/BTAdapter",
@@ -140,6 +151,13 @@ final class BluetoothPeerComponent {
                 classes,
                 "profile/IPbapCallback",
                 "onContactItemFetched(" + PREFIX + "bean/BTContactItem;)V");
+        method(
+                classes,
+                "profile/IPbapCallback",
+                "onCallLogItemFetched(" + PREFIX + "bean/BTCallLogItem;)V");
+        method(classes, "profile/IPbapCallback", "onCallLogItemCountUpdated(II)V");
+        method(classes, "bean/BTContactItem", "<init>(Ljava/lang/String;)V");
+        method(classes, "bean/BTCallLogItem", "<init>()V");
         method(
                 classes,
                 "profile/IBTProfileCallback",

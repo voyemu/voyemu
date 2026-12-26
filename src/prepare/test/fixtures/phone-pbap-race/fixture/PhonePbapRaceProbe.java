@@ -108,6 +108,10 @@ public final class PhonePbapRaceProbe {
 
         check(pbap.startCallLogSyncByRange(0, 200), "history accepted");
         Handler.drain();
+
+        // The donor fetch paces each history row by a fixed interval: the empty call log
+        // completes only after its per-item interval elapses.
+        Handler.advance(1001);
         check(
                 (Boolean) type.getMethod("workerRunning").invoke(manager),
                 "OEM true written inline before queued contact barrier");

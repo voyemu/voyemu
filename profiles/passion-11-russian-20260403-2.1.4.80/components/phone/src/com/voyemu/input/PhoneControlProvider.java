@@ -231,7 +231,7 @@ public class PhoneControlProvider extends ContentProvider {
     private void requireControl(String operation, String method, String payload, long requested) {
         if (!"control".equals(operation)
                 || method == null
-                || !method.matches("configure|connect|disconnect|incoming|answer|hangup")
+                || !method.matches("configure|call_log|connect|disconnect|incoming|answer|hangup")
                 || payload == null
                 || payload.length() > 4096
                 || requested != sequence + 1) {

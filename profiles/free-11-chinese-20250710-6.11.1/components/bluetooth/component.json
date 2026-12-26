@@ -10,6 +10,7 @@
     "src/PeerSubscription.java": "voyemu/profiles/free-11-chinese-20250710-6.11.1/components/bluetooth-settings-peer/src/PeerSubscription.java",
     "src/compile-only/com/qinggan/bluetooth/BTConst.java": "voyemu/profiles/common-qinggan-11/components/bluetooth/src/compile-only/com/qinggan/bluetooth/BTConst.java",
     "src/compile-only/com/qinggan/bluetooth/BTDeviceManager.java": "voyemu/profiles/common-qinggan-11/components/bluetooth/src/compile-only/com/qinggan/bluetooth/BTDeviceManager.java",
+    "src/compile-only/com/qinggan/bluetooth/bean/BTCallLogItem.java": "voyemu/profiles/common-qinggan-11/components/bluetooth/src/compile-only/com/qinggan/bluetooth/bean/BTCallLogItem.java",
     "src/compile-only/com/qinggan/bluetooth/bean/BTContactItem.java": "voyemu/profiles/common-qinggan-11/components/bluetooth/src/compile-only/com/qinggan/bluetooth/bean/BTContactItem.java",
     "src/compile-only/com/qinggan/bluetooth/bean/BTPhoneNumber.java": "voyemu/profiles/common-qinggan-11/components/bluetooth/src/compile-only/com/qinggan/bluetooth/bean/BTPhoneNumber.java",
     "src/compile-only/com/qinggan/bluetooth/profile/A2dp.java": "voyemu/profiles/common-qinggan-11/components/bluetooth/src/compile-only/com/qinggan/bluetooth/profile/A2dp.java",
