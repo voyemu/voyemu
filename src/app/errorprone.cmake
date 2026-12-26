@@ -21,6 +21,7 @@ set(voyemu_errorprone_excluded_files
     src/prepare/test/java/com/voyemu/prepare/PassionAmbientLightTest.java
     src/prepare/test/java/com/voyemu/prepare/PassionBluetoothVolumeTest.java
     src/prepare/test/java/com/voyemu/prepare/PassionOneKeyMuteTest.java
+    src/prepare/test/java/com/voyemu/prepare/PeerConfigurationTest.java
     src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerCallbacksTest.java
     src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerTest.java
     src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerJournalConcurrencyTest.java
@@ -51,6 +52,7 @@ set(voyemu_errorprone_test_units
     "src/prepare/test/java/com/voyemu/prepare/PassionAmbientLightTest.java|src/prepare/test/fixtures/passion-ambient-light|profiles/passion-11-russian-20260403-2.1.4.80/components/window-compat/src/com/voyemu/window/PassionAmbientLight.java"
     "src/prepare/test/java/com/voyemu/prepare/PassionBluetoothVolumeTest.java|src/prepare/test/fixtures/passion-bluetooth-volume|profiles/passion-11-russian-20260403-2.1.4.80/components/window-compat/src/com/voyemu/window/PassionBluetoothVolume.java"
     "src/prepare/test/java/com/voyemu/prepare/PassionOneKeyMuteTest.java|src/prepare/test/fixtures/passion-onekey-mute|profiles/passion-11-russian-20260403-2.1.4.80/components/window-compat/src/com/voyemu/window/PassionOneKeyMute.java"
+    "src/prepare/test/java/com/voyemu/prepare/PeerConfigurationTest.java|src/prepare/test/fixtures/phone-peer-process/android|src/prepare/test/fixtures/phone-peer-process/com|src/prepare/test/fixtures/phone-peer-process/org|profiles/common/components/bluetooth/src/SyntheticPhonePeer.java|profiles/common/components/bluetooth/src/PeerConfiguration.java"
     "src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerTest.java|profiles/common/components/bluetooth/src/SyntheticPhonePeer.java"
     "src/prepare/test/java/com/voyemu/prepare/SyntheticPhonePeerJournalConcurrencyTest.java|profiles/common/components/bluetooth/src/SyntheticPhonePeer.java"
     "src/prepare/test/java/com/voyemu/prepare/HomePreferenceTest.java|src/prepare/test/fixtures/qinggan09-home-preferred|profiles/free-09-chinese-20260106-6.0.3/patches/usercenter-network/src/com/voyemu/oem/HomePreference.java"
