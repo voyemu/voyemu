@@ -106,9 +106,30 @@ inline bool synthetic_phone_supported(const Json &launch) {
 }
 
 inline bool phone_input_operation(std::string_view op) {
-    return op == "multimedia.phone.configure" || op == "multimedia.phone.connect" ||
-           op == "multimedia.phone.disconnect" || op == "multimedia.phone.incoming" ||
-           op == "multimedia.phone.answer" || op == "multimedia.phone.hangup";
+    return op == "multimedia.phone.configure" || op == "multimedia.phone.call_log" ||
+           op == "multimedia.phone.connect" || op == "multimedia.phone.disconnect" ||
+           op == "multimedia.phone.incoming" || op == "multimedia.phone.answer" ||
+           op == "multimedia.phone.hangup";
+}
+
+// The closed set of synthetic peer directions mapped onto the OEM BTCallLogItem types
+// (CALLLOG_TYPE_OUTGOING=80, CALLLOG_TYPE_INCOMING=81, CALLLOG_TYPE_MISSED=82); the adapter owns
+// the mapping and formats date_epoch_ms into the donor "MM月dd日 HH:mm" string in the guest
+// timezone.
+inline bool synthetic_phone_direction(const Json &value) {
+    return value == "incoming" || value == "outgoing" || value == "missed";
+}
+
+// Unix epoch milliseconds up to 2100-01-01; the value is delivered verbatim.
+inline constexpr std::int64_t phone_epoch_ms_maximum = 4102444800000;
+
+inline bool synthetic_phone_epoch_ms(const Json &value) {
+    if (value.is_number_unsigned()) {
+        return value.get<std::uint64_t>() <= static_cast<std::uint64_t>(phone_epoch_ms_maximum);
+    }
+
+    return value.is_number_integer() && value.get<std::int64_t>() >= 0 &&
+           value.get<std::int64_t>() <= phone_epoch_ms_maximum;
 }
 
 inline bool synthetic_phone_number(const Json &value) {
@@ -210,6 +231,31 @@ inline Json phone_command(std::string_view operation, const Json &payload) {
                 !contact.contains("number") || !synthetic_phone_number(contact.at("number")) ||
                 !numbers.insert(contact.at("number").get<std::string>()).second) {
                 throw VoyemuError("TEST_ARGUMENT", "unique +7 synthetic contacts required");
+            }
+        }
+    } else if (method == "call_log") {
+        // The entries replace the whole configured synthetic call log; an empty list clears it.
+        phone_keys(payload, {"entries"});
+
+        if (!payload.contains("entries") || !payload.at("entries").is_array() ||
+            payload.at("entries").size() > 16) {
+            throw VoyemuError("TEST_ARGUMENT", "bounded call log entries array required");
+        }
+
+        for (const auto &entry : payload.at("entries")) {
+            phone_keys(entry, {"number", "direction", "date_epoch_ms"});
+
+            if (!entry.contains("number") || !synthetic_phone_number(entry.at("number"))) {
+                throw VoyemuError("TEST_ARGUMENT", "synthetic call log number required");
+            }
+
+            if (!entry.contains("direction") || !synthetic_phone_direction(entry.at("direction"))) {
+                throw VoyemuError("TEST_ARGUMENT", "closed call log direction required");
+            }
+
+            if (!entry.contains("date_epoch_ms") ||
+                !synthetic_phone_epoch_ms(entry.at("date_epoch_ms"))) {
+                throw VoyemuError("TEST_ARGUMENT", "bounded call log date_epoch_ms required");
             }
         }
     } else if (method == "incoming") {
@@ -544,6 +590,26 @@ inline void reject_phone_provider_failure(const Json &reply) {
                       "synthetic peer rejected the request; stage=" + stage + "; reason=" + reason);
 }
 
+// Runtime capability announcement in a multimedia.phone.state snapshot: absence means the same as
+// an explicit false, but a supplied envelope must use the closed shape — the host validates and
+// proxies it; the guest adapter publishes it.
+inline void require_phone_capabilities(const Json &data) {
+    if (!data.is_object() || !data.contains("capabilities")) {
+        return;
+    }
+
+    const auto &capabilities = data.at("capabilities");
+
+    if (!capabilities.is_object() || capabilities.size() != 3 ||
+        !capabilities.contains("contact_structured") ||
+        !capabilities.at("contact_structured").is_boolean() ||
+        !capabilities.contains("contact_vcard") || !capabilities.at("contact_vcard").is_boolean() ||
+        !capabilities.contains("call_log_entries") ||
+        !capabilities.at("call_log_entries").is_boolean()) {
+        throw VoyemuError("PHONE_PROTOCOL", "invalid synthetic phone capability announcement");
+    }
+}
+
 inline void validate_phone_reply(const Json &reply, std::string_view session, std::string_view boot,
                                  std::uint64_t sequence, std::string_view token,
                                  std::int64_t expected_pid = 0) {
@@ -641,5 +707,7 @@ inline void validate_phone_reply(const Json &reply, std::string_view session, st
     if (!reply.at("data").is_object()) {
         reject("data", "type");
     }
+
+    require_phone_capabilities(reply.at("data"));
 }
 } // namespace voyemu

@@ -124,6 +124,42 @@ static void phone_api_contract_tests(const std::filesystem::path &base) {
     incoming["payload"] = {{"number", "+70000000001"}};
     assert(instance.call(incoming).at("ok") == true &&
            calls.back().at("payload").at("number") == "+70000000001");
+
+    const Json call_log{
+            {"entries", Json::array({Json{{"number", "+70000000001"},
+                                          {"direction", "outgoing"},
+                                          {"date_epoch_ms", std::int64_t{1700000000000}}}})}};
+    auto logged = request("multimedia.phone.call_log");
+    logged["payload"] = call_log;
+    const auto cleared = instance.call(logged);
+    assert(cleared.at("ok") == true && calls.back().at("method") == "call_log" &&
+           calls.back().at("payload") == call_log);
+    auto empty = request("multimedia.phone.call_log");
+    empty["payload"] = {{"entries", Json::array()}};
+    assert(instance.call(empty).at("ok") == true &&
+           calls.back().at("payload") == Json({{"entries", Json::array()}}));
+    const auto before_call_log = calls.size();
+
+    for (const Json wrong :
+         Json::array({Json{{"entries", Json::array({{{"number", "+70000000001"},
+                                                     {"direction", "busy"},
+                                                     {"date_epoch_ms", 0}}})}},
+                      Json{{"entries", Json::array({{{"number", "12"},
+                                                     {"direction", "outgoing"},
+                                                     {"date_epoch_ms", 0}}})}},
+                      Json{{"entries", Json::array({{{"number", "+70000000001"},
+                                                     {"direction", "outgoing"},
+                                                     {"date_epoch_ms", -1}}})}},
+                      Json{{"entries", Json::array({{{"number", "+70000000001"},
+                                                     {"direction", "outgoing"},
+                                                     {"date_epoch_ms", 4102444800001}}})}},
+                      Json::object(), Json{{"entries", 16}}})) {
+        auto invalid = request("multimedia.phone.call_log");
+        invalid["payload"] = wrong;
+        assert(instance.call(invalid).at("error").at("code") == "TEST_ARGUMENT" &&
+               calls.size() == before_call_log);
+    }
+
     const auto before = calls.size();
     auto invalid = configure;
     invalid["request_id"] = random_token();
@@ -2311,6 +2347,7 @@ int main(int argc, char **argv) try {
                                                        "multimedia.launch",
                                                        "multimedia.system",
                                                        "multimedia.phone.configure",
+                                                       "multimedia.phone.call_log",
                                                        "multimedia.phone.connect",
                                                        "multimedia.phone.disconnect",
                                                        "multimedia.phone.incoming",
@@ -2343,6 +2380,11 @@ int main(int argc, char **argv) try {
     assert(operations.size() == expected_operations.size() &&
            operations.get<std::set<std::string>>() == expected_operations);
     assert(!grouped.at("result").contains("dynamic_operations"));
+    // The info phone block is a static contract without session or machine binding.
+    const auto &phone = grouped.at("result").at("phone");
+    assert((phone.at("capabilities") == Json{{"contact_structured", true},
+                                             {"contact_vcard", false},
+                                             {"call_log_entries", true}}));
     assert(api.call(request("vehicle.get")).at("ok") == true);
     const auto voice_calls = calls;
     assert(api.call(request("input.voice.text")).at("error").at("code") == "TEST_UNSUPPORTED" &&

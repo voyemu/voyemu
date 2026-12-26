@@ -391,6 +391,7 @@ Json operations() {
                         "multimedia.launch",
                         "multimedia.system",
                         "multimedia.phone.configure",
+                        "multimedia.phone.call_log",
                         "multimedia.phone.connect",
                         "multimedia.phone.disconnect",
                         "multimedia.phone.incoming",
@@ -1816,6 +1817,13 @@ Json Api::dispatch_catalog(const std::string &op, const Json &request, Clock::ti
                 {"windows_runtime_supported", os::platform_name == "Windows"},
                 {"mcp", false},
                 {"operations", operations()},
+                // The phone contract is static: the same closed capability vocabulary the runtime
+                // snapshot announces, without any session or machine binding.
+                {"phone",
+                 {{"capabilities",
+                   {{"contact_structured", true},
+                    {"contact_vcard", false},
+                    {"call_log_entries", true}}}}},
                 {"log_sources",
                  Json::array({"supervisor", "android", "anr", "native", "incidents"})},
                 {"provider_registration",

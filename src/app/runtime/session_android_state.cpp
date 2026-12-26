@@ -489,20 +489,22 @@ Json Session::phone_control(const Json &operation) {
         }
     }
 
-    // Probe guard for configure: the peer contract (PeerConfiguration.configure) rejects configure
+    // Probe guard for configure and call_log: the peer contract (PeerConfiguration) rejects both
     // with IllegalStateException("PHONE_CONNECTED") when connected||state!=TERMINATED — strictly
     // BEFORE any durable mutation. The guest provider surfaces that as
     // stage=adapter_control/reason=PHONE_ADAPTER_CONTROL, which the generic classifier treats as
     // uncertain and quarantines the boot. Nothing was actually delivered: mirror the peer contract
     // locally — reject before dispatch, no quarantine, sequence unused.
-    if (mutation && method == "configure" && phone_control_boot_ == android_transport_boot_) {
+    if (mutation && (method == "configure" || method == "call_log") &&
+        phone_control_boot_ == android_transport_boot_) {
         const auto current = exchange("snapshot", "snapshot", Json::object(),
                                       phone_control_sequence_);
 
         if (phone_control_configure_requires_reject(current.at("data"))) {
             throw VoyemuError(
                     "PHONE_PROVIDER_REJECTED",
-                    "configure requires an idle disconnected peer (PHONE_CONNECTED per the synthetic peer contract)");
+                    method +
+                            " requires an idle disconnected peer (PHONE_CONNECTED per the synthetic peer contract)");
         }
     }
 

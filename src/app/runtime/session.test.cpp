@@ -6254,6 +6254,41 @@ int main(int argc, char **argv) try {
                    .is_number_integer() &&
            phone_projected.at("data").at("hfp_connected").is_boolean() &&
            phone_projected.at("data").at("pbap_connected") == false);
+
+    // The runtime capability announcement in the phone snapshot is proxied verbatim: the session
+    // projects only the outer ownership fields, and a malformed envelope fails validation.
+    {
+        const Json capabilities{
+                {"contact_structured", true}, {"contact_vcard", false}, {"call_log_entries", true}};
+        auto announced = phone_provider;
+        announced["data"]["capabilities"] = capabilities;
+        announced["ok"] = true;
+        announced["boot_id"] = "boot";
+        auto projected =
+                parse_android_provider_reply("Result: Bundle[{json=" + announced.dump() + "}]\n");
+        assert(projected == announced && projected.at("data").at("capabilities") == capabilities);
+        validate_phone_reply(projected, "private-session", "boot", 3, "unseen-token");
+
+        for (const Json malformed :
+             Json::array({Json{{"contact_structured", true}, {"contact_vcard", false}},
+                          Json{{"contact_structured", true},
+                               {"contact_vcard", false},
+                               {"call_log_entries", "yes"}},
+                          Json{{"contact_structured", false},
+                               {"contact_vcard", false},
+                               {"call_log_entries", true},
+                               {"extra", true}},
+                          "yes", 1, nullptr, Json::array()})) {
+            auto bad = announced;
+            bad["data"]["capabilities"] = malformed;
+            auto invalid =
+                    parse_android_provider_reply("Result: Bundle[{json=" + bad.dump() + "}]\n");
+            rejects([&] {
+                validate_phone_reply(invalid, "private-session", "boot", 3, "unseen-token");
+            });
+        }
+    }
+
     rejects([&] {
         parse_android_provider_reply("Result: Bundle[mParcelledData.dataSize=24]");
     });

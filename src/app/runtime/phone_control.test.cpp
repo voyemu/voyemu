@@ -291,6 +291,7 @@ int main() try {
 
     assert(phone_command("multimedia.phone.incoming", {{"number", "+70000000001"}}).at("method") ==
            "incoming");
+
     auto rejected = [](auto action) {
         bool caught = false;
         try {
@@ -301,6 +302,124 @@ int main() try {
 
         assert(caught);
     };
+
+    const Json call_log_entry{{"number", "+70000000001"},
+                              {"direction", "outgoing"},
+                              {"date_epoch_ms", std::int64_t{1700000000000}}};
+    const Json call_log{{"entries", Json::array({call_log_entry})}};
+    const auto logged = phone_command("multimedia.phone.call_log", call_log);
+    assert(logged.at("method") == "call_log" && logged.at("payload") == call_log);
+
+    // An empty entries list is valid: it clears the configured synthetic call log.
+    assert((phone_command("multimedia.phone.call_log", {{"entries", Json::array()}})
+                    .at("payload") == Json{{"entries", Json::array()}}));
+
+    // The full bound of sixteen entries is accepted.
+    {
+        Json full = Json::array();
+
+        for (int index = 0; index < 16; ++index) {
+            full.push_back(call_log_entry);
+        }
+
+        assert((phone_command("multimedia.phone.call_log", {{"entries", full}}).at("payload") ==
+                Json{{"entries", full}}));
+    }
+
+    for (const std::string direction : {"incoming", "outgoing", "missed"}) {
+        assert(synthetic_phone_direction(direction));
+    }
+
+    for (const Json direction :
+         Json::array({"Incoming", "", "all", 81, nullptr, true, Json::object()})) {
+        assert(!synthetic_phone_direction(direction));
+    }
+
+    for (const Json date : Json::array({0, 4102444800000, 1700000000000})) {
+        assert(synthetic_phone_epoch_ms(date));
+    }
+
+    for (const Json date :
+         Json::array({-1, 4102444800001, 1.5, "0", true, nullptr, Json::array()})) {
+        assert(!synthetic_phone_epoch_ms(date));
+    }
+
+    for (const auto field : {"number", "direction", "date_epoch_ms"}) {
+        auto bad = call_log;
+        bad["entries"][0].erase(field);
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+
+    for (const Json wrong : Json::array(
+                 {"12", "+12", nullptr, 123, Json{{"number", "+70000000001"}}, Json::array()})) {
+        auto bad = call_log;
+        bad["entries"][0]["number"] = wrong;
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+
+    for (const Json wrong : Json::array({"busy", "", 81, nullptr, true, Json::array()})) {
+        auto bad = call_log;
+        bad["entries"][0]["direction"] = wrong;
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+
+    for (const Json wrong :
+         Json::array({-1, 4102444800001, 1.5, "0", true, nullptr, Json::object()})) {
+        auto bad = call_log;
+        bad["entries"][0]["date_epoch_ms"] = wrong;
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+
+    {
+        auto bad = call_log;
+        bad["entries"][0]["extra"] = true;
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+    {
+        auto bad = call_log;
+        bad["extra"] = true;
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+    {
+        auto bad = call_log;
+        bad["entries"].push_back("not-an-object");
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", bad);
+        });
+    }
+
+    for (const Json wrong : Json::array({"entries", 16, nullptr, Json::object()})) {
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", {{"entries", wrong}});
+        });
+    }
+
+    rejected([&] {
+        phone_command("multimedia.phone.call_log", Json::object());
+    });
+    {
+        Json many = Json::array();
+
+        for (int index = 0; index < 17; ++index) {
+            many.push_back(call_log_entry);
+        }
+
+        rejected([&] {
+            phone_command("multimedia.phone.call_log", {{"entries", many}});
+        });
+    }
 
     for (const Json &number : Json::array({"12", "+12", "+123456789012345678901", "++1000", "+1abc",
                                            "10001\n", "1 0001", 123, nullptr})) {
@@ -443,6 +562,41 @@ int main() try {
                 validate_phone_reply(bad, "owned", "boot", 3, token, 123);
             } catch (const std::runtime_error &error) {
                 protocol = std::string_view(error.what()).starts_with("PHONE_PROTOCOL:");
+            }
+
+            assert(protocol);
+        }
+    }
+
+    // The runtime capability announcement is proxied verbatim; a malformed envelope is
+    // PHONE_PROTOCOL. Absence stays valid (absent equals false).
+    {
+        auto announced = reply;
+        announced["data"]["capabilities"] = {
+                {"contact_structured", true}, {"contact_vcard", false}, {"call_log_entries", true}};
+        validate_phone_reply(announced, "owned", "boot", 3, token, 123);
+        assert(announced.at("data").at("capabilities").at("call_log_entries") == true);
+
+        for (const Json malformed :
+             Json::array({Json{{"contact_structured", true}, {"contact_vcard", false}},
+                          Json{{"contact_structured", true},
+                               {"contact_vcard", false},
+                               {"call_log_entries", "yes"}},
+                          Json{{"contact_structured", false},
+                               {"contact_vcard", false},
+                               {"call_log_entries", true},
+                               {"extra", true}},
+                          Json{{"contact_structured", false},
+                               {"contact_vcard", 0},
+                               {"call_log_entries", true}},
+                          "yes", 1, nullptr, Json::array()})) {
+            auto bad = reply;
+            bad["data"]["capabilities"] = malformed;
+            bool protocol = false;
+            try {
+                validate_phone_reply(bad, "owned", "boot", 3, token, 123);
+            } catch (const std::runtime_error &error) {
+                protocol = std::string(error.what()).starts_with("PHONE_PROTOCOL:");
             }
 
             assert(protocol);
