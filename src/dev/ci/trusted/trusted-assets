@@ -1,0 +1,12 @@
+#!/bin/bash
+# Install next to reviewed classes outside the source repository. Never invoked by Git hooks.
+set -euo pipefail
+umask 077
+[[ $# == 2 && $2 =~ ^[a-f0-9]{40}$ ]] || exit 1
+for key in CI GITHUB_ACTIONS GITHUB_EVENT_NAME SSH_CONNECTION GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE; do
+    [[ -z ${!key+x} ]] || exit 1
+done
+state="$HOME/.voyemu-assets"
+[[ $0 == "$state/trusted-assets" && ! -L $0 && ! -L $state ]] || exit 1
+jdk="$state/tools/jdk-25.0.5+8/Contents/Home"
+exec /usr/bin/env -i HOME="$HOME" PATH="$jdk/bin:$state/tools/bin:/usr/bin:/bin:/usr/sbin:/sbin" DEVELOPER_DIR=/Library/Developer/CommandLineTools "$jdk/bin/java" -Duser.home="$HOME" -cp "$state/classes" TrustedAssets "$@"

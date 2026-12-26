@@ -56,7 +56,7 @@ public final class AssetPins {
     private final Path root;
     private final Map<?, ?> kinds;
 
-    private AssetPins(Path root) throws IOException {
+    AssetPins(Path root) throws IOException {
         this.root = root;
         this.kinds = object(read(root.resolve(KINDS)), "kinds");
     }
@@ -124,7 +124,7 @@ public final class AssetPins {
         System.exit(2);
     }
 
-    private List<String> kindNames() {
+    List<String> kindNames() {
         List<String> names = new ArrayList<>();
 
         kinds.keySet().forEach(kind -> names.add((String) kind));
@@ -132,7 +132,7 @@ public final class AssetPins {
         return names;
     }
 
-    private Map<?, ?> definition(String kind) {
+    Map<?, ?> definition(String kind) {
         if (!(kinds.get(kind) instanceof Map<?, ?> definition)) {
             fail("Unknown asset kind " + kind + " in " + KINDS);
 
@@ -375,7 +375,7 @@ public final class AssetPins {
     }
 
     /** The {url, sha256} pins below the pin sections of kind, a section itself included. */
-    private List<Map<String, Object>> pins(Object toolchain, String kind) {
+    List<Map<String, Object>> pins(Object toolchain, String kind) {
         List<Map<String, Object>> pins = new ArrayList<>();
 
         for (Object path : (List<?>) definition(kind).get("pins")) {
@@ -398,7 +398,7 @@ public final class AssetPins {
         }
     }
 
-    private static String file(Map<String, Object> pin) {
+    static String file(Map<String, Object> pin) {
         String url = (String) pin.get("url");
 
         return url.substring(url.lastIndexOf('/') + 1);
@@ -522,7 +522,7 @@ public final class AssetPins {
         throw new IllegalArgumentException(KINDS + " lacks the object " + member);
     }
 
-    private static Object read(Path file) throws IOException {
+    static Object read(Path file) throws IOException {
         return new Json(Files.readString(file, StandardCharsets.UTF_8)).parse();
     }
 
@@ -628,7 +628,7 @@ public final class AssetPins {
     record Literal(String text) {}
 
     /** A minimal JSON reader: objects keep their member order, literals keep their text. */
-    private static final class Json {
+    static final class Json {
         private final String text;
         private int at;
 
@@ -681,6 +681,11 @@ public final class AssetPins {
                     String key = string();
                     space();
                     expect(':');
+
+                    if (map.containsKey(key)) {
+                        throw error("duplicate key " + key);
+                    }
+
                     map.put(key, value());
                     space();
                 } while (peek(','));

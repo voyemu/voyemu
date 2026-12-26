@@ -1,0 +1,95 @@
+name: assets-windows
+run-name: native-${{ inputs.request }}
+on:
+    workflow_dispatch:
+        inputs:
+            host:
+                required: true
+                type: string
+            expected:
+                required: true
+                type: string
+            key:
+                required: true
+                type: string
+            request:
+                required: true
+                type: string
+permissions:
+    contents: read
+jobs:
+    native:
+        if: github.repository == 'voyemu/voyemu' && github.ref == 'refs/heads/main' && github.sha == inputs.expected && github.run_attempt == 1
+        runs-on: windows-2022
+        name: native-${{ matrix.copy }}
+        strategy:
+            fail-fast: false
+            matrix:
+                copy: [asset, repeat]
+        timeout-minutes: 180
+        defaults:
+            run:
+                shell: bash
+        steps:
+            - name: Require isolated GitHub-hosted Windows Server 2022
+              env:
+                  HOSTED_ENVIRONMENT: ${{ runner.environment }}
+              run: |
+                  set -euo pipefail
+                  [[ $HOSTED_ENVIRONMENT == github-hosted && $RUNNER_OS == Windows && $RUNNER_ARCH == X64 && $ImageOS == win22 ]] || exit 1
+                  [[ $ImageVersion =~ ^[0-9.]+$ && -z ${SSH_AUTH_SOCK-}${GH_TOKEN-}${GITHUB_TOKEN-} ]] || exit 1
+                  [[ $(powershell.exe -NoProfile -Command '[Environment]::OSVersion.Version.Build' | tr -d '\r') == 20348 ]] || exit 1
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+                  ref: ${{ github.sha }}
+            # Do not restore executable trees or marker files from the shared Actions cache.
+            - name: Bootstrap a clean toolchain from verified archives
+              shell: pwsh
+              run: |
+                  if (Test-Path .local) { throw 'Not a fresh workspace' }
+                  cmake -DTOOLS=build -P src/dev/toolchains/install.cmake
+                  if ($LASTEXITCODE) { throw 'Toolchain installation failed' }
+                  cmake -P src/dev/ci/windows-tools.cmake
+                  if ($LASTEXITCODE) { throw 'Toolchain integrity failure' }
+                  $pins = (Get-Content src/app/toolchain.json -Raw | ConvertFrom-Json).developerTools.windowsBuild
+                  Add-Content $env:GITHUB_ENV "JAVA_HOME=$PWD\$($pins.jdk.directory)"
+                  Add-Content $env:GITHUB_PATH "$PWD\$($pins.jdk.directory)\bin"
+                  Add-Content $env:GITHUB_PATH "$PWD\$($pins.cmake.directory)\bin"
+                  Add-Content $env:GITHUB_PATH "$PWD\$($pins.ninja.directory)"
+            - name: Verify inputs and build the native engine
+              env:
+                  HOSTED_ENVIRONMENT: ${{ runner.environment }}
+                  COPY: ${{ matrix.copy }}
+                  KEY: ${{ inputs.key }}
+                  HOST: ${{ inputs.host }}
+                  REQUEST: ${{ inputs.request }}
+              run: |
+                  set -euo pipefail
+                  [[ $REQUEST =~ ^[a-f0-9]{32}$ && $KEY =~ ^[a-f0-9]{64}$ ]] || exit 1
+                  [[ $(git rev-parse HEAD) == "$GITHUB_SHA" ]] || exit 1
+                  [[ $HOST =~ ^[a-f0-9]{64}$ ]] || exit 1
+                  jdk=$(java -XshowSettings:properties -version 2>&1 | awk '$1=="java.runtime.version" {print $3}' | tr -d '\r')
+                  cm=$(cmake --version | awk 'NR==1 {print $3}' | tr -d '\r')
+                  ninja=$(ninja --version | tr -d '\r')
+                  zig=$("$PWD/.local/toolchains/zig-0.15.2/zig.exe" version | tr -d '\r')
+                  [[ $jdk =~ ^25\.0\.5[+]8(-LTS)?$ && $cm == 3.31.10 && $ninja == 1.13.1 && $zig == 0.15.2 ]] || exit 1
+                  facts="$ImageOS $ImageVersion $RUNNER_OS $RUNNER_ARCH $HOSTED_ENVIRONMENT $jdk $cm $ninja $zig"
+                  [[ $(printf %s "$facts" | sha256sum | cut -d ' ' -f1) == "$HOST" ]] || exit 1
+                  actual=$(java src/dev/ci/AssetPins.java . key qnx-host-windows-x64)
+                  [[ ${actual%$'\r'} == $'qnx-host-windows-x64\t'"$KEY" ]] || exit 1
+                  work=.local/build/qnx-host
+                  cmake -S src/app -B "$work" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
+                  cmake --build "$work" --target qnx_host_windows_test --parallel 3
+                  root=$(cygpath -u "$RUNNER_TEMP")
+                  if [[ $COPY == asset ]]; then root+=/a; else root+=/rp/b; fi
+                  mkdir -p "$root" "$work/out"
+                  git archive HEAD | tar -x -C "$root"
+                  "$work/qnx_host_windows_test.exe" --source-root "$(cygpath -w "$root")" "$(cygpath -w "$PWD/$work/tree")"
+                  cp -R "$work/tree" "$work/out/tree"
+                  printf '%s\n' "$facts" > "$work/out/runner.txt"
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              with:
+                  name: qnx-host-windows-x64-${{ matrix.copy }}-tree
+                  path: .local/build/qnx-host/out/
+                  if-no-files-found: error

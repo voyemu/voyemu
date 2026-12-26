@@ -201,6 +201,8 @@
             "pins": [["qnxEngines", "windows_file_backend"]],
             "extra": ["build.json", "qnx-host-windows-x64-sources.tar", "qnx-host-windows-x64-sources.tar.sha256"],
             "inputs": [
+                ".github/workflows/assets-windows.yml",
+                "src/dev/ci/windows-tools.cmake",
                 ".github/workflows/qnx-host.yml",
                 "src/app/qnx-host*.json",
                 "src/app/qnx/qnx_host*",

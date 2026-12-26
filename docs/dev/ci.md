@@ -51,6 +51,14 @@ The job `publish` then compares the files with the pins of the kind with `java s
 
 A newer push of the same branch cancels the run. When the branch has moved on before the pin commit, the job leaves it and the run of the newer commit finds the releases and pins them. A merge into `main` whose tree builds the bytes of its pins changes nothing; a merge whose tree builds other bytes, such as two branches that changed one asset, gets its own pin commit on `main`. On a conflict in the pins of an asset, keep either side: the run of the merge pins the merged tree. The weekly run on `main` and a manual run with `verify` rebuild every kind without the cache and fail when a build differs from its pins, which reveals an input missing from `src/dev/ci/assets.json` or a build that is not reproducible.
 
+### Shadow verification
+
+The separate controller in `src/dev/ci/trusted` does not replace `assets`. Retiring the workflow and enabling another publisher require separate approvals and server-enforced exclusive access. A scan of runs cannot prevent another writer from starting later.
+
+On an approved publisher, `trusted-assets shadow FULL_SHA` only reads remote data. It requires a complete local cache of installation receipts, checks the inventory, policy, source keys and selected pins, then downloads and verifies the releases again. A missing receipt stops the audit with `WAIT_CACHE`; neither shadow nor a completed recovery starts a worker or dispatches a workflow. `trusted-assets verify FULL_SHA` is a separate operation that requires permission to start isolated workers over SSH. It bypasses the cache, compares two builds and checks installation of the published bytes. For Windows it checks the published payload without a hosted rebuild. Only successful verification supplies receipts to shadow.
+
+For historical releases with additional source archives the approved inventory must include the complete mapping from filenames to SHA-256 under `historical` for each tag. Neither an archive's own index nor a remote file listing constitutes approval. New releases must match the current manifest.
+
 ## Installing release assets
 
 The launcher uses one installer for the release assets described below: the Java runtime and helper, guest Java, e2fsprogs image helpers, QNX guest binaries, development kernels and QNX engines. Each pin provides the URL and SHA-256. The installer keeps each asset in `.local/toolchains/downloads/assets/<sha256>.blob`, keyed by its SHA-256, and checks it against the pin on every use. A cached asset also serves `--offline`; offline without one, the command stops with `DOWNLOAD_OFFLINE`. An asset whose release answers HTTP 404 stops the command with `ASSET_MISSING`, and a network failure or bytes that differ from the pin stop it with their own error. The launcher never builds an asset: its recipe runs in CI and on the machine of a developer.
