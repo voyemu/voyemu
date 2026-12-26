@@ -83,7 +83,8 @@ public final class NxpSystemPolicyDependencyTest {
                                         root.resolve("profiles/" + id + "/profile.json"))));
 
         recipe(profile);
-        Path apk = root.resolve(".local/profiles/" + id + "/originals/systempolicy.apk");
+        Path originals = OemSources.originals(args, root, id);
+        Path apk = originals.resolve("systempolicy.apk");
         NativeCore.pinned(apk, "c4920cc36a257755335c6fae098172e30414711e9f2adf3fab6dbc566edabd15");
         Path aapt =
                 root.resolve(
@@ -142,7 +143,7 @@ public final class NxpSystemPolicyDependencyTest {
                                                                 + id
                                                                 + "/components/framework-qgapi/component.json")))),
                         "donorDex");
-        Path donorApk = root.resolve(".local/profiles/" + id + "/originals/qgime.apk");
+        Path donorApk = originals.resolve("qgime.apk");
         NativeCore.pinned(donorApk, Json.str(donor, "sha256"));
         var donorDex = DexFileFactory.loadDexContainer(donorApk.toFile(), Opcodes.forApi(28));
         boolean supplied = false;

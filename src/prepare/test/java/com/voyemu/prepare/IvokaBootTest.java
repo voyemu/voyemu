@@ -19,8 +19,17 @@ public final class IvokaBootTest {
 
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]), work = Path.of(args[1]);
+        // The exact selections of VOYEMU_ORIGINALS_DIR bind one profile; a case of another
+        // profile skips itself instead of reading the imported copies.
+        String bound = OemApkInputs.selectedProfileId();
+        int checked = 0;
 
         for (String id : List.of(args[2], args[3])) {
+            if (bound != null && !bound.equals(id)) {
+                System.out.println("SKIP " + id + ": the selected kit is not this profile");
+                continue;
+            }
+
             for (String target : List.of("arm", "x86")) {
                 var data = OriginalNaviFixture.resolved(root, id, target);
                 var registry = new ProfileRegistry(root, id, data);
@@ -74,7 +83,12 @@ public final class IvokaBootTest {
                 registry.verifySource(profile);
                 System.out.println(
                         id + " " + producer.abi + " Ivoka SHA256=" + FilesSupport.hash(output));
+                checked++;
             }
+        }
+
+        if (checked == 0) {
+            System.exit(77);
         }
     }
 

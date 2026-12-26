@@ -72,17 +72,22 @@ public final class OemPowerDonorTest {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 4) {
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies,
+        // and both pinned profiles must come from that selection.
+        String[] plain = OemSources.positional(args);
+
+        if (plain.length != 4) {
             throw new IllegalArgumentException("ROOT FRESH_WORK PLATFORM_KEY PLATFORM_CERT");
         }
 
-        Path root = Path.of(args[0]).toRealPath(),
-                work = Path.of(args[1]),
-                key = Path.of(args[2]),
-                cert = Path.of(args[3]);
+        Path root = Path.of(plain[0]).toRealPath(),
+                work = Path.of(plain[1]),
+                key = Path.of(plain[2]),
+                cert = Path.of(plain[3]);
         String p611 = TestProfiles.pinning(root, PIN), p731 = TestProfiles.pinning(root, OTHER_PIN);
-        Path q611 = root.resolve(".local/profiles/" + p611 + "/originals/framework/QGAPI.jar"),
-                q731 = root.resolve(".local/profiles/" + p731 + "/originals/framework/QGAPI.jar");
+        Path q611 = OemSources.originals(args, root, p611).resolve("framework/QGAPI.jar"),
+                q731 = OemSources.originals(args, root, p731).resolve("framework/QGAPI.jar");
         var config =
                 Json.object(
                         Json.parse(

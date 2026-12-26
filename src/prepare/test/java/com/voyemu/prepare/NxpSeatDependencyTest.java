@@ -161,7 +161,7 @@ public final class NxpSeatDependencyTest {
                                         root.resolve("profiles/" + ID + "/profile.json"))));
 
         recipe(profile);
-        Path inputs = root.resolve(".local/profiles/" + ID + "/originals"),
+        Path inputs = OemSources.originals(args, root, ID),
                 secondary = inputs.resolve("vehiclecentersecond.apk");
         NativeCore.pinned(secondary, PIN);
         need(

@@ -17,7 +17,10 @@ import javax.tools.ToolProvider;
 /** The JNI fixture must declare every native BackLightNative method of the pinned OEM framework. */
 public final class A9BacklightAbiTest {
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]), work = Path.of(args[1]);
+        // The labeled source argument of an explicit selection passes alongside the positional
+        // ones; the NEEDS dispatcher case runs on the local imports without a selection only.
+        String[] plain = OemSources.positional(args);
+        Path root = Path.of(plain[0]), work = Path.of(plain[1]);
 
         Files.createDirectories(work);
         String profile = "free-09-chinese-20260106-6.0.3";
@@ -27,7 +30,7 @@ public final class A9BacklightAbiTest {
                                 Files.readString(
                                         root.resolve("profiles/" + profile + "/profile.json"))));
         var pins = Json.obj(Json.obj(Json.obj(definition, "original"), "OEMFramework"), "sha256");
-        Path originals = root.resolve(".local/profiles/" + profile + "/originals/framework");
+        Path originals = OemSources.originals(args, root, profile).resolve("framework");
         byte[] oat =
                 NativeCore.pinned(
                         originals.resolve("arm64/boot-QGAPI.oat"),

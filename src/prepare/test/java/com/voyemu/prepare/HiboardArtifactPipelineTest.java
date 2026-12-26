@@ -23,10 +23,13 @@ public final class HiboardArtifactPipelineTest {
     }
 
     public static void main(String[] a) throws Exception {
-        Path root = Path.of(a[0]).toRealPath(),
-                requestPath = Path.of(a[1]).toRealPath(),
-                job = Path.of(a[2]).toRealPath();
-        boolean red = a.length == 4 && a[3].equals("--red");
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(a);
+        Path root = Path.of(plain[0]).toRealPath(),
+                requestPath = Path.of(plain[1]).toRealPath(),
+                job = Path.of(plain[2]).toRealPath();
+        boolean red = plain.length == 4 && plain[3].equals("--red");
         var req = Json.object(Json.parse(Files.readString(requestPath)));
         var selected = Json.obj(req, "tools");
         var sign = Json.obj(selected, "signing");
@@ -117,7 +120,7 @@ public final class HiboardArtifactPipelineTest {
         }
 
         check(log.equals(expectedLog), "actual full raw preflight then ordered apply");
-        Path original = root.resolve(".local/profiles/" + id + "/originals/Hiboard.apk");
+        Path original = OemSources.originals(a, root, id).resolve("Hiboard.apk");
         var expected = new TreeMap<>(NativeCore.entries(original));
         expected.keySet().removeIf(DexOperations::signatureEntry);
         expected.put(

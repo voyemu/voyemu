@@ -20,11 +20,14 @@ public final class NxpNavigationTemperatureThreadTest {
         Path root = Path.of(args[0]), stage = Path.of(args[1]);
 
         Files.createDirectories(stage);
-        Path apk =
-                args.length == 3
-                        ? Path.of(args[2])
-                        : root.resolve(
-                                ".local/profiles/free-09-chinese-20221230-nxp-rc45/originals/launcher.apk");
+        Path apk = OemSources.override(args, 2);
+
+        if (apk == null) {
+            apk =
+                    OemSources.originals(args, root, "free-09-chinese-20221230-nxp-rc45")
+                            .resolve("launcher.apk");
+        }
+
         need(
                 FilesSupport.hash(apk)
                         .equals("93f4bea56530bf2de8634b7898fd4275a3c8985ff0392fdc58607ef8bc5b2441"),

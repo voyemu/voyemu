@@ -31,6 +31,26 @@ class Run {
         need(new ProcessBuilder(command).inheritIO().start().waitFor() == 0, "Failed " + type);
     }
 
+    /**
+     * The originals directory of the profile per the shared OEM input selection contract: the exact
+     * payload originals directory of VOYEMU_ORIGINALS_DIR, the fetched kit library of
+     * VOYEMU_FETCH_ROOT, or the imported originals of CI without a selection.
+     */
+    static Path originals(Path root, String id) {
+        String exact = System.getenv("VOYEMU_ORIGINALS_DIR");
+        String library = System.getenv("VOYEMU_FETCH_ROOT");
+
+        if (exact != null && !exact.isEmpty()) {
+            return Path.of(exact);
+        }
+
+        if (library != null && !library.isEmpty()) {
+            return Path.of(library).resolve(id).resolve("payload").resolve("originals");
+        }
+
+        return root.resolve(".local/profiles/" + id).resolve("originals");
+    }
+
     public static void main(String[] args) throws Exception {
         need(
                 args.length == 2 || args.length == 3,
@@ -80,6 +100,7 @@ class Run {
                         "PhonePackageTest",
                         "PhonePeerTest",
                         "PhoneDisconnectGuardTest",
+                        "OemSources",
                         "TestProfiles")) {
             sources.put(
                     n, overlay.resolve("src/prepare/test/java/com/voyemu/prepare/" + n + ".java"));
@@ -128,21 +149,36 @@ class Run {
                 "com.voyemu.prepare.PhoneManifestPreserveTest",
                 List.of(
                         apk.toString(),
-                        root.resolve(
-                                        ".local/profiles/"
-                                                + id
-                                                + "/originals/theme/defaulttheme/simple/BluetoothPhone-release-signed.apk")
+                        originals(root, id)
+                                .resolve(
+                                        "theme/defaulttheme/simple/BluetoothPhone-release-signed.apk")
                                 .toString()));
-        run(
-                java,
-                cp,
-                "com.voyemu.prepare.PhonePackageTest",
-                List.of(root.toString(), work.toString(), apk.toString(), profile.toString()));
-        run(
-                java,
-                cp,
-                "com.voyemu.prepare.PhonePeerTest",
-                List.of(root.toString(), work.toString(), apk.toString(), profile.toString()));
+        // The source labels of the explicit selection, when one binds the inputs of this run.
+        List<String> labels =
+                (System.getenv("VOYEMU_ORIGINALS_DIR") == null
+                                        || System.getenv("VOYEMU_ORIGINALS_DIR").isEmpty())
+                                && (System.getenv("VOYEMU_FETCH_ROOT") == null
+                                        || System.getenv("VOYEMU_FETCH_ROOT").isEmpty())
+                        ? List.of()
+                        : List.of(id + "::" + originals(root, id));
+        var packageArgs =
+                new ArrayList<>(
+                        List.of(
+                                root.toString(),
+                                work.toString(),
+                                apk.toString(),
+                                profile.toString()));
+        packageArgs.addAll(labels);
+        run(java, cp, "com.voyemu.prepare.PhonePackageTest", packageArgs);
+        var peerArgs =
+                new ArrayList<>(
+                        List.of(
+                                root.toString(),
+                                work.toString(),
+                                apk.toString(),
+                                profile.toString()));
+        peerArgs.addAll(labels);
+        run(java, cp, "com.voyemu.prepare.PhonePeerTest", peerArgs);
         System.out.println("PASS ordinary API30 phone graph; retained evidence: " + work);
     }
 }

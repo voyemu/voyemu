@@ -176,11 +176,13 @@ public final class NxpVoiceInitializationTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]), work = Path.of(args[1]);
+        String[] plain = OemSources.positional(args);
+        Path root = Path.of(plain[0]), work = Path.of(plain[1]);
+        Path originals = OemSources.originals(args, root, TestProfiles.pinning(root, PIN));
 
         Files.createDirectories(work);
 
-        if (args.length == 2) {
+        if (plain.length == 2) {
             Path component =
                     root.resolve(
                             "profiles/"
@@ -191,11 +193,7 @@ public final class NxpVoiceInitializationTest {
             need(
                     Json.list(donor.get("classes")).contains(handler),
                     "QGAPI donor omits Voice SystemPolicyManager handler");
-            Path qgime =
-                    root.resolve(
-                            ".local/profiles/"
-                                    + TestProfiles.pinning(root, PIN)
-                                    + "/originals/qgime.apk");
+            Path qgime = originals.resolve("qgime.apk");
             NativeCore.pinned(qgime, Json.str(donor, "sha256"));
             var dex = DexFileFactory.loadDexContainer(qgime.toFile(), Opcodes.forApi(28));
             boolean found = false;
@@ -213,17 +211,13 @@ public final class NxpVoiceInitializationTest {
         }
 
         Path recipeFile =
-                args.length > 2
-                        ? Path.of(args[2])
+                plain.length > 2
+                        ? Path.of(plain[2])
                         : root.resolve(
                                 "profiles/" + TestProfiles.pinning(root, PIN) + "/patches/" + NAME);
         var recipe = Json.object(Json.parse(Files.readString(recipeFile)));
         recipe.put("sourceSha256", FilesSupport.hash(recipeFile));
-        Path apk =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, PIN)
-                                + "/originals/setting.apk");
+        Path apk = originals.resolve("setting.apk");
         NativeCore.pinned(apk, PIN);
         var container = DexFileFactory.loadDexContainer(apk.toFile(), Opcodes.forApi(28));
         DexFile owner = null;
@@ -298,7 +292,7 @@ public final class NxpVoiceInitializationTest {
                 result != null && constructorInitialized(result),
                 "Serialized constructor did not initialize real manager before return");
 
-        if (args.length == 2) {
+        if (plain.length == 2) {
             var profile =
                     Json.object(
                             Json.parse(

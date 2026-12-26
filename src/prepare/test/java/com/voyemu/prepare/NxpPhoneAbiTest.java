@@ -15,8 +15,8 @@ public final class NxpPhoneAbiTest {
 
         Files.createDirectories(work);
         Path phone =
-                root.resolve(
-                        ".local/profiles/free-09-chinese-20221230-nxp-rc45/originals/bluetoothphone.apk");
+                OemSources.originals(args, root, "free-09-chinese-20221230-nxp-rc45")
+                        .resolve("bluetoothphone.apk");
         NativeCore.pinned(
                 phone, "55e7602d15f5d677a5ddeaaa44c0c04c355235c5322b51edefa3a6ef29636451");
         var owner = BluetoothPeerComponent.read(phone);

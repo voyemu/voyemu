@@ -51,8 +51,20 @@ if(NOT RESULT EQUAL 0)
     message(FATAL_ERROR "NXP actual provider read contract: ${RESULT} ${OUTPUT} ${ERROR}")
 endif()
 message(STATUS "${OUTPUT}")
-# Explicit owner-supplied OEM evidence is optional; default CTest remains source-only.
+# The optional actual OEM NavigationBar MAIN dispatcher takes the launcher APK of the profile.
+# Without an explicit selection the case stays skipped, as before: CTest has no OEM inputs, so
+# NXP_LAUNCHER_APK is never defined; the operator selects the OEM inputs exactly like the other
+# external OEM checks - VOYEMU_ORIGINALS_DIR as the payload originals directory of the fetched
+# NXP kit, or VOYEMU_FETCH_ROOT as the fetched kit library - and the case then runs bound to
+# that kit, with no fallback to imported copies.
+include("${ROOT}/src/prepare/test/nxp_originals.cmake")
+if(NXP_ORIGINALS_SELECTED AND NOT NXP_ORIGINALS STREQUAL "")
+    set(NXP_LAUNCHER_APK "${NXP_ORIGINALS}/launcher.apk")
+endif()
 if(DEFINED NXP_LAUNCHER_APK)
+    if(NOT EXISTS "${NXP_LAUNCHER_APK}")
+        message(FATAL_ERROR "Launcher APK of the selected NXP originals required: ${NXP_LAUNCHER_APK}")
+    endif()
     execute_process(COMMAND "${JAVA}" -Xmx256m -cp "${POLICY_WORK}/classes${CP_SEPARATOR}${JAVA_SOURCE_CLASSPATH}"
         com.voyemu.prepare.NxpNavigationTemperatureThreadTest "${ROOT}" "${WORK}/navigation" "${NXP_LAUNCHER_APK}"
         TIMEOUT 30 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)

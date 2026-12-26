@@ -98,9 +98,12 @@ public final class UsbPlayerArtifactPipelineTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]).toRealPath(),
-                requestFile = Path.of(args[1]).toRealPath(),
-                work = Path.of(args[2]).toAbsolutePath();
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(args);
+        Path root = Path.of(plain[0]).toRealPath(),
+                requestFile = Path.of(plain[1]).toRealPath(),
+                work = Path.of(plain[2]).toAbsolutePath();
         var request = Json.object(Json.parse(Files.readString(requestFile)));
         var selected = Json.obj(request, "tools");
         var signing = Json.obj(selected, "signing");
@@ -156,10 +159,10 @@ public final class UsbPlayerArtifactPipelineTest {
                         },
                         message -> System.err.println(message));
         Path output =
-                args.length == 4
-                        ? Path.of(args[3]).toRealPath()
+                plain.length == 4
+                        ? Path.of(plain[3]).toRealPath()
                         : artifacts.resolve("patched:QGMedia");
-        Path original = root.resolve(".local/profiles/" + profile.id() + "/originals/QGMedia.apk");
+        Path original = OemSources.originals(args, root, profile.id()).resolve("QGMedia.apk");
         var originalEntries = NativeCore.entries(original);
         var outputEntries = NativeCore.entries(output);
         var before = classes(originalEntries.get("classes3.dex"));
@@ -245,7 +248,7 @@ public final class UsbPlayerArtifactPipelineTest {
                         "guest_started",
                         false,
                         "existing_output_verification",
-                        args.length == 4);
+                        plain.length == 4);
         Files.writeString(work.resolve("receipt.json"), Json.write(receipt) + "\n");
         System.out.println(Json.write(receipt));
     }

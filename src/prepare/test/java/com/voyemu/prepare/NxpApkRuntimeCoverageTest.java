@@ -75,9 +75,7 @@ public final class NxpApkRuntimeCoverageTest {
             }
 
             var original = Json.obj(Json.obj(data, "original"), input.substring(9));
-            Path file =
-                    root.resolve(
-                            ".local/profiles/" + ID + "/originals/" + Json.str(original, "file"));
+            Path file = OemSources.originals(args, root, ID).resolve(Json.str(original, "file"));
             NativeCore.pinned(file, Json.str(original, "sha256"));
             boolean nvram = false;
             var container = DexFileFactory.loadDexContainer(file.toFile(), Opcodes.forApi(28));

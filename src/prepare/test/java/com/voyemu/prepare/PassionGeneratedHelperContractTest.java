@@ -136,11 +136,10 @@ public final class PassionGeneratedHelperContractTest {
                                     + name
                                     + "/src");
             Path original =
-                    root.resolve(
-                            ".local/profiles/"
-                                    + TestProfiles.declaring(root, PassionSettingsSoundGuard.NAME)
-                                    + "/originals/"
-                                    + (sound ? "CarSettings.apk" : "LY_Multimedia.apk"));
+                    OemSources.selected(
+                                    root,
+                                    TestProfiles.declaring(root, PassionSettingsSoundGuard.NAME))
+                            .resolve(sound ? "CarSettings.apk" : "LY_Multimedia.apk");
             Path helper =
                     sound
                             ? PassionSettingsSoundGuard.compileHelper(

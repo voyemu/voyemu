@@ -4,102 +4,20 @@ cmake_minimum_required(VERSION 3.29)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 include("${ROOT}/src/prepare/test/jdk.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../java_source_dependencies.cmake")
-# Explicit external OEM inputs, the same selection as profile_originals_directory in the preparation
-# tools and as the OEM preparation cases of src/prepare/test/java/oem/run.cmake:
-# VOYEMU_ORIGINALS_DIR - the exact payload originals directory of one fetched profile, or
-# VOYEMU_FETCH_ROOT - the fetched kit library holding <profile>/payload/originals.
-# The operator-selected root canonicalizes once before the ordinary-tree checks in the validators,
+# Explicit external OEM inputs, the same shared selection as the preparation tools and the OEM
+# preparation cases of src/prepare/test/java/oem/run.cmake; see select_originals.cmake. The
+# operator-selected root canonicalizes once before the ordinary-tree checks in the validators,
 # so an ancestor link above the kit, such as /data, is accepted; inside the canonical originals
-# tree symbolic links stay rejected. An explicit selection is bound in place, never replaced by a
-# fallback to the imported copies, and every selected kit must carry a matching fetch manifest; the
-# executed tests verify the pins.
-# Without either selection the checks keep using the imported local originals of CI.
-set(FETCH_ROOT "$ENV{VOYEMU_FETCH_ROOT}")
-set(EXTERNAL)
-set(EXTERNAL_PROFILE)
-set(EXTERNAL_KIT)
-if(DEFINED ENV{VOYEMU_ORIGINALS_DIR} AND NOT "$ENV{VOYEMU_ORIGINALS_DIR}" STREQUAL "")
-    set(EXTERNAL "$ENV{VOYEMU_ORIGINALS_DIR}")
-    get_filename_component(EXTERNAL_ABSOLUTE "${EXTERNAL}" ABSOLUTE)
-    if(NOT "${EXTERNAL_ABSOLUTE}" STREQUAL "${EXTERNAL}")
-        message(FATAL_ERROR "Normalized absolute VOYEMU_ORIGINALS_DIR required: ${EXTERNAL}")
-    endif()
-    cmake_path(GET EXTERNAL PARENT_PATH EXTERNAL_PAYLOAD)
-    cmake_path(GET EXTERNAL_PAYLOAD PARENT_PATH EXTERNAL_KIT)
-    cmake_path(GET EXTERNAL FILENAME EXTERNAL_LAST)
-    cmake_path(GET EXTERNAL_PAYLOAD FILENAME EXTERNAL_PAYLOAD_LAST)
-    cmake_path(GET EXTERNAL_KIT FILENAME EXTERNAL_PROFILE)
-    if(NOT EXTERNAL_LAST STREQUAL "originals" OR NOT EXTERNAL_PAYLOAD_LAST STREQUAL "payload")
-        message(FATAL_ERROR "Exact payload originals directory of one profile required: ${EXTERNAL}")
-    endif()
-endif()
-
-# The originals directory of one profile: the imported copies without an explicit selection, or the
-# payload originals of the operator-selected kit. An explicitly selected kit must carry a fetch
-# manifest naming the same profile; a kit naming another profile is a substitution, not a source.
-# Sets DIRECTORY (empty when the profile has no external source) and EXTERNAL_SELECTED (whether the
-# directory comes from an operator-selected kit and is pinned by its fetch manifest).
-function(select_originals PROFILE)
-    set(DIRECTORY "${ROOT}/.local/profiles/${PROFILE}/originals" PARENT_SCOPE)
-    set(EXTERNAL_SELECTED NO PARENT_SCOPE)
-    if(EXTERNAL AND NOT EXTERNAL_PROFILE STREQUAL "${PROFILE}")
-        set(DIRECTORY "" PARENT_SCOPE)
-    elseif(EXTERNAL)
-        set(DIRECTORY "${EXTERNAL}" PARENT_SCOPE)
-        set(EXTERNAL_SELECTED YES PARENT_SCOPE)
-    elseif(NOT FETCH_ROOT STREQUAL "")
-        set(DIRECTORY "${FETCH_ROOT}/${PROFILE}/payload/originals" PARENT_SCOPE)
-        if(IS_DIRECTORY "${FETCH_ROOT}/${PROFILE}")
-            set(KIT "${FETCH_ROOT}/${PROFILE}")
-            set(GOOD NO)
-            if(EXISTS "${KIT}/fetch.json")
-                file(READ "${KIT}/fetch.json" FETCH_SPEC)
-                string(JSON SCHEMA GET "${FETCH_SPEC}" schema)
-                string(JSON FORMAT GET "${FETCH_SPEC}" format)
-                string(JSON PROFILE_ID GET "${FETCH_SPEC}" profile)
-                if(SCHEMA STREQUAL "1"
-                        AND FORMAT STREQUAL "voyemu-prepared-profile"
-                        AND PROFILE_ID STREQUAL "${PROFILE}")
-                    set(GOOD YES)
-                endif()
-            endif()
-            if(GOOD)
-                set(EXTERNAL_SELECTED YES PARENT_SCOPE)
-            else()
-                set(DIRECTORY "" PARENT_SCOPE)
-            endif()
-        else()
-            set(DIRECTORY "" PARENT_SCOPE)
-        endif()
-    endif()
-endfunction()
-
-# Light manifest sanity for the explicitly selected VOYEMU_ORIGINALS_DIR kit: the profile of the
-# required QGAPI input must match the kit; a substitution is rejected, not used.
-if(EXTERNAL)
-    if(NOT EXISTS "${EXTERNAL_KIT}/fetch.json")
-        message(FATAL_ERROR "Fetch manifest of the selected kit required: ${EXTERNAL_KIT}/fetch.json")
-    endif()
-    file(READ "${EXTERNAL_KIT}/fetch.json" EXTERNAL_SPEC)
-    string(JSON EXTERNAL_SCHEMA GET "${EXTERNAL_SPEC}" schema)
-    string(JSON EXTERNAL_FORMAT GET "${EXTERNAL_SPEC}" format)
-    string(JSON EXTERNAL_PROFILE_ID GET "${EXTERNAL_SPEC}" profile)
-    if(NOT EXTERNAL_SCHEMA STREQUAL "1"
-            OR NOT EXTERNAL_FORMAT STREQUAL "voyemu-prepared-profile"
-            OR NOT EXTERNAL_PROFILE_ID STREQUAL "${EXTERNAL_PROFILE}")
-        message(FATAL_ERROR "Selected kit is not this profile: ${EXTERNAL_KIT}")
-    endif()
-endif()
-if(NOT FETCH_ROOT STREQUAL "" AND NOT IS_DIRECTORY "${FETCH_ROOT}")
-    message(FATAL_ERROR "Fetch root directory required: ${FETCH_ROOT}")
-endif()
+# tree symbolic links stay rejected. An explicit selection is bound in place, never replaced by
+# a fallback to the imported copies; the executed tests verify the pins.
+include("${ROOT}/src/prepare/test/select_originals.cmake")
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef TOKEN)
 set(WORK "${ROOT}/.local/build/jobs/canbus-${TOKEN}")
 set(COMPONENT "${ROOT}/profiles/common/components/canbus/src")
 set(SERVICE "${COMPONENT}/com/qinggan/canbus/service")
 set(TESTS "${ROOT}/src/prepare/test/java/com/qinggan/canbus/service")
-# The OEM cluster ABI needs QGAPI of the pinned Free 7.3.1 firmware: the imported originals without
-# an explicit selection, or the originals of the explicitly selected kit of that exact profile.
+# The OEM cluster ABI needs QGAPI of the pinned Free 7.3.1 firmware: the imported originals
+# without an explicit selection, or the originals of the selected kit of that exact profile.
 select_originals("free-11-chinese-20260731-7.3.1")
 set(QGAPI_ORIGINALS "${DIRECTORY}")
 if(TEST_OEM AND QGAPI_ORIGINALS STREQUAL "")

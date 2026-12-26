@@ -246,6 +246,7 @@ class Run {
                         "NxpVoiceInitializationTest",
                         "NxpVoiceNativeTest",
                         "NxpVoiceInputsTest",
+                        "OemSources",
                         "NxpPhoneAbiTest",
                         "ComponentTree",
                         "NxpSeatDependencyTest",
@@ -266,50 +267,93 @@ class Run {
         return hcp;
     }
 
-    static void runOemTests(String hcp) throws Exception {
-        Path originals = source(".local/profiles/free-09-chinese-20221230-nxp-rc45/originals");
+    static void runOemTests(String hcp, String source) throws Exception {
+        // The OEM cases read the verified originals of the profile: the imported copies of the
+        // plain CI library, or the kit the operator selected through VOYEMU_ORIGINALS_DIR or
+        // VOYEMU_FETCH_ROOT, labeled "<profile>::<directory>" the same way as the OEM
+        // preparation cases of src/prepare/test/java/oem/run.cmake. A selection binds in place,
+        // so the cases run from it instead of skipping or reading the imports; an explicitly
+        // selected fetch library without an NXP kit keeps the cases skipped.
+        String profile = "free-09-chinese-20221230-nxp-rc45";
+        Path originals;
+        String[] labeled;
 
-        if (!Files.isDirectory(originals)) {
-            System.out.println("NXP OEM checks skipped, OEM inputs absent: " + originals);
+        if (source != null) {
+            originals = Path.of(source.substring(profile.length() + 2));
+
+            if (!Files.isDirectory(originals)) {
+                throw new AssertionError("Lost selected OEM originals: " + originals);
+            }
+
+            labeled = new String[] {source};
         } else {
-            run(
-                    hcp,
-                    "com.voyemu.prepare.NxpVoiceInitializationTest",
-                    root.toString(),
-                    work.resolve("voice-initialization").toString());
-            run(
-                    hcp,
-                    "com.voyemu.prepare.NxpVoiceNativeTest",
-                    root.toString(),
-                    originals.toString());
-            run(
-                    hcp,
-                    "com.voyemu.prepare.NxpVoiceInputsTest",
-                    root.toString(),
-                    originals.toString());
-            run(hcp, "com.voyemu.prepare.NxpSeatDependencyTest", root.toString());
-            run(hcp, "com.voyemu.prepare.NxpSystemPolicyDependencyTest", root.toString());
-            run(
-                    hcp,
-                    "com.voyemu.prepare.NxpSystemPolicyHardwareTest",
-                    root.toString(),
-                    work.resolve("systempolicy-hardware").toString());
-            run(hcp, "com.voyemu.prepare.NxpApkRuntimeCoverageTest", root.toString());
-            run(
-                    hcp,
-                    "com.voyemu.prepare.NxpPhoneAbiTest",
-                    root.toString(),
-                    work.resolve("oem-abi").toString());
-            run(
-                    hcp,
-                    "com.voyemu.prepare.PhoneManifestProvidersTest",
-                    originals.resolve("bluetoothphone.apk").toString(),
-                    work.resolve("AndroidManifest.xml").toString());
+            if (!System.getenv().getOrDefault("VOYEMU_ORIGINALS_DIR", "").isEmpty()
+                    || !System.getenv().getOrDefault("VOYEMU_FETCH_ROOT", "").isEmpty()) {
+                System.out.println(
+                        "NXP OEM checks skipped, the selected fetch library has no NXP kit");
+
+                return;
+            }
+
+            originals = source(".local/profiles/" + profile + "/originals");
+            labeled = new String[0];
+
+            if (!Files.isDirectory(originals)) {
+                System.out.println("NXP OEM checks skipped, OEM inputs absent: " + originals);
+
+                return;
+            }
         }
+
+        run(
+                hcp,
+                "com.voyemu.prepare.NxpVoiceInitializationTest",
+                concat(labeled, root.toString(), work.resolve("voice-initialization").toString()));
+        // NxpVoiceNativeTest, NxpVoiceInputsTest and PhoneManifestProvidersTest read the
+        // originals from their positional arguments, so they take no labeled source.
+        run(hcp, "com.voyemu.prepare.NxpVoiceNativeTest", root.toString(), originals.toString());
+        run(hcp, "com.voyemu.prepare.NxpVoiceInputsTest", root.toString(), originals.toString());
+        run(hcp, "com.voyemu.prepare.NxpSeatDependencyTest", concat(labeled, root.toString()));
+        run(
+                hcp,
+                "com.voyemu.prepare.NxpSystemPolicyDependencyTest",
+                concat(labeled, root.toString()));
+        run(
+                hcp,
+                "com.voyemu.prepare.NxpSystemPolicyHardwareTest",
+                concat(labeled, root.toString(), work.resolve("systempolicy-hardware").toString()));
+        run(hcp, "com.voyemu.prepare.NxpApkRuntimeCoverageTest", concat(labeled, root.toString()));
+        run(
+                hcp,
+                "com.voyemu.prepare.NxpPhoneAbiTest",
+                concat(labeled, root.toString(), work.resolve("oem-abi").toString()));
+        run(
+                hcp,
+                "com.voyemu.prepare.PhoneManifestProvidersTest",
+                originals.resolve("bluetoothphone.apk").toString(),
+                work.resolve("AndroidManifest.xml").toString());
+    }
+
+    static String[] concat(String[] labeled, String... values) {
+        var all = new ArrayList<String>();
+
+        for (String value : values) {
+            all.add(value);
+        }
+
+        for (String value : labeled) {
+            all.add(value);
+        }
+
+        return all.toArray(new String[0]);
     }
 
     public static void main(String[] args) throws Exception {
-        need(args.length == 1, "Arguments: ROOT");
+        String profileId = "free-09-chinese-20221230-nxp-rc45";
+
+        need(
+                args.length == 1 || (args.length == 2 && args[1].startsWith(profileId + "::")),
+                "Arguments: ROOT [labeled OEM source]");
         root = Path.of(args[0]).toRealPath();
         sdk = source(".local/toolchains/java-sdk/platforms/android-34/android.jar");
         need(Files.isRegularFile(sdk), "Prepared SDK required");
@@ -338,7 +382,7 @@ class Run {
                 "com.voyemu.prepare.NxpPhoneComponentTest",
                 root.toString(),
                 work.resolve("ordinary-component").toString());
-        runOemTests(hcp);
+        runOemTests(hcp, args.length == 2 ? args[1] : null);
         System.out.println("PASS NXP Phone local contracts; evidence: " + work);
     }
 }

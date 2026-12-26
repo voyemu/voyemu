@@ -41,14 +41,15 @@ public final class GalleryArm64LibrariesTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path root = Path.of(args[0]), source = Path.of(args[1]), out = Path.of(args[2]);
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(args);
+        Path root = Path.of(plain[0]), source = Path.of(plain[1]), out = Path.of(plain[2]);
 
         Files.createDirectories(out);
         Path original =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, PIN)
-                                + "/originals/Gallery.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                        .resolve("Gallery.apk");
         constants = TestProfiles.constants(root, GalleryArm64Libraries.NAME, PIN);
         var baseline = NativeCore.entries(original);
         baseline.keySet().removeIf(DexOperations::signatureEntry);

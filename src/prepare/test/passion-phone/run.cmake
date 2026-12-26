@@ -65,10 +65,19 @@ check("guard compile" ${COMPILE} --release 25 -cp "${JAVA_SOURCE_CLASSPATH}" -so
     "${ROOT}/src/prepare/test/java/com/voyemu/prepare/TestProfiles.java")
 set(CLASSPATH "${WORK}/guard${CP_SEPARATOR}${JAVA_SOURCE_CLASSPATH}")
 check("recipe and profile" ${RUN} -cp "${CLASSPATH}" com.voyemu.prepare.PassionPhoneRecipeTest "${ROOT}")
-set(OEM "${ROOT}/.local/profiles/passion-11-russian-20260403-2.1.4.80/originals/LY_BtPhone.apk")
-if(NOT EXISTS "${OEM}")
+# The OEM DEX guard reads LY_BtPhone of the Passion profile through the shared explicit OEM input
+# selection (select_originals.cmake): the imported originals of CI without an operator selection,
+# or the originals of the selected kit, bound in place without any fallback to the imports. A kit
+# of another profile leaves the OEM input absent, and the check skips instead of substituting.
+include("${ROOT}/src/prepare/test/select_originals.cmake")
+select_originals("passion-11-russian-20260403-2.1.4.80")
+set(OEM "${DIRECTORY}/LY_BtPhone.apk")
+if(DIRECTORY STREQUAL "")
+    message(STATUS "OEM DEX guard skipped: no verified Passion originals of the selection")
+elseif(NOT EXISTS "${OEM}")
     message(FATAL_ERROR "OEM inputs required: ${OEM}; retained ${JOB}")
+else()
+    check("OEM DEX guard" ${RUN} -cp "${CLASSPATH}" com.voyemu.prepare.PassionPhoneGuardTest "${OEM}")
 endif()
-check("OEM DEX guard" ${RUN} -cp "${CLASSPATH}" com.voyemu.prepare.PassionPhoneGuardTest "${OEM}")
 file(REMOVE_RECURSE "${WORK}")
 message(STATUS "Passion phone checks passed; log ${LOG}; VM/Telecom/UI acceptance remains separate")

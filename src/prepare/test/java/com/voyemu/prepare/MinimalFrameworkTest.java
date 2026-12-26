@@ -8,12 +8,17 @@ import java.util.Map;
 /** Restores the same QG DEX using only the declared minimal OEM input tree. */
 public final class MinimalFrameworkTest {
     public static void main(String[] args) throws Exception {
-        if (args.length != 3 && args.length != 4) {
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies, so
+        // the optional framework input tree then comes from the selection or the plain argument.
+        String[] plain = OemSources.positional(args);
+
+        if (plain.length != 3 && plain.length != 4) {
             throw new IllegalArgumentException(
                     "ROOT PREVIOUS_ARTIFACT_RESULT FRESH_OUTPUT [FRAMEWORK_INPUTS]");
         }
 
-        Path root = Path.of(args[0]).toRealPath();
+        Path root = Path.of(plain[0]).toRealPath();
         Map<String, Object> profile =
                 Json.object(
                         Json.parse(
@@ -30,12 +35,12 @@ public final class MinimalFrameworkTest {
         }
 
         Path inputs =
-                args.length == 4
-                        ? Path.of(args[3])
-                        : root.resolve(
-                                ".local/profiles/free-09-chinese-20260106-6.0.3/originals/framework");
+                plain.length == 4
+                        ? Path.of(plain[3])
+                        : OemSources.originals(args, root, "free-09-chinese-20260106-6.0.3")
+                                .resolve("framework");
 
-        Path output = Path.of(args[2]).toAbsolutePath();
+        Path output = Path.of(plain[2]).toAbsolutePath();
 
         if (Files.exists(output)) {
             throw new AssertionError("fresh output required");
@@ -45,7 +50,7 @@ public final class MinimalFrameworkTest {
         verify(inputs, pins);
         verifyProviders(new BootClasspath(inputs, pins));
         Map<String, Object> previous =
-                Json.obj(Json.object(Json.parse(Files.readString(Path.of(args[1])))), "artifacts");
+                Json.obj(Json.object(Json.parse(Files.readString(Path.of(plain[1])))), "artifacts");
 
         for (String name : List.of("QGAPI", "QGMOD", "QGVehicle")) {
             Path restored = Files.createDirectory(output.resolve(name));

@@ -165,15 +165,19 @@ public final class PhonePeerTest {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 4) {
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(args);
+
+        if (plain.length != 4) {
             throw new IllegalArgumentException(
                     "ROOT FRESH_TEST_WORK GENUINE_PHONE_APK PROFILE_METADATA");
         }
 
-        Path root = Path.of(args[0]).toRealPath(),
-                work = Path.of(args[1]).toRealPath(),
-                phone = Path.of(args[2]).toRealPath(),
-                metadata = Path.of(args[3]).toRealPath();
+        Path root = Path.of(plain[0]).toRealPath(),
+                work = Path.of(plain[1]).toRealPath(),
+                phone = Path.of(plain[2]).toRealPath(),
+                metadata = Path.of(plain[3]).toRealPath();
         id = metadata.getFileName().toString();
         check(work.startsWith(root.resolve(".local/build/jobs")), "isolated test work required");
         Path job = work.resolve("peer-tests");
@@ -183,8 +187,7 @@ public final class PhonePeerTest {
         NativeCore.pinned(
                 phone, Json.str(Json.obj(Json.obj(data, "original"), "BluetoothPhone"), "sha256"));
         var qg = Json.obj(Json.obj(data, "original"), "QGAPI");
-        Path actualQG =
-                root.resolve(".local/profiles/" + id + "/originals/" + Json.str(qg, "file"));
+        Path actualQG = OemSources.originals(args, root, id).resolve(Json.str(qg, "file"));
         NativeCore.pinned(actualQG, Json.str(qg, "sha256"));
         Path recipe = job.resolve("recipe"), component = recipe.resolve("components/bluetooth");
         Storage.directory(component);

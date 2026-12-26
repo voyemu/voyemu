@@ -57,10 +57,10 @@ public final class PassionStandaloneLibraryTest {
         Files.createDirectories(stage);
         Path tool = root.resolve(".local/toolchains/native-sdk/build-tools/36.1.0/dexdump"),
                 owner =
-                        root.resolve(
-                                ".local/profiles/"
-                                        + TestProfiles.pinning(root, PassionStandaloneLibrary.PIN)
-                                        + "/originals/framework/framework.jar");
+                        OemSources.selected(
+                                        root,
+                                        TestProfiles.pinning(root, PassionStandaloneLibrary.PIN))
+                                .resolve("framework/framework.jar");
         check(FilesSupport.hash(owner).equals(PassionStandaloneLibrary.PIN), "actual owner pin");
         var artifacts = Json.obj(Json.object(Json.parse(Files.readString(result))), "artifacts");
         List<Object> proof = new ArrayList<>();

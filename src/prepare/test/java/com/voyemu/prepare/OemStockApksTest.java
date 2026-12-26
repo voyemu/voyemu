@@ -55,9 +55,11 @@ public final class OemStockApksTest {
                                             .count()
                                     == 1);
                     var spec = Json.object(Json.obj(data, "original").get(name));
+                    // The verified originals directory of the profile: the dispatcher labels of an
+                    // operator-selected kit, or the imported originals without a selection; an
+                    // explicit selection is never replaced by the imported copies.
                     Path original =
-                            root.resolve(".local/profiles/" + id + "/originals/")
-                                    .resolve(Json.str(spec, "file"));
+                            OemSources.originals(args, root, id).resolve(Json.str(spec, "file"));
 
                     if (!Files.isRegularFile(original)) {
                         System.out.println("SKIP " + id + " " + name + ": OEM original absent");

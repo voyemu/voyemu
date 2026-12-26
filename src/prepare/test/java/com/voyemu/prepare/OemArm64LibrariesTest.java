@@ -111,16 +111,26 @@ public final class OemArm64LibrariesTest {
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         int checked = 0;
-        boolean fetch = System.getenv("VOYEMU_FETCH_ROOT") != null;
+        // The operator-selected source mode of the fetch library or the exact originals directory;
+        // the imported copies are never read in place of an explicit selection.
+        boolean fetch = !System.getenv().getOrDefault("VOYEMU_FETCH_ROOT", "").isEmpty();
+        boolean direct = !System.getenv().getOrDefault("VOYEMU_ORIGINALS_DIR", "").isEmpty();
+        boolean external = fetch || direct;
         var pending = new java.util.HashMap<String, java.util.Set<String>>();
 
-        if (fetch) {
+        if (direct) {
+            // The exact payload originals directory binds one profile: the kit directory name.
+            Path selected = Path.of(System.getenv("VOYEMU_ORIGINALS_DIR"));
+            pending.put(
+                    selected.getParent().getParent().getFileName().toString(),
+                    new java.util.HashSet<>(List.of("Gallery", "Dvr")));
+        } else if (fetch) {
             for (String id : List.of(args[2], args[3])) {
                 pending.put(id, new java.util.HashSet<>(List.of("Gallery", "Dvr")));
             }
         }
 
-        if (!fetch && !OemStockApksTest.hasSigningInputs(root)) {
+        if (!external && !OemStockApksTest.hasSigningInputs(root)) {
             System.exit(77);
         }
 
@@ -128,7 +138,7 @@ public final class OemArm64LibrariesTest {
 
         try (var entries = Files.list(root.resolve("profiles"))) {
             for (Path recipe : entries.sorted().toList()) {
-                if (fetch && !pending.containsKey(recipe.getFileName().toString())) {
+                if (external && !pending.containsKey(recipe.getFileName().toString())) {
                     continue;
                 }
 
@@ -141,7 +151,7 @@ public final class OemArm64LibrariesTest {
                 String profileId = recipe.getFileName().toString();
                 var data = Json.object(Json.parse(Files.readString(definition)));
                 Path originals =
-                        fetch
+                        external
                                 ? OemApkInputs.originals(
                                         root, new ProfileRegistry(root, profileId).get(profileId))
                                 : root.resolve(".local/profiles/" + profileId + "/originals");
@@ -154,7 +164,7 @@ public final class OemArm64LibrariesTest {
                                 data,
                                 originals,
                                 manifest,
-                                fetch ? pending.get(profileId) : null);
+                                external ? pending.get(profileId) : null);
             }
         }
 

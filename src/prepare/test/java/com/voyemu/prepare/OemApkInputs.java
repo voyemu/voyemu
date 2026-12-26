@@ -46,14 +46,70 @@ final class OemApkInputs {
         return file;
     }
 
-    static Path originals(Path root, ProfileRegistry.Profile profile) throws Exception {
-        String library = System.getenv("VOYEMU_FETCH_ROOT");
+    /**
+     * The profile ID of the explicitly selected VOYEMU_ORIGINALS_DIR kit, or null without an exact
+     * selection. A case of another profile skips itself instead of reading the imports.
+     */
+    static String selectedProfileId() {
+        String exact = System.getenv("VOYEMU_ORIGINALS_DIR");
 
-        if (library == null) {
-            return root.resolve(".local/profiles").resolve(profile.id()).resolve("originals");
+        if (exact == null || exact.isEmpty()) {
+            return null;
         }
 
-        Path kit = Storage.confined(Path.of(library), profile.id());
+        return Path.of(exact).getParent().getParent().getFileName().toString();
+    }
+
+    static Path originals(Path root, ProfileRegistry.Profile profile) throws Exception {
+        // The shared OEM input selection: the exact payload originals directory of
+        // VOYEMU_ORIGINALS_DIR, or the fetched kit library of VOYEMU_FETCH_ROOT, or the imported
+        // originals of CI without any selection. An explicit selection is bound in place and
+        // never replaced by a fallback to the imported copies; its fetch manifest must name this
+        // profile and pin every original the profile defines.
+        String exact = System.getenv("VOYEMU_ORIGINALS_DIR");
+
+        if (exact != null && !exact.isEmpty()) {
+            return exactOriginals(Path.of(exact), profile);
+        }
+
+        String library = System.getenv("VOYEMU_FETCH_ROOT");
+
+        if (library != null && !library.isEmpty()) {
+            return libraryOriginals(Path.of(library).toRealPath(), profile);
+        }
+
+        return root.resolve(".local/profiles").resolve(profile.id()).resolve("originals");
+    }
+
+    private static Path exactOriginals(Path requested, ProfileRegistry.Profile profile)
+            throws Exception {
+        if (!requested.isAbsolute()
+                || !requested.normalize().equals(requested)
+                || !"originals".equals(requested.getFileName().toString())
+                || !"payload".equals(requested.getParent().getFileName().toString())) {
+            throw new AssertionError("Exact payload originals directory required: " + requested);
+        }
+
+        // Resolve the operator-selected root once: an ancestor link above the kit, such as /data,
+        // canonicalizes, while symbolic links inside the canonical tree stay rejected.
+        Path originals = requested.toRealPath();
+
+        if (!"originals".equals(originals.getFileName().toString())
+                || !"payload".equals(originals.getParent().getFileName().toString())
+                || !profile.id()
+                        .equals(originals.getParent().getParent().getFileName().toString())) {
+            throw new AssertionError("Exact payload originals directory required: " + requested);
+        }
+
+        return verifiedKit(originals.getParent().getParent(), profile);
+    }
+
+    private static Path libraryOriginals(Path library, ProfileRegistry.Profile profile)
+            throws Exception {
+        return verifiedKit(Storage.confined(library, profile.id()), profile);
+    }
+
+    private static Path verifiedKit(Path kit, ProfileRegistry.Profile profile) throws Exception {
         var fetch = Json.object(Json.parse(Files.readString(Storage.confined(kit, "fetch.json"))));
 
         if (Json.integer(fetch, "schema") != 1
@@ -62,6 +118,13 @@ final class OemApkInputs {
             throw new AssertionError("Wrong fetch profile");
         }
 
+        verifyPins(profile, fetch);
+
+        return Storage.confined(kit, "payload/originals");
+    }
+
+    private static void verifyPins(ProfileRegistry.Profile profile, Map<String, Object> fetch)
+            throws Exception {
         var pins = new TreeMap<String, Object>();
 
         for (Object item : Json.list(fetch.get("files"))) {
@@ -85,7 +148,5 @@ final class OemApkInputs {
                 }
             }
         }
-
-        return kit.resolve("payload/originals");
     }
 }

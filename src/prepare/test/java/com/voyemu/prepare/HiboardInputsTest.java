@@ -20,13 +20,17 @@ public final class HiboardInputsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        if (args.length != 3) {
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(args);
+
+        if (plain.length != 3) {
             throw new IllegalArgumentException("ROOT INTEGRATION_DIRECTORY ORIGINAL_HIBOARD_APK");
         }
 
-        Path root = Path.of(args[0]).toRealPath(),
-                draftRoot = Path.of(args[1]).toRealPath(),
-                apk = Path.of(args[2]).toRealPath();
+        Path root = Path.of(plain[0]).toRealPath(),
+                draftRoot = Path.of(plain[1]).toRealPath(),
+                apk = Path.of(plain[2]).toRealPath();
         var before =
                 Json.object(Json.parse(Files.readString(draftRoot.resolve("profile.before.json"))));
         var draft =
@@ -130,9 +134,10 @@ public final class HiboardInputsTest {
             FilesSupport.removeOwnedTree(work);
         }
 
+        // The temporary import above must not populate the local import storage either: the
+        // canonical original stays inactive even when an operator selected external originals.
         check(
-                !Files.exists(
-                        root.resolve(".local/profiles/" + PROFILE + "/originals/Hiboard.apk")),
+                !Files.exists(local.originals(PROFILE).resolve("Hiboard.apk")),
                 "Canonical original must stay inactive");
         System.out.println(
                 "Hiboard-only draft delta; full missing APK RED; actual OEM atomic import GREEN;"

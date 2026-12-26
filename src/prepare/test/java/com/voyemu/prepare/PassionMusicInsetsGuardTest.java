@@ -151,10 +151,10 @@ public final class PassionMusicInsetsGuardTest {
         Path root = Path.of(args[0]),
                 stage = Path.of(args[1]),
                 original =
-                        root.resolve(
-                                ".local/profiles/"
-                                        + TestProfiles.declaring(root, PassionMusicInsetsGuard.NAME)
-                                        + "/originals/LY_Multimedia.apk");
+                        OemSources.selected(
+                                        root,
+                                        TestProfiles.declaring(root, PassionMusicInsetsGuard.NAME))
+                                .resolve("LY_Multimedia.apk");
         var originalEntries = NativeCore.entries(original);
         byte[] raw = originalEntries.get("classes2.dex");
         // No earlier step changes classes2.dex, so the guard input is the original entry.

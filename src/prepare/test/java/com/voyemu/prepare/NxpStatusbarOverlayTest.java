@@ -88,8 +88,8 @@ public final class NxpStatusbarOverlayTest {
         Path stage = Path.of(args[1]);
         Files.createDirectories(stage);
         Path originalApk =
-                root.resolve(
-                        ".local/profiles/free-09-chinese-20221230-nxp-rc45/originals/systemui.apk");
+                OemSources.originals(args, root, "free-09-chinese-20221230-nxp-rc45")
+                        .resolve("systemui.apk");
         check(
                 NativeCore.hash(Files.readAllBytes(originalApk))
                         .equals(Json.str(Json.obj(recipe, "constants"), "INPUT_SHA256")),

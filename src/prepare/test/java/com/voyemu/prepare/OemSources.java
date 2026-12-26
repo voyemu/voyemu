@@ -53,7 +53,30 @@ final class OemSources {
                     "Explicit source directory of " + profile + " required in the selected mode");
         }
 
-        return root.resolve(".local/profiles/" + profile + "/originals");
+        return selected(root, profile);
+    }
+
+    /**
+     * The originals directory of PROFILE for a direct caller without labeled dispatcher arguments:
+     * the exact payload originals directory of VOYEMU_ORIGINALS_DIR, or the kit library of
+     * VOYEMU_FETCH_ROOT, or the imported originals of CI without any selection. An explicit
+     * selection is returned in place, never replaced by the imported copies; the caller verifies
+     * the input pins itself.
+     */
+    static Path selected(Path root, String profile) {
+        String exact = System.getenv("VOYEMU_ORIGINALS_DIR");
+
+        if (exact != null && !exact.isEmpty()) {
+            return Path.of(exact);
+        }
+
+        String library = System.getenv("VOYEMU_FETCH_ROOT");
+
+        if (library != null && !library.isEmpty()) {
+            return Path.of(library).resolve(profile).resolve("payload").resolve("originals");
+        }
+
+        return root.resolve(".local/profiles/" + profile).resolve("originals");
     }
 
     /** Direct callers may supply a positional path instead of dispatcher labels. */

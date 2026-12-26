@@ -429,18 +429,20 @@ public final class NxpSystemUiClosureTest {
     }
 
     public static void main(String[] args) throws Exception {
-        need(args.length == 2, "root candidate-apk");
-        Path root = Path.of(args[0]).toRealPath(),
+        String[] plain = OemSources.positional(args);
+
+        need(plain.length == 2, "root candidate-apk");
+        Path root = Path.of(plain[0]).toRealPath(),
                 original =
-                        root.resolve(
-                                ".local/profiles/free-09-chinese-20221230-nxp-rc45/originals/systemui.apk");
+                        OemSources.originals(args, root, "free-09-chinese-20221230-nxp-rc45")
+                                .resolve("systemui.apk");
         need(
                 FilesSupport.hash(original)
                         .equals("a20c1ee2c682aad846b93010356d434ef7e43ffb314b21186a91f348ba4c497b"),
                 "original SystemUI pin differs");
         var classes = new TreeMap<String, ClassDef>();
         var container =
-                DexFileFactory.loadDexContainer(Path.of(args[1]).toFile(), Opcodes.forApi(28));
+                DexFileFactory.loadDexContainer(Path.of(plain[1]).toFile(), Opcodes.forApi(28));
 
         for (String name : container.getDexEntryNames()) {
             for (ClassDef cls : container.getEntry(name).getDexFile().getClasses()) {

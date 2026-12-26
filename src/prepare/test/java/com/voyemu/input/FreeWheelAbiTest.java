@@ -73,9 +73,9 @@ public final class FreeWheelAbiTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path originals =
-                Path.of(args[0])
-                        .resolve(".local/profiles/free-11-chinese-20260731-7.3.1/originals");
+        // The verified originals directory of the 7.3.1 source, passed in place by the dispatcher
+        // through the shared explicit selection instead of a hardcoded import path.
+        Path originals = Path.of(args[1]);
         Path api = originals.resolve("framework/QGAPI.jar"),
                 launcher = originals.resolve("Launcher.apk");
 

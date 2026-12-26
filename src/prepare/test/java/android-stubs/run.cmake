@@ -3,10 +3,23 @@ cmake_minimum_required(VERSION 3.29)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../../.." ABSOLUTE)
 include("${ROOT}/src/prepare/test/jdk.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../java_source_dependencies.cmake")
+# The OEM ABI checks read the imported originals through the shared explicit OEM input selection
+# (select_originals.cmake): without an operator selection those are the local imports of CI, and a
+# selection binds the originals of its kit in place, without any fallback to the imports. A profile
+# without a verified source of the selection skips its ABI checks instead of running on a
+# substituted or imported copy.
+include("${ROOT}/src/prepare/test/select_originals.cmake")
+select_originals("free-11-chinese-20260731-7.3.1")
+set(F731_ORIGINALS "${DIRECTORY}")
 if(TEST_OEM)
     foreach(name framework/QGAPI.jar Launcher.apk)
-        if(NOT EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/${name}")
-            message(FATAL_ERROR "OEM wheel ABI regression requires ${name}")
+        if(NOT EXISTS "${F731_ORIGINALS}/${name}")
+            if(ORIGINALS_SELECTED)
+                message(STATUS "OEM wheel ABI regression skipped: no verified ${name} of the selection")
+                set(F731_ABSENT YES)
+            else()
+                message(FATAL_ERROR "OEM wheel ABI regression requires ${name}")
+            endif()
         endif()
     endforeach()
 endif()
@@ -90,6 +103,11 @@ check(com.voyemu.prepare.SyntheticPhonePeerCallbacksTest
     FILES "${T}/fixtures/phone-peer-process/android" "${T}/fixtures/phone-peer-process/com"
         "${T}/fixtures/phone-peer-process/org" "${T}/fixtures/phone-pbap-race/com"
         "${T}/fixtures/phone-peer-process/fixture/oem" ${COMMON_BLUETOOTH})
+check(com.voyemu.prepare.PeerConfigurationTest
+    CLASSPATH "${PLATFORM}" SOURCEPATH "${ROOT}/src/prepare/java"
+    FILES "${T}/fixtures/phone-peer-process/android" "${T}/fixtures/phone-peer-process/com"
+        "${T}/fixtures/phone-peer-process/org" "${COMMON}/components/bluetooth/src/SyntheticPhonePeer.java"
+        "${COMMON}/components/bluetooth/src/PeerConfiguration.java")
 check(com.voyemu.input.FreeKeyInputSessionTest
     SOURCEPATH "${T}/free-key-input" "${COMMON11}/components/wheel-input/src")
 check(com.voyemu.input.FreeKeySubmissionTest
@@ -128,25 +146,42 @@ endforeach()
 check(com.voyemu.output.PassionNavigationReadyTest
     CLASSPATH "${PLATFORM}" SOURCEPATH "${PASSION}/patches/passion-api30-navigation-ready/src")
 check(com.voyemu.output.SecondaryDisplayTargetTest SOURCEPATH "${PASSION}/components/bootstrap/src")
-# The car signal ABI check reads the imported A9 and A11 donors and A11 clients of the interface.
+# The car signal ABI check reads the A9 donor, the A11 donors and the A11 clients of the interface
+# from the resolved originals of their profiles, without a substituted or imported fallback.
 if(TEST_OEM)
-set(CARSIGNAL_ORIGINALS free-09-chinese-20260106-6.0.3/originals/QGIME.apk
-    free-11-chinese-20250710-6.11.1/originals/MusicConcate.apk free-11-chinese-20250710-6.11.1/originals/Setting.apk
-    free-11-chinese-20260731-7.3.1/originals/MusicConcate.apk free-11-chinese-20260731-7.3.1/originals/framework/QGVehicle.jar)
+select_originals("free-09-chinese-20260106-6.0.3")
+set(A9_ORIGINALS "${DIRECTORY}")
+select_originals("free-11-chinese-20250710-6.11.1")
+set(F611_ORIGINALS "${DIRECTORY}")
+set(CARSIGNAL_ORIGINALS
+    "${A9_ORIGINALS}/QGIME.apk"
+    "${F611_ORIGINALS}/MusicConcate.apk"
+    "${F731_ORIGINALS}/MusicConcate.apk"
+    "${F611_ORIGINALS}/Setting.apk"
+    "${F731_ORIGINALS}/framework/QGVehicle.jar")
+set(CARSIGNAL_MISSING)
 foreach(ORIGINAL IN LISTS CARSIGNAL_ORIGINALS)
-    if(NOT EXISTS "${ROOT}/.local/profiles/${ORIGINAL}")
-        message(FATAL_ERROR "CarSignalAbiTest requires OEM original ${ORIGINAL}")
+    if(NOT EXISTS "${ORIGINAL}")
+        list(APPEND CARSIGNAL_MISSING "${ORIGINAL}")
     endif()
 endforeach()
-check(com.voyemu.oem.CarSignalAbiTest CLASSPATH ${JAVA_LIBRARIES}
-    FILES "${T}/fixtures/carsignal" "${ROOT}/profiles/common/components/carsignal/src" ARGS "${ROOT}")
+if(CARSIGNAL_MISSING)
+    if(ORIGINALS_SELECTED)
+        message(STATUS "CarSignalAbiTest skipped, no verified external source of: ${CARSIGNAL_MISSING}")
+    else()
+        message(FATAL_ERROR "CarSignalAbiTest requires OEM original ${CARSIGNAL_MISSING}")
+    endif()
+else()
+    check(com.voyemu.oem.CarSignalAbiTest CLASSPATH ${JAVA_LIBRARIES}
+        FILES "${T}/fixtures/carsignal" "${ROOT}/profiles/common/components/carsignal/src"
+        ARGS ${CARSIGNAL_ORIGINALS})
 endif()
-# The ABI check reads the imported 7.3.1 QGAPI and Launcher originals.
-if(TEST_OEM)
-if(EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/framework/QGAPI.jar"
-        AND EXISTS "${ROOT}/.local/profiles/free-11-chinese-20260731-7.3.1/originals/Launcher.apk")
+endif()
+# The ABI check reads the verified QGAPI and Launcher originals of the resolved 7.3.1 source.
+if(TEST_OEM AND NOT F731_ABSENT)
+if(EXISTS "${F731_ORIGINALS}/framework/QGAPI.jar" AND EXISTS "${F731_ORIGINALS}/Launcher.apk")
     check(com.voyemu.input.FreeWheelAbiTest CLASSPATH ${JAVA_LIBRARIES} "${PLATFORM}"
-        SOURCEPATH "${ROOT}/src/prepare/java" ARGS "${ROOT}")
+        SOURCEPATH "${ROOT}/src/prepare/java" ARGS "${ROOT}" "${F731_ORIGINALS}")
 else()
     message(FATAL_ERROR "FreeWheelAbiTest requires OEM originals")
 endif()

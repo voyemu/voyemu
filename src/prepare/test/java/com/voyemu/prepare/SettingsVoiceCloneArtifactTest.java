@@ -19,9 +19,12 @@ public final class SettingsVoiceCloneArtifactTest {
     }
 
     public static void main(String[] a) throws Exception {
-        Path root = Path.of(a[0]).toRealPath(),
-                request = Path.of(a[1]).toRealPath(),
-                job = Path.of(a[2]).toRealPath();
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(a);
+        Path root = Path.of(plain[0]).toRealPath(),
+                request = Path.of(plain[1]).toRealPath(),
+                job = Path.of(plain[2]).toRealPath();
         var selected = Json.obj(Json.object(Json.parse(Files.readString(request))), "tools");
         var sign = Json.obj(selected, "signing");
         var platform = Json.obj(selected, "platform");
@@ -109,7 +112,7 @@ public final class SettingsVoiceCloneArtifactTest {
         }
 
         check(log.equals(expectedLog), "pass0/pass1 ordered chain");
-        Path original = root.resolve(".local/profiles/" + id + "/originals/Setting.apk");
+        Path original = OemSources.originals(a, root, id).resolve("Setting.apk");
         var before = new TreeMap<>(NativeCore.entries(original));
         before.keySet().removeIf(DexOperations::signatureEntry);
         before.put(

@@ -16,9 +16,9 @@ set(CASES_qinggan09
     "CameraRecipeDvrEntryTest ORIGINAL:${A9}/Camera.apk"
     "Qinggan09NvramPackagingTest ROOT NEW NEEDS:${A9}"
     "DriveModeStartupOemTest ROOT WORK ORIGINAL:${A9}/CanBusService-release.apk ${PEPS}/qinggan09/com/qinggan/canbus/service/PepsPowerMode.java ${DONGFENG} dongfeng ORIGINAL:${NXP}/canbus.apk profiles/${NXP}/components/canbus/src/com/qinggan/canbus/service/PepsPowerMode.java ${DONGFENG} dongfeng-nxp"
-    "NxpLauncherSeatCardThreadTest ROOT NEW NEEDS:${NXP}"
-    "NxpLauncherWindowThreadTest ROOT NEW NEEDS:${NXP}"
-    "NxpStatusbarOverlayTest ROOT NEW NEEDS:${NXP}"
+    "NxpLauncherSeatCardThreadTest ROOT NEW SOURCE:${NXP}"
+    "NxpLauncherWindowThreadTest ROOT NEW SOURCE:${NXP}"
+    "NxpStatusbarOverlayTest ROOT NEW SOURCE:${NXP}"
     "SystemPolicyHardwareTest ORIGINAL:${A9}/SystemPolicy-release.apk ORIGINAL:${A9}/VehicleSetting.apk ORIGINAL:${F611}/SystemPolicy-release.apk ORIGINAL:${F611}/MusicConcate.apk ORIGINAL:${F731}/SystemPolicy-release.apk ORIGINAL:${F731}/MusicConcate.apk")
 set(CASES_qinggan11_prepared_apks
     "IvokaBootTest ROOT WORK ${F611} ${F731}"
@@ -102,7 +102,7 @@ set(CASES_launcher_apps
     "LauncherDvrArtifactTest ROOT WORK ${F611} ${F731}"
     "OemArm64LibrariesTest ROOT WORK ${F611} ${F731}")
 # The stock suite scans installed profiles only; never mix them into an explicit fetch run.
-if(NOT DEFINED ENV{VOYEMU_FETCH_ROOT})
+if(NOT DEFINED ENV{VOYEMU_FETCH_ROOT} AND NOT DEFINED ENV{VOYEMU_ORIGINALS_DIR})
     list(APPEND CASES_launcher_apps "OemStockApksTest ROOT WORK")
 endif()
 set(CASES_passion

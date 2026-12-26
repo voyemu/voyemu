@@ -23,12 +23,33 @@ foreach(name d8 apksigner)
     endif()
 endforeach()
 include("${ROOT}/src/prepare/test/java_source_dependencies.cmake")
+# The genuine Setting APK comes through the shared explicit OEM input selection
+# (select_originals.cmake): the imported original of CI without an operator selection, or the
+# original of the selected kit, bound in place without any fallback to the imports. The kit of
+# another profile or a missing library kit leaves the input unverified and the whole suite
+# skipped, never substituted.
+include("${ROOT}/src/prepare/test/select_originals.cmake")
 set(ID "free-11-chinese-20260731-7.3.1")
 set(PROFILE "${ROOT}/profiles/${ID}/profile.json")
 file(READ "${PROFILE}" profile)
 string(JSON filename GET "${profile}" original Setting file)
 string(JSON expected GET "${profile}" original Setting sha256)
-set(ORIGINAL "${ROOT}/.local/profiles/${ID}/originals/${filename}")
+select_originals("${ID}")
+if(DIRECTORY STREQUAL "")
+    if(ORIGINALS_SELECTED)
+        message(STATUS "OEM Settings skipped: no verified external source of the selection")
+        cmake_language(EXIT 77)
+    else()
+        message(FATAL_ERROR "Genuine readonly Setting.apk required: ${ROOT}/.local/profiles/${ID}/originals/${filename}")
+    endif()
+endif()
+if(EXTERNAL_SELECTED AND IS_DIRECTORY "${DIRECTORY}")
+    # Resolve the operator-selected root once: an ancestor link above the kit, such as /data,
+    # canonicalizes, while symbolic links inside the canonical originals tree stay rejected below.
+    file(REAL_PATH "${DIRECTORY}" DIRECTORY_CANONICAL)
+    set(DIRECTORY "${DIRECTORY_CANONICAL}")
+endif()
+set(ORIGINAL "${DIRECTORY}/${filename}")
 if(NOT EXISTS "${ORIGINAL}" OR IS_SYMLINK "${ORIGINAL}")
     message(FATAL_ERROR "Genuine readonly Setting.apk required: ${ORIGINAL}")
 endif()

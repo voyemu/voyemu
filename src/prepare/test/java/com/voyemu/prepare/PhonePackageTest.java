@@ -77,8 +77,10 @@ public final class PhonePackageTest {
                         owned.resolve("run"),
                         owned.resolve("logs"));
         copyOriginal(apk, storage.originals(id).resolve("BluetoothPhone.apk"));
-        Path framework =
-                root.resolve(".local/profiles/" + id + "/originals/" + Json.str(qgapi, "file"));
+        // The verified QGAPI original of the profile: a labeled source directory of an explicit
+        // selection, or the imported originals without a selection. The platform signing inputs
+        // below stay host imports; a fetched kit carries originals only.
+        Path framework = OemSources.originals(args, root, id).resolve(Json.str(qgapi, "file"));
         copyOriginal(framework, storage.originals(id).resolve("QGAPI.jar"));
         var signing =
                 Json.obj(

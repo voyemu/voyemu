@@ -84,10 +84,14 @@ public final class MusicArtifactPipelineTest {
     }
 
     public static void main(String[] args) throws Exception {
-        check(args.length == 3, "ROOT ACTUAL_NORMAL_REQUEST PRIVATE_WORK");
-        Path root = Path.of(args[0]).toRealPath(),
-                requestFile = Path.of(args[1]).toRealPath(),
-                work = Path.of(args[2]).toAbsolutePath().normalize();
+        // Labeled source arguments ("<profile>::<directory>") of an explicit selection pass
+        // alongside the positional ones; an explicit selection never reads the imported copies.
+        String[] plain = OemSources.positional(args);
+
+        check(plain.length == 3, "ROOT ACTUAL_NORMAL_REQUEST PRIVATE_WORK");
+        Path root = Path.of(plain[0]).toRealPath(),
+                requestFile = Path.of(plain[1]).toRealPath(),
+                work = Path.of(plain[2]).toAbsolutePath().normalize();
         var request = Json.object(Json.parse(Files.readString(requestFile)));
         String id = Json.str(request, "profile");
         check(
@@ -113,7 +117,7 @@ public final class MusicArtifactPipelineTest {
         check(
                 log.equals(expected),
                 "actual Artifacts validates every raw step before applying the complete chain");
-        Path original = root.resolve(".local/profiles/" + id + "/originals/MusicConcate.apk");
+        Path original = OemSources.originals(args, root, id).resolve("MusicConcate.apk");
         var constants = TestProfiles.constants(root, MusicFullscreenGuard.NAME, original);
         var before = NativeCore.entries(original);
         var after = NativeCore.entries(apk);

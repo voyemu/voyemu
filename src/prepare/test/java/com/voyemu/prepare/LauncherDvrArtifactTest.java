@@ -22,13 +22,24 @@ public final class LauncherDvrArtifactTest {
         Path root = Path.of(a[0]).toRealPath();
 
         if (a.length == 3) {
+            String bound = OemApkInputs.selectedProfileId();
+
+            if (bound != null && !bound.equals(PROFILE)) {
+                System.out.println("SKIP " + PROFILE + ": the selected kit is not this profile");
+                System.exit(77);
+            }
+
             run(root, Path.of(a[1]).toRealPath(), Path.of(a[2]).toAbsolutePath(), PROFILE);
 
             return;
         }
 
         Path work = Path.of(a[1]).toRealPath();
-        boolean fetch = System.getenv("VOYEMU_FETCH_ROOT") != null;
+        // The operator-selected source mode of the fetch library or the exact originals directory:
+        // the imported copies are never read in place of an explicit selection.
+        boolean fetch =
+                !System.getenv().getOrDefault("VOYEMU_FETCH_ROOT", "").isEmpty()
+                        || !System.getenv().getOrDefault("VOYEMU_ORIGINALS_DIR", "").isEmpty();
 
         if (!fetch && !OemStockApksTest.hasSigningInputs(root)) {
             System.exit(77);
@@ -36,8 +47,14 @@ public final class LauncherDvrArtifactTest {
 
         Path request = OemApkInputs.toolsRequest(root, work);
         int checked = 0;
+        String bound = OemApkInputs.selectedProfileId();
 
         for (String id : List.of(a[2], a[3])) {
+            if (bound != null && !bound.equals(id)) {
+                System.out.println("SKIP " + id + ": the selected kit is not this profile");
+                continue;
+            }
+
             if (!fetch
                     && !Files.isRegularFile(
                             root.resolve(".local/profiles/" + id + "/originals/Launcher.apk"))) {

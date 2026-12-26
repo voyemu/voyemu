@@ -162,10 +162,8 @@ public final class NxpSystemPolicyHardwareTest {
 
         Files.createDirectories(work);
         Path apk =
-                root.resolve(
-                        ".local/profiles/"
-                                + TestProfiles.pinning(root, PIN)
-                                + "/originals/systempolicy.apk");
+                OemSources.originals(args, root, TestProfiles.pinning(root, PIN))
+                        .resolve("systempolicy.apk");
         NativeCore.pinned(apk, PIN);
         Path recipePath =
                 root.resolve("profiles/" + TestProfiles.pinning(root, PIN) + "/patches/" + NAME);

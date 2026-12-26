@@ -93,23 +93,24 @@ public final class CarSignalAbiTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Path profiles = Path.of(args[0]).resolve(".local/profiles");
-        Path a9 = profiles.resolve("free-09-chinese-20260106-6.0.3/originals"),
-                a611 = profiles.resolve("free-11-chinese-20250710-6.11.1/originals"),
-                a731 = profiles.resolve("free-11-chinese-20260731-7.3.1/originals");
-        Set<String> reference = abi(classes(a9.resolve("QGIME.apk"), "classes.dex"), "A9 donor");
+        // The resolved OEM originals of the run dispatcher, passed in place through the shared
+        // explicit selection, in the A9 donor, A11 donor and A11 client order.
+        if (args.length != 5) {
+            throw new IllegalArgumentException(
+                    "A9_QGIME F611_MUSICCONCATE F731_MUSICCONCATE F611_SETTING F731_QGVEHICLE");
+        }
+
+        Set<String> reference = abi(classes(Path.of(args[0]), "classes.dex"), "A9 donor");
         Map<String, Set<String>> copies =
                 Map.of(
                         "6.11.1 donor",
-                        abi(classes(a611.resolve("MusicConcate.apk"), "classes2.dex"), "6.11.1"),
+                        abi(classes(Path.of(args[1]), "classes2.dex"), "6.11.1"),
                         "7.3.1 donor",
-                        abi(classes(a731.resolve("MusicConcate.apk"), "classes2.dex"), "7.3.1"),
+                        abi(classes(Path.of(args[2]), "classes2.dex"), "7.3.1"),
                         "6.11.1 client",
-                        abi(classes(a611.resolve("Setting.apk"), "classes.dex"), "6.11.1"),
+                        abi(classes(Path.of(args[3]), "classes.dex"), "6.11.1"),
                         "7.3.1 client",
-                        abi(
-                                classes(a731.resolve("framework/QGVehicle.jar"), "classes.dex"),
-                                "7.3.1"));
+                        abi(classes(Path.of(args[4]), "classes.dex"), "7.3.1"));
 
         check(
                 reference.contains("DESCRIPTOR=com.qinggan.carsignal.ICarSignalService")

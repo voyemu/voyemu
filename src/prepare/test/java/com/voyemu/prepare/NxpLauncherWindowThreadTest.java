@@ -29,8 +29,11 @@ public final class NxpLauncherWindowThreadTest {
                 new DexBackedDexFile(
                         Opcodes.forApi(28),
                         NativeCore.entries(
-                                        root.resolve(
-                                                ".local/profiles/free-09-chinese-20221230-nxp-rc45/originals/launcher.apk"))
+                                        OemSources.originals(
+                                                        args,
+                                                        root,
+                                                        "free-09-chinese-20221230-nxp-rc45")
+                                                .resolve("launcher.apk"))
                                 .get("classes.dex"));
         var original =
                 dex.getClasses().stream()
