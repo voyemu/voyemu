@@ -22,8 +22,17 @@ public final class Api30PreparedApkTest {
 
         Path root = Path.of(args[0]).toRealPath(), work = Path.of(args[1]).toRealPath();
         AudioPolicyGuard.useHelperSource(root.resolve(AudioPolicyGuard.HELPER_DIRECTORY));
+        // The exact selections of VOYEMU_ORIGINALS_DIR bind one profile; a case of another profile
+        // skips itself instead of reading the imported copies.
+        String bound = OemApkInputs.selectedProfileId();
+        int checked = 0;
 
         for (String id : List.of(args[2], args[3])) {
+            if (bound != null && !bound.equals(id)) {
+                System.out.println("SKIP " + id + ": the selected kit is not this profile");
+                continue;
+            }
+
             var profile = new ProfileRegistry(root, id).get(id);
 
             if (externalVehicle(profile) != id.equals(args[3])
@@ -33,6 +42,11 @@ public final class Api30PreparedApkTest {
             }
 
             checkProfile(root, work.resolve(id), profile);
+            checked++;
+        }
+
+        if (checked == 0) {
+            System.exit(77);
         }
     }
 
@@ -1201,6 +1215,12 @@ public final class Api30PreparedApkTest {
 
         if (profile.originalNavi()) {
             steps.add("original-navi-vin.json");
+
+            // A profile without the QGVehicle original installs the guarded vehicle broker
+            // into QGAPI itself; the external QGVehicle jar keeps its own patch instead.
+            if (!vehicle) {
+                steps.add("original-navi-vehicle.json");
+            }
         }
 
         if (usbVisibility(profile)) {
@@ -1245,6 +1265,7 @@ public final class Api30PreparedApkTest {
             Path originals, Path output, ProfileRegistry.Profile profile, Path work, Path platform)
             throws Exception {
         boolean usb = usbVisibility(profile);
+        boolean vehicle = externalVehicle(profile);
         var spec = Json.obj(Json.obj(profile.data(), "original"), "QGAPI");
         Path input = originals.resolve("framework/QGAPI.jar");
 
@@ -1264,16 +1285,7 @@ public final class Api30PreparedApkTest {
         inventory.remove("META-INF/MANIFEST.MF");
 
         if (profile.originalNavi()) {
-            String vin = "api30-original-navi-identity/vin-src";
-            Path shared =
-                    profile.sourceRoot().resolve("profiles/common-qinggan-11/patches").resolve(vin);
-            var helpers = new TreeMap<String, Path>();
-            helpers.put("classes2.dex", Files.isDirectory(shared) ? shared : source(profile, vin));
-
-            if (usb) {
-                helpers.put("classes3.dex", source(profile, "usb-port-metadata/src"));
-            }
-
+            var helpers = qgapiHelperSources(profile, usb, vehicle);
             checkHelpers("QGAPI", before, after, helpers, work, platform);
             inventory.addAll(helpers.keySet());
         }
@@ -1282,23 +1294,7 @@ public final class Api30PreparedApkTest {
             throw new AssertionError("QGAPI whole ZIP inventory changed: " + after.keySet());
         }
 
-        byte[] expected =
-                AudioPolicyConsumerGuard.apply(
-                        constants(profile, "api30-audio-consumer"),
-                        30,
-                        "arm64-v8a",
-                        input,
-                        before.get("classes.dex"));
-
-        if (profile.originalNavi()) {
-            expected =
-                    OriginalNaviVinGuard.apply(
-                            Json.str(spec, "sha256"), 30, "arm64-v8a", input, expected);
-        }
-
-        if (usb) {
-            expected = Free731UsbGuard.apply(expected, Free731UsbGuard.Layout.QGAPI);
-        }
+        var expected = guardedQgapiPrimaryDex(profile, spec, input, before.get("classes.dex"), usb);
 
         if (!Arrays.equals(expected, after.get("classes.dex"))) {
             throw new AssertionError("Unapproved QGAPI primary DEX mutation");
@@ -1307,5 +1303,75 @@ public final class Api30PreparedApkTest {
         if (!FilesSupport.hash(input).equals(Json.str(spec, "sha256"))) {
             throw new AssertionError("QGAPI original modified");
         }
+    }
+
+    /** Helper DEX slots of QGAPI: the VIN broker, then the vehicle broker, then the USB port. */
+    private static Map<String, Path> qgapiHelperSources(
+            ProfileRegistry.Profile profile, boolean usb, boolean vehicle) throws Exception {
+        var helpers = new TreeMap<String, Path>();
+
+        helpers.put(
+                "classes2.dex", identitySource(profile, "api30-original-navi-identity/vin-src"));
+
+        // A profile without the QGVehicle original installs the guarded vehicle broker
+        // into QGAPI itself; the external QGVehicle jar keeps its own patch instead.
+        if (vehicle) {
+            return usb ? withUsbHelper(profile, helpers, "classes3.dex") : helpers;
+        }
+
+        helpers.put(
+                "classes3.dex",
+                identitySource(profile, "api30-original-navi-identity/vehicle-src"));
+
+        return usb ? withUsbHelper(profile, helpers, "classes4.dex") : helpers;
+    }
+
+    private static Map<String, Path> withUsbHelper(
+            ProfileRegistry.Profile profile, Map<String, Path> helpers, String slot)
+            throws Exception {
+        helpers.put(slot, source(profile, "usb-port-metadata/src"));
+
+        return helpers;
+    }
+
+    private static Path identitySource(ProfileRegistry.Profile profile, String relative)
+            throws Exception {
+        Path shared =
+                profile.sourceRoot()
+                        .resolve("profiles/common-qinggan-11/patches")
+                        .resolve(relative);
+
+        return Files.isDirectory(shared) ? shared : source(profile, relative);
+    }
+
+    private static byte[] guardedQgapiPrimaryDex(
+            ProfileRegistry.Profile profile,
+            Map<String, Object> spec,
+            Path input,
+            byte[] before,
+            boolean usb)
+            throws Exception {
+        var expected =
+                AudioPolicyConsumerGuard.apply(
+                        constants(profile, "api30-audio-consumer"), 30, "arm64-v8a", input, before);
+
+        if (profile.originalNavi()) {
+            expected =
+                    OriginalNaviVinGuard.apply(
+                            Json.str(spec, "sha256"), 30, "arm64-v8a", input, expected);
+
+            if (!externalVehicle(profile)) {
+                expected =
+                        OriginalNaviVehicleGuard.apply(
+                                "original:QGAPI",
+                                Json.str(spec, "sha256"),
+                                30,
+                                "arm64-v8a",
+                                input,
+                                expected);
+            }
+        }
+
+        return usb ? Free731UsbGuard.apply(expected, Free731UsbGuard.Layout.QGAPI) : expected;
     }
 }
