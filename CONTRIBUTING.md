@@ -24,7 +24,9 @@ ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failu
 
 ## Checks before commit
 
-Enable the repository hook once per clone. It checks staged whitespace, source formatting and Checkstyle using the pinned tools. It reads the staged bytes without changing the index or working files.
+Enable both repository hooks once per clone. `pre-commit` checks staged whitespace, source formatting and Checkstyle using the pinned tools. Neither hook changes the index or working files.
+
+`pre-push` runs the full [Error Prone check](docs/dev/checks.md#error-prone) once per distinct commit at the tip of the refs being pushed, even for new refs and documentation changes. It skips ref deletions. It runs the commit’s own CMake script in a temporary checkout, so push only trusted code. Install the pinned dependencies in `.local/toolchains` first and allow directory symlinks. The hook downloads nothing and blocks the push if the check fails or cannot run.
 
 ```sh
 git config --local core.hooksPath src/dev/git-hooks

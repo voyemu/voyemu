@@ -823,6 +823,7 @@ if(BUILD_TESTING)
     voyemu_add_test(root_layout LABELS host TIMEOUT 60 COMMAND root_layout_test $<TARGET_FILE:voyemu>)
     if(NOT WIN32)
         voyemu_add_test(pre_commit_hook LABELS host TIMEOUT 30 COMMAND bash "${voyemu_project_root}/src/dev/git-hooks/pre-commit.test.sh")
+        voyemu_add_test(pre_push_hook LABELS host TIMEOUT 30 COMMAND bash "${voyemu_project_root}/src/dev/git-hooks/pre-push.test.sh")
     endif()
     if(VOYEMU_LINUX)
         # Every published ZIP is packed on Linux by the pinned 7-Zip of the package tools.

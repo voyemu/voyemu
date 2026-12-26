@@ -150,6 +150,13 @@ public final class StockWindowTest {
         }
     }
 
+    // The rejected diagnostic keeps ASCII text, so the capture byte stream stays identical in any
+    // platform charset; JDK 8 has no charset-explicit PrintStream constructor without a deprecated
+    // charset-name argument, so the paired reader below fixes the decoding explicitly.
+    private static String utf8Text(java.io.ByteArrayOutputStream out) {
+        return new String(out.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     private static void rejectedRead() {
         Map<String, Window> before = inventory(false), after = inventory(false);
         String identity = WindowMetadata.identities(before, PRIMARY);
@@ -171,7 +178,7 @@ public final class StockWindowTest {
         }
 
         require(
-                "VOYEMU_UI_REJECTION window_geometry_changed".equals(log.toString().trim()),
+                "VOYEMU_UI_REJECTION window_geometry_changed".equals(utf8Text(log).trim()),
                 "missing, duplicate or unsafe rejection detail");
     }
 
@@ -194,7 +201,7 @@ public final class StockWindowTest {
                                 == (reason == null),
                         "wrong visibility verdict");
                 String expected = reason == null ? "" : "VOYEMU_UI_REJECTION " + reason;
-                require(expected.equals(log.toString().trim()), "wrong visibility diagnostic");
+                require(expected.equals(utf8Text(log).trim()), "wrong visibility diagnostic");
                 log.reset();
             }
         } finally {

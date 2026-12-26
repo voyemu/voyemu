@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Check each destination tip once, even for new refs or unknown remote bases.
+export GIT_NO_REPLACE_OBJECTS=1 GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL=
+tips=' '
+while read -r local_ref oid remote_ref base extra; do
+    if [[ ! $oid =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ || ! $base || $extra ]]; then
+        echo 'pre-push: invalid Git update' >&2
+        exit 1
+    fi
+    [[ $oid =~ ^0+$ ]] && continue
+    commit=$(git rev-parse --verify "$oid^{commit}")
+    [[ $tips == *" $commit "* ]] || tips+="$commit "
+done
+[[ $tips != ' ' ]] || exit 0
+
+root=$(git rev-parse --show-toplevel)
+objects=$(git rev-parse --path-format=absolute --git-path objects)
+format=$(git rev-parse --show-object-format)
+# source_files.cmake runs git ls-files. Give it a private index and work tree,
+# without registering a worktree or inheriting the push's repository settings.
+local_vars=$(git rev-parse --local-env-vars)
+unset $local_vars
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1
+mkdir -p "$root/.local/build/jobs"
+work=$(mktemp -d "$root/.local/build/jobs/pre-push.XXXXXXXX")
+trap 'rm -rf -- "${work:?}"' EXIT
+trap 'exit 1' HUP INT TERM
+
+if [[ ! -d $root/.local/toolchains ]]; then
+    echo 'pre-push: install the pinned Error Prone dependencies in .local/toolchains' >&2
+    exit 1
+fi
+for commit in $tips; do
+    echo "pre-push: running Error Prone on $commit" >&2
+    snapshot=$(mktemp -d "$work/tree.XXXXXXXX")
+    git init -q --template= --object-format="$format" "$snapshot"
+    (
+        cd "$snapshot"
+        printf '%s\n' "$objects" > .git/objects/info/alternates
+        git read-tree "$commit"
+        git checkout-index --all
+        mkdir .local
+        cmake -E create_symlink "$root/.local/toolchains" .local/toolchains
+        cmake -P src/app/errorprone.cmake
+    )
+done

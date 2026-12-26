@@ -30,9 +30,43 @@ public final class KernelSourceTest {
     }
 
     /** One ustar member: a regular file, a directory or a symlink. */
-    record Member(String name, int mode, String link, byte[] content, char type) {
+    static final class Member {
+        private final String name;
+        private final int mode;
+        private final String link;
+        private final byte[] content;
+        private final char type;
+
+        Member(String name, int mode, String link, byte[] content, char type) {
+            this.name = name;
+            this.mode = mode;
+            this.link = link;
+            this.content = content;
+            this.type = type;
+        }
+
         Member(String name, int mode, String link, byte[] content) {
             this(name, mode, link, content, link != null ? '2' : name.endsWith("/") ? '5' : '0');
+        }
+
+        String name() {
+            return name;
+        }
+
+        int mode() {
+            return mode;
+        }
+
+        String link() {
+            return link;
+        }
+
+        byte[] content() {
+            return content;
+        }
+
+        char type() {
+            return type;
         }
     }
 
@@ -177,7 +211,19 @@ public final class KernelSourceTest {
             "https://android.googlesource.com/kernel/fixture/+archive/0123456789abcdef.tar.gz";
 
     private static final class Canned implements KernelSource.Transport {
-        record Plan(int status, byte[] body, int writeBytes, long declared) {}
+        static final class Plan {
+            final int status;
+            final byte[] body;
+            final int writeBytes;
+            final long declared;
+
+            Plan(int status, byte[] body, int writeBytes, long declared) {
+                this.status = status;
+                this.body = body;
+                this.writeBytes = writeBytes;
+                this.declared = declared;
+            }
+        }
 
         private final ArrayDeque<Plan> plans = new ArrayDeque<>();
         String unreachable;
@@ -484,7 +530,7 @@ public final class KernelSourceTest {
         var guarded =
                 new ByteArrayInputStream(archive) {
                     @Override
-                    public int read(byte[] bytes, int offset, int length) {
+                    public synchronized int read(byte[] bytes, int offset, int length) {
                         expect(length > 0, "Overflow stalled body read");
 
                         return super.read(bytes, offset, length);

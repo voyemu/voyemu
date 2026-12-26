@@ -241,7 +241,7 @@ final class KernelArchive {
                             && !target.startsWith("/")
                             && !target.contains("\\"),
                     "Unsafe archive link " + path);
-            String[] parts = target.split("/");
+            String[] parts = target.split("/", 0);
 
             for (int i = parts.length - 1; i >= 0; i--) {
                 pending.addFirst(parts[i]);
