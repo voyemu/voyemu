@@ -476,7 +476,10 @@ struct SessionPersistenceFixture {
                 // B's page with a different identity and must obtain its own challenge.
                 write_private_json(path, death);
                 session.graphics_[1].terminate(1000);
+                assert(!session.graphics_[1].alive());
+                next_frames.reset(); // The fixture holds B's mapping on behalf of the worker.
                 session.retire_graphics_worker(1, false, "retired");
+                assert(!std::filesystem::exists(source));
                 successor = {62, 63};
                 child.output = root / "third.log";
                 session.graphics_.push_back(ChildProcess::launch(child));
@@ -5568,6 +5571,10 @@ static void qinggan11_vehicle_catalog() {
 }
 
 int main(int argc, char **argv) try {
+    if (auto result = voyemu::ChildProcess::run_child_owner(argc, argv)) {
+        return *result;
+    }
+
     const bool terminal_only = argc == 2 &&
                                std::string_view(argv[1]) == "--terminal-operations-only";
 

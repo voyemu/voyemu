@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -15,7 +16,7 @@ voyemu::Json active_record(const Arguments &args);
 // The exclusive lock of a session file, taken without waiting; throws SESSION_LOCK when held.
 class OperationLock {
 public:
-    explicit OperationLock(const std::filesystem::path &path);
+    explicit OperationLock(const std::filesystem::path &path, bool create = true);
     ~OperationLock();
     OperationLock(const OperationLock &) = delete;
     OperationLock &operator=(const OperationLock &) = delete;
@@ -27,8 +28,16 @@ private:
 // Whether the supervisor of session id no longer serves its endpoint: a removed Unix socket on
 // POSIX, an endpoint that no longer answers for the session on Windows.
 bool session_endpoint_gone(const std::filesystem::path &endpoint, const std::string &id);
-// Completes a stopped epoch under its locks: POSIX stops what a vanished supervisor left and
-// waits for the session resources; true when the session is gone.
+// A passive completion fence. Only an explicit owned stop may recover orphaned processes.
+// An ownership-bound caller (stop, restart, refresh) must own the fenced epoch; a fresh start
+// proves the previous epoch's own record consistency without adopting the new caller identity.
+std::function<void()> stopped_scope(const Arguments &args, const Json &active, bool foreign,
+                                    bool bind_ownership);
+bool supervisor_resources_free(const std::filesystem::path &directory);
+Json finish_explicit_stop(const std::filesystem::path &directory, const std::string &id,
+                          const std::filesystem::path &endpoint, const Json &terminal,
+                          std::chrono::steady_clock::time_point deadline,
+                          const std::function<void()> &verify);
 bool finish_stopped_epoch(const std::filesystem::path &directory, const std::string &id,
                           const std::filesystem::path &endpoint, bool gone,
                           std::chrono::steady_clock::time_point deadline);

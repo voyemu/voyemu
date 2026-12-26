@@ -17,7 +17,9 @@ inline CastTrace::Sink cast_debug_sink() {
             logging::try_write(logging::Level::debug, "navigation", "ivicast.transition",
                                {{"request", request}, {"stage", stage}, {"state", state}});
         } catch (...) {
-            // Even field construction must not interrupt the relay or the reader.
+            // The single-field overload also protects field construction.
+            logging::try_write(logging::Level::debug, "navigation", "ivicast.trace_failed", "stage",
+                               "fields");
         }
     };
 }

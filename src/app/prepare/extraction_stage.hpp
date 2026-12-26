@@ -1,6 +1,7 @@
 #pragma once
 #include "check.hpp"
 #include "interruption.hpp"
+#include "logging.hpp"
 #include "model.hpp"
 #include "ordinary_path.hpp"
 #include "process.hpp"
@@ -25,7 +26,10 @@ public:
             if (!published_ && identity() == identity_) {
                 std::filesystem::remove_all(path_);
             }
-        } catch (...) { /* Retain a stage whose ownership cannot be verified. */
+        } catch (...) {
+            // Never retry removal when ownership is uncertain.
+            logging::try_write(logging::Level::debug, "prepare", "cleanup.failed", "kind",
+                               "extraction");
         }
     }
 
@@ -55,7 +59,7 @@ private:
         const auto object = os::owned_file_object(path_, true).object;
         need_(object.has_value(), "owned extraction stage required");
 
-        return *object;
+        return object.value();
     }
 
     std::filesystem::path path_;

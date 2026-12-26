@@ -156,17 +156,11 @@ int voyemu::cli::dispatch(int argc, char **argv) {
             return voyemu::cli::check_command(args, emit);
         }
 
-        if (args.command == "restart") {
-            if (const auto failed = voyemu::cli::restart_command(args, emit)) {
-                return *failed;
-            }
-        }
-
         if (args.command == "status" || args.command == "stop" || args.command == "patch") {
             return voyemu::cli::session_command(args, emit);
         }
 
-        if (args.command == "start") {
+        if (args.command == "start" || args.command == "restart") {
             return voyemu::cli::start_command(args, emit);
         }
 

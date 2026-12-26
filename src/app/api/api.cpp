@@ -4,6 +4,7 @@
 #include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "passion_native_power.hpp"
+#include "session_terminal.hpp"
 #include "version.hpp"
 #include <algorithm>
 #include <sstream>
@@ -1441,40 +1442,54 @@ Json Api::control(const Json &request, const Json &operation, bool mutation, int
         }
     }
 
-    if (operation.value("op", std::string{}) == "status") {
+    const auto terminal_status = [&](bool late) -> std::optional<Json> {
+        if (!late &&
+            !StoppedAndroidLease::endpoint_absent(record.at("endpoint").get<std::string>())) {
+            return std::nullopt;
+        }
+
         const auto directory = path_from_utf8(record.at("directory").get<std::string>()),
                    terminal_path = directory / "runtime.json";
 
-        if (StoppedAndroidLease::endpoint_absent(record.at("endpoint").get<std::string>()) &&
-            ordinary_native_launch_file(terminal_path)) {
-            auto terminal = read_private_json(terminal_path);
-
-            if (terminal.value("session_id", std::string{}) ==
-                        record.at("session_id").get<std::string>() &&
-                terminal.value("stopped", false)) {
-                terminal["ok"] = true;
-                terminal["state"] = read_private_json(directory / "vehicle-state.json",
-                                                      vehicle_state_bytes);
-                terminal["held_buttons"] = 0;
-                terminal["wheel_routes"] = nullptr;
-                terminal["observation_source"] = "owned terminal runtime record";
-
-                return public_snapshot(std::move(terminal), request);
-            }
+        if (!ordinary_native_launch_file(terminal_path)) {
+            return std::nullopt;
         }
-    }
+
+        auto terminal = read_private_json(terminal_path);
+
+        if (!terminal_epoch(terminal, record)) {
+            return std::nullopt;
+        }
+
+        terminal["ok"] = true;
+        terminal["state"] = read_private_json(directory / "vehicle-state.json",
+                                              vehicle_state_bytes);
+        terminal["held_buttons"] = 0;
+        terminal["wheel_routes"] = nullptr;
+        terminal["observation_source"] = "owned terminal runtime record";
+
+        if (session_record(request, false) != record) {
+            throw VoyemuError("TEST_SESSION", "active session changed during status");
+        }
+
+        return terminal;
+    };
 
     const auto name = operation.value("op", std::string{});
     const bool power = name == "test_media_power", restart = name.starts_with("machine_restart");
     const auto endpoint = record.at("endpoint").get<std::string>();
     try {
-        contacted_ = true;
+        const auto send = [&] {
+            contacted_ = true;
 
-        if (mutation) {
-            dispatched_ = true;
-        }
+            if (mutation) {
+                dispatched_ = true;
+            }
 
-        auto response = transports_.control(endpoint, op, timeout_ms);
+            return transports_.control(endpoint, op, timeout_ms);
+        };
+        auto response = name == "status" && !mutation ? session_status(terminal_status, send)
+                                                      : send();
 
         // The transport rejects a saturated request before the session handler can add its epoch.
         if (response.is_object() && response.size() == 2 && response.contains("ok") &&

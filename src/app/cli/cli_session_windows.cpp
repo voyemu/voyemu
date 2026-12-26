@@ -1,12 +1,20 @@
 #include "cli_commands.hpp"
 #include "cli_session_host.hpp"
+#include "machine_lock.hpp"
 #include <windows.h>
 
 namespace voyemu::cli {
-OperationLock::OperationLock(const std::filesystem::path &path) {
-    voyemu::ensure_private_directory(path.parent_path());
-    const HANDLE file = voyemu::detail::open_private_state_lock(path, GENERIC_READ | GENERIC_WRITE,
-                                                                OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL);
+OperationLock::OperationLock(const std::filesystem::path &path, bool create) {
+    if (create) {
+        voyemu::ensure_private_directory(path.parent_path());
+    } else if (std::filesystem::symlink_status(path).type() ==
+               std::filesystem::file_type::not_found) {
+        return;
+    }
+
+    const HANDLE file = voyemu::detail::open_private_state_lock(
+            path, GENERIC_READ | GENERIC_WRITE, create ? OPEN_ALWAYS : OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT);
 
     if (file == INVALID_HANDLE_VALUE) {
         throw voyemu::cli::LocalizedError("SESSION_LOCK", "error.profile_busy");
@@ -23,14 +31,22 @@ OperationLock::~OperationLock() {
     }
 }
 
-bool session_endpoint_gone(const std::filesystem::path &endpoint, const std::string &id) {
-    try {
-        auto result = voyemu::request(endpoint, {{"op", "status"}, {"session_id", id}}, 100);
+bool session_endpoint_gone(const std::filesystem::path &endpoint, const std::string &) {
+    return voyemu::api::StoppedAndroidLease::endpoint_absent(endpoint);
+}
 
-        return result.value("session_id", std::string{}) != id;
-    } catch (const std::exception &) {
-        return true;
-    }
+std::function<void()> stopped_scope(const Arguments &, const Json &, const bool, const bool) {
+    return [] {};
+}
+
+bool supervisor_resources_free(const std::filesystem::path &) {
+    return true;
+}
+
+Json finish_explicit_stop(const std::filesystem::path &, const std::string &,
+                          const std::filesystem::path &, const Json &,
+                          std::chrono::steady_clock::time_point, const std::function<void()> &) {
+    throw VoyemuError("SESSION_STOP_RESOURCES_UNKNOWN", "Windows supervisor release not proven");
 }
 
 bool finish_stopped_epoch(const std::filesystem::path &, const std::string &,
@@ -51,10 +67,12 @@ std::optional<Json> stop_without_supervisor(const Arguments &args) {
         return std::nullopt;
     }
 
-    voyemu::api::StoppedAndroidLease lease(args.root, args.profile, args.machine,
-                                           active.at("session_id").get<std::string>(),
-                                           args.ownership_id);
-    auto terminal = lease.publish_terminal();
+    voyemu::api::StoppedAndroidLease lease(
+            args.root, args.profile, args.machine, active.at("session_id").get<std::string>(),
+            args.ownership_id, voyemu::api::StoppedAndroidLease::Purpose::stop);
+    auto terminal = recover_machine_epoch(args.root, args.machine, active, args.machine_path, [&] {
+        return lease.publish_terminal();
+    });
     terminal["ok"] = true;
 
     return terminal;

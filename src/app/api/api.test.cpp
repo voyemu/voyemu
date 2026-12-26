@@ -378,6 +378,7 @@ int main(int argc, char **argv) try {
     Session session(directory, id, canonical);
     write_private_json(root / ".local/machines" / name / "active" / (name + ".json"),
                        {{"schema", 1},
+                        {"profile", name},
                         {"session_id", id},
                         {"directory", directory.string()},
                         {"endpoint", "unused-owned-fixture"}});
@@ -407,6 +408,7 @@ int main(int argc, char **argv) try {
     Json status_screens;
     api::Transports transport;
     std::function<Json(const Json &)> fixture_media_input;
+    std::unique_ptr<api::FileLock> supervisor_fixture;
     transport.control = [&](const auto &, const Json &op, int) {
         ++calls;
 
@@ -430,6 +432,10 @@ int main(int argc, char **argv) try {
         }
 
         auto reply = session.handle(op);
+
+        if (op.at("op") == "stop") {
+            supervisor_fixture.reset();
+        }
 
         if (op.at("op") == "status") {
             reply["android_pid"] = changed ? 124 : 123;
@@ -653,6 +659,7 @@ int main(int argc, char **argv) try {
         auto publish = [&](const std::string &sid, const std::string &ownership,
                            const std::string &machine) {
             const auto path = scoped_root / ".local/machines" / machine / "sessions" / sid;
+            ensure_private_directory(scoped_root / "machines" / machine);
             ensure_private_directory(path);
             write_private_json(path / "machine-selection.json",
                                {{"machine", machine},
@@ -731,8 +738,8 @@ int main(int argc, char **argv) try {
                 // A foreign legacy supervisor remains locked throughout our scoped stop.
                 api::FileLock foreign(scoped_root / ".local/machines" / name / "active" /
                                       (name + ".supervisor.lock"));
-                // The live supervisor serves its endpoint until it stops; an absent endpoint with a
-                // released lock would be an orphaned session.
+                // A live supervisor holds its lock until the terminal publication.
+                auto supervisor = std::make_unique<api::FileLock>(own_lock);
                 { std::ofstream(endpoints.at(first)) << "live supervisor endpoint"; }
                 const auto prior = scoped_transport.control;
                 scoped_transport.control = [&](const std::filesystem::path &endpoint,
@@ -742,13 +749,16 @@ int main(int argc, char **argv) try {
                     if (op.at("op") == "stop") {
                         write_private_json(scoped_root / ".local/machines/machine-a/sessions" /
                                                    first / "runtime.json",
-                                           {{"session_id", first},
+                                           {{"schema", 1},
+                                            {"session_id", first},
+                                            {"endpoint", path_utf8(endpoint)},
                                             {"stopped", true},
                                             {"deliveries",
                                              {{"qnx",
                                                {{"status", "not_started"},
                                                 {"last_error", "terminal-private-marker"}}}}}});
                         std::filesystem::remove(endpoint);
+                        supervisor.reset();
                     }
 
                     return reply;
@@ -4267,6 +4277,8 @@ int main(int argc, char **argv) try {
                                     (name + ".supervisor.lock"));
         file << "owned-lock-fixture";
     }
+    supervisor_fixture = std::make_unique<api::FileLock>(root / ".local/machines" / name /
+                                                         "active" / (name + ".supervisor.lock"));
     Json stopped;
 
     // The named pipe of a Windows session can keep a connected client after its terminal record.

@@ -51,6 +51,10 @@ public:
     ChildProcess(const ChildProcess &) = delete;
     ChildProcess &operator=(const ChildProcess &) = delete;
     static ChildProcess launch(const ProcessSpec &spec);
+    // SDK and window lifetimes end even on abrupt supervisor exit. Never used for detachable
+    // guests.
+    static ChildProcess launch_bound(const ProcessSpec &spec);
+    static std::optional<int> run_child_owner(int argc, char **argv);
     using OutputSanitizer = std::function<std::string(std::string_view, std::int64_t, bool)>;
     // Only sanitized bytes reach output; one bounded reader belongs to this child.
     static ChildProcess launch_sanitized(const ProcessSpec &spec, OutputSanitizer sanitizer,

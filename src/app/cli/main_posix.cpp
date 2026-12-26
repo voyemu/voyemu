@@ -1,8 +1,13 @@
+#include "core/process.hpp"
 #include "main_host.hpp"
 #include <csignal>
 #include <sys/stat.h>
 
 int main(int argc, char **argv) {
+    if (auto result = voyemu::ChildProcess::run_child_owner(argc, argv)) {
+        return *result;
+    }
+
     return voyemu::cli::dispatch(argc, argv);
 }
 

@@ -65,9 +65,6 @@ int deps_command(const Arguments &args, const Emit &emit);
 int build_command(const Arguments &args, const Emit &emit);
 int check_command(const Arguments &args, const Emit &emit);
 int machine_snapshot_command(const Arguments &args, const Emit &emit);
-// Stops the running session of a restart: a failure ends the command with its exit code,
-// otherwise the command continues as start.
-std::optional<int> restart_command(Arguments &args, const Emit &emit);
 // status, stop and patch of the running session.
 int session_command(const Arguments &args, const Emit &emit);
 int start_command(Arguments &args, const Emit &emit);

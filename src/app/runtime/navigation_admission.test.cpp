@@ -6,6 +6,7 @@
 #include <cassert>
 #include <chrono>
 #include <iostream>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -352,7 +353,7 @@ static AdmissionMeasurements cast_measurement(std::string instance, unsigned ivc
     h["presentation"] = navigation_test::journal(identity, " ivc=" + generation + request, category,
                                                  101, 7 + later, 2 + later, 11 + later);
     navigation_test::evidence(h, identity, false);
-    auto &k = *m.ivicast;
+    auto &k = m.ivicast.value();
     k.ivc = ivc;
     k.show = 3 + later;
     m.first = frame(generation + " " + show + " 43 4 44 10001 4 " + (later ? "8 3 12" : "7 2 11") +
@@ -456,7 +457,7 @@ static void cast_sessions() {
                     }
                 }
 
-                m.ivicast->subscriber_start = 42;
+                m.ivicast.value().subscriber_start = 42;
                 assert(admission_from_measurement(m));
             }
 
@@ -485,7 +486,7 @@ static void stream_sessions() {
     auto check = [&](const char *name, unsigned connections, unsigned ivc, bool restart,
                      bool expected) {
         LiveNavigation live(path, "session", 2);
-        graphics::ScreenNavigationFeed receiver(path);
+        std::optional<graphics::ScreenNavigationFeed> receiver(std::in_place, path);
         CastFixture relay;
         auto show = [&](unsigned event) {
             relay.open();
@@ -514,7 +515,7 @@ static void stream_sessions() {
                         Json::array({0xac106415u, 0x1234u, 33u, 49u, tx, rx, empty, drains});
                 m.first = frame(m.first.bytes);
                 const bool ok = live.publish(m, live.snapshot());
-                assert(ok == receiver.poll().frame);
+                assert(ok == receiver->poll().frame);
 
                 return ok;
             };
@@ -540,20 +541,20 @@ static void stream_sessions() {
                     }
 
                     live.observe(relay.event(start));
-                    assert(live.snapshot() == accepted && !receiver.poll().revoked);
+                    assert(live.snapshot() == accepted && !receiver->poll().revoked);
                 }
             }
 
             if (n == connections && drained && !later) {
                 live.observe(relay.event(start + 10)); // STOP
-                assert(receiver.poll().revoked && !live.snapshot().request);
+                assert(receiver->poll().revoked && !live.snapshot().request);
                 const auto next = show(start + 16);
                 auto again = [&](const std::string &owner, bool fresh, unsigned boundary) {
                     auto after = cast_measurement(owner, generation, fresh);
                     after.history["stream_v1"] = after.history["navigation"]["stream_after"] =
                             Json::array({0xac106415u, 0x1234u, boundary, 98u, 58u, 44u, 3u, 6u});
                     const bool ok = live.publish(after, next);
-                    assert(ok == receiver.poll().frame);
+                    assert(ok == receiver->poll().frame);
 
                     return ok;
                 };
@@ -564,7 +565,7 @@ static void stream_sessions() {
                 relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
                 relay.packet(false, 16, {10, 16, 0, 0, 2, 0x67, 1, 0, 13});
                 live.observe(relay.event(start + 16));
-                assert(!live.snapshot().request && receiver.poll().revoked);
+                assert(!live.snapshot().request && receiver->poll().revoked);
                 std::cerr
                         << "stream STOP: replay, old-boundary and retired source refused; new-show passed; ambiguous revoked\n";
             }
@@ -572,7 +573,7 @@ static void stream_sessions() {
             if (n != connections) {
                 relay.packet(false, 17, {});
                 live.observe(relay.event(start));
-                assert(!live.snapshot().request && !receiver.poll().frame);
+                assert(!live.snapshot().request && !receiver->poll().frame);
                 relay.connect();
             }
         };
@@ -586,14 +587,15 @@ static void stream_sessions() {
         }
 
         trial(connections, ivc, restart ? b : a, ivc > 1);
+        receiver.reset();
         live.close();
+        assert(!std::filesystem::exists(path));
     };
 
     check("java", 2, 1, true, true);
     check("reconnect", 3, 2, true, true);
     check("qnx", 1, 2, false, true);
     check("reuse", 2, 1, false, false);
-    std::filesystem::remove(path);
     assert(correct);
 }
 

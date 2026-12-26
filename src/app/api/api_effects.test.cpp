@@ -23,9 +23,14 @@ struct SessionPersistenceFixture {
 
 using namespace voyemu;
 
-int main() {
-    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                      ("effects-" + random_token());
+int main(int argc, char **argv) try {
+    if (argc != 2) {
+        std::cerr << "expected private API test directory\n";
+
+        return 1;
+    }
+
+    const auto root = std::filesystem::path(argv[1]) / ("effects-" + random_token());
 
     ensure_private_directory(root);
     bool passed = true;
@@ -151,17 +156,25 @@ int main() {
         check(error.at("code") == code && error.at("outcome") == outcome &&
                       error.at("retryable") == (mode == "busy"),
               mode + ": " + error.at("code").get<std::string>() + "/" +
-                      error.at("outcome").get<std::string>());
+                      error.at("outcome").get<std::string>() + ": " + error.value("message", ""));
         api::Api reopened(root, "unused-cli", transport);
 
         for (const auto *key : {"request_id", "operation_id"}) {
-            const auto record = reopened.call({{"schema", 1},
+            const auto lookup = reopened.call({{"schema", 1},
                                                {"op", "operation.get"},
                                                {"profile", "fixture"},
                                                {"request_id", random_token()},
                                                {"session", request.at("session")},
-                                               {"target", {{key, response.at(key)}}}})
-                                        .at("result");
+                                               {"target", {{key, response.at(key)}}}});
+
+            if (!lookup.at("ok") || !lookup.contains("result")) {
+                check(false, mode + ": operation.get by " + key + ": " +
+                                     lookup.value("error", Json::object())
+                                             .value("message", "missing result"));
+                continue;
+            }
+
+            const auto &record = lookup.at("result");
             check(record.at("status") == "terminal" && record.at("outcome") == outcome &&
                           record.at("response") == response,
                   mode + ": terminal receipt");
@@ -173,7 +186,14 @@ int main() {
 
         if (power) {
             SessionPersistenceFixture::reset(session);
+        }
 
+        if (!calls) {
+            check(false, mode + ": operation never reached the transport");
+            continue; // No delayed DOWN or power record exists to inspect.
+        }
+
+        if (power) {
             if (mode == "off") {
                 const auto android = read_private_json(directory / "runtime.json")
                                              .at("deliveries")
@@ -260,4 +280,8 @@ int main() {
     std::filesystem::remove_all(root);
 
     return passed ? 0 : 1;
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }

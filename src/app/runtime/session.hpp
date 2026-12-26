@@ -68,6 +68,8 @@ void record_session_process(const std::filesystem::path &directory, const std::s
                             const std::string &launch_intent = {});
 // Launches a child of the session: POSIX records its identity under the write-ahead launch intent
 // of launch_session_process, Windows owns it through the job object of ChildProcess.
+ChildProcess launch_session_window(const ProcessSpec &spec, const std::filesystem::path &directory,
+                                   const std::string &session_id);
 ChildProcess launch_session_child(const ProcessSpec &spec, const std::filesystem::path &directory,
                                   const std::string &session_id, std::uint64_t nonce = 0);
 // Write-ahead launch intent fences an interrupted spawn until its exact identity is registered.
@@ -89,9 +91,9 @@ void await_session_resources(const std::filesystem::path &directory,
 void record_session_endpoint(const std::filesystem::path &directory, const std::string &session_id,
                              const std::filesystem::path &endpoint);
 // The regular stop of a session whose supervisor exited, under its launch and supervisor locks.
-// Signals only exact recorded process identities, verifies RAM is unused and retires its socket.
+// Requires proven process absence and idle resources; never signals a receipt PID.
 Json stop_orphaned_session(const std::filesystem::path &directory, const std::string &session_id,
-                           const std::string &endpoint);
+                           const std::string &endpoint, const std::function<void()> &verify = {});
 class ControlServer {
 public:
     using Handler = std::function<Json(const Json &)>;

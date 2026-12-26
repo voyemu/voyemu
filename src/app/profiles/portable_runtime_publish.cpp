@@ -10,6 +10,11 @@ namespace voyemu {
 using namespace portable_detail;
 
 namespace {
+// These empty coordination files are opened exclusively on Windows. They are not payload.
+bool machine_lease(const std::filesystem::path &seed, const std::filesystem::path &path) {
+    return path == seed / ".voyemu-launch.lock" || path == seed / ".voyemu-supervisor.lock";
+}
+
 // Same OS exclusion as CLI OperationLock, independent of API library dependencies: an exclusive
 // lock on an owned single-link regular file; refusal names the operation which needs the profile
 // stopped.
@@ -226,6 +231,10 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     std::map<std::filesystem::path, Json> preserved;
 
     for (const auto &entry : std::filesystem::recursive_directory_iterator(seed)) {
+        if (machine_lease(seed, entry.path())) {
+            continue;
+        }
+
         ordinary(entry.path());
 
         if (entry.is_regular_file() && entry.path() != manifest_file && entry.path() != embedded) {
@@ -475,6 +484,10 @@ Json publish_machine_android_system(
     (void)checked_can_model_receipt(seed, manifest);
 
     for (const auto &entry : std::filesystem::recursive_directory_iterator(seed)) {
+        if (machine_lease(seed, entry.path())) {
+            continue;
+        }
+
         const auto path = entry.path();
         ordinary(path);
 
@@ -1071,6 +1084,10 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
     std::map<std::filesystem::path, std::pair<Json, std::string>> preserved;
 
     for (const auto &entry : std::filesystem::recursive_directory_iterator(seed)) {
+        if (machine_lease(seed, entry.path())) {
+            continue;
+        }
+
         const auto path = entry.path();
         ordinary(path);
 

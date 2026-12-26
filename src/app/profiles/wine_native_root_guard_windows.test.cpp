@@ -22,26 +22,26 @@ int main(int argc, char **argv) {
             return 77;
         }
 
-        std::filesystem::create_directories(argv[1]);
-        // The default Wine Z: drive maps / through the reparse point under test.
-        const std::filesystem::path root = std::filesystem::path("Z:") /
-                                           std::filesystem::path(wine_native_unix_path(argv[1]))
-                                                   .make_preferred(),
-                                    file = root / "tool.exe", linked = root / "linked" / "tool.exe";
+        const auto root = std::filesystem::path(argv[1]).make_preferred();
+        const auto file = root / "tools" / "tool.exe";
+        const auto linked = root / "linked" / "tool.exe";
         auto check = [](bool value, const char *message) {
             if (!value) {
                 throw std::runtime_error(message);
             }
         };
-        check((GetFileAttributesW(root.root_path().c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
+        auto reparse_directory = [](const std::filesystem::path &path) {
+            const auto attributes = GetFileAttributesW(path.c_str());
+
+            return attributes != INVALID_FILE_ATTRIBUTES &&
+                   (attributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                   (attributes & FILE_ATTRIBUTE_REPARSE_POINT);
+        };
+        check(root.is_absolute() && root.root_name() == "Z:" && reparse_directory(root.root_path()),
               "Wine drive root fixture required");
-        std::filesystem::remove_all(root);
-        std::filesystem::create_directories(root);
+        check(std::filesystem::canonical(root) == root, "canonical Wine directory required");
+        check(reparse_directory(linked.parent_path()), "descendant reparse fixture required");
         std::ofstream(file, std::ios::binary) << "wine native root guard tool\n";
-        check(CreateSymbolicLinkW((root / "linked").c_str(), root.c_str(),
-                                  SYMBOLIC_LINK_FLAG_DIRECTORY |
-                                          SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE) != 0,
-              "descendant reparse fixture creation failed");
         PortableRuntimeHostBindings host;
         const auto digest = sha256_file(file);
         host.pins[file.string()] = digest;
@@ -58,12 +58,12 @@ int main(int argc, char **argv) {
         _putenv_s("VOYEMU_WINE_NATIVE_DIAGNOSTIC", "");
         check(verify_portable_host_tool(root, host, file) == digest,
               "Wine mapped drive root rejected");
-        check((GetFileAttributesW((root / "linked").c_str()) & FILE_ATTRIBUTE_REPARSE_POINT) != 0,
-              "descendant reparse fixture required");
+        check(sha256_file(linked) == digest, "linked tool fixture unreadable or different");
         check(blocked(linked), "descendant reparse accepted");
         _putenv_s("VOYEMU_WINE_NATIVE_DIAGNOSTIC", "private-test");
         check(verify_portable_host_tool(root, host, file) == digest,
               "diagnostic mapped-root rejected");
+        check(blocked(linked), "descendant reparse accepted under diagnostic opt-in");
         _putenv_s("VOYEMU_WINE_NATIVE_DIAGNOSTIC", "");
         check(blocked(linked), "descendant reparse accepted under cleared opt-in");
         std::cout

@@ -1,6 +1,7 @@
 #include "android_port_lease.hpp"
 #include "error.hpp"
 #include "machine_host_ports.hpp"
+#include "os/child_watch.hpp"
 #include "os/process.hpp"
 #include "session.hpp"
 #include "session_internal.hpp"
@@ -44,11 +45,11 @@ template <class Ready> bool settles(Ready ready) {
     return true;
 }
 
-// An SDK stand-in whose launcher exits at once, so that, like the SDK of an exited supervisor,
-// it is nobody's child here. It carries the session token argument the supervisor passes.
+// An owned launcher keeps the SDK alive until the test simulates supervisor death.
 struct Orphan {
     std::int64_t pid = 0;
     std::string start;
+    std::shared_ptr<ChildProcess> launcher;
 };
 
 Orphan orphan(const std::filesystem::path &self, const std::filesystem::path &directory,
@@ -59,10 +60,10 @@ Orphan orphan(const std::filesystem::path &self, const std::filesystem::path &di
     spec.executable = self;
     spec.arguments = {"--launcher", receipt.string(), token};
     spec.output = directory / "launcher.log";
-    auto launcher = ChildProcess::launch(spec);
+    auto launcher = std::make_shared<ChildProcess>(ChildProcess::launch(spec));
     check(settles([&] {
-              return !launcher.alive();
-          }) && launcher.exit_code() == 0,
+              return std::filesystem::exists(receipt) || !launcher->alive();
+          }) && launcher->alive(),
           "orphan launcher failed");
     const auto pid = read_private_json(receipt).at("pid").get<std::int64_t>();
     const auto start = os::process_start_identity(pid);
@@ -71,7 +72,11 @@ Orphan orphan(const std::filesystem::path &self, const std::filesystem::path &di
         throw std::runtime_error("orphan start identity unavailable");
     }
 
-    return {pid, *start};
+    os::ChildWatch foreign;
+    check(foreign.open(pid) == os::ChildWatch::Opening::foreign,
+          "unregistered grandchild accepted");
+
+    return {pid, *start, launcher};
 }
 
 bool alive(const Orphan &process) {
@@ -79,8 +84,8 @@ bool alive(const Orphan &process) {
 }
 
 void reap(const Orphan &process) {
-    if (alive(process)) {
-        ::kill(static_cast<pid_t>(process.pid), SIGKILL);
+    if (process.launcher) {
+        process.launcher->terminate(1000);
     }
 }
 
@@ -141,16 +146,17 @@ std::filesystem::path session(const std::filesystem::path &root, const std::stri
     }
 
     write_private_json(directory / "session-owner.json", owner);
-    write_private_json(directory / "runtime.json",
-                       {{"schema", 1},
-                        {"session_id", id},
-                        {"endpoint", (directory / "control.sock").string()},
-                        {"android_pid",
-                         android_processes.is_object() ? android_processes.at("sdk_pid") : Json(0)},
-                        {"qnx_pid", qnx_pid},
-                        {"deliveries",
-                         {{"android", {{"status", "booting"}}}, {"qnx", {{"status", "stopped"}}}}},
-                        {"stopped", false}});
+    write_private_json(
+            directory / "runtime.json",
+            {{"schema", 1},
+             {"session_id", id},
+             {"endpoint", session_detail::session_control_endpoint(directory, id).string()},
+             {"android_pid",
+              android_processes.is_object() ? android_processes.at("sdk_pid") : Json(0)},
+             {"qnx_pid", qnx_pid},
+             {"deliveries",
+              {{"android", {{"status", "booting"}}}, {"qnx", {{"status", "stopped"}}}}},
+             {"stopped", false}});
 
     return directory;
 }
@@ -169,7 +175,8 @@ Json recorded(const Orphan &process, bool identity, unsigned console) {
 
 std::string refusal(const std::filesystem::path &directory, const std::string &id) {
     try {
-        stop_orphaned_session(directory, id, (directory / "control.sock").string());
+        stop_orphaned_session(directory, id,
+                              session_detail::session_control_endpoint(directory, id).string());
     } catch (const std::exception &error) {
         return error.what();
     }
@@ -337,6 +344,10 @@ void exited_sdk_has_no_identity() {
 } // namespace
 
 int main(int argc, char **argv) try {
+    if (auto result = voyemu::ChildProcess::run_child_owner(argc, argv)) {
+        return *result;
+    }
+
     if (argc == 1 || (argc == 2 && std::string_view(argv[1]) == "--launch-identity-only")) {
         launch_identity_waits_for_same_process_publication();
         exited_sdk_has_no_identity();
@@ -366,6 +377,10 @@ int main(int argc, char **argv) try {
     if (argc == 3 && std::string_view(argv[1]) == "--resource-holder") {
         write_private_json(std::filesystem::current_path() / "holder-ready.json",
                            {{"ready", true}});
+        check(settles([] {
+                  return std::filesystem::exists("holder-release");
+              }),
+              "release never arrived");
         std::this_thread::sleep_for(std::chrono::milliseconds(std::stoi(argv[2])));
 
         return 0;
@@ -377,9 +392,12 @@ int main(int argc, char **argv) try {
         leaf.arguments = {"--sdk", "-avd", "orphan", "-prop",
                           std::string("qemu.voyemu.token=") + argv[3]};
         leaf.output = std::filesystem::path(argv[2]).parent_path() / "sdk.log";
-        auto child = ChildProcess::launch(leaf);
+        auto child = ChildProcess::launch_bound(leaf);
+        os::ChildWatch watch;
+        check(watch.open(child.pid()) == os::ChildWatch::Opening::opened && watch.alive(),
+              "owned child watch failed");
         write_private_json(argv[2], {{"pid", child.pid()}});
-        child.detach();
+        std::this_thread::sleep_for(std::chrono::seconds(90));
 
         return 0;
     }
@@ -431,8 +449,9 @@ int main(int argc, char **argv) try {
         check(failure.starts_with("SESSION_STOP_RESOURCES_UNKNOWN:") && holder.alive() &&
                       !read_private_json(directory / "runtime.json").value("stopped", true),
               "held resource deadline signaled a holder or fabricated terminal state");
-        const auto terminal = stop_orphaned_session(directory, id,
-                                                    (directory / "control.sock").string());
+        { std::ofstream(directory / "holder-release") << "release"; }
+        const auto terminal = stop_orphaned_session(
+                directory, id, session_detail::session_control_endpoint(directory, id).string());
         check(terminal.at("stopped") == true && !holder.alive(),
               "orphan stop completed before the SDK descendant released its session resources");
     }
@@ -517,17 +536,42 @@ int main(int argc, char **argv) try {
         check(stop_orphaned_session(directory, id, endpoint.string()).at("stopped") == true &&
                       !std::filesystem::exists(endpoint),
               "ordinary orphan stop did not recover after the foreign port was released");
+        const auto terminal = read_private_json(directory / "runtime.json");
+        std::filesystem::remove(ready);
+        auto replacement = ChildProcess::launch(spec);
+        check(settles([&] {
+                  return std::filesystem::exists(ready);
+              }),
+              "port was not reoccupied");
+        check(stop_orphaned_session(directory, id, endpoint.string()) == terminal &&
+                      replacement.alive() && !tcp_port_free(console),
+              "repeated stop reclaimed another listener");
+        replacement.terminate(1000);
     }
     {
-        // The owned SDK of an exited supervisor stops through the regular stop, and a repeated
-        // stop reports the same terminal epoch.
+        const auto id = random_token();
+        const auto directory = session(root, id, Json());
+        const auto endpoint = bind_endpoint(directory, id);
+        auto runtime = read_private_json(directory / "runtime.json");
+        runtime["deliveries"]["qnx"]["cleanup"] = {{"status", "failed"}, {"processed", false}};
+        write_private_json(directory / "runtime.json", runtime);
+        check(refusal(directory, id).starts_with("SESSION_STOP_RESOURCES_UNKNOWN:") &&
+                      std::filesystem::exists(endpoint) &&
+                      read_private_json(directory / "runtime.json") == runtime,
+              "failed cleanup retired socket or runtime");
+        std::filesystem::remove(endpoint);
+    }
+    {
+        // Only the direct parent can terminate this SDK, even after abrupt supervisor exit.
         const auto id = random_token();
         const auto sdk = orphan(self, root, id);
         const auto directory = session(root, id, recorded(sdk, true, console));
-        const auto terminal = stop_orphaned_session(directory, id,
-                                                    (directory / "control.sock").string());
+        check(alive(sdk), "SDK not live before supervisor exit");
+        reap(sdk);
+        const auto terminal = stop_orphaned_session(
+                directory, id, session_detail::session_control_endpoint(directory, id).string());
         check(terminal.at("stopped") == true && !alive(sdk), "owned orphan SDK not stopped");
-        check(terminal.at("host_recovery").at("sdk").at("signal") == "SIGTERM" &&
+        check(terminal.at("host_recovery").at("sdk").at("signal").is_null() &&
                       terminal.at("deliveries")
                                       .at("android")
                                       .at("shutdown")
@@ -535,28 +579,27 @@ int main(int argc, char **argv) try {
               "recovery receipt incomplete");
         check(read_private_json(directory / "runtime.json") == terminal,
               "terminal epoch not published");
-        check(stop_orphaned_session(directory, id, (directory / "control.sock").string()) ==
-                      terminal,
+        check(stop_orphaned_session(
+                      directory, id,
+                      session_detail::session_control_endpoint(directory, id).string()) == terminal,
               "repeated stop differs");
     }
     {
-        // A recorded PID now names another process: the SDK is gone and nothing is signaled.
+        // A recorded PID now names another process: refuse without a signal.
         const auto id = random_token();
         auto reused = recorded(foreign, false, console);
         reused["sdk_start"] = "reused-pid";
         const auto directory = session(root, id, reused);
-        const auto terminal = stop_orphaned_session(directory, id,
-                                                    (directory / "control.sock").string());
-        check(terminal.at("stopped") == true &&
-                      terminal.at("host_recovery").at("sdk").at("signal").is_null() &&
-                      alive(foreign),
-              "a reused PID was signaled");
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") &&
+                      alive(foreign) &&
+                      !read_private_json(directory / "runtime.json").at("stopped").get<bool>(),
+              "a reused PID was signaled or marked stopped");
     }
     {
         // PID and start match, but the process belongs to another session.
         const auto id = random_token();
         const auto directory = session(root, id, recorded(foreign, true, console));
-        check(refusal(directory, id).starts_with("ANDROID_STOP_IDENTITY_UNKNOWN:") &&
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") &&
                       alive(foreign) &&
                       read_private_json(directory / "runtime.json").at("stopped") == false,
               "a foreign owner was signaled or marked stopped");
@@ -565,7 +608,7 @@ int main(int argc, char **argv) try {
         // A receipt without start identity cannot authorize a signal to a live PID.
         const auto id = random_token();
         const auto directory = session(root, id, recorded(foreign, false, console));
-        check(refusal(directory, id).starts_with("ANDROID_STOP_IDENTITY_UNKNOWN:") &&
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") &&
                       alive(foreign) &&
                       read_private_json(directory / "runtime.json").at("stopped") == false,
               "an incomplete receipt authorized a signal");
@@ -676,7 +719,7 @@ int main(int argc, char **argv) try {
         receipt["processes"][0] = session_process_identity(child.pid);
         receipt["processes"][0]["start"] = "reused-pid";
         write_private_json(directory / "host-processes.json", receipt);
-        check(refusal(directory, id).starts_with("SESSION_STOP_UNKNOWN:") && alive(child),
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") && alive(child),
               "a reused host PID authorized a signal");
     }
     {
@@ -694,7 +737,7 @@ int main(int argc, char **argv) try {
                           self.string(),
                           "qemu.voyemu.token=" + id};
         spec.output = directory / "exec-sdk.log";
-        auto child = ChildProcess::launch(spec);
+        auto child = ChildProcess::launch_bound(spec);
         const auto start = os::process_start_identity(child.pid()).value_or(std::string{});
         check(!start.empty(), "exec fixture start missing");
         const auto launcher = os::process_executable(child.pid());
@@ -781,10 +824,18 @@ int main(int argc, char **argv) try {
             check(rejected(advanced, id, generation, self), "old SDK generation was accepted");
         }
 
-        check(stop_orphaned_session(directory, id, (directory / "control.sock").string())
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") && child.alive(),
+              "live process was signaled by PID");
+        child.terminate(1000);
+        auto exited = read_private_json(directory / "session-owner.json");
+        exited["creator_pid"] = 999999999;
+        write_private_json(directory / "session-owner.json", exited);
+        check(stop_orphaned_session(
+                      directory, id,
+                      session_detail::session_control_endpoint(directory, id).string())
                                       .at("stopped") == true &&
                       !child.alive(),
-              "registered SDK exec did not recover normally");
+              "registered child did not recover normally");
     }
     {
         const auto id = random_token();
@@ -793,15 +844,23 @@ int main(int argc, char **argv) try {
         spec.executable = self;
         spec.arguments = {"--sdk", "qemu.voyemu.token=" + id};
         spec.output = directory / "registered-launch.log";
-        auto child = launch_session_process(spec, directory, id);
+        auto child = launch_session_window(spec, directory, id);
         const auto receipt = read_private_json(directory / "host-processes.json");
         check(!receipt.contains("pending_launch") && receipt.at("processes").size() == 1 &&
                       receipt.at("processes")[0].at("pid") == child.pid(),
               "successful launch did not atomically register and clear its intent");
-        check(stop_orphaned_session(directory, id, (directory / "control.sock").string())
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") && child.alive(),
+              "live process was signaled by PID");
+        child.terminate(1000);
+        auto exited = read_private_json(directory / "session-owner.json");
+        exited["creator_pid"] = 999999999;
+        write_private_json(directory / "session-owner.json", exited);
+        check(stop_orphaned_session(
+                      directory, id,
+                      session_detail::session_control_endpoint(directory, id).string())
                                       .at("stopped") == true &&
                       !child.alive(),
-              "registered launch could not recover normally");
+              "registered child did not recover normally");
     }
     {
         const auto id = random_token();
@@ -866,12 +925,10 @@ int main(int argc, char **argv) try {
         }
     }
     {
-        // A supervisor can die with all its owned host lifetimes still running.
+        // The launcher death closes each real channel before recovery.
         const auto id = random_token();
-        const auto qnx = orphan(self, root, id);
-        const auto window = orphan(self, root, id);
-        const auto graphics = orphan(self, root, id);
-        const auto sdk = orphan(self, root, id);
+        const auto qnx = orphan(self, root, id), window = orphan(self, root, id),
+                   graphics = orphan(self, root, id), sdk = orphan(self, root, id);
         const auto directory = session(root, id, recorded(sdk, true, console), qnx.pid);
         auto running = read_private_json(directory / "runtime.json");
         running["deliveries"]["qnx"] = {
@@ -881,48 +938,46 @@ int main(int argc, char **argv) try {
         running["deliveries"]["frontend"] = {{"status", "started"}, {"pid", window.pid}};
         write_private_json(directory / "runtime.json", running);
         auto identity = [](const Orphan &process) {
-            return Json{{"pid", process.pid},
-                        {"start", process.start},
-                        {"executable", os::process_executable(process.pid).string()},
-                        {"arguments_sha256",
-                         sha256_bytes(Json(os::process_arguments(process.pid)).dump())}};
+            return session_process_identity(process.pid);
         };
         write_private_json(directory / "host-processes.json",
                            {{"schema", 1},
                             {"session_id", id},
                             {"processes",
                              Json::array({identity(qnx), identity(window), identity(graphics)})}});
-        try {
-            const auto terminal = stop_orphaned_session(directory, id,
-                                                        (directory / "control.sock").string());
-            check(terminal.at("stopped") == true && !alive(qnx) && !alive(window) &&
-                          !alive(graphics) && !alive(sdk),
-                  "owned host lifetimes survived orphan stop");
-            auto expected_qnx = running.at("deliveries").at("qnx");
-            auto expected_frontend = running.at("deliveries").at("frontend");
-            expected_qnx["status"] = "host_terminal";
-            expected_frontend["status"] = "host_terminal";
-            check(terminal.at("deliveries").at("qnx") == expected_qnx &&
-                          terminal.at("deliveries").at("frontend") == expected_frontend &&
-                          terminal.at("host_recovery").at("guest_shutdown_unverified") == true &&
-                          read_private_json(directory / "runtime.json") == terminal,
-                  "orphan terminal retained running labels or changed historical PID/guest ACK");
-            auto old_terminal = terminal;
-            old_terminal["deliveries"]["qnx"]["status"] = "booting";
-            old_terminal["deliveries"]["frontend"]["status"] = "started";
-            write_private_json(directory / "runtime.json", old_terminal);
-            check(stop_orphaned_session(directory, id, (directory / "control.sock").string()) ==
-                                  terminal &&
-                          stop_orphaned_session(directory, id,
-                                                (directory / "control.sock").string()) == terminal,
-                  "repeated ordinary stop did not repair terminal delivery truth idempotently");
-        } catch (...) {
-            for (const auto &process : {qnx, window, graphics, sdk}) {
-                reap(process);
-            }
 
-            throw;
+        for (const auto &process : {qnx, window, graphics, sdk}) {
+            check(alive(process), "host process not started");
+            reap(process);
         }
+
+        const auto terminal = stop_orphaned_session(
+                directory, id, session_detail::session_control_endpoint(directory, id).string());
+        check(terminal.at("stopped") == true && !alive(qnx) && !alive(window) && !alive(graphics) &&
+                      !alive(sdk),
+              "owned host lifetimes survived orphan stop");
+        auto expected_qnx = running.at("deliveries").at("qnx");
+        auto expected_frontend = running.at("deliveries").at("frontend");
+        expected_qnx["status"] = "host_terminal";
+        expected_frontend["status"] = "host_terminal";
+        check(terminal.at("deliveries").at("qnx") == expected_qnx &&
+                      terminal.at("deliveries").at("frontend") == expected_frontend &&
+                      terminal.at("host_recovery").at("guest_shutdown_unverified") == true &&
+                      read_private_json(directory / "runtime.json") == terminal,
+              "orphan terminal retained running labels or changed historical PID/guest ACK");
+        auto old_terminal = terminal;
+        old_terminal["deliveries"]["qnx"]["status"] = "booting";
+        old_terminal["deliveries"]["frontend"]["status"] = "started";
+        write_private_json(directory / "runtime.json", old_terminal);
+        check(stop_orphaned_session(
+                      directory, id,
+                      session_detail::session_control_endpoint(directory, id).string()) ==
+                              terminal &&
+                      stop_orphaned_session(
+                              directory, id,
+                              session_detail::session_control_endpoint(directory, id).string()) ==
+                              terminal,
+              "repeated ordinary stop did not repair terminal delivery truth idempotently");
     }
     {
         // Inactive/failed observations remain historical evidence, not successful guest shutdown.
@@ -935,8 +990,9 @@ int main(int argc, char **argv) try {
                                             {"last_error", "retained fixture failure"}};
             runtime["deliveries"]["frontend"] = {{"status", "startup_failed"}, {"pid", 999999999}};
             write_private_json(directory / "runtime.json", runtime);
-            const auto terminal = stop_orphaned_session(directory, id,
-                                                        (directory / "control.sock").string());
+            const auto terminal = stop_orphaned_session(
+                    directory, id,
+                    session_detail::session_control_endpoint(directory, id).string());
             check(terminal.at("deliveries").at("qnx") == runtime.at("deliveries").at("qnx") &&
                           terminal.at("deliveries").at("frontend") ==
                                   runtime.at("deliveries").at("frontend"),
@@ -948,8 +1004,8 @@ int main(int argc, char **argv) try {
         auto runtime = read_private_json(directory / "runtime.json");
         runtime["deliveries"].erase("qnx");
         write_private_json(directory / "runtime.json", runtime);
-        const auto terminal = stop_orphaned_session(directory, id,
-                                                    (directory / "control.sock").string());
+        const auto terminal = stop_orphaned_session(
+                directory, id, session_detail::session_control_endpoint(directory, id).string());
         check(!terminal.at("deliveries").contains("qnx") &&
                       !terminal.at("deliveries").contains("frontend"),
               "Android-only recovery invented another component");
@@ -959,7 +1015,7 @@ int main(int argc, char **argv) try {
         const auto id = random_token();
         const auto qnx = orphan(self, root, id);
         const auto directory = session(root, id, Json(), qnx.pid);
-        check(refusal(directory, id).starts_with("SESSION_STOP_UNKNOWN:") && alive(qnx) &&
+        check(refusal(directory, id).starts_with("SESSION_STOP_IDENTITY_UNKNOWN:") && alive(qnx) &&
                       read_private_json(directory / "runtime.json").at("stopped") == false,
               "a remaining QNX process was stopped or ignored");
         reap(qnx);

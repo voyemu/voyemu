@@ -576,7 +576,7 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
 
     record_android_processes(true);
     try {
-        android_ = ChildProcess::launch(spec);
+        android_ = ChildProcess::launch_bound(spec);
         record_android_processes(false);
 
         if (specification.contains("interguest_network") && !diagnostic_native) {

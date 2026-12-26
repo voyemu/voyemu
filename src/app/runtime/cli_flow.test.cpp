@@ -6,6 +6,7 @@
 #include "ext4_fixture.hpp"
 #include "fetch.hpp"
 #include "import_scope.hpp"
+#include "machine_lock.hpp"
 #include "machine_path.hpp"
 #include "machine_snapshot.hpp"
 #include "os/platform.hpp"
@@ -197,6 +198,10 @@ static void verify_secondary_display_wake(const std::filesystem::path &root,
 }
 
 int main(int argc, char **argv) try {
+    if (const auto owner = ChildProcess::run_child_owner(argc, argv)) {
+        return *owner;
+    }
+
     // The descendant holder serves the POSIX orphan recovery flow below.
     if (!os::host_windows && argc == 4 &&
         std::string_view(argv[1]) == "--session-resource-holder") {
@@ -1151,6 +1156,13 @@ int main(int argc, char **argv) try {
                            read_private_json(profile / "profile.json"));
         fixture_manifest["profile_sha256"] = sha256_file(selected_machine / "profile.json");
         ensure_private_directory(selected_machine / "android");
+
+        // A cached activation must include every writable layer in the installed seed.
+        for (const auto *role : {"system.img.qcow2", "vendor.img.qcow2", "userdata-qemu.img.qcow2",
+                                 "encryptionkey.img.qcow2"}) {
+            std::filesystem::copy_file(machine / role, selected_machine / "android" / role);
+        }
+
         const auto system_fixture = selected_machine / "android/system.img";
         std::filesystem::copy_file(machine / "system.img", system_fixture);
         fixture_manifest["android"] = {
@@ -1547,8 +1559,10 @@ int main(int argc, char **argv) try {
                 write_private_json(selected_machine / "runtime.json", portable);
                 write_private_json(
                         launch_directory / "activation.json",
-                        {{"kind", "runtime-configuration"},
+                        {{"schema", 1},
+                         {"kind", "runtime-configuration"},
                          {"profile", qinggan09_profile()},
+                         {"machine", qinggan09_profile()},
                          {"seed", machine_path},
                          {"manifest_sha256", sha256_file(selected_machine / "runtime.json")}});
                 const auto overlay = [](const std::filesystem::path &file, char marker) {
@@ -1627,10 +1641,16 @@ int main(int argc, char **argv) try {
                                       "--token",
                                       token,
                                       "--cluster=on",
+                                      "--network=no",
                                       "--background"};
                     spec.environment["VOYEMU_NATIVE_FIXTURE_ROOT"] = root.string();
                     spec.output = session / "fixture-supervisor.log";
+                    {
+                        const MachineLaunchLock launch_lock(selected_machine);
+                        MachineSupervisorLock(selected_machine).reserve(session);
+                    }
                     auto supervisor = ChildProcess::launch(spec);
+                    authorize_machine_supervisor(selected_machine, session, supervisor.pid());
                     const auto deadline = std::chrono::steady_clock::now() +
                                           std::chrono::seconds(15);
                     Json owner;
@@ -2080,6 +2100,16 @@ int main(int argc, char **argv) try {
                 require(unprepared_stop.exit_code == 4 &&
                                 unprepared_stop.output.find("STATE_EXTENT:") != std::string::npos,
                         "stop accepted a header-only machine: " + unprepared_stop.output);
+                {
+                    const MachineLaunchLock binding(selected_machine);
+                    require(run({"status"}).exit_code != 0,
+                            "machine binding without local history was reported stopped");
+                }
+                {
+                    const MachineSupervisorLock running(selected_machine);
+                    require(run({"status"}).exit_code != 0,
+                            "supervisor without local history was reported stopped");
+                }
                 const auto pristine_status = run({"status"});
                 const auto stopped_row = pristine_status.output.find("\nstopped");
                 require(pristine_status.exit_code == 0 && stopped_row != std::string::npos,
@@ -2203,7 +2233,8 @@ int main(int argc, char **argv) try {
                                     {"origin", "voyemu-native-supervisor"},
                                     {"creator_pid", 1}});
                 write_private_json(previous_directory / "runtime.json",
-                                   {{"session_id", previous_id},
+                                   {{"schema", 1},
+                                    {"session_id", previous_id},
                                     {"endpoint", previous_endpoint},
                                     {"stopped", false}});
                 const auto busy = run({"start", "--cluster=off"});
@@ -2213,9 +2244,11 @@ int main(int argc, char **argv) try {
                                 sha256_file(activation_file) == foreign_activation_sha,
                         "host switch replaced a live Wine session: " + busy.output);
                 write_private_json(previous_directory / "runtime.json",
-                                   {{"session_id", previous_id},
+                                   {{"schema", 1},
+                                    {"session_id", previous_id},
                                     {"endpoint", previous_endpoint},
-                                    {"stopped", true}});
+                                    {"stopped", true},
+                                    {"deliveries", {{"qnx", {{"status", "not_started"}}}}}});
                 require(run({"status"}).exit_code == 0,
                         "stopped Wine session status could not be read on macOS");
                 const auto started = run({"start"});
@@ -2282,6 +2315,9 @@ int main(int argc, char **argv) try {
                 require(moved_check.exit_code == 0,
                         "check failed after moving the bound machine: " + moved_check.output);
                 require(snapshot() == before_move_check, "check rewrote the moved installation");
+                require(run({"status", moved.string()}).exit_code == 0 &&
+                                snapshot() == before_move_check,
+                        "status rejected or rewrote the stopped, relocated machine");
 
                 const auto moved_kernel = moved / "android/kernel-ranchu";
                 const auto kernel_size = std::filesystem::file_size(moved_kernel);
@@ -2348,6 +2384,7 @@ int main(int argc, char **argv) try {
                                            {"profile", qinggan09_profile()},
                                            {"machine", qinggan09_profile()},
                                            {"background", true},
+                                           {"network", false},
                                            {"with_cluster", false}});
                 const auto started = run({"test", "--request", input.string()});
                 require(started.exit_code == 0, "canonical API machine failed: " + started.output);
@@ -2856,6 +2893,50 @@ int main(int argc, char **argv) try {
             }
 
             json({"stop"});
+
+            // Regression: a stopped public epoch fences an exclusive start through its own
+            // records; the fresh ownership of the automation start never adopts or compares
+            // with the predecessor, and its own owner record is written for a targeted stop.
+            {
+                const auto exclusive =
+                        json({"start", "--exclusive", "--no-cluster", "--background"});
+                const auto fresh = exclusive.at("session_id").get<std::string>();
+                const auto owner = read_private_json(
+                        native_session_directory(
+                                root, qinggan09_profile(),
+                                voyemu::machine_identity(qinggan09_profile(), std::string_view{}),
+                                fresh) /
+                        "automation-owner.json");
+                require(owner.at("schema") == 1 && owner.at("session_id") == fresh &&
+                                owner.at("ownership_id").get_ref<const std::string &>().size() ==
+                                        32,
+                        "exclusive start after a stopped public epoch lost its owner record");
+                const auto status = json({"status"});
+                require(status.at("session_id") == fresh && status.at("stopped") == false,
+                        "exclusive start after a stopped public epoch is not live");
+                json({"stop"});
+
+                const auto next = json({"start", "--exclusive", "--no-cluster", "--background"});
+                const auto successor = next.at("session_id").get<std::string>();
+                const auto replacement = read_private_json(
+                        native_session_directory(
+                                root, qinggan09_profile(),
+                                voyemu::machine_identity(qinggan09_profile(), std::string_view{}),
+                                successor) /
+                        "automation-owner.json");
+                require(successor != fresh && replacement.at("schema") == 1 &&
+                                replacement.at("session_id") == successor &&
+                                replacement.at("ownership_id")
+                                                .get_ref<const std::string &>()
+                                                .size() == 32 &&
+                                replacement.at("ownership_id") != owner.at("ownership_id"),
+                        "exclusive restart reused the stopped session or owner");
+                const auto live = json({"status"});
+                require(live.at("session_id") == successor && live.at("stopped") == false,
+                        "exclusive successor is not live");
+                json({"stop"});
+            }
+
             std::filesystem::remove(root / "emulator-arguments.json");
             std::filesystem::remove(root / "emulator-boot-trace.json");
             boot_trace_value = "1";

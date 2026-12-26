@@ -67,7 +67,8 @@ bool Session::plug_usb_drive(std::optional<bool> attached) {
     delivery = usb_port_ == UsbPort::attached;
 
     if (changed) {
-        logging::write(logging::Level::info, "android", *attached ? "usb.attached" : "usb.detached",
+        logging::write(logging::Level::info, "android",
+                       usb_port_ == UsbPort::attached ? "usb.attached" : "usb.detached",
                        {{"generation", android_generation_}});
     }
 

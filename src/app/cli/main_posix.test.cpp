@@ -46,7 +46,8 @@ bool owner_writable_only(const std::filesystem::path &path) {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+// Link the real POSIX entry point to this probe instead of starting a supervisor.
+int voyemu::cli::dispatch(int argc, char **argv) {
     try {
         if (argc == 3 && std::string(argv[1]) == "--create") {
             create(argv[2]);

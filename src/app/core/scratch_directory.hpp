@@ -1,4 +1,5 @@
 #pragma once
+#include "logging.hpp"
 #include "os/scratch_root.hpp"
 #include "process.hpp"
 #include <filesystem>
@@ -59,7 +60,8 @@ public:
                 std::filesystem::remove_all(retired, ignored);
             }
         } catch (...) {
-            // Leave uncertain trees alone, including during stack unwinding.
+            // Never retry removal when ownership is uncertain.
+            logging::try_write(logging::Level::debug, "test", "cleanup.failed", "kind", "scratch");
         }
     }
 

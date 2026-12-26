@@ -19,9 +19,13 @@ namespace voyemu::api {
 // A host-only recovery never asserts that the guest completed its shutdown.
 class StoppedAndroidLease {
 public:
+    enum class Purpose {
+        exclusive,
+        stop
+    };
     StoppedAndroidLease(const std::filesystem::path &root, const std::string &profile,
                         const MachineIdentity &machine_scope, const std::string &id,
-                        const std::string &ownership);
+                        const std::string &ownership, Purpose purpose = Purpose::exclusive);
 
     ~StoppedAndroidLease();
 
@@ -39,6 +43,11 @@ public:
 
     Json publish_terminal() {
         verify();
+
+        if (released_) {
+            return runtime_;
+        }
+
         auto terminal = runtime_;
         terminal["stopped"] = true;
         auto &android = terminal["deliveries"]["android"];
@@ -107,7 +116,7 @@ private:
     void hold(unsigned port, int family);
     void release_sockets();
     std::vector<std::uintptr_t> sockets_;
-    bool wsa_ = false;
+    bool wsa_ = false, released_ = false;
     std::filesystem::path root_, directory_, active_path_, scoped_, frontend_image_;
     std::string profile_, id_, ownership_, launch_sha_;
     Json active_, owner_, supervisor_, runtime_, activation_, launch_, selection_, media_;
@@ -117,10 +126,9 @@ private:
     std::unique_ptr<FileLock> launch_lock_, supervisor_lock_;
 };
 
-// Stops the session of a supervisor that left no endpoint and returns its terminal record, or none
-// while the supervisor may still run. Windows proves the absence of the owned host processes with
-// StoppedAndroidLease, also after a stop request whose IPC failed (failed_stop); macOS and Linux
-// take a released supervisor lock as proof that its holder exited, before any stop request.
+// Returns the terminal record or none while the supervisor may still run. Windows requires
+// an absent pipe. POSIX retires only an authenticated stale socket under both locks and,
+// after an interrupted stop, requires a matching terminal publication.
 std::optional<Json> recover_stopped_supervisor(const std::filesystem::path &root,
                                                const std::string &profile,
                                                const MachineIdentity &machine, const Json &record,

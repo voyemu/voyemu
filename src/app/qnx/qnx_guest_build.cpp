@@ -623,9 +623,8 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
         if (module == "observer" && !passion) {
             args.push_back("-DQGFX_SETTING_READY=1");
 
-            // The HMI page of the cluster instrument bridge: one qinggan11 OEM build keeps its
-            // HMI console redirected, and its observer announces the session to the host.
-            if (qinggan11 && !spec.theme_original_setters) {
+            // All qinggan11 sets share the observer. Only HMI navigation startup enables it.
+            if (qinggan11) {
                 args.push_back("-DQGFX_HMIG=1");
             }
         }

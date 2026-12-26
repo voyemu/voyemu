@@ -13,6 +13,7 @@
 #include "image_clone.hpp"
 #include "inactive_profile.hpp"
 #include "machine_host_ports.hpp"
+#include "machine_lock.hpp"
 #include "machine_preparation.hpp"
 #include "media_discovery.hpp"
 #include "nxp_presentation.hpp"
@@ -137,12 +138,11 @@ bool android_initial_state(const std::filesystem::path &seed, const std::filesys
 class PublicationLock {
 public:
     explicit PublicationLock(const std::filesystem::path &path);
-    ~PublicationLock();
     PublicationLock(const PublicationLock &) = delete;
     PublicationLock &operator=(const PublicationLock &) = delete;
 
 private:
-    std::intptr_t handle_ = -1;
+    MachineFileLock lock_;
 };
 
 struct OwnedDirectory {

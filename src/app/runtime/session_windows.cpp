@@ -819,6 +819,11 @@ bool Session::android_host_canvas_ready(const AndroidMultimediaScreens &,
     return true;
 }
 
+ChildProcess launch_session_window(const ProcessSpec &spec, const std::filesystem::path &,
+                                   const std::string &) {
+    return ChildProcess::launch_bound(spec);
+}
+
 ChildProcess launch_session_child(const ProcessSpec &spec, const std::filesystem::path &,
                                   const std::string &, std::uint64_t) {
     return ChildProcess::launch(spec);

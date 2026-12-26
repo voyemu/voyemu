@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <csignal>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -284,10 +285,11 @@ static void external_companion_inputs(const std::filesystem::path &root) {
         std::ofstream(file) << "native";
         prepare(*profile);
         prepare(*profile);
-        const auto validate = [&](const std::filesystem::path &path) {
-            validate_external_original_artifact(
-                    root, originals, *profile, "original:copy",
-                    {{"file", path.string()}, {"bytes", 6u}, {"sha256", sha256_bytes("native")}});
+        const auto validate = [&](std::filesystem::path path) {
+            validate_external_original_artifact(root, originals, *profile, "original:copy",
+                                                {{"file", path.make_preferred().string()},
+                                                 {"bytes", 6u},
+                                                 {"sha256", sha256_bytes("native")}});
         };
         validate(file);
         rejected("PROFILE_BUILD", validate, fake);
@@ -300,10 +302,11 @@ static void external_companion_inputs(const std::filesystem::path &root) {
             check(!std::filesystem::exists(file), "damaged companion cache was reused");
         }
 
-        validate_external_original_artifact(root, originals, *profile, "original:owner",
-                                            {{"file", (originals / "owner.bin").string()},
-                                             {"bytes", 5u},
-                                             {"sha256", sha256_bytes("owner")}});
+        validate_external_original_artifact(
+                root, originals, *profile, "original:owner",
+                {{"file", (originals / "owner.bin").make_preferred().string()},
+                 {"bytes", 5u},
+                 {"sha256", sha256_bytes("owner")}});
     }
 
     {
@@ -669,7 +672,7 @@ static void flat_owner_payload(const std::filesystem::path &project) {
     const auto receipt = repeat_destination / "owner-inputs.json";
     const auto asset = standing_cache / "asset.bin";
     const auto asset_id = cache_file_identity(asset);
-    struct ConsumerFailure {};
+    struct ConsumerFailure final : std::exception {};
     try {
         const cli::ImportIntermediates owner(root, repeat_id);
         (void)import_owner_profile_inputs(root, repeat_id, zip, 0);

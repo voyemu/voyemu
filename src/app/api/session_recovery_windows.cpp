@@ -9,7 +9,9 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include "machine_lock.hpp"
 #include "session_recovery.hpp"
+#include "session_terminal.hpp"
 #include <iphlpapi.h>
 namespace voyemu::api {
 namespace {
@@ -27,7 +29,8 @@ struct Handle {
 StoppedAndroidLease::StoppedAndroidLease(const std::filesystem::path &root,
                                          const std::string &profile,
                                          const MachineIdentity &machine_scope,
-                                         const std::string &id, const std::string &ownership)
+                                         const std::string &id, const std::string &ownership,
+                                         Purpose purpose)
     : root_(root), profile_(profile), id_(id), ownership_(ownership) {
     check_epoch(profile, machine_scope, id, ownership);
     ordinary_path(root);
@@ -239,6 +242,14 @@ StoppedAndroidLease::StoppedAndroidLease(const std::filesystem::path &root,
         pids_.insert(pid(media_, "vm_pid", true));
     }
 
+    // Refresh still needs exclusive listeners. Repeating stop only reads the prior release.
+    if (purpose == Purpose::stop && session_detail::android_release_recorded(runtime_)) {
+        released_ = true;
+        verify();
+
+        return;
+    }
+
     verify_processes();
     endpoint_dead();
     WSADATA data{};
@@ -276,7 +287,10 @@ void StoppedAndroidLease::verify_host_absence() const {
     verify_owner_records();
     verify_processes();
     endpoint_dead();
-    verify_listeners();
+
+    if (!released_) {
+        verify_listeners();
+    }
 }
 
 void StoppedAndroidLease::verify() const {
@@ -532,8 +546,10 @@ std::optional<Json> recover_stopped_supervisor(const std::filesystem::path &root
     }
 
     StoppedAndroidLease lease(root, profile, machine, record.at("session_id").get<std::string>(),
-                              ownership);
+                              ownership, StoppedAndroidLease::Purpose::stop);
 
-    return lease.publish_terminal();
+    return recover_machine_epoch(root, machine, record, {}, [&] {
+        return lease.publish_terminal();
+    });
 }
 } // namespace voyemu::api

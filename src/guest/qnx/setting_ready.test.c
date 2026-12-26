@@ -307,7 +307,8 @@ int fixture_usleep(unsigned micros) {
         return 1;
     }
 
-    assert(markers == 1 && page.heartbeat == ++ticks && ticks <= 2);
+    ++ticks;
+    assert(markers == 1 && page.heartbeat == ticks && ticks <= 2);
 
     if (ticks == 2) {
         observe_scene();
@@ -320,9 +321,18 @@ static void observe_registration(const char *mode) {
     assert(!markers && !heartbeat && !allocations);
     hmi_init = (void *)native_hmi;
     original_hmi = (SettingCallbacks){scene, NULL};
-    const int disabled = !strcmp(mode, "disabled"), foreign = !strcmp(mode, "foreign");
+    const int foreign = !strcmp(mode, "foreign");
     const int missing = !strcmp(mode, "missing");
-    ivicast = disabled ? "10" : "1";
+
+    if (!strcmp(mode, "absent")) {
+        ivicast = NULL;
+    } else if (!strcmp(mode, "zero")) {
+        ivicast = "0";
+    } else if (!strcmp(mode, "disabled")) {
+        ivicast = "10";
+    }
+
+    const int disabled = !ivicast || strcmp(ivicast, "1");
     native_result = !strcmp(mode, "rejected") ? -5 : 0;
     nested = !strcmp(mode, "never");
     short_write = !strcmp(mode, "delayed");
@@ -395,7 +405,7 @@ int main(int argc, char **argv) {
 
     assert(worker);
 
-    if (!strcmp(scenario, "delayed")) {
+    if (!inline_load && strcmp(scenario, "never")) {
         registered.loaded();
     }
 

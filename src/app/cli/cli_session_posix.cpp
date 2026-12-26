@@ -1,5 +1,7 @@
 #include "cli_commands.hpp"
 #include "cli_session_host.hpp"
+#include "machine_lock.hpp"
+#include "orphan_scope_posix.hpp"
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/file.h>
@@ -7,9 +9,16 @@
 #include <unistd.h>
 
 namespace voyemu::cli {
-OperationLock::OperationLock(const std::filesystem::path &path) {
-    voyemu::ensure_private_directory(path.parent_path());
-    const int fd = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+OperationLock::OperationLock(const std::filesystem::path &path, bool create) {
+    if (create) {
+        voyemu::ensure_private_directory(path.parent_path());
+    } else if (std::filesystem::symlink_status(path).type() ==
+               std::filesystem::file_type::not_found) {
+        return;
+    }
+
+    const int fd = ::open(path.c_str(), (create ? O_CREAT : 0) | O_RDWR | O_CLOEXEC | O_NOFOLLOW,
+                          0600);
 
     if (fd < 0 || ::flock(fd, LOCK_EX | LOCK_NB) != 0) {
         if (fd >= 0) {
@@ -32,13 +41,54 @@ bool session_endpoint_gone(const std::filesystem::path &endpoint, const std::str
     return !std::filesystem::exists(endpoint) && !std::filesystem::is_symlink(endpoint);
 }
 
+std::function<void()> stopped_scope(const Arguments &args, const Json &active, bool foreign,
+                                    bool bind_ownership) {
+    if (foreign) {
+        return [] {};
+    }
+
+    // A fresh start fences the previous epoch by its own records; the new caller's ownership
+    // id stays out of that proof. An explicit stop or a host refresh still binds to its id.
+    const std::string ownership = bind_ownership ? args.ownership_id : std::string{};
+    const auto read = [&args, active, ownership] {
+        return session_detail::read_orphan_scope(args.root, args.profile, args.machine, active,
+                                                 ownership, args.machine_path);
+    };
+
+    return [read, expected = read()] {
+        session_detail::require_orphan(read() == expected);
+    };
+}
+
+bool supervisor_resources_free(const std::filesystem::path &directory) {
+    try {
+        await_session_resources(directory, std::chrono::steady_clock::now());
+
+        return true;
+    } catch (const VoyemuError &failure) {
+        if (failure.code() != "SESSION_STOP_RESOURCES_UNKNOWN") {
+            throw;
+        }
+
+        return false;
+    }
+}
+
+Json finish_explicit_stop(const std::filesystem::path &directory, const std::string &id,
+                          const std::filesystem::path &endpoint, const Json &,
+                          std::chrono::steady_clock::time_point,
+                          const std::function<void()> &verify) {
+    return stop_orphaned_session(directory, id, endpoint.string(), verify);
+}
+
 bool finish_stopped_epoch(const std::filesystem::path &directory, const std::string &id,
                           const std::filesystem::path &endpoint, bool gone,
                           std::chrono::steady_clock::time_point deadline) {
     if (!gone) {
-        (void)voyemu::stop_orphaned_session(directory, id, endpoint.string());
+        return false;
     }
 
+    session_detail::verify_stopped_processes(directory, id, endpoint.string());
     voyemu::await_session_resources(directory, deadline);
 
     return true;
@@ -54,6 +104,12 @@ std::optional<Json> stop_without_supervisor(const Arguments &args) {
         return std::nullopt;
     }
 
+    const auto record = active_record(args);
+    const auto read = [&] {
+        return session_detail::read_orphan_scope(args.root, args.profile, args.machine, record,
+                                                 args.ownership_id, args.machine_path);
+    };
+    const auto expected = read();
     std::optional<OperationLock> launch, supervisor;
     try {
         launch.emplace(active / (args.profile + ".launch.lock"));
@@ -62,7 +118,6 @@ std::optional<Json> stop_without_supervisor(const Arguments &args) {
         return std::nullopt; // A running start or supervisor answers on its endpoint.
     }
 
-    const auto record = active_record(args);
     const auto id = record.at("session_id").get<std::string>();
 
     if (!hex_text(id, 32)) {
@@ -76,8 +131,14 @@ std::optional<Json> stop_without_supervisor(const Arguments &args) {
         throw VoyemuError("SESSION_IDENTITY", "active session directory differs");
     }
 
-    auto terminal = voyemu::stop_orphaned_session(directory, id,
-                                                  record.at("endpoint").get<std::string>());
+    auto terminal = recover_machine_epoch(args.root, args.machine, record, args.machine_path, [&] {
+        return session_detail::with_orphan_scope(expected, read, [&] {
+            return voyemu::stop_orphaned_session(
+                    directory, id, record.at("endpoint").get<std::string>(), [&] {
+                        session_detail::require_orphan(read() == expected);
+                    });
+        });
+    });
     terminal["ok"] = true;
 
     return terminal;

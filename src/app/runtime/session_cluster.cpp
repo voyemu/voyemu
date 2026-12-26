@@ -1340,7 +1340,7 @@ void Session::poll_qnx() {
     }
 
     if (!cluster_window_.executable.empty() && !ui_.pid() && !producers_.empty()) {
-        ui_ = launch_session_child(cluster_window_, directory_, session_id_);
+        ui_ = launch_session_window(cluster_window_, directory_, session_id_);
     }
 
     if (ui_.pid() && !ui_.alive()) {

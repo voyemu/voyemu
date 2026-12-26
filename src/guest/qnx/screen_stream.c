@@ -345,7 +345,7 @@ static int nav_present(NavClient *nav, struct ScreenNavOffer offer, u64 original
     char expected[24];
     snprintf(expected, sizeof(expected), "%ux%u", offer.width, offer.height);
 
-    if (!input || __builtin_strcmp(input, expected)) {
+    if (!input || __builtin_strcmp(input, expected) != 0) {
         return 0;
     }
 

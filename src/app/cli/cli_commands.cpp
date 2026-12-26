@@ -3,6 +3,7 @@
 #include "export_kit.hpp"
 #include "fetch.hpp"
 #include "import_scope.hpp"
+#include "machine_lock.hpp"
 #include "os/path_encoding.hpp"
 #include "source_selection.hpp"
 #include "vehicle_capture.hpp"
@@ -341,6 +342,13 @@ int build_command(const Arguments &args, const Emit &emit) {
         }
 
         throw LocalizedError("PROFILE_BUILD", "error.machine_exists", {{"machine", machine}});
+    }
+
+    // Keep one physical lease across all publications of a combined upgrade.
+    std::optional<StoppedMachineLock> upgrade;
+
+    if (args.force_existing) {
+        upgrade.emplace(target);
     }
 
     if (source.kind == cli::SourceSelection::Kind::Device) {

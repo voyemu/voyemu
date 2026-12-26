@@ -1,6 +1,8 @@
 #include "api_internal.hpp"
 #include "error.hpp"
+#include "machine_lock.hpp"
 #include "os/path_encoding.hpp"
+#include "session_terminal.hpp"
 
 namespace voyemu::api {
 using namespace detail;
@@ -245,21 +247,54 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
         const auto record = session_record(request, true);
         const auto selection_path = path_from_utf8(record.at("directory").get<std::string>()) /
                                     "machine-selection.json";
+        const auto read_selection = [&]() -> Json {
+            if (std::filesystem::symlink_status(selection_path).type() ==
+                std::filesystem::file_type::not_found) {
+                return nullptr;
+            }
+
+            return read_private_json(selection_path, 4096);
+        };
+        const auto selection = read_selection();
         const auto machine = machine_identity(
                 profile(request),
-                std::filesystem::exists(selection_path)
-                        ? read_private_json(selection_path, 4096).at("machine").get<std::string>()
-                        : std::string{});
+                selection.is_null() ? std::string{} : selection.at("machine").get<std::string>());
+        const auto seed = selection.is_null()
+                                  ? std::filesystem::path{}
+                                  : path_from_utf8(selection.at("seed").get<std::string>());
+
+        if (!selection.is_null() && seed.empty()) {
+            throw VoyemuError("TEST_SESSION", "missing machine seed");
+        }
+
         const auto active_directory = session_active_directory(root_, profile(request), machine);
+        const auto lock_path = active_directory / (profile(request) + ".supervisor.lock");
+        const auto endpoint = record.at("endpoint").get<std::string>();
+        const auto require_current = [&] {
+            if (session_record(request, true) != record || read_selection() != selection) {
+                throw VoyemuError("TEST_SESSION", "active session changed during stop");
+            }
+        };
         const auto recovered = [&](bool failed_stop) {
+            require_current();
             auto terminal = recover_stopped_supervisor(root_, profile(request), machine, record,
                                                        text(request.at("session"), "ownership_id"),
                                                        active_directory, failed_stop);
 
             if (terminal) {
+                const StoppedMachineLock idle(seed, false);
+                require_current();
+
+                if (!terminal_epoch(*terminal, record) ||
+                    !StoppedAndroidLease::endpoint_absent(endpoint) ||
+                    !file_lock_released(lock_path)) {
+                    throw VoyemuError("SESSION_STOP_RESOURCES_UNKNOWN", "recovery fence changed");
+                }
+
+                const bool clean = session_cleanup_complete(*terminal);
                 *terminal = public_snapshot(std::move(*terminal), request);
-                (*terminal)["accepted"] = true;
-                (*terminal)["cleanup"] = {{"verified", true},
+                (*terminal)["accepted"] = clean;
+                (*terminal)["cleanup"] = {{"verified", clean},
                                           {"supervisor_endpoint_closed", true},
                                           {"supervisor_lock_released", true},
                                           {"guest_shutdown_verified", false},
@@ -278,11 +313,7 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
         try {
             result = control(request, {{"op", "stop"}}, true, request_timeout_limit_ms("stop"));
         } catch (const std::exception &failure) {
-            const std::string message = failure.what();
-            const auto code = message.substr(0, message.find(':'));
-
-            if (code == "IPC_CONNECT" || code == "IPC_READ_UNKNOWN" ||
-                code == "IPC_WRITE_UNKNOWN" || code == "IPC_TIMEOUT_UNKNOWN") {
+            if (session_ipc_interrupted(failure.what())) {
                 if (auto terminal = recovered(true)) {
                     return *terminal;
                 }
@@ -297,27 +328,45 @@ Json Api::dispatch_lifecycle(const std::string &op, const Json &request,
         while (Clock::now() < end) {
             auto terminal = read_private_json(directory / "runtime.json");
 
-            if (terminal.at("session_id") != record.at("session_id")) {
+            if (terminal.at("session_id") != record.at("session_id") ||
+                terminal.at("endpoint") != endpoint) {
                 throw VoyemuError("TEST_SESSION", "terminal epoch differs");
             }
 
-            if (terminal.value("stopped", false) &&
-                StoppedAndroidLease::endpoint_absent(record.at("endpoint").get<std::string>())) {
-                const auto lock_path = active_directory / (profile(request) + ".supervisor.lock");
+            if (terminal.value("stopped", false) && file_lock_released(lock_path)) {
+                require_current();
 
-                if (!file_lock_released(lock_path)) {
+                if (!StoppedAndroidLease::endpoint_absent(endpoint) ||
+                    machine_epoch_pending(seed)) {
+                    if constexpr (!os::host_windows) {
+                        if (auto stopped = recovered(true)) {
+                            return *stopped;
+                        }
+                    }
+
                     std::this_thread::sleep_for(std::chrono::milliseconds(20));
                     continue;
                 }
 
-                terminal = public_snapshot(std::move(terminal), request);
-                const auto deliveries = terminal.at("deliveries"),
-                           qnx = deliveries.value("qnx", Json::object());
-                const bool cleanup_failed =
-                        qnx.value("cleanup", Json::object()).value("status", std::string{}) ==
-                        "retained_for_failed_cleanup";
-                result["accepted"] = !cleanup_failed;
-                result["cleanup"] = {{"verified", !cleanup_failed},
+                const StoppedMachineLock idle(seed, false);
+
+                if constexpr (!os::host_windows) {
+                    await_session_resources(directory, end);
+                }
+
+                require_current();
+
+                if (machine_epoch_pending(seed) ||
+                    !StoppedAndroidLease::endpoint_absent(endpoint) ||
+                    !file_lock_released(lock_path) ||
+                    read_private_json(directory / "runtime.json") != terminal) {
+                    throw VoyemuError("SESSION_STOP_RESOURCES_UNKNOWN", "terminal fence changed");
+                }
+
+                const auto deliveries = public_snapshot(terminal, request).at("deliveries");
+                const bool clean = session_cleanup_complete(terminal);
+                result["accepted"] = clean;
+                result["cleanup"] = {{"verified", clean},
                                      {"supervisor_endpoint_closed", true},
                                      {"supervisor_lock_released", true},
                                      {"guest_shutdown", deliveries},

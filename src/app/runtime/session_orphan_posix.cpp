@@ -1,12 +1,13 @@
 #include "error.hpp"
+#include "orphan_guard_posix.hpp"
 #include "os/process.hpp"
 #include "os/stat_time.hpp"
 #include "session.hpp"
 #include "session_internal.hpp"
 #include "session_process_identity.hpp"
+#include "session_terminal.hpp"
 #include <cerrno>
 #include <chrono>
-#include <csignal>
 #include <cstring>
 #include <fcntl.h>
 #include <limits>
@@ -35,110 +36,20 @@ Json process_identity_record(std::int64_t pid, const std::string &start,
             {"arguments_sha256", sha256_bytes(Json(arguments).dump())}};
 }
 
-bool carries(const std::vector<std::string> &arguments, const std::string &text) {
-    for (const auto &argument : arguments) {
-        if (argument.find(text) != std::string::npos) {
-            return true;
-        }
-    }
-
-    return false;
-}
-
-// A live process whose arguments name this session: its token or its directory.
-bool session_process_alive(std::int64_t pid, const std::string &session_id,
-                           const std::filesystem::path &directory) {
-    if (pid <= 1 || !os::process_start_identity(pid)) {
-        return false;
-    }
-
-    const auto arguments = os::process_arguments(pid);
-
-    return arguments.empty() || carries(arguments, session_id) ||
-           carries(arguments, directory.string());
-}
-
 std::int64_t pid_of(const Json &record, const char *key) {
     const auto value = record.is_object() ? record.value(key, Json(0)) : Json(0);
 
     return value.is_number_integer() ? value.get<std::int64_t>() : 0;
 }
 
-bool names_session(const std::vector<std::string> &arguments, const std::string &session_id,
-                   const std::filesystem::path &directory) {
-    const auto ram = ",mem-path=" + (directory / "qnx-ram.bin").string();
+session_detail::ProcessPresence presence(pid_t pid) {
+    using session_detail::ProcessPresence;
 
-    for (const auto &argument : arguments) {
-        if (argument == session_id || argument == directory.string() ||
-            argument == "qemu.voyemu.token=" + session_id ||
-            argument == (directory / "frame.bgra").string()) {
-            return true;
-        }
-
-        const auto at = argument.find(ram);
-
-        if (at != std::string::npos &&
-            (at + ram.size() == argument.size() || argument[at + ram.size()] == ',')) {
-            return true;
-        }
+    if (::getpgid(pid) != -1) {
+        return ProcessPresence::present;
     }
 
-    return false;
-}
-
-bool recorded_process_alive(const Json &process) {
-    const auto start = os::process_start_identity(pid_of(process, "pid"));
-
-    return start && *start == process.value("start", std::string{});
-}
-
-void verify_process(const Json &process, const std::string &session_id,
-                    const std::filesystem::path &directory) {
-    const auto pid = pid_of(process, "pid");
-    const auto arguments = os::process_arguments(pid);
-    const auto executable = os::process_executable(pid);
-    const auto nonce = process.value("nonce", std::uint64_t{0});
-    bool nonce_matches = nonce == 0;
-
-    for (std::size_t i = 1; i < arguments.size(); ++i) {
-        if (arguments[i - 1] == "--worker-nonce" && arguments[i] == std::to_string(nonce)) {
-            nonce_matches = true;
-        }
-    }
-
-    if (process.value("start", std::string{}).empty() || executable.empty() ||
-        executable.string() != process.value("executable", std::string{}) ||
-        sha256_bytes(Json(arguments).dump()) != process.value("arguments_sha256", std::string{}) ||
-        !names_session(arguments, session_id, directory) || !nonce_matches ||
-        !recorded_process_alive(process)) {
-        throw VoyemuError("SESSION_STOP_IDENTITY_UNKNOWN", "owned host process identity differs");
-    }
-}
-
-void stop_recorded_process(const Json &process, const std::string &session_id,
-                           const std::filesystem::path &directory) {
-    for (const auto signal : {SIGTERM, SIGKILL}) {
-        if (!recorded_process_alive(process)) {
-            return;
-        }
-
-        verify_process(process, session_id, directory);
-        const auto pid = pid_of(process, "pid");
-
-        if (::kill(static_cast<pid_t>(pid), signal) != 0 && errno != ESRCH) {
-            throw VoyemuError("SESSION_STOP_SIGNAL_UNKNOWN", "owned host process signal failed");
-        }
-
-        const auto deadline = Clock::now() + std::chrono::seconds(3);
-
-        while (recorded_process_alive(process) && Clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        }
-    }
-
-    if (recorded_process_alive(process)) {
-        throw VoyemuError("SESSION_STOP_TIMEOUT_UNKNOWN", "owned host process remains");
-    }
+    return errno == ESRCH ? ProcessPresence::absent : ProcessPresence::unknown;
 }
 
 Json socket_identity(const std::filesystem::path &endpoint) {
@@ -326,7 +237,11 @@ void record_session_process(const std::filesystem::path &directory, const std::s
     auto &processes = receipt["processes"];
     processes.erase(std::remove_if(processes.begin(), processes.end(),
                                    [](const auto &process) {
-                                       return !recorded_process_alive(process);
+                                       const auto pid = pid_of(process, "pid");
+
+                                       return pid > 1 && pid <= std::numeric_limits<pid_t>::max() &&
+                                              presence(static_cast<pid_t>(pid)) ==
+                                                      session_detail::ProcessPresence::absent;
                                    }),
                     processes.end());
     processes.push_back(std::move(identity));
@@ -334,8 +249,10 @@ void record_session_process(const std::filesystem::path &directory, const std::s
     write_private_json(path, receipt);
 }
 
-ChildProcess launch_session_process(const ProcessSpec &spec, const std::filesystem::path &directory,
-                                    const std::string &session_id, std::uint64_t nonce) {
+static ChildProcess registered_child(const ProcessSpec &spec,
+                                     const std::filesystem::path &directory,
+                                     const std::string &session_id, std::uint64_t nonce,
+                                     bool bound) {
     const auto path = directory / "host-processes.json";
     auto receipt =
             std::filesystem::exists(path)
@@ -354,10 +271,13 @@ ChildProcess launch_session_process(const ProcessSpec &spec, const std::filesyst
     ChildProcess child;
 
     try {
-        child = ChildProcess::launch(spec);
-    } catch (...) {
-        // ChildProcess::launch throws before native spawn succeeds; no child handle exists.
-        // Keep registration failures below out of this catch: their child may already exist.
+        child = bound ? ChildProcess::launch_bound(spec) : ChildProcess::launch(spec);
+    } catch (const VoyemuError &failure) {
+        // A broken ownership handshake can leave an unregistered process.
+        if (failure.code() == "PROCESS_OWNER_UNKNOWN") {
+            throw;
+        }
+
         receipt.erase("pending_launch");
         write_private_json(path, receipt);
         throw;
@@ -366,6 +286,16 @@ ChildProcess launch_session_process(const ProcessSpec &spec, const std::filesyst
     record_session_process(directory, session_id, child.pid(), nonce, intent);
 
     return child;
+}
+
+ChildProcess launch_session_window(const ProcessSpec &spec, const std::filesystem::path &directory,
+                                   const std::string &session_id) {
+    return registered_child(spec, directory, session_id, 0, true);
+}
+
+ChildProcess launch_session_process(const ProcessSpec &spec, const std::filesystem::path &directory,
+                                    const std::string &session_id, std::uint64_t nonce) {
+    return registered_child(spec, directory, session_id, nonce, false);
 }
 
 void record_session_endpoint(const std::filesystem::path &directory, const std::string &session_id,
@@ -488,9 +418,7 @@ void advance_android_launch_generation(const std::filesystem::path &directory,
 }
 
 void await_session_resources(const std::filesystem::path &directory, Clock::time_point deadline) {
-    for (;;) {
-        bool released = true;
-
+    const auto released = [&] {
         for (const auto &path : {directory, directory / "android.log", directory / "qnx-ram.bin"}) {
             std::error_code error;
             const auto status = std::filesystem::symlink_status(path, error);
@@ -503,26 +431,33 @@ void await_session_resources(const std::filesystem::path &directory, Clock::time
                 (path == directory ? !std::filesystem::is_directory(status)
                                    : !std::filesystem::is_regular_file(status)) ||
                 os::file_use(path) != os::FileUse::unused) {
-                released = false;
-                break;
+                return false;
             }
         }
 
-        if (released) {
-            return;
-        }
+        return true;
+    };
 
+    session_detail::await_release(released, [&] {
         if (Clock::now() >= deadline) {
-            throw VoyemuError("SESSION_STOP_RESOURCES_UNKNOWN",
-                              "session cwd, Android log or QNX RAM remains held or uninspectable");
+            return false;
         }
 
         std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    }
+
+        return true;
+    });
 }
 
-Json stop_orphaned_session(const std::filesystem::path &directory, const std::string &session_id,
-                           const std::string &endpoint) {
+namespace {
+struct OrphanReceipts {
+    Json owner, runtime, processes, sdk;
+};
+
+OrphanReceipts orphan_receipts(const std::filesystem::path &directory,
+                               const std::string &session_id, const std::string &endpoint) {
+    session_detail::require_orphan(
+            endpoint == session_detail::session_control_endpoint(directory, session_id).string());
     const auto owner = read_private_json(directory / "session-owner.json", 16384);
 
     if (owner.value("schema", 0) != 1 || owner.value("session_id", std::string{}) != session_id ||
@@ -534,11 +469,13 @@ Json stop_orphaned_session(const std::filesystem::path &directory, const std::st
 
     const auto runtime_path = directory / "runtime.json";
     auto runtime =
-            std::filesystem::exists(runtime_path)
+            std::filesystem::symlink_status(runtime_path).type() !=
+                            std::filesystem::file_type::not_found
                     ? read_private_json(runtime_path, 1024 * 1024)
                     : Json{{"schema", 1}, {"session_id", session_id}, {"endpoint", endpoint}};
 
-    if (runtime.value("session_id", std::string{}) != session_id ||
+    if (runtime.value("schema", 0) != 1 ||
+        runtime.value("session_id", std::string{}) != session_id ||
         runtime.value("endpoint", std::string{}) != endpoint) {
         throw VoyemuError("SESSION_OWNER", "runtime epoch differs");
     }
@@ -546,7 +483,8 @@ Json stop_orphaned_session(const std::filesystem::path &directory, const std::st
     const auto host_path = directory / "host-processes.json";
     auto hosts = Json::array();
 
-    if (std::filesystem::exists(host_path)) {
+    if (std::filesystem::symlink_status(host_path).type() !=
+        std::filesystem::file_type::not_found) {
         const auto receipt = read_private_json(host_path, 65536);
 
         if (receipt.value("schema", 0) != 1 || receipt.at("session_id") != session_id ||
@@ -569,111 +507,74 @@ Json stop_orphaned_session(const std::filesystem::path &directory, const std::st
                           "SDK or window launch registration was interrupted");
     }
 
-    // Preflight every live identity before stopping any lifetime.
-    for (const auto &process : hosts) {
-        if (recorded_process_alive(process)) {
-            verify_process(process, session_id, directory);
+    // The owner channel closes at supervisor exit. Its sole waiter can still be
+    // reaping the SDK or window. Wait for absence, never signal a receipt PID.
+    const auto creator = pid_of(owner, "creator_pid");
+    session_detail::require_orphan(creator > 1 && creator <= std::numeric_limits<pid_t>::max());
+
+    if (runtime.value("stopped", false)) {
+        const auto end = Clock::now() + std::chrono::milliseconds(500);
+
+        while (presence(creator) == session_detail::ProcessPresence::present &&
+               Clock::now() < end) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
     }
 
-    // Registered QNX/window lifetimes can be stopped; an unregistered live receipt stays unknown.
-    const auto deliveries = runtime.value("deliveries", Json::object());
+    if (presence(creator) == session_detail::ProcessPresence::absent) {
+        const auto deadline = Clock::now() + std::chrono::seconds(3);
+        const auto await = [&](const Json &entry, const char *key) {
+            const auto pid = pid_of(entry, key);
 
-    for (const auto pid : {pid_of(owner, "qnx_pid"), pid_of(runtime, "qnx_pid"),
-                           pid_of(deliveries.value("frontend", Json::object()), "pid")}) {
-        if (session_process_alive(pid, session_id, directory)) {
-            const auto found = std::find_if(hosts.begin(), hosts.end(), [&](const auto &process) {
-                return pid_of(process, "pid") == pid && recorded_process_alive(process);
-            });
-
-            if (found == hosts.end()) {
-                throw VoyemuError("SESSION_STOP_UNKNOWN",
-                                  "remaining host process has no launch identity");
+            while (pid > 1 && pid <= std::numeric_limits<pid_t>::max() &&
+                   presence(pid) == session_detail::ProcessPresence::present &&
+                   Clock::now() < deadline) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
-        }
-    }
-
-    for (const auto &process : hosts) {
-        stop_recorded_process(process, session_id, directory);
-    }
-
-    Json sdk{{"receipt", !processes.empty()}, {"signal", nullptr}};
-
-    if (!processes.empty()) {
-        const auto pid = pid_of(processes, "sdk_pid");
-        const auto start = processes.value("sdk_start", std::string{});
-        const auto owned = [&] {
-            const auto now = os::process_start_identity(pid);
-
-            return now && *now == start;
         };
+        await(processes, "sdk_pid");
+        await(processes, "frontend_pid");
 
-        // A receipt without start identity cannot tell the SDK from a later process.
-        if (processes.value("phase", std::string{}) != "recorded" || start.empty()) {
-            if (pid <= 1 || os::process_start_identity(pid)) {
-                throw VoyemuError("ANDROID_STOP_IDENTITY_UNKNOWN",
-                                  "SDK launch receipt without start identity; session not "
-                                  "marked stopped");
-            }
-        } else if (owned()) {
-            const auto arguments = os::process_arguments(pid);
-
-            if (std::find(arguments.begin(), arguments.end(), "qemu.voyemu.token=" + session_id) ==
-                arguments.end()) {
-                throw VoyemuError("ANDROID_STOP_IDENTITY_UNKNOWN",
-                                  "SDK process does not carry the session token; session not "
-                                  "marked stopped");
-            }
-
-            for (const int signal : {SIGTERM, SIGKILL}) {
-                if (!owned()) {
-                    break;
-                }
-
-                if (processes.contains("sdk_identity")) {
-                    const auto &identity = processes.at("sdk_identity");
-
-                    if (pid_of(identity, "pid") != pid ||
-                        identity.value("start", std::string{}) != start) {
-                        throw VoyemuError("ANDROID_STOP_IDENTITY_UNKNOWN",
-                                          "SDK identity receipt differs");
-                    }
-
-                    verify_process(processes.at("sdk_identity"), session_id, directory);
-                } else {
-                    const auto current = os::process_arguments(pid);
-
-                    if (std::find(current.begin(), current.end(),
-                                  "qemu.voyemu.token=" + session_id) == current.end()) {
-                        throw VoyemuError("ANDROID_STOP_IDENTITY_UNKNOWN",
-                                          "SDK session token changed");
-                    }
-                }
-
-                sdk["signal"] = signal == SIGTERM ? "SIGTERM" : "SIGKILL";
-                ::kill(static_cast<pid_t>(pid), signal);
-                const auto deadline = Clock::now() + std::chrono::seconds(10);
-
-                while (owned() && Clock::now() < deadline) {
-                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
-                }
-            }
-
-            if (owned()) {
-                throw VoyemuError("ANDROID_STOP_TIMEOUT_UNKNOWN",
-                                  "owned SDK process outlived termination; session not marked "
-                                  "stopped");
-            }
+        for (const auto &host : hosts) {
+            await(host, "pid");
         }
-
-        sdk["pid"] = pid;
-        sdk["start"] = start;
-        sdk["terminal"] = true;
     }
 
+    auto sdk = session_detail::with_absent_processes(owner, runtime, hosts, presence, [&] {
+        Json result{{"receipt", !processes.empty()}, {"signal", nullptr}};
+
+        if (!processes.empty()) {
+            result["pid"] = processes.at("sdk_pid");
+            result["start"] = processes.value("sdk_start", std::string{});
+            result["terminal"] = true;
+        }
+
+        return result;
+    });
+
+    return {owner, std::move(runtime), processes, std::move(sdk)};
+}
+} // namespace
+
+void session_detail::verify_stopped_processes(const std::filesystem::path &directory,
+                                              const std::string &id, const std::string &endpoint) {
+    require_orphan(orphan_receipts(directory, id, endpoint).runtime.value("stopped", false));
+}
+
+Json stop_orphaned_session(const std::filesystem::path &directory, const std::string &session_id,
+                           const std::string &endpoint, const std::function<void()> &verify) {
+    auto [owner, runtime, processes, sdk] = orphan_receipts(directory, session_id, endpoint);
+    const auto runtime_path = directory / "runtime.json";
     await_session_resources(directory, Clock::now() + std::chrono::seconds(10));
 
-    if (processes.contains("console_port") && processes.contains("adbd_port")) {
+    if (runtime.contains("deliveries") &&
+        runtime.at("deliveries").value("qnx", Json::object()).contains("cleanup") &&
+        !session_cleanup_complete(runtime)) {
+        throw VoyemuError("SESSION_STOP_RESOURCES_UNKNOWN", "QNX cleanup not confirmed");
+    }
+
+    if (!session_detail::android_release_recorded(runtime) && processes.contains("console_port") &&
+        processes.contains("adbd_port")) {
         const bool released = tcp_port_free(processes.at("console_port").get<unsigned>()) &&
                               tcp_port_free(processes.at("adbd_port").get<unsigned>());
         sdk["ports_released"] = released;
@@ -684,6 +585,12 @@ Json stop_orphaned_session(const std::filesystem::path &directory, const std::st
         }
     }
 
+    if (verify) {
+        verify();
+    }
+
+    const auto confirmed = orphan_receipts(directory, session_id, endpoint);
+    session_detail::require_orphan(confirmed.owner == owner && confirmed.runtime == runtime);
     retire_endpoint(directory, session_id, endpoint);
 
     auto terminal = runtime;
@@ -711,6 +618,10 @@ Json stop_orphaned_session(const std::filesystem::path &directory, const std::st
 
     if (runtime.value("stopped", false)) {
         if (terminal != runtime) {
+            if (verify) {
+                verify();
+            }
+
             write_private_json(runtime_path, terminal);
         }
 
@@ -729,6 +640,11 @@ Json stop_orphaned_session(const std::filesystem::path &directory, const std::st
                                  {"supervisor", "exited"},
                                  {"sdk", sdk},
                                  {"guest_shutdown_unverified", true}};
+
+    if (verify) {
+        verify();
+    }
+
     write_private_json(runtime_path, terminal);
 
     return terminal;

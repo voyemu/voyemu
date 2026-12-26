@@ -299,7 +299,7 @@ private:
             }
 
             if (activates) {
-                CoTaskMemFree(activates);
+                CoTaskMemFree(static_cast<void *>(activates));
             }
         }
 

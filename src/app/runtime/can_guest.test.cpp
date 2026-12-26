@@ -5,6 +5,9 @@
 #include "navigation_live.hpp"
 #include "navigation_observation.hpp"
 #include "navigation_test_fixture.hpp"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <iostream>
 #include <stdexcept>
@@ -167,9 +170,11 @@ void pull_result_diagnostics() {
     assert(count == stable); // results use their own dedup channel
 
     navigation_pull_result(trace, 3, "", false);
-    assert(seen(3, "result", "published") && count == ++stable);
+    ++stable;
+    assert(seen(3, "result", "published") && count == stable);
     navigation_pull_result(trace, 3, "no_owner", false);
-    assert(seen(3, "result", "no_owner") && count == ++stable);
+    ++stable;
+    assert(seen(3, "result", "no_owner") && count == stable);
 
     for (unsigned i = 0; i < 100; ++i) {
         trace.change(trace.pull, 3, "enter");
@@ -178,9 +183,11 @@ void pull_result_diagnostics() {
 
     assert(count == stable);
     navigation_pull_result(trace, 3, "", false);
-    assert(seen(3, "result", "published") && count == ++stable);
+    ++stable;
+    assert(seen(3, "result", "published") && count == stable);
     navigation_pull_result(trace, 3, "revoked.inactive", false);
-    assert(seen(3, "result", "revoked.inactive") && count == ++stable);
+    ++stable;
+    assert(seen(3, "result", "revoked.inactive") && count == stable);
 
     for (unsigned i = 0; i < 100; ++i) {
         trace.change(trace.pull, 3, "enter");
@@ -189,14 +196,17 @@ void pull_result_diagnostics() {
 
     assert(count == stable);
     navigation_pull_result(trace, 3, "revoked.surface", true);
-    assert(seen(3, "result", "binding_lost") && count == ++stable);
+    ++stable;
+    assert(seen(3, "result", "binding_lost") && count == stable);
     navigation_pull_result(trace, 3, "revoked.inactive", true);
     assert(count == stable);
     navigation_pull_result(trace, 4, "revoked.inactive", false);
-    assert(seen(4, "result", "revoked.inactive") && count == ++stable);
+    ++stable;
+    assert(seen(4, "result", "revoked.inactive") && count == stable);
     assert(!seen(4, "result", "mismatch"));
     navigation_pull_result(trace, 4, "failed", false);
-    assert(seen(4, "result", "failed") && count == ++stable);
+    ++stable;
+    assert(seen(4, "result", "failed") && count == stable);
 
     trace.change(trace.pull, 7, "shared");
     navigation_pull_result(trace, 7, "shared", false);

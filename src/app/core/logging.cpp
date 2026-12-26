@@ -59,15 +59,17 @@ Json command_fields(std::string_view event, const Json &fields) {
     Json result = Json::object();
 
     for (const auto &[key, value] : fields.items()) {
-        if (value.is_number_integer() &&
-            (among(key,
-                   {"boot", "attempt", "count", "files", "bytes", "free", "needed", "margin"}) ||
-             among(key, {"retained", "released_bytes", "exit_code", "elapsed_ms", "timeout_ms"}) ||
-             among(key, {"requested_timeout_ms", "effective_timeout_ms", "output_bytes",
-                         "host_elapsed_ms", "target_utc_ms", "host_steady_start_ms",
-                         "validation_ms", "omitted_ram_loaders", "omitted_ram_loader_bytes"}))) {
-            result[key] = value;
-        } else if (value.is_boolean() && among(key, {"timed_out", "decoded"})) {
+        const bool allowed_integer =
+                value.is_number_integer() &&
+                (among(key, {"boot", "attempt", "count", "files", "bytes", "free", "needed",
+                             "margin"}) ||
+                 among(key,
+                       {"retained", "released_bytes", "exit_code", "elapsed_ms", "timeout_ms"}) ||
+                 among(key, {"requested_timeout_ms", "effective_timeout_ms", "output_bytes",
+                             "host_elapsed_ms", "target_utc_ms", "host_steady_start_ms",
+                             "validation_ms", "omitted_ram_loaders", "omitted_ram_loader_bytes"}));
+
+        if (allowed_integer || (value.is_boolean() && among(key, {"timed_out", "decoded"}))) {
             result[key] = value;
         } else if (value.is_string()) {
             const auto &text = value.get_ref<const std::string &>();

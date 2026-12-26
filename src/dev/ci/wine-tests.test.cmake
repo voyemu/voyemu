@@ -20,6 +20,10 @@ test "$TEMP" = 'C:\voyemu-tests\tmp' || exit 92
 test -f "${1##*/}" || exit 93
 printf '%s %s\n' "$#" "$*" >> calls.txt
 if test "$1" = C:/voyemu-tests/wine_native_root_guard_test.exe; then
+    prefix=$(cd "$WINEPREFIX" && pwd -P) || exit 94
+    test "$#" = 2 && test "$2" = "Z:$prefix/root-guard" || exit 95
+    test -d "$prefix/root-guard/tools" && test -L "$prefix/root-guard/linked" || exit 96
+    test "$prefix/root-guard/linked" -ef "$prefix/root-guard/tools" || exit 97
     case "$WINE_FIXTURE_MODE" in fail) exit 19 ;; skip) exit 77 ;; text-skip) echo 'SKIP missing input'; exit 0 ;; esac
 fi
 exit 0
@@ -28,7 +32,12 @@ file(CHMOD "${work}/wine" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 function(check mode success)
     set(ENV{WINE_FIXTURE_MODE} "${mode}")
     set(ENV{WINEPREFIX} "${work}/${mode}")
-    file(MAKE_DIRECTORY "$ENV{WINEPREFIX}/drive_c")
+    file(MAKE_DIRECTORY "${work}/physical ${mode}/drive_c")
+    file(CREATE_LINK "${work}/physical ${mode}" "$ENV{WINEPREFIX}" SYMBOLIC)
+    file(REAL_PATH "$ENV{WINEPREFIX}" prefix)
+    if(mode STREQUAL "stale_guard")
+        file(CREATE_LINK "${prefix}/drive_c" "${prefix}/root-guard" SYMBOLIC)
+    endif()
     execute_process(COMMAND "${CMAKE_COMMAND}" "-DBUILD=${work}/build" "-DWINE=${work}/wine" -P "${runner}"
         TIMEOUT 30 RESULT_VARIABLE status OUTPUT_VARIABLE output ERROR_VARIABLE error)
     if(success)
@@ -44,7 +53,7 @@ function(check mode success)
                 list(APPEND expected_calls "3 C:/voyemu-tests/model_test.exe --replace-regression C:/voyemu-tests/tmp")
                 list(APPEND expected_results "PASS state_replace")
             elseif(name STREQUAL "wine_native_root_guard")
-                list(APPEND expected_calls "2 C:/voyemu-tests/wine_native_root_guard_test.exe C:/voyemu-tests/root-guard")
+                list(APPEND expected_calls "2 C:/voyemu-tests/wine_native_root_guard_test.exe Z:${prefix}/root-guard")
                 list(APPEND expected_results "PASS wine_native_root_guard")
             else()
                 list(APPEND expected_calls "1 C:/voyemu-tests/${name}_test.exe")
@@ -74,6 +83,7 @@ function(check mode success)
     message(STATUS "Wine runner contract PASS ${mode}")
 endfunction()
 check(complete TRUE)
+check(stale_guard FALSE "A fresh Wine guard directory is required")
 check(fail FALSE "wine_native_root_guard failed [(]19[)]")
 check(skip FALSE "wine_native_root_guard failed [(]77[)]")
 check(text-skip FALSE "SKIP missing input")

@@ -650,11 +650,12 @@ static void owner_liveness_protocol(const std::filesystem::path &parent,
                                         {"producer_incarnation", 93u}});
 
             for (unsigned i = 0; i < 4; ++i) {
-                census["owners"].push_back({{"nonce", 77u + i},
-                                            {"producer_address", foreign.address + 4096 * (i + 1)},
-                                            {"worker_pid", worker_pid + 3 + i},
-                                            {"guest_pid", 44u + i},
-                                            {"producer_incarnation", 94u + i}});
+                census["owners"].push_back(
+                        {{"nonce", 77u + i},
+                         {"producer_address", foreign.address + 4096ULL * (i + 1)},
+                         {"worker_pid", worker_pid + 3 + i},
+                         {"guest_pid", 44u + i},
+                         {"producer_incarnation", 94u + i}});
             }
 
             assert(census.at("owners").size() == 8);

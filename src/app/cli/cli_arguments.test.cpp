@@ -103,7 +103,7 @@ int main(int argc, char **argv) try {
     assert(supervisor.root == start.root && supervisor.session == session);
     Json status = Json::object();
     append_start_machine_identity(status, {}, machine_identity(profile, ""), seed);
-    assert(status.at("machine_seed") == path_utf8(seed));
+    assert(status.at("machine_seed") == path_utf8(seed.lexically_normal()));
     assert(machine_session_matches(mixed, {seed, profile}, Json::parse(status.dump())));
     const MachinePathSelection canonical{machine, profile}, other{variant, profile};
     assert(machine_selector_matches(root, canonical, "") &&

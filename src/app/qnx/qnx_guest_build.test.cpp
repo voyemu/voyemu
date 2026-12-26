@@ -76,6 +76,17 @@ std::filesystem::path pinned_zig(const std::filesystem::path &root) {
            binary;
 }
 
+// Check the linked observer, not just the feature flag or the shared setting-ready export.
+void check_hmi_observer(std::string_view module, bool enabled) {
+    const auto imports = qnx_link_imports(module);
+
+    check(imports.strong.contains("clock_gettime") == enabled &&
+                  imports.strong.contains("munlock") == enabled &&
+                  (module.find("QIVI %llx %llu %llu\n") != std::string_view::npos) == enabled &&
+                  (module.find("QGFX_IVICAST") != std::string_view::npos) == enabled,
+          "observer HMI producer differs from platform");
+}
+
 // Builds the recipe of the adapter into output as <modules>-<file>. An adapter that shares the
 // module set of an earlier one must build the same bytes.
 void emit_recipe(const std::filesystem::path &root, const std::filesystem::path &output,
@@ -89,6 +100,11 @@ void emit_recipe(const std::filesystem::path &root, const std::filesystem::path 
           "guest recipe receipt must not pin repository sources");
 
     for (const auto &file : qnx_guest_module_files(adapter)) {
+        if (file == "observer.so") {
+            check_hmi_observer(read(modules / file),
+                               qnx_adapter(adapter).platform == QnxGuestPlatform::qinggan11);
+        }
+
         const auto asset = output / (name + "-" + file);
 
         if (std::filesystem::exists(asset)) {
@@ -265,11 +281,15 @@ int main(int argc, char **argv) {
                                                       "lib64/libscreen.so.1");
 
             if (verify) {
+                check(definition.at("adapter").at("hmi_navigation") == true,
+                      "NAV profile required");
+
                 if (theme) {
                     check(qinggan11 && spec.hmi_navigation && spec.theme_original_setters,
                           "Theme setters NAV adapter required");
                 } else {
-                    check(qinggan11 && !spec.theme_original_setters, "Free NAV adapter required");
+                    check(qinggan11 && spec.hmi_navigation && !spec.theme_original_setters,
+                          "Free NAV adapter required");
                 }
 
                 const auto name = qnx_guest_modules_name(spec.adapter);
@@ -312,6 +332,7 @@ int main(int argc, char **argv) {
                         verify_qnx_link_imports(module, {{"libc.so.4", libc}});
 
                         if (file == "observer.so") {
+                            check_hmi_observer(module, true);
                             verify_export(qnx_link_exports(module, "libvoyemu-mcd-observer.so"),
                                           "voyemu_qnx_setting_ready_v1");
                         } else {
@@ -550,8 +571,14 @@ int main(int argc, char **argv) {
                         .at(std::string(qnx_adapter("free-09-chinese-20260106-6.0.3").modules));
 
         for (const auto &file : modules) {
-            check(receipt.at("files").at(file) == pins.at("files").at(file).at("sha256"),
-                  "recipe output differs from qnxGuestModules");
+            const auto &actual = receipt.at("files").at(file);
+            const auto &expected = pins.at("files").at(file).at("sha256");
+
+            if (actual != expected) {
+                throw std::runtime_error("recipe output differs from qnxGuestModules: " + file +
+                                         " actual SHA256=" + actual.get<std::string>() +
+                                         " expected SHA256=" + expected.get<std::string>());
+            }
         }
 
         const auto front = read(work / "modules/front.so"),

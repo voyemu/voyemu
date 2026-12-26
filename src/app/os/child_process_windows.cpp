@@ -239,6 +239,14 @@ static ChildProcess::Impl *launch_native(const ProcessSpec &spec, HANDLE output)
     return result.release();
 }
 
+ChildProcess ChildProcess::launch_bound(const ProcessSpec &spec) {
+    return launch(spec);
+}
+
+std::optional<int> ChildProcess::run_child_owner(int, char **) {
+    return std::nullopt;
+}
+
 ChildProcess ChildProcess::launch(const ProcessSpec &spec) {
     ChildProcess child;
 

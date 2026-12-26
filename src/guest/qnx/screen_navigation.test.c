@@ -561,7 +561,11 @@ static int fixture_header(unsigned char *p) {
 }
 
 static void *allocate(usize n) {
-    if (n == 4 && ++reserves && !strncmp(mode, "reserve-", 8) &&
+    if (n == 4) {
+        ++reserves;
+    }
+
+    if (n == 4 && reserves && !strncmp(mode, "reserve-", 8) &&
         (reserves == 1 || is("reserve-always"))) {
         assert(locked && frame && failed_frame != frame);
         failed_frame = frame;
