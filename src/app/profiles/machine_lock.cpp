@@ -25,7 +25,10 @@ os::FileObject identity(const fs::path &path) {
     }
 
     const auto object = os::owned_file_object(path, true).object;
-    require(object.has_value());
+
+    if (!object) {
+        throw VoyemuError("SESSION_LOCK", "machine busy or unfinished machine epoch");
+    }
 
     return *object;
 }
@@ -56,7 +59,9 @@ void publish(const fs::path &path, const std::string &data) {
 Json process(std::int64_t pid) {
     const auto start = os::process_start_identity(pid);
 
-    require(start && !start->empty());
+    if (!start || start->empty()) {
+        throw VoyemuError("SESSION_LOCK", "machine busy or unfinished machine epoch");
+    }
 
     return {{"pid", pid}, {"start", *start}};
 }

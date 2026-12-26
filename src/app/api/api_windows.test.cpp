@@ -46,7 +46,7 @@ void image_dimensions(const std::filesystem::path &path, std::size_t width, std:
 }
 
 void owned_recovery_tests(const std::filesystem::path &base, const std::filesystem::path &self) {
-    const auto root = base / ("test-owned-recovery-" + random_token());
+    const auto root = base / owned_recovery_root_name();
 
     ensure_private_directory(root);
     const std::string profile = qinggan09_profile(), id = random_token(),

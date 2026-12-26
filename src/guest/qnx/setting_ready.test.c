@@ -332,7 +332,7 @@ static void observe_registration(const char *mode) {
         ivicast = "10";
     }
 
-    const int disabled = !ivicast || strcmp(ivicast, "1");
+    const int disabled = !ivicast || strcmp(ivicast, "1") != 0;
     native_result = !strcmp(mode, "rejected") ? -5 : 0;
     nested = !strcmp(mode, "never");
     short_write = !strcmp(mode, "delayed");
@@ -405,7 +405,7 @@ int main(int argc, char **argv) {
 
     assert(worker);
 
-    if (!inline_load && strcmp(scenario, "never")) {
+    if (!inline_load && strcmp(scenario, "never") != 0) {
         registered.loaded();
     }
 

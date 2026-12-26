@@ -2533,7 +2533,9 @@ static void root_transition_fixture(const std::filesystem::path &self,
         }
 
         if (std::string_view(mode) == "root-foreign-serial") {
-            check(failure.find("adb: device 'emulator-0' not found") != std::string::npos);
+            // The routed adb root command refuses the foreign serial with its operation and
+            // exit code; the raw transport text stays inside the command wrapper.
+            check(failure.find("adb root command failed: exit 1") != std::string::npos);
         }
 
         if (std::string_view(mode) == "root-offline-wrong-nonce") {

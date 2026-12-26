@@ -7,6 +7,8 @@
 
 // The bundled Android 9 profile on the 8155 board, read from the catalog.
 const std::string &qinggan09_profile();
+// The short root name of the owned recovery fixture, shared with the Windows path budget guard.
+std::string owned_recovery_root_name();
 // A bundled qinggan11 profile that declares the wheel provider.
 const std::string &qinggan11_wheel_profile();
 // Decodes the image at path with the image codec of the host and checks its size.

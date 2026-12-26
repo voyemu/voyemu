@@ -1829,6 +1829,41 @@ int fixture_main(int argc, char **argv) {
             }
         }
 
+        // The stop identity gate: after the terminal record of the session is published, a
+        // lingering teardown of the fixture SDK keeps rewriting a host receipt of the session
+        // scope. An explicit stop must fence such a stopped epoch without blaming its identity.
+        if (std::filesystem::exists(root / "stop-identity-hold")) {
+            const auto hold = voyemu::read_private_json(root / "stop-identity-hold", 4096);
+            const auto session = std::filesystem::path(hold.at("session").get<std::string>());
+            const auto receipt = session / "host-processes.json";
+            const auto begin = std::chrono::steady_clock::now();
+
+            while (std::chrono::steady_clock::now() - begin < std::chrono::seconds(5)) {
+                voyemu::Json terminal;
+
+                try {
+                    terminal = voyemu::read_private_json(session / "runtime.json", 1024 * 1024);
+                } catch (const voyemu::VoyemuError &) {
+                    terminal = voyemu::Json();
+                }
+
+                if (terminal.value("stopped", false)) {
+                    break;
+                }
+
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+
+            while (std::chrono::steady_clock::now() - begin <
+                   std::chrono::milliseconds(hold.value("milliseconds", 600))) {
+                if (std::filesystem::exists(receipt)) {
+                    voyemu::write_private_json(receipt, voyemu::read_private_json(receipt, 65536));
+                }
+
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+        }
+
         sdk_media.reset();
 
         return 0;

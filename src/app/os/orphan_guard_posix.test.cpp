@@ -4,7 +4,7 @@
 using namespace voyemu;
 using namespace voyemu::session_detail;
 
-int main() {
+int main() try {
     const std::string token(32, 'a'), id(32, 'b'), hash(64, 'c');
     const auto selected = machine_identity("sample", "sample");
     const auto implicit = machine_identity("sample", "");
@@ -219,4 +219,9 @@ int main() {
     std::cout << "positive_entries=" << entries << '\n';
 
     return entries == 6 ? 0 : 1;
+} catch (const std::exception &error) {
+    // A refusal signal leaves main as an honest failure message, not an uncaught exception.
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }

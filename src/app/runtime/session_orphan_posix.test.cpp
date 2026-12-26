@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "machine_host_ports.hpp"
 #include "os/child_watch.hpp"
+#include "os/orphan_scope_posix.hpp"
 #include "os/process.hpp"
 #include "session.hpp"
 #include "session_internal.hpp"
@@ -1019,6 +1020,99 @@ int main(int argc, char **argv) try {
                       read_private_json(directory / "runtime.json").at("stopped") == false,
               "a remaining QNX process was stopped or ignored");
         reap(qnx);
+    }
+
+    {
+        // The orphan scope readings of an explicit stop fence a machine-selected stopped epoch.
+        // A scope change outside the exclusive zone of the stop must not break the comparison of
+        // the readings taken inside it; only a capture from before the zone, as the stop path
+        // read its expected scope before the fix, fails on such a change.
+        const std::string profile = "scopeprofile", machine = "scopemachine";
+        const auto identity = machine_identity(profile, machine);
+        const auto id = random_token();
+        const auto seed = root / "machines" / machine;
+        const auto scoped = native_machine_directory(root, profile, identity);
+        const auto directory = native_session_directory(root, profile, identity, id);
+        ensure_private_directory(scoped / "active");
+        ensure_private_directory(directory);
+        ensure_private_directory(seed);
+        write_private_json(
+                seed / "runtime.json",
+                {{"schema", 1}, {"kind", "portable-guest-runtime"}, {"profile", profile}});
+        const auto digest = sha256_file(seed / "runtime.json");
+        const auto record = Json{
+                {"schema", 1},
+                {"profile", profile},
+                {"session_id", id},
+                {"directory", directory.string()},
+                {"endpoint", session_detail::session_control_endpoint(directory, id).string()}};
+        write_private_json(scoped / "active" / (profile + ".json"), record);
+        write_private_json(scoped / "activation.json", {{"schema", 1},
+                                                        {"profile", profile},
+                                                        {"machine", identity.selector()},
+                                                        {"seed", seed.string()},
+                                                        {"manifest_sha256", digest}});
+        write_private_json(directory / "machine-selection.json", {{"machine", identity.selector()},
+                                                                  {"seed", seed.string()},
+                                                                  {"manifest_sha256", digest}});
+        write_private_json(directory / "session-owner.json",
+                           {{"schema", 1},
+                            {"session_id", id},
+                            {"directory", directory.string()},
+                            {"origin", "voyemu-native-supervisor"},
+                            {"creator_pid", 999999999}});
+        write_private_json(directory / "runtime.json", {{"schema", 1},
+                                                        {"session_id", id},
+                                                        {"endpoint", record.at("endpoint")},
+                                                        {"deliveries", Json::object()},
+                                                        {"stopped", true}});
+        const auto read_scope = [&] {
+            return session_detail::read_orphan_scope(root, profile, identity, record, std::string{},
+                                                     std::optional(seed));
+        };
+        const auto stale = read_scope();
+
+        // A teardown writer replaces a host receipt outside the exclusive zone.
+        write_private_json(directory / "host-processes.json",
+                           {{"schema", 1}, {"session_id", id}, {"processes", Json::array()}});
+
+        // Inside the zone both readings agree, so a zone-local capture passes.
+        const auto expected = read_scope();
+        session_detail::require_orphan(read_scope() == expected);
+
+        // The out-of-zone change still refuses the pre-fix capture taken outside it.
+        std::string refusal;
+        try {
+            session_detail::require_orphan(read_scope() == stale);
+        } catch (const VoyemuError &error) {
+            refusal = error.what();
+        }
+
+        check(refusal.starts_with("SESSION_STOP_IDENTITY_UNKNOWN:"),
+              "an out-of-zone scope change did not Refuse a stale outside capture");
+
+        // A real owner change inside the exclusive zone is still refused by both readings.
+        write_private_json(directory / "automation-owner.json",
+                           {{"schema", 1},
+                            {"profile", profile},
+                            {"session_id", id},
+                            {"ownership_id", std::string(32, 'a')}});
+        const auto bound = machine_identity(profile, machine);
+        const auto bound_read = [&] {
+            return session_detail::read_orphan_scope(root, profile, bound, record,
+                                                     std::string(32, 'b'), std::optional(seed));
+        };
+        std::string owned_refusal;
+        try {
+            (void)bound_read();
+        } catch (const VoyemuError &error) {
+            owned_refusal = error.what();
+        }
+
+        check(owned_refusal.starts_with("SESSION_STOP_IDENTITY_UNKNOWN:"),
+              "an explicit stop accepted a session owned by another caller");
+        std::filesystem::remove_all(scoped);
+        std::filesystem::remove_all(seed);
     }
 
     reap(foreign);

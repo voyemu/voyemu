@@ -1,9 +1,11 @@
 #include "session_terminal.hpp"
 #include <cassert>
+#include <exception>
+#include <iostream>
 
 using namespace voyemu;
 
-int main() {
+int main() try {
     const Json record{{"session_id", "epoch"}, {"endpoint", "owned"}};
     auto terminal = record;
 
@@ -88,4 +90,8 @@ int main() {
             assert(error.code() == "SESSION_STOP_RESOURCES_UNKNOWN" && tick == 4 && free_at == 4);
         }
     }
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }

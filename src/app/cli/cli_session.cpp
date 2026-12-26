@@ -318,7 +318,6 @@ void wait_stopped_epoch(const Arguments &args, const voyemu::Json &reply, bool f
                 throw VoyemuError("SESSION_IDENTITY", "active session changed during stop");
             }
 
-            const auto verify_scope = stopped_scope(args, active, foreign_host, bind_ownership);
             std::optional<OperationLock> launch, supervisor;
             bool exclusive = false;
 
@@ -343,6 +342,10 @@ void wait_stopped_epoch(const Arguments &args, const voyemu::Json &reply, bool f
                     throw VoyemuError("SESSION_IDENTITY", "active epoch changed while stopping");
                 }
 
+                // The exclusive zone frames the scope readings: the expected scope is captured
+                // only here, where a supervisor that is finishing its own teardown can no longer
+                // change a receipt of the fenced epoch.
+                const auto verify_scope = stopped_scope(args, active, foreign_host, bind_ownership);
                 verify_scope();
 
                 if (!session_cleanup_complete(terminal)) {

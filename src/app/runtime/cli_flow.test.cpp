@@ -1619,7 +1619,8 @@ int main(int argc, char **argv) try {
                 const auto active = native_current_active_directory(root, identity.profile,
                                                                     identity);
                 const auto active_record = active / (identity.profile + ".json");
-                const auto boot_pair = [&](bool explicit_restore, bool expect_warm) {
+                const auto boot_pair = [&](bool explicit_restore, bool expect_warm,
+                                           bool hold_stop_identity = false) {
                     const auto token = random_token();
                     const auto session = native_session_directory(root, identity.profile, identity,
                                                                   token);
@@ -1715,16 +1716,29 @@ int main(int argc, char **argv) try {
                                         media.dump());
                     }
 
+                    if (hold_stop_identity) {
+                        // The fixture SDK of this session holds its teardown past the terminal
+                        // publication and keeps rewriting a host receipt of the session scope:
+                        // the explicit stop below must fence this stopped epoch cleanly.
+                        write_private_json(root / "stop-identity-hold",
+                                           {{"session", session.string()}, {"milliseconds", 600}});
+                    }
+
                     const auto stopped = json({"stop"});
                     require(!supervisor.alive() && supervisor.exit_code() == 0,
                             "fixture supervisor did not stop cleanly");
+
+                    if (hold_stop_identity) {
+                        std::filesystem::remove(root / "stop-identity-hold");
+                    }
+
                     require(explicit_restore || stopped.at("deliveries")
                                                                 .at("android")
                                                                 .at("quickboot")
                                                                 .at("checkpoint_saved") == true,
                             "ordinary stop did not save an Android checkpoint");
                 };
-                boot_pair(false, false);
+                boot_pair(false, false, true);
                 auto saved = machine("snapshot");
                 require(saved.exit_code == 0 &&
                                 saved.output.find("Saved snapshot baseline") != std::string::npos,

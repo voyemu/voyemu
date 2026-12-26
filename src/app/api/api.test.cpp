@@ -239,7 +239,34 @@ static void phone_api_contract_tests(const std::filesystem::path &base) {
     }
 }
 
+// The owned recovery root keeps the Windows path budget of the CI checkout: the stop-recovery
+// teardown of ci-b2b97c06 re-executed the session fixture with its root nested under host-tmp of a
+// session below this directory, and the chain crossed both the 247-character create_directory
+// limit and the 260-character file limit of Windows. windows_path_budget() below fails on every
+// host when the generated names grow again.
+std::string owned_recovery_root_name() {
+    return "recovery-" + random_token().substr(0, 12);
+}
+
+static void windows_path_budget() {
+    // The re-executed session fixture keeps its "lang-" root name and 12 hexadecimal characters
+    // (cluster_language_root_name() of session.test.cpp pins the same budget there).
+    const std::string nested = "lang-" + std::string(12, 'x');
+    const std::string chain = "C:\\Users\\runneradmin\\voyemu-native-test\\" +
+                              owned_recovery_root_name() + "\\.local\\machines\\" +
+                              qinggan09_profile() + "\\sessions\\" + random_token() +
+                              "\\host-tmp\\" + nested + "\\language-command.json.pending";
+
+    if (chain.size() + 20 > 247) {
+        throw std::runtime_error("windows path budget regression: the api fixture chain reached " +
+                                 std::to_string(chain.size()) +
+                                 " characters of the 247-character Windows directory limit");
+    }
+}
+
 int main(int argc, char **argv) try {
+    windows_path_budget();
+
     if (argc > 1 &&
         (std::string_view(argv[1]) == "_start" || std::string_view(argv[1]) == "start")) {
         if (std::string_view(argv[1]) != "_start") {

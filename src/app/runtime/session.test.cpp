@@ -103,6 +103,36 @@ static unsigned reserve_loopback_port() {
 }
 
 namespace voyemu {
+// Short fixture root names: on the CI Windows checkout create_directory failed one character
+// above the 247-character limit of directories when the reboot scenario re-executed this test
+// with the cluster-language root nested under host-tmp (ci-b2b97c06). windows_path_budget() below
+// pins the chain that these names produce.
+static std::string cluster_language_root_name() {
+    return "lang-" + random_token().substr(0, 12);
+}
+
+static std::string qnx_reboot_root_name() {
+    return "qnx-auto-" + random_token().substr(0, 12);
+}
+
+// Regression check of the Windows path budget, runnable on every host: it recomputes the longest
+// chain the fixture generates inside the CI checkout (C:\Users\runneradmin\voyemu-native-test, 39
+// characters) and fails when the generated names grow so that a directory would cross the Windows
+// limit of 247 characters for create_directory again. The 20-character reserve keeps the chain
+// below the published-file path too: the write_private_json staging drops its .pending suffix.
+static void windows_path_budget() {
+    const std::string chain =
+            "C:\\Users\\runneradmin\\voyemu-native-test\\tmp\\" + qnx_reboot_root_name() +
+            "\\cleanup-failure\\.local\\machines\\test-profile\\sessions\\" + random_token() +
+            "\\host-tmp\\" + cluster_language_root_name() + "\\language-command.json.pending";
+
+    if (chain.size() + 20 > 247) {
+        throw std::runtime_error("windows path budget regression: the fixture chain reached " +
+                                 std::to_string(chain.size()) +
+                                 " characters of the 247-character Windows directory limit");
+    }
+}
+
 struct SessionPersistenceFixture {
     static bool watch_epoch_change(Session &session) {
         using namespace std::chrono_literals;
@@ -757,7 +787,7 @@ struct SessionPersistenceFixture {
     // started cluster receives the current value again.
     static void cluster_language_single_source() {
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                          ("voyemu-cluster-language-" + random_token());
+                          cluster_language_root_name();
         ensure_private_directory(root);
         {
             Session session(root, random_token());
@@ -2137,8 +2167,7 @@ struct SessionPersistenceFixture {
         // The long macOS TMPDIR leaves no room for the Unix socket paths of the fixture.
         const auto temp = os::platform_name == "macOS" ? std::filesystem::path("/tmp")
                                                        : std::filesystem::temp_directory_path();
-        const auto root = std::filesystem::canonical(temp) /
-                          ("qnx-auto-" + random_token().substr(0, 12));
+        const auto root = std::filesystem::canonical(temp) / qnx_reboot_root_name();
         ensure_private_directory(root);
         const auto executable_sha = sha256_file(executable);
         const auto read = [](const std::filesystem::path &path) {
@@ -5575,6 +5604,7 @@ int main(int argc, char **argv) try {
         return *result;
     }
 
+    windows_path_budget();
     const bool terminal_only = argc == 2 &&
                                std::string_view(argv[1]) == "--terminal-operations-only";
 

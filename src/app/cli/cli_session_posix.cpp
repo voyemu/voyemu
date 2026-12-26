@@ -109,7 +109,6 @@ std::optional<Json> stop_without_supervisor(const Arguments &args) {
         return session_detail::read_orphan_scope(args.root, args.profile, args.machine, record,
                                                  args.ownership_id, args.machine_path);
     };
-    const auto expected = read();
     std::optional<OperationLock> launch, supervisor;
     try {
         launch.emplace(active / (args.profile + ".launch.lock"));
@@ -117,6 +116,10 @@ std::optional<Json> stop_without_supervisor(const Arguments &args) {
     } catch (const std::exception &) {
         return std::nullopt; // A running start or supervisor answers on its endpoint.
     }
+
+    // Both leases are held, so the exclusive zone of this stop frames the scope readings: the
+    // expected scope is captured where a finished supervisor can no longer change any record.
+    const auto expected = read();
 
     const auto id = record.at("session_id").get<std::string>();
 

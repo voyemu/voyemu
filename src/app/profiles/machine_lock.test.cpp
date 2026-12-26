@@ -23,7 +23,7 @@ void refused(const std::function<void()> &attempt) {
 }
 } // namespace
 
-int main() {
+int main() try {
     const auto base = fs::canonical(fs::temp_directory_path()) / ("machine-lock-" + random_token());
 
     check(fs::create_directory(base));
@@ -165,4 +165,8 @@ int main() {
     check(fs::canonical(base) == base);
     fs::remove_all(base);
     std::cout << "machine lock PASS\n";
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }
