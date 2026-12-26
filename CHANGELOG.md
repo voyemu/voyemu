@@ -17,6 +17,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Launch and automation
 
+- The synthetic phone peer gained a call log: `multimedia.phone.call_log` takes up to 16 `{number, direction, date_epoch_ms}` records and an empty list clears it, `multimedia.phone.state` reports the closed `capabilities {contact_structured, contact_vcard, call_log_entries}`, and `info` reports the static `phone.capabilities` block. The peer file `voyemu-phone-peer.json` gains the `call_log` key; peer files of an earlier beta without the key are rejected (backward compatibility is not preserved in the beta).
 - Linux: [background sessions](docs/how/launch.md) can run without an X11 or Wayland display server. Run `voyemu deps` to install Android Emulator 37.4.4, then start the machine with `--background`.
 - When two clients start different machines in the same installation, `session.start` now waits up to three seconds for the shared lock. If the lock is still busy, it returns `TEST_BUSY` with `outcome: not_started`.
 - On Passion, Voyemu checks that both Android displays are on before sending a gesture. The [`session.wait` predicate](docs/how/api.md) `android.displays_on` waits for fresh confirmation without turning on the displays or sending input.

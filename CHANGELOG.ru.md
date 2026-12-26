@@ -17,6 +17,7 @@
 
 ### Запуск и автоматизация
 
+- Синтетический пир телефона получил журнал вызовов: `multimedia.phone.call_log` принимает до 16 записей `{number, direction, date_epoch_ms}`, пустой список очищает журнал; `multimedia.phone.state` сообщает замкнутые `capabilities {contact_structured, contact_vcard, call_log_entries}`, а `info` — статический блок `phone.capabilities`. Файл пира `voyemu-phone-peer.json` получает ключ `call_log`; файлы более ранней беты без ключа отвергаются (обратная совместимость в бете не сохраняется).
 - В Linux для [фонового запуска](docs/how/launch.ru.md) больше не нужен графический сервер X11 или Wayland. Установить Android Emulator 37.4.4 командой `voyemu deps`, затем запустить машину с `--background`.
 - Если два клиента запускают разные машины в одной установке, `session.start` теперь ждёт освобождения общей блокировки до трёх секунд. Если блокировка всё ещё занята, команда возвращает `TEST_BUSY` с `outcome: not_started`.
 - На Passion перед отправкой жеста Voyemu проверяет, включены ли оба экрана Android. Условие `android.displays_on` в [`session.wait`](docs/how/api.ru.md) ждёт свежих подтверждений, не включая экраны и не передавая ввод.

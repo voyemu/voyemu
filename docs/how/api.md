@@ -8,7 +8,7 @@ Scripts drive sessions through the Voyemu API, which exchanges JSON objects: eac
 JSON
 ```
 
-`--request FILE` reads the request from a file; `-` or no option reads it from `stdin`, up to 128 KiB. `info` returns the Voyemu version and, for a released version, its release date, the schema, the operations of the installed version, the screens and the limits.
+`--request FILE` reads the request from a file; `-` or no option reads it from `stdin`, up to 128 KiB. `info` returns the Voyemu version and, for a released version, its release date, the schema, the operations of the installed version, the screens and the limits, plus the static phone capabilities block `phone.capabilities`.
 
 ## Request and response
 
@@ -49,7 +49,7 @@ A `session.wait` result is saved too, but unlike an action a repeated request is
 | Discovery | `info`, `profile.list`, `profile.get` |
 | Session | `session.start`, `session.attach`, `session.status`, `session.stop`, `session.restart`, `session.wait`, `session.watch.start`, `session.watch.read`, `session.watch.stop`, `session.ui`, `session.screenshot`, `session.logs`, `session.observe` |
 | Multimedia | `multimedia.power`, `multimedia.reboot`, `multimedia.launch`, `multimedia.system` |
-| Phone | `multimedia.phone.configure`, `multimedia.phone.connect`, `multimedia.phone.disconnect`, `multimedia.phone.incoming`, `multimedia.phone.answer`, `multimedia.phone.hangup`, `multimedia.phone.state` |
+| Phone | `multimedia.phone.configure`, `multimedia.phone.call_log`, `multimedia.phone.connect`, `multimedia.phone.disconnect`, `multimedia.phone.incoming`, `multimedia.phone.answer`, `multimedia.phone.hangup`, `multimedia.phone.state` |
 | USB drive | `multimedia.usb.attach`, `multimedia.usb.detach` |
 | Cluster | `cluster.power`, `cluster.reboot`, `cluster.system`, `cluster.ipk.history` |
 | Vehicle | `vehicle.fields`, `vehicle.get`, `vehicle.set`, `vehicle.can.get`, `vehicle.can.model`, `vehicle.can.history`, `vehicle.mode.history` |
@@ -199,7 +199,15 @@ Invalid projection fields are omitted. The details contain no arrays or arbitrar
 
 `multimedia.launch` requires session ownership, `package` and the current `boot_id`; `screen` defaults to `primary`. An optional `component` must belong to an installed package. The operation starts the application with a fixed ActivityManager invocation, without arbitrary shell commands or intents. Command acceptance does not prove that the interface is ready.
 
-The `multimedia.phone` actions `configure`, `connect`, `disconnect`, `incoming`, `answer` and `hangup` require session ownership. `configure` takes a `payload` with a `contacts` array of exactly two synthetic `{name, number}` contacts and an optional `peer_name`. `incoming` takes `payload: {number}`. A number is 3 to 20 digits with an optional leading `+`; the Passion adapter accepts only `+7` followed by ten digits. The other actions take an empty or omitted `payload`. `multimedia.phone.state` reads a phone snapshot without session ownership. Availability depends on the adapter installed on the machine.
+The `multimedia.phone` actions `configure`, `call_log`, `connect`, `disconnect`, `incoming`, `answer` and `hangup` require session ownership. `configure` takes a `payload` with a `contacts` array of exactly two synthetic `{name, number}` contacts and an optional `peer_name`. `incoming` takes `payload: {number}`. A number is 3 to 20 digits with an optional leading `+`; the Passion adapter accepts only `+7` followed by ten digits. The other actions take an empty or omitted `payload`. `multimedia.phone.state` reads a phone snapshot without session ownership. Availability depends on the adapter installed on the machine.
+
+`call_log` takes a `payload` with an `entries` array of 0 to 16 `{number, direction, date_epoch_ms}` records and fully replaces the call log of the synthetic peer; an empty list clears it. `direction` is `incoming`, `outgoing` or `missed`, and `date_epoch_ms` is Unix time in milliseconds, from 0 to 4102444800000, passed through as is; the number follows the `configure` rule.
+
+The guest adapter turns each record into an element of the OEM call log model: it formats the date as a `MM月dd日 HH:mm` string in the guest's time zone and repeats the number as the displayed name.
+
+`multimedia.phone.state` returns in `data` the peer state, the contacts, the call log records and the closed `capabilities` object `{contact_structured, contact_vcard, call_log_entries}`; a missing capability means `false`. For the synthetic peer `contact_structured` is `true`, `contact_vcard` is `false` and `call_log_entries` is `true`.
+
+The peer configuration file `voyemu-phone-peer.json` includes the `call_log` key; a file without the key is rejected rather than used with an empty call log. The host rejects an invalid `call_log` payload with `TEST_ARGUMENT` before sending it, and an adapter violation of the contract returns closed `PHONE_*` codes. `info` returns the same dictionary statically in `phone.capabilities`. vCard is not supported.
 
 ## USB drive
 

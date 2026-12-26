@@ -8,7 +8,7 @@
 JSON
 ```
 
-`--request FILE` читает запрос из файла; `-` или отсутствие опции — из `stdin`, не больше 128 КиБ. `info` возвращает версию Voyemu и для выпущенной версии дату релиза, схему, список операций установленной версии, экраны и ограничения.
+`--request FILE` читает запрос из файла; `-` или отсутствие опции — из `stdin`, не больше 128 КиБ. `info` возвращает версию Voyemu и для выпущенной версии дату релиза, схему, список операций установленной версии, экраны и ограничения, а также статический блок способностей телефона `phone.capabilities`.
 
 ## Запрос и ответ
 
@@ -49,7 +49,7 @@ Voyemu регистрирует до выполнения каждое дейс�
 | Обнаружение | `info`, `profile.list`, `profile.get` |
 | Сеанс | `session.start`, `session.attach`, `session.status`, `session.stop`, `session.restart`, `session.wait`, `session.watch.start`, `session.watch.read`, `session.watch.stop`, `session.ui`, `session.screenshot`, `session.logs`, `session.observe` |
 | Мультимедиа | `multimedia.power`, `multimedia.reboot`, `multimedia.launch`, `multimedia.system` |
-| Телефон | `multimedia.phone.configure`, `multimedia.phone.connect`, `multimedia.phone.disconnect`, `multimedia.phone.incoming`, `multimedia.phone.answer`, `multimedia.phone.hangup`, `multimedia.phone.state` |
+| Телефон | `multimedia.phone.configure`, `multimedia.phone.call_log`, `multimedia.phone.connect`, `multimedia.phone.disconnect`, `multimedia.phone.incoming`, `multimedia.phone.answer`, `multimedia.phone.hangup`, `multimedia.phone.state` |
 | USB-накопитель | `multimedia.usb.attach`, `multimedia.usb.detach` |
 | Приборка | `cluster.power`, `cluster.reboot`, `cluster.system`, `cluster.ipk.history` |
 | Автомобиль | `vehicle.fields`, `vehicle.get`, `vehicle.set`, `vehicle.can.get`, `vehicle.can.model`, `vehicle.can.history`, `vehicle.mode.history` |
@@ -199,7 +199,15 @@ ID узлов действуют только внутри одного `observa
 
 `multimedia.launch` требует владения сеансом, `package` и текущего `boot_id`; `screen` по умолчанию — `primary`. Необязательный `component` должен принадлежать установленному пакету. Операция запускает приложение фиксированным вызовом ActivityManager, без произвольных команд оболочки и `Intent`. То, что команда принята, не доказывает, что интерфейс готов.
 
-Действия `configure`, `connect`, `disconnect`, `incoming`, `answer` и `hangup` в пространстве `multimedia.phone` требуют владения сеансом. `configure` принимает `payload` с массивом `contacts` ровно из двух синтетических контактов `{name, number}` и необязательным `peer_name`. `incoming` принимает `payload: {number}`. Номер — от 3 до 20 цифр с необязательным `+` в начале; адаптер Passion принимает только `+7` и ещё десять цифр. Остальные действия принимают пустой `payload` или обходятся без него. `multimedia.phone.state` читает снимок телефона без владения сеансом. Доступность зависит от установленного адаптера машины.
+Действия `configure`, `call_log`, `connect`, `disconnect`, `incoming`, `answer` и `hangup` в пространстве `multimedia.phone` требуют владения сеансом. `configure` принимает `payload` с массивом `contacts` ровно из двух синтетических контактов `{name, number}` и необязательным `peer_name`. `incoming` принимает `payload: {number}`. Номер — от 3 до 20 цифр с необязательным `+` в начале; адаптер Passion принимает только `+7` и ещё десять цифр. Остальные действия принимают пустой `payload` или обходятся без него. `multimedia.phone.state` читает снимок телефона без владения сеансом. Доступность зависит от установленного адаптера машины.
+
+`call_log` принимает `payload` с массивом `entries` из 0–16 записей `{number, direction, date_epoch_ms}` и целиком заменяет журнал вызовов синтетического пира; пустой список очищает журнал. `direction` — `incoming`, `outgoing` или `missed`; `date_epoch_ms` — Unix-время в миллисекундах от 0 до 4102444800000, передаётся как есть; номер подчиняется правилу `configure`.
+
+Адаптер гостя превращает запись в элемент OEM-модели журнала вызовов: форматирует дату в строку `MM月dd日 HH:mm` в часовом поясе гостя и повторяет номер как показываемое имя.
+
+`multimedia.phone.state` возвращает в `data` состояние пира, контакты, записи журнала вызовов и замкнутый объект `capabilities` `{contact_structured, contact_vcard, call_log_entries}`; отсутствующая способность означает `false`. У синтетического пира `contact_structured` равен `true`, `contact_vcard` — `false`, `call_log_entries` — `true`.
+
+Файл конфигурации пира `voyemu-phone-peer.json` содержит ключ `call_log`; файл без ключа отвергается, а не используется с пустым журналом. Некорректный `payload` операции `call_log` хост отвергает ошибкой `TEST_ARGUMENT` до отправки, а нарушение контракта адаптером возвращает замкнутые коды `PHONE_*`. Операция `info` отдаёт тот же словарь статически в `phone.capabilities`. vCard не поддерживается.
 
 ## USB-накопитель
 
