@@ -1,6 +1,7 @@
 #include "api.hpp"
 #include "api_test_host.hpp"
 #include "guest_android_fake.hpp"
+#include "machine_lock.hpp"
 #include "model.hpp"
 #include "platform_file.hpp"
 #include "profile_catalog.hpp"
@@ -264,7 +265,15 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
                                .at("shutdown")
                                .at("guest_shutdown_unverified") == true);
     }
-    {
+    const auto interrupted_stop = [&](const std::filesystem::path &seed) {
+        // The absent supervisor left a claimed physical machine, not just an SDK lease.
+        MachineSupervisorLock(seed).reserve(directory);
+        const Json handoff{
+                {"seed", seed.string()},
+                {"parent", {{"pid", GetCurrentProcessId()}, {"start", "fixture"}}},
+                {"child", {{"pid", supervisor.at("creator_pid")}, {"start", "fixture"}}}};
+        write_private_json(directory / "machine-handoff.json", handoff);
+        write_private_json(directory / "machine-claimed.json", handoff);
         auto interrupted = runtime;
         interrupted["deliveries"]["android"]["last_error"] = "guest-marker";
         interrupted["deliveries"]["android"]["shutdown"]["error"] = "sdk-marker";
@@ -283,7 +292,14 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
                            {"profile", profile},
                            {"session", {{"id", id}, {"ownership_id", ownership}}}};
         const auto recovered = absent_api.call(request);
-        assert(recovered.at("ok") == true && dispatched == 0);
+
+        if (!recovered.at("ok").get<bool>()) {
+            std::cerr << "interrupted stop: " << recovered.at("error").at("code")
+                      << ", pending=" << machine_epoch_pending(seed)
+                      << ", dispatches=" << dispatched << '\n';
+        }
+
+        assert(recovered.at("ok") == true && dispatched == 0 && !machine_epoch_pending(seed));
         const auto &result = recovered.at("result");
         assert(recovered.dump().find("-marker") == std::string::npos &&
                absent_api.call(request) == recovered);
@@ -294,11 +310,11 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
         assert(result.at("accepted") == true && result.at("stopped") == true &&
                result.at("cleanup").at("guest_shutdown_unverified") == true &&
                result.at("host_recovery").at("guest_shutdown_unverified") == true);
-    }
 
-    for (const auto value : {port, port + 1, grpc}) {
-        assert(tcp_port_free(value));
-    }
+        for (const auto value : {port, port + 1, grpc}) {
+            assert(tcp_port_free(value));
+        }
+    };
 
     {
         // A recorded process receipt names the adbd port and no adb server.
@@ -492,8 +508,8 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
         std::filesystem::remove(external_active_path);
         std::filesystem::remove(external_directory / "machine-selection.json");
         std::filesystem::remove_all(external);
-        write_private_json(scoped / "android-launch.json", launch);
-        write_private_json(scoped / "activation.json", activation);
+        write_private_json(scoped / "android-launch.json", configured_launch);
+        interrupted_stop(seed);
     }
     {
         api::Transports offline;

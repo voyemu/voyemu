@@ -1,4 +1,5 @@
 #include "machine_lock.hpp"
+#include "os/fs.hpp"
 #include "os/process.hpp"
 #include <iostream>
 
@@ -156,11 +157,24 @@ int main() try {
     }
     // Lock files in a copied, stopped machine carry no ownership of the original installation.
     const auto copy = second / "machines" / machine.name;
-    ensure_private_directory(copy.parent_path());
-    fs::copy(seed, copy, fs::copy_options::recursive);
+    ensure_private_directory(copy);
+
+    // The only contents are the two empty leases. Copy them with explicit user ownership:
+    // a Windows copy with the token's default owner can belong to Administrators instead.
+    for (const auto &entry : fs::directory_iterator(seed)) {
+        check(entry.is_regular_file() && entry.file_size() == 0);
+        const auto destination = copy / entry.path().filename();
+        check(os::create_private_file(destination) && os::private_to_user(destination, false));
+        check(!fs::equivalent(entry.path(), destination));
+    }
+
+    check(fs::exists(copy / ".voyemu-launch.lock") && fs::exists(copy / ".voyemu-supervisor.lock"));
     {
-        const StoppedMachineLock local(seed), independent(copy);
+        const StoppedMachineLock local(seed), independent(copy, false);
         refused(stopped);
+        refused([&] {
+            const StoppedMachineLock competing(copy);
+        });
     }
     check(fs::canonical(base) == base);
     fs::remove_all(base);
