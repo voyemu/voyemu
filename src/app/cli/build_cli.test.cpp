@@ -154,12 +154,16 @@ static void write_fake_adb(const std::filesystem::path &root, const std::string 
 
 static std::size_t fake_adb_calls(const std::filesystem::path &root) {
     std::ifstream calls(root / "adb-calls");
+
+    require(calls.is_open(), "missing fake adb call counter");
     std::size_t count = 0;
     std::string line;
 
     while (std::getline(calls, line)) {
         count++;
     }
+
+    require(calls.eof() && !calls.bad(), "unreadable fake adb call counter");
 
     return count;
 }
@@ -197,7 +201,8 @@ int main(int argc, char **argv) {
                                      .parent_path()
                                      .parent_path()
                                      .parent_path();
-        const auto root = project / ".local/build/tmp" / ("public-build-cli-" + random_token());
+        // The log path deliberately contains "adb" even when no tool was launched.
+        const auto root = project / ".local/build/tmp" / ("public-adb-build-" + random_token());
         ensure_private_directory(root / ".local/machines");
         struct Cleanup {
             std::filesystem::path root;
@@ -387,9 +392,12 @@ int main(int argc, char **argv) {
             // A wrong local path stays a local error: nothing connects to adb.
             const auto absent = run(
                     {"build", profile, "--offline", "--source=" + (root / "absent-kit").string()});
-            require(!absent.timed_out && absent.exit_code == 4 &&
-                            absent.output.find("SOURCE_PATH:") != std::string::npos &&
-                            absent.output.find("adb") == std::string::npos,
+            const auto rejected_locally = [&] {
+                return !absent.timed_out && absent.exit_code == 4 &&
+                       absent.output.find("SOURCE_PATH:") != std::string::npos &&
+                       fake_adb_calls(root) == 0;
+            };
+            require(rejected_locally(),
                     "absent kit source did not fail as a local error: " + absent.output);
 
             // A directory that is not a kit fails the same way.
@@ -408,14 +416,14 @@ int main(int argc, char **argv) {
             const auto absent_archive = run({"build", profile, "--offline", "--source=update.zip"});
             require(!absent_archive.timed_out && absent_archive.exit_code == 4 &&
                             absent_archive.output.find("SOURCE_PATH:") != std::string::npos &&
-                            absent_archive.output.find("adb") == std::string::npos,
+                            fake_adb_calls(root) == 0,
                     "the absent bare archive of the help did not stay a local source: " +
                             absent_archive.output);
             const auto absent_help = run({"build", profile, "--offline",
                                           "--source=fetch-library/" + std::string(profile)});
             require(!absent_help.timed_out && absent_help.exit_code == 4 &&
                             absent_help.output.find("SOURCE_PATH:") != std::string::npos &&
-                            absent_help.output.find("adb") == std::string::npos,
+                            fake_adb_calls(root) == 0,
                     "the absent help library path did not stay a local source: " +
                             absent_help.output);
             const auto absent_help_archive =
@@ -432,7 +440,7 @@ int main(int argc, char **argv) {
                                           "--output=" + (root / "export-busy").string()});
             require(!busy_export.timed_out && busy_export.exit_code == 4 &&
                             busy_export.output.find("EXPORT_OUTPUT") != std::string::npos &&
-                            busy_export.output.find("adb") == std::string::npos,
+                            fake_adb_calls(root) == 0,
                     "a busy export output did not stop before the vehicle tools: " +
                             busy_export.output);
             const auto busy_export_offline = run({"export", profile, "--source=adb", "--offline",
@@ -517,6 +525,8 @@ int main(int argc, char **argv) {
             require(fake_adb_calls(root) == 1, "the resolved vehicle made " +
                                                        std::to_string(fake_adb_calls(root)) +
                                                        " adb calls instead of one devices read");
+            // Negative control: the same SOURCE_PATH output cannot mask a real call.
+            require(!rejected_locally(), "local rejection check missed an adb invocation");
 
             require(sha256_file(file) == pin &&
                             !std::filesystem::exists(root / "machines" / profile) &&
