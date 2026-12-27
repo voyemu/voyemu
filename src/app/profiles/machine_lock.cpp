@@ -11,9 +11,9 @@ namespace {
 namespace fs = std::filesystem;
 constexpr auto marker = ".voyemu-epoch.json";
 
-void require(bool ok) {
+void require(bool ok, const char *reason = "machine busy or unfinished machine epoch") {
     if (!ok) {
-        throw VoyemuError("SESSION_LOCK", "machine busy or unfinished machine epoch");
+        throw VoyemuError("SESSION_LOCK", reason);
     }
 }
 
@@ -27,7 +27,7 @@ os::FileObject identity(const fs::path &path) {
     const auto object = os::owned_file_object(path, true).object;
 
     if (!object) {
-        throw VoyemuError("SESSION_LOCK", "machine busy or unfinished machine epoch");
+        throw VoyemuError("SESSION_LOCK", "machine directory identity unavailable");
     }
 
     return *object;
@@ -53,14 +53,15 @@ void publish(const fs::path &path, const std::string &data) {
     os::ExclusiveFile file(path, false, os::ExclusiveFile::Owner::current_user);
 
     require(file.open() && file.write(data.data(), data.size()) && file.sync() && file.close() &&
-            os::sync_directory(path.parent_path()));
+                    os::sync_directory(path.parent_path()),
+            "machine receipt publication failed");
 }
 
 Json process(std::int64_t pid) {
     const auto start = os::process_start_identity(pid);
 
     if (!start || start->empty()) {
-        throw VoyemuError("SESSION_LOCK", "machine busy or unfinished machine epoch");
+        throw VoyemuError("SESSION_LOCK", "supervisor process identity unavailable");
     }
 
     return {{"pid", pid}, {"start", *start}};
@@ -88,7 +89,7 @@ bool machine_epoch_pending(const fs::path &seed) {
 }
 
 void MachineSupervisorLock::require_idle() const {
-    require(!machine_epoch_pending(seed_));
+    require(!machine_epoch_pending(seed_), "unfinished machine epoch");
 }
 
 void MachineSupervisorLock::reserve(const fs::path &directory) const {
@@ -107,7 +108,8 @@ void require_machine_epoch(const fs::path &seed, const fs::path &directory) {
     const auto expected = epoch(seed, directory);
     const auto record = os::read_owned_file(seed / marker, expected.size());
 
-    require(record.status == os::OwnedFile::Status::read && record.bytes == expected);
+    require(record.status == os::OwnedFile::Status::read && record.bytes == expected,
+            "machine epoch marker missing or mismatched");
 }
 
 void MachineSupervisorLock::claim(const fs::path &directory) const {

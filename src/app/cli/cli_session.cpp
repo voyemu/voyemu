@@ -925,13 +925,9 @@ int start_command(Arguments &args, const Emit &emit) {
     Json existing = Json::object();
 
     if (std::filesystem::exists(std::filesystem::symlink_status(record))) {
-        if (machine_epoch_pending(args.machine_path)) {
-            const auto id = active_record(args).at("session_id").get<std::string>();
-            require_machine_epoch(
-                    args.machine_path,
-                    native_session_directory(args.root, args.profile, args.machine, id));
-        }
-
+        // Do not race the supervisor retiring its marker after a window close. The live
+        // request checks the epoch before IPC; a stopped predecessor must release both
+        // supervisor leases and its marker in wait_stopped_epoch below.
         try {
             existing = active_request(args, {{"op", "status"}}, true);
         } catch (const std::exception
@@ -940,6 +936,13 @@ int start_command(Arguments &args, const Emit &emit) {
     }
 
     if (existing.value("ok", false) && !existing.value("stopped", true)) {
+        if (!args.machine_path.empty()) {
+            const auto id = existing.at("session_id").get<std::string>();
+            require_machine_epoch(
+                    args.machine_path,
+                    native_session_directory(args.root, args.profile, args.machine, id));
+        }
+
         if ((args.cluster_explicit && (existing.value("qnx_pid", 0) > 0) != args.cluster) ||
             (args.multimedia_explicit &&
              (existing.value("android_pid", 0) > 0) != args.multimedia)) {

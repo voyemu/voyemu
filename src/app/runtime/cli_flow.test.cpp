@@ -23,6 +23,7 @@
 #include "supervisor_failure.hpp"
 #include <cerrno>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <iterator>
 #include <regex>
@@ -449,6 +450,7 @@ int main(int argc, char **argv) try {
 
         return execute(spec, timeout);
     };
+    unsigned starts = 0;
     auto json = [&](std::vector<std::string> args) {
         const auto command = args.front();
         const int budget = command == "restart" ? 180000 : command == "stop" ? 90000 : 30000;
@@ -463,10 +465,19 @@ int main(int argc, char **argv) try {
         }
 
         if (command == "start") {
+            ++starts;
             args.front() = "_start";
         }
 
+        const bool pending = machine_epoch_pending(selected_machine);
         auto result = run(std::move(args), budget);
+
+        if (result.timed_out || result.exit_code != 0) {
+            std::cerr << "fixture command=" << command << " starts=" << starts
+                      << " pending_before=" << pending
+                      << " pending_after=" << machine_epoch_pending(selected_machine) << '\n';
+        }
+
         require(!result.timed_out && result.exit_code == 0, "CLI failed: " + result.output);
 
         if (command == "start") {
@@ -1724,7 +1735,16 @@ int main(int argc, char **argv) try {
                                            {{"session", session.string()}, {"milliseconds", 600}});
                     }
 
-                    const auto stopped = json({"stop"});
+                    // Unlike a detached launcher, this fixture is the supervisor's parent.
+                    // Reap it while stop proves PID absence, not after stop has returned.
+                    auto stopping = std::async(std::launch::async, [&] {
+                        return json({"stop"});
+                    });
+
+                    while (supervisor.alive() && stopping.wait_for(std::chrono::milliseconds(10)) ==
+                                                         std::future_status::timeout) {}
+
+                    const auto stopped = stopping.get();
                     require(!supervisor.alive() && supervisor.exit_code() == 0,
                             "fixture supervisor did not stop cleanly");
 
@@ -5534,6 +5554,19 @@ int main(int argc, char **argv) try {
         std::filesystem::remove(root / "refuse-sync");
         auto stopped = json({"stop"});
         require(stopped["stopped"] == true, "stop did not report terminal session");
+
+        if (state_flow || !gpu_mode.empty()) {
+            // A terminal record is not enough to restart while the physical epoch remains.
+            MachineSupervisorLock(selected_machine).reserve(first_directory);
+            const auto blocked = run({"_start"});
+            require(blocked.exit_code != 0 &&
+                            blocked.output.find("SESSION_LOCK") != std::string::npos &&
+                            machine_epoch_pending(selected_machine),
+                    "restart accepted an unfinished physical epoch");
+            MachineSupervisorLock(selected_machine)
+                    .finish(first_directory, stopped.at("endpoint").get<std::string>(), stopped);
+        }
+
         require(tcp_port_free(port) && tcp_port_free(port + 1),
                 "stop returned while SDK child listeners remained");
         auto kill = read_private_json(root / "emu-kill-receipt.json", 4096);
