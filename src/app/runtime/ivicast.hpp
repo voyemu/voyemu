@@ -462,7 +462,18 @@ public:
         const auto header = 4u * (tcp[12] >> 4), number = wide(tcp, 4);
         const auto flags = tcp[13];
 
-        if (header < 20 || header > tcp.size() || (flags & 5)) {
+        if (header < 20 || header > tcp.size()) {
+            return disconnect();
+        }
+
+        if (flags & 5) {
+            // A delayed, payload-free FIN/RST for another tuple cannot close this flow
+            // or acknowledge its bytes. Never continue through a close on our tuple.
+            if (port && (peer != client || service != port) && !(flags & 2) &&
+                header == tcp.size()) {
+                return;
+            }
+
             return disconnect();
         }
 

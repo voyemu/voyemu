@@ -653,6 +653,32 @@ static void delayed_heartbeat() {
     assert(!relay.event(9).trip.ping);
 }
 
+static void tcp_close_after_reconnect() {
+    for (bool qnx : {false, true}) {
+        for (unsigned flags : {17u, 20u, 4u}) {
+            CastFixture flow;
+            const auto previous = flow.client_port++;
+            flow.connect();
+            flow.client_port = previous;
+            flow.packet(qnx, flags, {});
+            ++flow.client_port;
+            flow.open();
+            flow.sync();
+            flow.ready(43, true, true);
+            assert(!flow.event(9).request);
+            flow.packet(true, 16, {});
+            const auto active = flow.event(9);
+            assert(active.request && active.connection == 2 &&
+                   active.stream.port == flow.client_port);
+            flow.packet(qnx, flags, {});
+            assert(!flow.event(9).request);
+            flow.open();
+            flow.ready();
+            assert(!flow.event(17).request);
+        }
+    }
+}
+
 static void tcp_retransmissions() {
     const std::vector<std::uint8_t> ping{10, 16, 0, 0, 2, 0x67, 1, 0, 13};
     const std::vector<std::uint8_t> pong{10, 32, 0, 0, 4, 0x87, 0, 0, 0, 0, 13};
@@ -749,6 +775,7 @@ static void tcp_retransmissions() {
 }
 
 int main() try {
+    tcp_close_after_reconnect();
     tcp_retransmissions();
     delayed_heartbeat();
     cast_sessions();
