@@ -2,6 +2,7 @@
 #include "imgui_impl_sdl3.h"
 #include "media_imgui_input.hpp"
 #include "media_readiness.hpp"
+#include "offscreen_fixture.hpp"
 #include "process.hpp"
 #include "program_modes.hpp"
 #include "startup_animation_fixture.hpp"
@@ -13,7 +14,6 @@
 #include <array>
 #include <chrono>
 #include <cmath>
-#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <thread>
@@ -23,6 +23,17 @@ void need(bool yes, const char *message) {
     if (!yes) {
         throw std::runtime_error(message);
     }
+}
+
+Json media_proof(const std::filesystem::path &session) {
+    auto proof = read_private_json(session / "media-native-proof/result.json", 1 << 20);
+
+    if (os::platform_name == "macOS") {
+        need(proof.at("video_driver") == "offscreen" && proof.at("renderer") == "software",
+             "the fixture did not use the offscreen software backend");
+    }
+
+    return proof;
 }
 
 struct Capture {
@@ -505,6 +516,15 @@ void mouse_release_order_smoke() {
     guest_mouse_capture(window, foreign);
     auto *renderer = SDL_CreateRenderer(window, nullptr);
     need(renderer, "cannot create fixture renderer");
+
+    if (os::platform_name == "macOS") {
+        need(std::string_view(SDL_GetCurrentVideoDriver()) == "offscreen" &&
+                     std::string_view(SDL_GetRendererName(renderer)) == "software" &&
+                     !SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                             SDL_PROP_WINDOW_COCOA_WINDOW_POINTER, nullptr),
+             "the SDL event fixture must not create a native window");
+    }
+
     const auto main_id = SDL_GetWindowID(window), foreign_id = SDL_GetWindowID(foreign);
     const auto send = [](SDL_EventType type, SDL_WindowID id, float x = in_x) {
         SDL_Event event{};
@@ -725,6 +745,8 @@ void mouse_release_order_smoke() {
 
 int main(int argc, char **argv) {
     try {
+        test::isolate_macos_video();
+
         if (argc == 2 && std::string_view(argv[1]) == "input-order") {
             mouse_release_order_smoke();
 
@@ -828,6 +850,7 @@ int main(int argc, char **argv) {
 
         if (mode == "screens-focus") {
             screens_focus_smoke(std::move(spec.arguments), session);
+            media_proof(session);
 
             return 0;
         }
@@ -872,8 +895,7 @@ int main(int argc, char **argv) {
             }
 
             need(!child.alive() && child.exit_code() == 0, "bounded smoke frontend failed");
-            const auto proof = read_private_json(session / "media-native-proof/result.json",
-                                                 1 << 20);
+            const auto proof = media_proof(session);
 
             if (mode == "input") {
                 input_smoke(proof, session);
@@ -913,10 +935,9 @@ int main(int argc, char **argv) {
 
         need(!child.alive() && child.exit_code() == 0,
              "graceful background frontend failed/timed out");
-        const auto proof = read_private_json(session / "media-native-proof/result.json", 1 << 20);
+        const auto proof = media_proof(session);
         // SDL's offscreen driver focuses every shown window; real desktops must not.
-        const char *driver = std::getenv("SDL_VIDEO_DRIVER");
-        const bool offscreen = driver && std::string_view(driver) == "offscreen";
+        const bool offscreen = proof.at("video_driver") == "offscreen";
         // The language choice draws 中文 with the Chinese face of the machine fonts.
         need(proof.at("chinese_glyph") == true, "the label font must draw Chinese");
         need(proof.at("touches_released") == true && proof.at("background") == true &&

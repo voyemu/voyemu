@@ -9,6 +9,7 @@
 #include "machine_lock.hpp"
 #include "machine_path.hpp"
 #include "machine_snapshot.hpp"
+#include "offscreen_fixture.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
 #include "os/socket.hpp"
@@ -199,6 +200,8 @@ static void verify_secondary_display_wake(const std::filesystem::path &root,
 }
 
 int main(int argc, char **argv) try {
+    test::isolate_macos_video();
+
     if (const auto owner = ChildProcess::run_child_owner(argc, argv)) {
         return *owner;
     }
@@ -3138,6 +3141,9 @@ int main(int argc, char **argv) try {
             if (media_proof) {
                 const auto background_proof =
                         read_private_json(background_session / "media-native-proof/result.json");
+                require(background_proof.at("video_driver") == "offscreen" &&
+                                background_proof.at("renderer") == "software",
+                        "the CLI cockpit did not inherit the offscreen software backend");
                 require(background_proof.at("background") == true &&
                                 background_proof.at("activation_requested") == false &&
                                 background_proof.contains("cluster_ui_inspection"),

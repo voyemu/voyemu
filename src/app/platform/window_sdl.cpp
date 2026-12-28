@@ -1285,6 +1285,7 @@ void App::write_media_proof() {
                   {"display_wake_gestures", media_state_.display_wake_gestures},
                   {"stream_failures", media_state_.stream_failures},
                   {"error", media_state_.error},
+                  {"video_driver", SDL_GetCurrentVideoDriver()},
                   {"renderer", renderer_name_},
                   {"background", background_},
                   {"activation_requested", !background_},
