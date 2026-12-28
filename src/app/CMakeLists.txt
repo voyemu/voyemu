@@ -1033,6 +1033,9 @@ if(BUILD_TESTING)
         voyemu_add_test(android_stop_port_listener LABELS host TIMEOUT 90 RUN_SERIAL COMMAND cli_flow_test $<TARGET_FILE:voyemu> $<TARGET_FILE:runtime_fixture> --stop-port-listener)
         voyemu_add_test(android_stop_port_bind_only LABELS host TIMEOUT 90 RUN_SERIAL COMMAND cli_flow_test $<TARGET_FILE:voyemu> $<TARGET_FILE:runtime_fixture> --stop-port-bind-only)
         voyemu_add_test(machine_snapshot LABELS host TIMEOUT 240 RUN_SERIAL COMMAND cli_flow_test $<TARGET_FILE:voyemu> $<TARGET_FILE:runtime_fixture> --machine-snapshot)
+        add_executable(machine_snapshot_test profiles/machine_snapshot.test.cpp)
+        target_link_libraries(machine_snapshot_test PRIVATE voyemu_zip)
+        voyemu_add_test(machine_snapshot_recovery LABELS host TIMEOUT 240 RUN_SERIAL COMMAND machine_snapshot_test $<TARGET_FILE:voyemu>)
     endif()
     # The session flows start supervised machines whose Android audio, JSON automation and
     # runtime SDK steps are not ported to Linux yet.
