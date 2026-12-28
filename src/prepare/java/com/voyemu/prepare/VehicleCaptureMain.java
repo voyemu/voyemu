@@ -3,6 +3,7 @@ package com.voyemu.prepare;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -281,11 +282,41 @@ public final class VehicleCaptureMain {
         Storage.directory(local.resolve("work/tmp"));
         Storage.directory(local.resolve("profiles"));
         space(root, reserve);
-        String token = UUID.randomUUID().toString();
         Path lock = local.resolve("profiles/" + profile + ".capture.lock");
-        Files.createDirectory(lock);
-        fresh(lock.resolve("owner.json"), Map.of("token", token));
+        require(
+                !Files.exists(lock, LinkOption.NOFOLLOW_LINKS)
+                        || Files.isRegularFile(lock, LinkOption.NOFOLLOW_LINKS),
+                "Capture lock must be an ordinary file; verify ownership of any legacy lock");
+
+        try (var channel =
+                        FileChannel.open(
+                                lock,
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.WRITE,
+                                LinkOption.NOFOLLOW_LINKS);
+                var ownership = channel.tryLock()) {
+            // Keep the lock file and release the live OS lock when this helper exits.
+            require(ownership != null, "Capture already active");
+
+            return capture(request, root, directory, adb, spec, reserve);
+        }
+    }
+
+    private static Map<String, Object> capture(
+            Map<String, Object> request,
+            Path root,
+            Path directory,
+            Path adb,
+            Map<String, Object> spec,
+            long reserve)
+            throws Exception {
+        String profile = Json.str(request, "profile"), serial = Json.str(request, "serial");
+        Path local = root.resolve(".local"),
+                capture = directory.resolve("capture.json"),
+                draft = directory.resolve("profile.json");
+        String token = UUID.randomUUID().toString();
         Path stage = local.resolve("work/tmp/vehicle-capture-" + token);
+
         Files.createDirectory(stage);
         Map<String, Object> receipt = new LinkedHashMap<>();
         receipt.put("schema", 1);
@@ -381,20 +412,9 @@ public final class VehicleCaptureMain {
                     "missing_qnx_roles",
                     missing);
         } catch (Throwable error) {
-            // checkstyle-allow IllegalCatch: rollback, then rethrow unchanged
+            // checkstyle-allow IllegalCatch: retain the partial receipt before propagating failure
             fresh(stage.resolve("partial-receipt.json"), receipt);
             throw error;
-        } finally {
-            require(
-                    Json.str(
-                                    Json.object(
-                                            Json.parse(
-                                                    Files.readString(lock.resolve("owner.json")))),
-                                    "token")
-                            .equals(token),
-                    "Capture lock owner changed");
-            Files.deleteIfExists(lock.resolve("owner.json"));
-            Files.deleteIfExists(lock);
         }
     }
 

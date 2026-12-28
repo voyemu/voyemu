@@ -7,8 +7,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 public final class VehicleCaptureTest {
+    private static final long RESERVE = 64L << 20;
+
     static void check(boolean value, String reason) {
         if (!value) {
             throw new AssertionError(reason);
@@ -191,7 +194,90 @@ public final class VehicleCaptureTest {
         }
     }
 
+    private static Path interruptCapture(Path root, Map<String, Object> request) throws Exception {
+        Path input = root.resolve("capture-fixture-request.json");
+        Path hold = root.resolve("capture-fixture-hold");
+        Path ready = root.resolve("capture-fixture-ready");
+
+        Files.writeString(input, Json.write(request));
+        Files.createFile(hold);
+        var java = Path.of(System.getProperty("java.home"), "bin", "java");
+        Process capture =
+                new ProcessBuilder(
+                                java.toString(),
+                                "-cp",
+                                System.getProperty("java.class.path"),
+                                VehicleCaptureTest.class.getName(),
+                                "--hold-capture",
+                                input.toString())
+                        .inheritIO()
+                        .start();
+
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+
+            while (!Files.isRegularFile(ready)
+                    && capture.isAlive()
+                    && System.nanoTime() < deadline) {
+                Thread.sleep(20);
+            }
+
+            check(Files.isRegularFile(ready), "child capture never reached fake adb");
+            var concurrent = new LinkedHashMap<>(request);
+            concurrent.put("serial", "fixture-other-car");
+
+            try {
+                VehicleCaptureMain.run(concurrent, RESERVE);
+                throw new AssertionError("capture replaced a live owner");
+            } catch (Failure busy) {
+                check(
+                        "Capture already active".equals(busy.getMessage()),
+                        "capture refused the competing attempt for another reason");
+            }
+
+            Path stage;
+
+            try (var entries = Files.list(root.resolve(".local/work/tmp"))) {
+                stage = entries.findFirst().orElseThrow();
+            }
+
+            Path evidence = stage.resolve("interrupted-capture.json");
+            Files.writeString(evidence, "retain interrupted capture");
+            capture.destroyForcibly();
+            check(capture.waitFor(5, TimeUnit.SECONDS), "child capture did not exit");
+
+            return evidence;
+        } finally {
+            capture.destroyForcibly();
+            Files.deleteIfExists(hold);
+        }
+    }
+
+    private static void foreignLock(Path root, Map<String, Object> request, Path original)
+            throws Exception {
+        Path lock = root.resolve(".local/profiles/fixture-a11.capture.lock");
+
+        Files.createDirectory(lock);
+        Path legacyOwner = lock.resolve("owner.json");
+        Files.writeString(legacyOwner, "legacy owner");
+        rejected(() -> VehicleCaptureMain.run(request, RESERVE));
+        check(Files.readString(legacyOwner).equals("legacy owner"), "legacy owner was replaced");
+        Files.delete(legacyOwner);
+        Files.delete(lock);
+        Files.createSymbolicLink(lock, original);
+        rejected(() -> VehicleCaptureMain.run(request, RESERVE));
+        check(Files.isSymbolicLink(lock), "foreign symlink replaced");
+        Files.delete(lock);
+    }
+
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && "--hold-capture".equals(args[0])) {
+            VehicleCaptureMain.run(
+                    Json.object(Json.parse(Files.readString(Path.of(args[1])))), RESERVE);
+
+            return;
+        }
+
         sourceManifests(Path.of(args[0]));
         var valid = spec("fixture-a11");
 
@@ -229,15 +315,23 @@ public final class VehicleCaptureTest {
             Path adb = root.resolve("adb-fixture");
             Files.writeString(
                     adb,
-                    "#!/bin/sh\n"
-                            + "case \"$3\" in\n"
-                            + "get-state) printf 'device\\n"
-                            + "';;\n"
-                            + "shell) printf 'package:/system/app/fixture.apk\\n"
-                            + "';;\n"
-                            + "pull) printf 'acquired fixture bytes' > \"$5\";;\n"
-                            + "*) exit 1;;\n"
-                            + "esac\n");
+                    """
+                    #!/bin/sh
+                    case "$3" in
+                    get-state)
+                      if [ "$2" = fixture-car ] && [ -f capture-fixture-hold ]; then
+                        touch capture-fixture-ready
+                        for i in 1 2 3 4 5 6 7 8 9 10; do
+                          [ -f capture-fixture-hold ] || break
+                          sleep 1
+                        done
+                      fi
+                      echo device;;
+                    shell) echo package:/system/app/fixture.apk;;
+                    pull) printf 'acquired fixture bytes' > "$5";;
+                    *) exit 1;;
+                    esac
+                    """);
             Files.setPosixFilePermissions(adb, PosixFilePermissions.fromString("rwx------"));
             Path old = root.resolve(".local/profiles/fixture-a11/originals/old.apk");
             Files.createDirectories(old.getParent());
@@ -264,9 +358,13 @@ public final class VehicleCaptureTest {
             var unsafe = new LinkedHashMap<>(request);
             unsafe.put("serial", "emulator-5554");
             // The fixture pulls a few bytes; a 64 MiB reserve keeps the check on any disk.
-            long reserve = 64L << 20;
-            rejected(() -> VehicleCaptureMain.run(unsafe, reserve));
-            var result = VehicleCaptureMain.run(request, reserve);
+            rejected(() -> VehicleCaptureMain.run(unsafe, RESERVE));
+            foreignLock(root, request, old);
+            Path interruptedEvidence = interruptCapture(root, request);
+            var result = VehicleCaptureMain.run(request, RESERVE);
+            check(
+                    Files.readString(interruptedEvidence).equals("retain interrupted capture"),
+                    "retry removed another capture's evidence");
             check(
                     Boolean.FALSE.equals(result.get("vehicle_modified"))
                             && Boolean.FALSE.equals(result.get("runtime_accepted")),
@@ -315,10 +413,12 @@ public final class VehicleCaptureTest {
                         "capture provenance not retained beside inputs");
             }
 
+            request.put("draft_sha256", FilesSupport.hash(draft));
+            var subsequent = VehicleCaptureMain.run(request, RESERVE);
             check(
-                    !Files.exists(root.resolve(".local/profiles/fixture-a11.capture.lock")),
-                    "capture lock leaked");
-            clusterCapture(root, reserve);
+                    Files.isRegularFile(Path.of(Json.str(subsequent, "receipt"))),
+                    "a successful capture kept the lock");
+            clusterCapture(root, RESERVE);
             System.out.println(
                     "Capture guards, fake-adb acquisition, new SHA, unresolved recovery,"
                             + " qconn cluster draft and originals preservation passed; no device"
