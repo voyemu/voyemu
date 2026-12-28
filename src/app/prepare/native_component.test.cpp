@@ -1,5 +1,7 @@
 #include "native_component.hpp"
+#include "base_image.hpp"
 #include "download.hpp"
+#include "native_bridge.hpp"
 #include "native_ndk_fixture.hpp"
 #include "os/https.hpp"
 #include "pinned_asset.hpp"
@@ -14,6 +16,7 @@
 #include <iostream>
 #include <iterator>
 #include <limits>
+#include <set>
 using namespace voyemu;
 
 static void check(bool value, const char *message) {
@@ -22,8 +25,126 @@ static void check(bool value, const char *message) {
     }
 }
 
+static void check_target(const std::filesystem::path &root, const std::string &id,
+                         const std::string &name, const Json &source, const Json &entry,
+                         const Json &declared_pins) {
+    const auto profile = authoring_profile(root, id, name);
+    const auto &target = profile.at("target");
+    const auto guest = native_base_identity(profile.at("android"));
+    const auto oem = native_base_identity(source.at("android"));
+
+    check(target.at("name") == name && target.at("guestAbi") == entry.at("guestAbi") &&
+                  target.at("guestAbi") == guest.abi && guest.api == oem.api &&
+                  target.at("preparation") == "sdk",
+          "target differs from its SDK base");
+    const bool translated = guest.abi != oem.abi;
+
+    if (translated) {
+        check(guest.api == 30 && guest.abi == "x86_64" && oem.abi == "arm64-v8a" &&
+                      target.at("androidBase") == "android-30-x86_64" &&
+                      target.at("oemRecipeAbi") == oem.abi &&
+                      profile.at("android").at("native_bridge") == "android-30-x86_64" &&
+                      native_bridge_descriptor(root, profile).is_object(),
+              "missing translated OEM recipe or bridge");
+    } else {
+        check(!target.contains("oemRecipeAbi"), "unexpected OEM ABI override");
+    }
+
+    // Resolve component additions and removals independently of authoring_profile.
+    auto declared = source.value("components", Json::object());
+    auto overrides = source.value("recipe", Json::object()).value("components", Json::object());
+    overrides.update(entry.value("recipe", Json::object()).value("components", Json::object()));
+    declared.merge_patch(overrides);
+    check(declared == profile.value("components", Json::object()), "target components differ");
+    const auto &pins = embedded_toolchain_manifest().at("androidNativeComponents");
+
+    for (const auto &[component, path] : declared.items()) {
+        const auto recipe = read_private_json(
+                profile_path(root, id, ProfileSection::components, path.get<std::string>()) /
+                "component.json");
+
+        if (recipe.value("type", "") != "native") {
+            continue;
+        }
+
+        const auto abi = native_component_abi(recipe, guest.abi);
+        const bool library = recipe.value("outputType", "shared-library") == "shared-library";
+        const auto api = recipe.at("minSdk").get<unsigned>();
+        check((api == 28 || api == 30) && (library ? api <= guest.api : api == guest.api) &&
+                      abi == recipe.value("abi", std::string(guest.abi)) &&
+                      (abi == guest.abi || (translated && library && abi == oem.abi)),
+              "native handoff ABI or API");
+        const auto key = native_component_pin(id, component, abi);
+        check(key == id + "/" + component + (abi == "x86_64" ? "/x86_64" : ""),
+              "wrong ABI pin key");
+        const auto origin = native_component_origin(pins, key, recipe);
+        auto asset = key;
+        std::replace(asset.begin(), asset.end(), '/', '-');
+        check(origin.at("asset").get<std::string>().ends_with(
+                      "/" + asset + "-" + recipe.at("output").get<std::string>()) &&
+                      origin.at("asset") == declared_pins.at(key).at("url") &&
+                      origin.at("sha256") == declared_pins.at(key).at("sha256"),
+              "wrong native asset");
+        // Even valid bytes under the opposite ABI key must not satisfy this output.
+        const auto other = id + "/" + component + (abi == "x86_64" ? "" : "/x86_64");
+        try {
+            (void)native_component_origin({{other, pins.at(key)}}, key, recipe);
+            throw std::runtime_error("accepted the other ABI pin");
+        } catch (const VoyemuError &e) {
+            check(e.code() == "COMPONENT_PIN", "wrong ABI pin rejection");
+        }
+
+        std::cout << ' ' << component << ':' << abi;
+    }
+}
+
+static void catalog_targets(const std::filesystem::path &root, int count, char **ids) {
+    // CMake's ready authoring inputs are independent of the embedded enumeration.
+    const auto manifest = read_private_json(root / "src/app/toolchain.json", 1 << 20);
+    std::set<std::string> expected, seen;
+
+    for (int i = 0; i < count; ++i) {
+        const std::string id = ids[i];
+        const auto source = authoring_profile(root, id);
+
+        if (source.contains("targets")) {
+            for (const auto &[name, entry] : source.at("targets").items()) {
+                check(expected.insert(id + "/" + name).second, "duplicate declared target");
+            }
+        }
+    }
+
+    for (const auto &item : embedded_profile_catalog()) {
+        const auto &source = item.at("definition");
+
+        if (!source.contains("targets")) {
+            continue;
+        }
+
+        const auto id = item.at("id").get<std::string>();
+
+        for (const auto &[name, entry] : source.at("targets").items()) {
+            const auto key = id + "/" + name;
+            check(expected.contains(key) && seen.insert(key).second,
+                  "unknown or duplicate embedded target");
+            std::cout << key << ':' << std::flush;
+            check_target(root, id, name, source, entry, manifest.at("androidNativeComponents"));
+            std::cout << '\n';
+        }
+    }
+
+    check(seen == expected, "missing embedded target");
+}
+
 int main(int argc, char **argv) {
     try {
+        if (argc >= 2 && std::string_view(argv[1]) == "--catalog-targets") {
+            check(argc >= 4, "catalog root and profile identifiers required");
+            catalog_targets(std::filesystem::canonical(argv[2]), argc - 3, argv + 3);
+
+            return 0;
+        }
+
         if (argc > 1 && (std::string_view(argv[1]) == "--target=aarch64-linux-android28" ||
                          std::string_view(argv[1]) == "--target=x86_64-linux-android28")) {
             std::filesystem::path fixture, output;

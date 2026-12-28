@@ -30,6 +30,7 @@ foreach(source IN LISTS voyemu_profile_files)
         message(FATAL_ERROR "Embedded profile ${id} requires platform qinggan09, qinggan11 or passion and board 8155 or nxp")
     endif()
     list(APPEND voyemu_profiles_${platform}_${board} "${id}")
+    list(APPEND voyemu_catalog_ids "${id}")
     file(SHA256 "${source}" digest)
     # The Gauge observer of the cluster, declared by the profile-qnx.json next to the definition.
     set(voyemu_gauge_observer "")
