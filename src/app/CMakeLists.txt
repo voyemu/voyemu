@@ -959,6 +959,7 @@ if(BUILD_TESTING)
         target_link_libraries(qnx_portability_cli PRIVATE voyemu_zip voyemu_api)
         add_executable(qnx_portability_test cli/qnx_portability.test.cpp)
         target_link_libraries(qnx_portability_test PRIVATE voyemu_zip)
+        add_dependencies(qnx_portability_test qnx_portability_cli)
         voyemu_add_test(qnx_relocated_bindings LABELS host TIMEOUT 30 COMMAND qnx_portability_test --bindings)
         voyemu_add_test(qnx_portability LABELS host TIMEOUT 60
             COMMAND qnx_portability_test $<TARGET_FILE:qnx_portability_cli>)
