@@ -377,6 +377,7 @@ struct AndroidEmbeddedAdb::Impl {
     std::uint64_t attachment = 0;
     std::size_t reserved_pending = 0;
     bool attached = false;
+    bool first_connection = false;
     bool stopping = false;
     bool shutdown_complete = false;
 
@@ -418,6 +419,13 @@ struct AndroidEmbeddedAdb::Impl {
         if (event.type == ADB_EVENT_DEVICE && view(event.serial) == serial) {
             if (!attached) {
                 return;
+            }
+
+            // Offline before the first CNXN is not the same as a rejected or retired device.
+            if (event.device_state != ADB_DEVICE_ONLINE &&
+                (generation || (event.device_state != ADB_DEVICE_CONNECTING &&
+                                event.device_state != ADB_DEVICE_OFFLINE))) {
+                first_connection = false;
             }
 
             if (event.device_state == ADB_DEVICE_ONLINE) {
@@ -482,6 +490,7 @@ struct AndroidEmbeddedAdb::Impl {
                 ((operation->service == ADB_SERVICE_REBOOT && !reboot_rejected) ||
                  (operation->service == ADB_SERVICE_ROOT &&
                   operation->control_prefix.starts_with("restarting adbd as root")))) {
+                first_connection = false;
                 retired_generation = std::max(retired_generation, operation->generation);
 
                 if (generation == operation->generation) {
@@ -668,6 +677,7 @@ void AndroidEmbeddedAdb::attach(std::function<bool()> fence) {
     }
 
     ++impl_->attachment;
+    impl_->first_connection = true;
     impl_->attached = true;
 }
 
@@ -752,6 +762,14 @@ AndroidEmbeddedAdb::Lease AndroidEmbeddedAdb::lease() const {
     std::lock_guard lock(impl_->mutex);
 
     return Lease(impl_, impl_->attachment, impl_->generation);
+}
+
+bool AndroidEmbeddedAdb::initial_offline(const Lease &expected) const {
+    std::lock_guard lock(impl_->mutex);
+
+    return impl_->attached && impl_->first_connection && !impl_->generation &&
+           expected.generation_ == impl_->generation && expected.owner_.lock() == impl_ &&
+           expected.attachment_ == impl_->attachment;
 }
 
 bool AndroidEmbeddedAdb::current(const Lease &expected) const {

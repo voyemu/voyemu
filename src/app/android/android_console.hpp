@@ -55,6 +55,10 @@ public:
         try {
             socket_.emplace();
             port_ = socket_->bind_inactive();
+
+            if (port_ == 5037) {
+                throw VoyemuError("ANDROID_ADB_OWNER", "SDK notification port is reserved");
+            }
         } catch (const android_console_detail::Disconnected &) {
             throw VoyemuError("ANDROID_ADB_OWNER", "SDK notification port unavailable");
         }

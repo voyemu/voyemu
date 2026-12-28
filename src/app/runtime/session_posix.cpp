@@ -243,9 +243,12 @@ void Session::advance_android(bool guest_possible, std::chrono::steady_clock::ti
     drain_wheel();
 
     if (guest_possible && now >= next_android_) {
+        const auto poll_generation = android_generation_;
+        bool polled = false;
         auto stage_errors = run_android_startup_stages(
                 [&] {
-                    assert_android_identity();
+                    check_posix_identity(true, android_request_deadline_);
+                    polled = true;
                     bootstrap_android_transport();
                     prepare_android_audio();
                     configure_android_interguest_network();
@@ -277,6 +280,11 @@ void Session::advance_android(bool guest_possible, std::chrono::steady_clock::ti
                         poll_oem_settings();
                     }
                 });
+
+        if (!polled && poll_generation != android_generation_) {
+            return;
+        }
+
         deliveries_["android"]["stage_errors"] = stage_errors;
 
         if (stage_errors.empty()) {
@@ -345,7 +353,12 @@ Session::IoLockLoan Session::lend_android_request_io(std::unique_lock<std::recur
     return {};
 }
 
-void Session::cancel_android_identity_probe() {}
+void Session::cancel_android_identity_probe() {
+    if (const auto waits = std::exchange(android_identity_waits_, 0u)) {
+        logging::try_write(logging::Level::info, "android", "identity.interrupted",
+                           {{"generation", android_generation_}, {"wait_count", waits}});
+    }
+}
 
 void Session::add_interguest_delivery(Json &) const {}
 
@@ -361,74 +374,152 @@ std::optional<ProcessResult> Session::execute_android_transaction(const Json &,
     return std::nullopt;
 }
 
+namespace {
+// The console parser normalizes CRLF. getprop supplies one shell line, not a prefix.
+std::string_view identity_line(const ProcessResult &reply, bool console) {
+    std::string_view value = reply.output;
+
+    if (reply.exit_code || reply.timed_out) {
+        return {};
+    }
+
+    if (console) {
+        if (!value.ends_with("\nOK\n")) {
+            return {};
+        }
+
+        value.remove_suffix(4);
+    } else if (value.ends_with("\r\n")) {
+        value.remove_suffix(2);
+    } else if (value.ends_with('\n')) {
+        value.remove_suffix(1);
+    } else {
+        return {};
+    }
+
+    return value.find_first_of("\r\n\0", 0, 3) == std::string_view::npos ? value
+                                                                         : std::string_view{};
+}
+} // namespace
+
 void Session::assert_android_identity() {
-    auto trim = [](std::string text) {
-        auto pos = text.find_first_of("\r\n");
+    check_posix_identity(false, {});
+}
 
-        if (pos != std::string::npos) {
-            text.resize(pos);
-        }
+void Session::assert_android_identity_until(std::chrono::steady_clock::time_point deadline) {
+    check_posix_identity(false, deadline);
+}
 
-        return text;
+void Session::check_posix_identity(bool startup_poll,
+                                   std::chrono::steady_clock::time_point deadline) {
+    using Clock = std::chrono::steady_clock;
+    const auto started = Clock::now();
+    const auto pid = android_.pid();
+    const auto generation = android_generation_;
+    const auto specification = android_spec_;
+    const auto port = specification.at("port").get<unsigned>();
+    const auto owner = session_id_;
+    const auto nonce = android_boot_nonce_;
+    const bool resume = android_resume_;
+    const auto same_attach = [&] {
+        return generation == android_generation_ && pid == android_.pid() && owner == session_id_;
     };
-    const auto started = std::chrono::steady_clock::now();
-    const auto token = adb({"shell", "getprop", "qemu.voyemu.token"}, 1500);
-    const auto token_finished = std::chrono::steady_clock::now();
-    const auto name = adb({"emu", "avd", "name"}, 1500);
-
-    if (token.timed_out || token.exit_code || name.timed_out || name.exit_code) {
-        // Fixed scalar diagnostics only; nonce, AVD name and raw output stay private.
-        try {
-            logging::write(
-                    logging::Level::error, "android", "identity.unavailable",
-                    {{"token_exit_code", token.exit_code},
-                     {"token_timed_out", token.timed_out},
-                     {"token_elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                  token_finished - started)
-                                                  .count()},
-                     {"avd_exit_code", name.exit_code},
-                     {"avd_timed_out", name.timed_out},
-                     {"avd_elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                std::chrono::steady_clock::now() - token_finished)
-                                                .count()}});
-        } catch (...) { /* Ignored: diagnostics are best-effort. */
+    const auto budget = [&] {
+        if (!same_attach() || nonce != android_boot_nonce_ || resume != android_resume_ ||
+            (startup_poll &&
+             (stopped_ || !android_powered_ || android_identity_stopping_ || test_stop_requested_ ||
+              (test_services_closed_ && !(machine_restart_active_ && observing_restart_))))) {
+            throw VoyemuError("ANDROID_ADB_OWNER", "identity observation interrupted");
         }
 
-        throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "owned SDK endpoint unavailable");
-    }
+        if (deadline == Clock::time_point{}) {
+            return 1500;
+        }
 
-    const auto boot = trim(token.output);
-    const auto port = android_spec_.at("port").get<unsigned>();
-    const bool native_owned = android_.owns_tcp_listener(port) &&
-                              android_.owns_tcp_listener(port + 1);
+        const auto ms =
+                std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now()).count();
 
-    if (trim(name.output) != android_spec_.at("avd_name").get<std::string>() ||
-        !android_nonce_matches(boot, session_id_, android_boot_nonce_, android_resume_)) {
+        if (ms < 1) {
+            throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "identity deadline expired");
+        }
+
+        return static_cast<int>(std::min<std::int64_t>(1500, ms));
+    };
+    const auto first_poll = [&] {
+        return startup_poll && !android_seen_guest_ && !android_identity_ &&
+               !android_identity_mismatch_;
+    };
+    const auto mismatch = [&] {
+        android_identity_mismatch_ = true;
         throw VoyemuError("ANDROID_IDENTITY_MISMATCH", "SDK target is not this owned boot");
-    }
+    };
+    auto token_finished = started;
+    ProcessResult token{-1, {}}, name{-1, {}};
+    bool unbound = false;
+    bool waiting = false;
+    try {
+        budget();
+        const auto transport = owned_android_adb(specification, pid, generation, false);
 
-    if (boot != session_id_ && !native_owned) {
-        throw VoyemuError("ANDROID_IDENTITY_MISMATCH",
-                          "cached boot lacks current native SDK listener ownership");
-    }
+        if (!android_.alive()) {
+            throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "owned SDK exited");
+        }
 
-    if (boot == session_id_ && android_resume_) {
-        android_boot_nonce_ = session_id_;
-        android_resume_ = false;
-        deliveries_["android"]["quickboot"]["mode"] = "sdk_cold_fallback";
-    } else if (android_resume_) {
-        deliveries_["android"]["quickboot"]["mode"] = "restored";
-    }
+        // Preserve the pre-bind NOT_READY path. Losing a bound listener is an error.
+        if (!android_.owns_tcp_listener(port) || !android_.owns_tcp_listener(port + 1)) {
+            unbound = !android_identity_bound_ && !android_seen_guest_;
+            throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "retained SDK listeners unavailable");
+        }
 
-    deliveries_["android"]["native_listener_ownership"] = native_owned;
+        android_identity_bound_ = true;
+        const auto lease = transport->lease();
+        const bool offline = first_poll() && transport->initial_offline(lease);
+        const auto fence = [&] {
+            if (owned_android_adb(specification, pid, generation) != transport) {
+                throw VoyemuError("ANDROID_ADB_OWNER", "SDK transport changed");
+            }
+        };
 
-    if (native_owned) {
+        // An initial offline lease cannot open a stream. Do not infer silence from exit code,
+        // empty output, a timeout or an incomplete shell frame. Always check the other half.
+        if (!offline) {
+            token = adb({"shell", "getprop", "qemu.voyemu.token"}, budget());
+        }
+
+        token_finished = Clock::now();
+        fence();
+        const auto boot = identity_line(token, false);
+
+        if (!boot.empty() &&
+            !android_nonce_matches(boot, session_id_, android_boot_nonce_, android_resume_)) {
+            mismatch();
+        }
+
+        name = adb({"emu", "avd", "name"}, budget());
+        fence();
+        const auto avd = identity_line(name, true);
+
+        if (!avd.empty() && avd != specification.at("avd_name").get_ref<const std::string &>()) {
+            mismatch();
+        }
+
+        budget();
+
+        if (avd.empty() || (!offline && boot.empty())) {
+            throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "owned SDK endpoint unavailable");
+        }
+
+        const auto check_lease = [&] {
+            if (offline ? !first_poll() || !transport->initial_offline(lease)
+                        : !transport->current(lease)) {
+                throw VoyemuError("ANDROID_ADB_OWNER", "SDK device lease changed");
+            }
+        };
+        check_lease();
         const auto launcher =
-                std::filesystem::path(android_spec_.at("executable").get<std::string>());
-        const auto arch = android_spec_.value("guest_arch", std::string("aarch64"));
+                std::filesystem::path(specification.at("executable").get<std::string>());
+        const auto arch = specification.value("guest_arch", std::string("aarch64"));
 
-        // Preparation records only x86_64 from the package of the profile; other values come from
-        // a damaged launch specification, not from the running guest.
         if (arch != "x86_64" && arch != "aarch64") {
             throw VoyemuError("LAUNCH_SCHEMA", "unsupported Android SDK guest architecture");
         }
@@ -436,16 +527,74 @@ void Session::assert_android_identity() {
         const auto engine = "qemu-system-" + arch + (android_sdk_headless_ ? "-headless" : "");
         const auto backend = launcher.parent_path() / "qemu" / std::string(os::emulator_host) /
                              engine;
-        refresh_android_launch_identity(directory_, session_id_, android_.pid(),
-                                        android_generation_, launcher, backend);
+        // Before proof validate the receipt, including a possible launcher exec, without publishing
+        // it.
+        refresh_android_launch_identity(directory_, session_id_, pid, generation, launcher, backend,
+                                        port, !offline);
+        fence();
+        check_lease();
+        budget();
+
+        if (offline) {
+            waiting = true;
+
+            if (++android_identity_waits_ == 1) {
+                logging::try_write(
+                        logging::Level::info, "android", "identity.waiting",
+                        {{"generation", generation}, {"wait_count", android_identity_waits_}});
+            }
+
+            throw VoyemuError("ANDROID_IDENTITY_NOT_READY", "owned SDK endpoint unavailable");
+        }
+
+        auto &delivery = deliveries_["android"];
+
+        if (resume && (!android_seen_guest_ || boot == owner)) {
+            auto updated = delivery;
+            updated["quickboot"]["mode"] = boot == owner ? "sdk_cold_fallback" : "restored";
+            updated["native_listener_ownership"] = true;
+
+            if (boot == owner) {
+                android_boot_nonce_ = owner;
+                android_resume_ = false;
+            }
+
+            delivery.swap(updated);
+        } else {
+            delivery["native_listener_ownership"] = true;
+        }
+
+        android_identity_ = true;
+        android_identity_mismatch_ = false;
+
+        if (!std::exchange(android_seen_guest_, true)) {
+            logging::try_write(logging::Level::info, "android", "identity.proven",
+                               {{"generation", generation},
+                                {"wait_count", std::exchange(android_identity_waits_, 0u)}});
+        }
+    } catch (...) {
+        if (same_attach() && !waiting) {
+            android_identity_ = false;
+        }
+
+        if (!waiting && !unbound) {
+            logging::try_write(
+                    logging::Level::error, "android", "identity.unavailable",
+                    {{"generation", generation},
+                     {"token_exit_code", token.exit_code},
+                     {"token_timed_out", token.timed_out},
+                     {"token_elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                  token_finished - started)
+                                                  .count()},
+                     {"avd_exit_code", name.exit_code},
+                     {"avd_timed_out", name.timed_out},
+                     {"avd_elapsed_ms", std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                Clock::now() - token_finished)
+                                                .count()}});
+        }
+
+        throw;
     }
-
-    android_identity_ = true;
-    android_seen_guest_ = true;
-}
-
-void Session::assert_android_identity_until(std::chrono::steady_clock::time_point) {
-    assert_android_identity();
 }
 
 bool Session::android_ports_released_after_kill(unsigned, bool,

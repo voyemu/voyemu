@@ -65,6 +65,8 @@ public:
     // Capture while the caller holds its Session ownership fence.
     Lease lease() const;
     bool current(const Lease &lease) const;
+    // No shell could be opened at this sample; never includes an auth failure or reconnect.
+    bool initial_offline(const Lease &lease) const;
     ProcessResult run(const std::vector<std::string> &arguments, int timeout_ms,
                       std::size_t output_limit, std::stop_token cancellation = {},
                       std::optional<Lease> expected = {});

@@ -80,7 +80,8 @@ void refresh_android_launch_identity(const std::filesystem::path &directory,
                                      const std::string &session_id, std::int64_t pid,
                                      std::uint64_t generation,
                                      const std::filesystem::path &launcher,
-                                     const std::filesystem::path &backend);
+                                     const std::filesystem::path &backend, unsigned port = 0,
+                                     bool publish = true);
 void advance_android_launch_generation(const std::filesystem::path &directory,
                                        const std::string &session_id, std::int64_t pid,
                                        std::uint64_t generation);
@@ -412,6 +413,7 @@ private:
     // The am startservice extra that carries the multimedia ACC of the power state.
     std::vector<std::string> android_power_extra() const;
     void assert_android_identity();
+    void check_posix_identity(bool startup_poll, std::chrono::steady_clock::time_point deadline);
     void stop_android(std::unique_lock<std::recursive_mutex> &state, bool save_checkpoint = true);
     Json reboot_android(const std::string &mode);
     Json restart_machine(const Json &operation);
@@ -538,10 +540,6 @@ private:
     void retire_android_incidents(std::string_view reason, bool close = false);
     std::unique_ptr<AndroidSdkAdbSink> android_adb_sink_;
     unsigned android_adb_console_port_ = 0;
-    bool android_adb_published_ = false;
-    bool android_adb_registration_warned_ = false;
-    std::chrono::steady_clock::time_point next_local_adb_publish_{};
-    void publish_android_to_local_adb(std::chrono::steady_clock::time_point now);
     class RetainedAndroidAction {
     public:
         using Clock = std::chrono::steady_clock;
@@ -610,13 +608,15 @@ private:
                                                     std::int64_t expected_pid,
                                                     std::uint64_t expected_generation);
     void assert_windows_android_identity(std::chrono::steady_clock::time_point deadline = {});
-    // The request deadline and identity proof epochs of Android I/O; only the framed Windows
-    // transaction reads them, the SDK ADB endpoints of macOS and Linux bound each call alone.
+    // POSIX also checks the request deadline before accepting a startup observation.
+    // Framed Windows transactions additionally track per-operation proof epochs.
     // NOLINTNEXTLINE(bugprone-throwing-static-initialization): time_point{} is constexpr.
     inline static thread_local std::chrono::steady_clock::time_point android_request_deadline_{};
     unsigned android_identity_scope_depth_ = 0;
     std::uint64_t android_identity_operation_ = 0, android_identity_proof_operation_ = 0;
     bool android_identity_stopping_ = false, android_identity_mismatch_ = false;
+    bool android_identity_bound_ = false, observing_restart_ = false;
+    unsigned android_identity_waits_ = 0;
     // Lends the state lock to the Android I/O of one request until the loan ends; an empty loan
     // where the platform bounds each Android call alone.
     class IoLockLoan {

@@ -341,7 +341,8 @@ static void update_android_launch_identity(const std::filesystem::path &director
                                            std::uint64_t generation,
                                            const std::filesystem::path &launcher,
                                            const std::filesystem::path &backend,
-                                           bool advance_generation) {
+                                           bool advance_generation, unsigned port = 0,
+                                           bool publish = true) {
     const auto path = directory / "session-owner.json";
     auto owner = read_private_json(path, 16384);
     auto &processes = owner["android_processes"];
@@ -357,6 +358,8 @@ static void update_android_launch_identity(const std::filesystem::path &director
         processes.value("phase", std::string{}) != "recorded" ||
         processes.value("generation", std::uint64_t{0}) != generation ||
         pid_of(processes, "sdk_pid") != pid ||
+        (port && (processes.value("console_port", 0u) != port ||
+                  processes.value("adbd_port", 0u) != port + 1)) ||
         processes.value("sdk_start", std::string{}) != start ||
         !processes.contains("sdk_identity") || pid_of(processes.at("sdk_identity"), "pid") != pid ||
         processes.at("sdk_identity").value("start", std::string{}) != start ||
@@ -398,17 +401,20 @@ static void update_android_launch_identity(const std::filesystem::path &director
                           "SDK exec is not the prepared launcher-to-backend transition");
     }
 
-    processes["sdk_identity"] = identity;
-    write_private_json(path, owner);
+    if (publish) {
+        processes["sdk_identity"] = identity;
+        write_private_json(path, owner);
+    }
 }
 
 void refresh_android_launch_identity(const std::filesystem::path &directory,
                                      const std::string &session_id, std::int64_t pid,
                                      std::uint64_t generation,
                                      const std::filesystem::path &launcher,
-                                     const std::filesystem::path &backend) {
-    update_android_launch_identity(directory, session_id, pid, generation, launcher, backend,
-                                   false);
+                                     const std::filesystem::path &backend, unsigned port,
+                                     bool publish) {
+    update_android_launch_identity(directory, session_id, pid, generation, launcher, backend, false,
+                                   port, publish);
 }
 
 void advance_android_launch_generation(const std::filesystem::path &directory,

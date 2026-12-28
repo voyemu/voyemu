@@ -57,6 +57,8 @@ struct AdbHost {
     std::map<AdbOperationId, Operation> operations;
     AdbOperationId last = 0;
     std::uint64_t generation = 1;
+    bool online = false;
+    bool offline_processed = false;
 };
 
 namespace {
@@ -100,16 +102,16 @@ int32_t adb_host_create(const AdbHostConfig *config, AdbHost **host) {
 int32_t adb_host_attach_owned_emulator(AdbHost *host, uint32_t port, AdbEmulatorFence fence,
                                        void *context) {
     require(port == 2048 && fence(context), "attachment fence");
-    std::lock_guard lock(host->mutex);
-    emit(host, ADB_EVENT_DEVICE);
 
-    return ADB_STATUS_OK;
+    return adb_host_scan(host);
 }
 
 int32_t adb_host_scan(AdbHost *host) {
     std::lock_guard lock(host->mutex);
 
-    emit(host, ADB_EVENT_DEVICE);
+    if (host->online) {
+        emit(host, ADB_EVENT_DEVICE);
+    }
 
     return ADB_STATUS_OK;
 }
@@ -153,6 +155,12 @@ int32_t adb_host_next_event(AdbHost *host, uint64_t timeout, AdbEvent *out) {
 }
 
 void adb_host_event_release(AdbEvent *event) {
+    if (event->type == ADB_EVENT_DEVICE && event->device_state == ADB_DEVICE_OFFLINE) {
+        std::lock_guard lock(fixture->mutex);
+        fixture->offline_processed = true;
+        fixture->changed.notify_all();
+    }
+
     delete static_cast<Event *>(event->private_event);
 }
 
@@ -250,7 +258,41 @@ int main(int argc, char **argv) try {
     client.attach([] {
         return true;
     });
+    // Hold ONLINE across both attachment and rescans until the first lease is captured.
+    const auto initial = client.lease();
+    require(client.initial_offline(initial) && !client.current(initial), "first connection");
+    {
+        std::lock_guard lock(fixture->mutex);
+        fixture->online = true;
+        emit(fixture, ADB_EVENT_DEVICE);
+    }
     require(!client.run({"wait-for-device"}, 1000, 128).exit_code, "device online");
+    const auto online = client.lease();
+    require(client.current(online) && !client.current(initial), "ONLINE lease not current");
+    require(!client.initial_offline(initial), "ONLINE still accepts the initial offline lease");
+    require(!client.initial_offline(online), "ONLINE classified as initial offline");
+    {
+        std::unique_lock lock(fixture->mutex);
+        fixture->online = false;
+        emit(fixture, ADB_EVENT_DEVICE);
+        fixture->events.back().value.device_state = ADB_DEVICE_OFFLINE;
+        require(fixture->changed.wait_for(lock, 1s,
+                                          [] {
+                                              return fixture->offline_processed;
+                                          }),
+                "device loss not dispatched");
+    }
+    require(!client.current(online) && !client.initial_offline(initial) &&
+                    !client.initial_offline(client.lease()),
+            "loss of ONLINE restored initial offline");
+    {
+        std::lock_guard lock(fixture->mutex);
+        fixture->online = true;
+        ++fixture->generation;
+        emit(fixture, ADB_EVENT_DEVICE);
+    }
+    require(!client.run({"wait-for-device"}, 1000, 128).exit_code && !client.current(online),
+            "reconnected generation reused the lost lease");
 
     const auto shell = client.run({"shell", "printf", "'%s'", "ready"}, 1000, 128);
     require(shell.output == "okerr" && shell.exit_code == 37, "shell v2 streams and exit code");

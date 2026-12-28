@@ -388,6 +388,8 @@ Json Session::restart_machine(const Json &operation) {
     actions.observe = [&] {
         // Let the existing startup pipeline establish real guest handshakes; old source services
         // remain retired.
+        const Restore observing(observing_restart_, true);
+
         lock.unlock();
         try {
             tick();

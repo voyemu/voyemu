@@ -56,6 +56,8 @@ struct AdbHostConfig {
 /* DEVICE state UINT32_MAX means this serial/generation was removed.
  * Remaining DEVICE states are upstream ConnectionState values 0..11. */
 constexpr std::uint32_t ADB_DEVICE_REMOVED = UINT32_MAX;
+constexpr std::uint32_t ADB_DEVICE_CONNECTING = 0;
+constexpr std::uint32_t ADB_DEVICE_OFFLINE = 5;
 constexpr std::uint32_t ADB_DEVICE_ONLINE = 7;
 
 struct AdbEvent {

@@ -599,10 +599,6 @@ void Session::tick() {
 
     poll_android_incidents();
 
-    if (android_guest_possible) {
-        publish_android_to_local_adb(now);
-    }
-
     if (android_possible_pressed_.empty() && android_events_.empty() &&
         deliveries_["android"].contains("press_cleanup") &&
         deliveries_["android"]["press_cleanup"].value("status", std::string{}) ==

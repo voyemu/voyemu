@@ -4,6 +4,7 @@
 #include "os/fs.hpp"
 #include "os/held_file.hpp"
 #include "os/platform.hpp"
+#include "os/process.hpp"
 #include "os/socket.hpp"
 #include "passion_display_cache.hpp"
 #include "passion_presentation.hpp"
@@ -23,6 +24,7 @@
 #include <array>
 #include <cassert>
 #include <condition_variable>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <fstream>
@@ -1796,6 +1798,91 @@ struct SessionPersistenceFixture {
         if (!release_probed) {
             throw std::runtime_error("Android shutdown skipped the port probe after startup");
         }
+    }
+
+    static void android_sdk_isolation(const std::filesystem::path &program) {
+        // On POSIX this spelling can also be inherited independently of the SDK launch spec.
+        // Only the fixture's alias should reach the check, never a value from the host.
+        if (!os::set_environment_variable("adb_server_socket", "")) {
+            throw std::runtime_error("cannot isolate the SDK fixture environment");
+        }
+
+        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                          ("android-sdk-isolation-" + random_token());
+        const auto machine = root / "machine", source = machine / "config-template.ini";
+        ensure_private_directory(machine / "base");
+        { std::ofstream(source) << "hw.display1.flag=0\n"; }
+        write_private_json(machine / "machine.json", {{"schema", 1}});
+        { std::ofstream(machine / "base/build.prop") << "ro.build.version.incremental=9767327\n"; }
+
+        for (const char *name :
+             {"userdata-qemu.img", "cache.img", "encryptionkey.img", "userdata-qemu.img.qcow2",
+              "cache.img.qcow2", "encryptionkey.img.qcow2", "system.img.qcow2", "vendor.img.qcow2",
+              "base/system.img", "base/vendor.img"}) {
+            std::ofstream(machine / name) << "fixture";
+        }
+
+        const auto id = random_token();
+        const auto directory = root / ".local/machines/test-profile/sessions" / id;
+        {
+            auto session = Session::for_machine_start(directory, id);
+            Json spec = {{"schema", 1},
+                         {"api", 30},
+                         {"executable", program.string()},
+                         {"machine", machine.string()},
+                         {"base", (machine / "base").string()},
+                         {"config_template", source.string()},
+                         {"port", 5608},
+                         {"avd_name", "adb-isolation-fixture"},
+                         {"android_sdk_root", (root / "unused-sdk").string()},
+                         {"pins", Json::array()},
+                         {"env",
+                          {{"VOYEMU_FIXTURE_SDK", "1"},
+                           {"ADB_SERVER_SOCKET", "invalid"},
+                           {"adb_server_socket", "invalid"},
+                           {"ANDROID_ADB_SERVER_ADDRESS", "invalid"},
+                           {"ANDROID_ADB_SERVER_PORT", "5037"},
+                           {"ADB_TRACE", "all"},
+                           {"ADB_VENDOR_KEYS", "invalid"}}}};
+
+            for (const auto *option : {"-adb_port=5037", "-report-console", "-ports=5608,5037"}) {
+                auto invalid = spec;
+                invalid["args"] = Json::array({option});
+                bool rejected = false;
+                try {
+                    session->attach_android(invalid, true);
+                } catch (const VoyemuError &error) {
+                    rejected = std::string_view(error.what()).starts_with("ANDROID_ADB_OWNER:");
+                }
+
+                assert(rejected && !session->android_port_lease_ && !session->android_adb_sink_ &&
+                       !session->android_.alive());
+            }
+
+            // Retry after a failed SDK child without inheriting a stale notification route.
+            for (const auto result : {1, 0}) {
+                spec["env"]["VOYEMU_FIXTURE_SDK"] = std::to_string(result);
+                session->attach_android(spec, true);
+                const auto deadline = std::chrono::steady_clock::now() + event_wait;
+
+                while (session->android_.alive() && std::chrono::steady_clock::now() < deadline) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                }
+
+                assert(!session->android_.alive() && session->android_.exit_code() == result);
+                const auto route = read_private_json(directory / "route.json");
+                assert(session->android_adb_sink_);
+                const auto port = std::to_string(session->android_adb_sink_->port());
+                assert(port != "5037" && route.at("address") == "127.0.0.1" &&
+                       route.at("port") == port && route.at("socket") == "tcp:127.0.0.1:" + port &&
+                       route.at("alias") == "" && route.at("trace") == "" &&
+                       route.at("keys") == "");
+            }
+
+            session->stop();
+            assert(!session->android_adb_sink_);
+        }
+        std::filesystem::remove_all(root);
     }
 
     static void spontaneous_android_exit_closes_frontend() {
@@ -5604,6 +5691,24 @@ int main(int argc, char **argv) try {
         return *result;
     }
 
+    if (argc > 2 && std::find(argv + 1, argv + argc, std::string_view("adb-isolation-fixture")) !=
+                            argv + argc) {
+        const auto get = [](const char *name) {
+            const char *value = std::getenv(name);
+
+            return value ? value : "";
+        };
+        write_private_json(std::filesystem::current_path() / "route.json",
+                           {{"address", get("ANDROID_ADB_SERVER_ADDRESS")},
+                            {"port", get("ANDROID_ADB_SERVER_PORT")},
+                            {"socket", get("ADB_SERVER_SOCKET")},
+                            {"alias", get("adb_server_socket")},
+                            {"trace", get("ADB_TRACE")},
+                            {"keys", get("ADB_VENDOR_KEYS")}});
+
+        return std::string_view(get("VOYEMU_FIXTURE_SDK")) == "1" ? 1 : 0;
+    }
+
     windows_path_budget();
     const bool terminal_only = argc == 2 &&
                                std::string_view(argv[1]) == "--terminal-operations-only";
@@ -5756,6 +5861,7 @@ int main(int argc, char **argv) try {
             return 0;
         }
 
+        SessionPersistenceFixture::android_sdk_isolation(std::filesystem::canonical(argv[0]));
         SessionPersistenceFixture::android_startup_defers_port_release_probe();
 
         if (argc == 2 && std::string_view(argv[1]) == "--android-startup-port-probe-only") {

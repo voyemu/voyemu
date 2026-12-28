@@ -138,13 +138,14 @@ bool local_event(std::string_view component, std::string_view event) {
     return (component == "android" &&
             (among(event, {"startup.clock", "startup.action", "startup.adb_response",
                            "startup.clock_set_failure", "bootstrap.boot_observation",
-                           "audio.configured", "identity.unavailable", "usb.attached",
+                           "audio.configured", "identity.unavailable", "identity.waiting",
+                           "identity.proven", "identity.interrupted", "usb.attached",
                            "usb.detached", "usb.release_failed"}) ||
              among(event, {"state.revision_advanced", "language.changed", "appearance.changed",
                            "wheel.terminal_unavailable", "checkpoint.save_failed",
                            "checkpoint.save_skipped", "checkpoint.fingerprint_failed",
-                           "local_adb.registration_failed", "canvas.refresh_submitted",
-                           "stop.host_only_failed", "stop.port_probe_failed"}))) ||
+                           "canvas.refresh_submitted", "stop.host_only_failed",
+                           "stop.port_probe_failed"}))) ||
            (component == "qnx" &&
             among(event,
                   {"checkpoint.selected", "checkpoint.vm_ready", "checkpoint.worker_started",

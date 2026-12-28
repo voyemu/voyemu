@@ -1,8 +1,6 @@
 #include "error.hpp"
 #include "os/path_encoding.hpp"
 #include "session_internal.hpp"
-#include <charconv>
-#include <cstdio>
 
 namespace voyemu {
 using namespace session_detail;
@@ -177,12 +175,30 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
     validate_pins(specification, machine_start_);
     auto port = specification.at("port").get<unsigned>();
 
+    if (android_.alive()) {
+        throw VoyemuError("ANDROID_ADB_OWNER", "previous SDK still alive");
+    }
+
     if (android_adb_console_port_ && android_adb_console_port_ != port) {
         throw VoyemuError("ANDROID_ADB_OWNER", "retained console port cannot change");
     }
 
     if (port < 5554 || port > 5682 || port % 2 || port == 5562) {
         throw VoyemuError("ANDROID_PORT", "isolated free port required");
+    }
+
+    // Reject SDK routing overrides before leasing ports or invalidating a checkpoint.
+    const auto extra_arguments = specification.value("args", Json::array());
+
+    for (const auto &arg : extra_arguments) {
+        const auto &value = arg.get_ref<const std::string &>();
+        auto option = value.substr(0, value.find('='));
+        std::replace(option.begin(), option.end(), '_', '-');
+
+        if (option.starts_with("-adb") || option == "-report-console" || option == "-port" ||
+            option == "-ports") {
+            throw VoyemuError("ANDROID_ADB_OWNER", "SDK routing override forbidden");
+        }
     }
 
     // A start that selected the same free tuple concurrently leased it first; the lease is held
@@ -208,7 +224,7 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
         const std::filesystem::path discovery =
                 path_from_utf8(control.at("discovery_root").get<std::string>());
 
-        if (grpc < 1024 || grpc > 65535 || grpc == port || grpc == port + 1 ||
+        if (grpc == 5037 || grpc < 1024 || grpc > 65535 || grpc == port || grpc == port + 1 ||
             !tcp_port_free(grpc) || !discovery.is_absolute()) {
             throw VoyemuError("ANDROID_SDK_CONTROL",
                               "isolated port and absolute discovery root required");
@@ -258,6 +274,8 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
     android_transport_boot_.clear();
     wheel_provisioned_ = false;
     android_seen_guest_ = false;
+    android_identity_bound_ = false;
+    android_identity_waits_ = 0;
     android_revision_ = 0;
     theme_.reset();
     oem_language_.reset();
@@ -430,8 +448,6 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
                                                        "-encryption-key",
                                                        "-wipe-data",
                                                        "-qemu",
-                                                       "-port",
-                                                       "-ports",
                                                        "-prop",
                                                        "-snapshot",
                                                        "-no-snapshot",
@@ -445,7 +461,7 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
                                                        "-allow-host-audio",
                                                        "-allow_host_audio"};
 
-    for (const auto &arg : specification.value("args", Json::array())) {
+    for (const auto &arg : extra_arguments) {
         auto value = arg.get<std::string>();
 
         if (owned_arguments.contains(value) ||
@@ -559,6 +575,19 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
     }
 
     auto sink = std::make_unique<AndroidSdkAdbSink>();
+    // Windows treats environment names case-insensitively. Keep only the session's spelling.
+    std::erase_if(spec.environment, [](const auto &entry) {
+        auto name = entry.first;
+
+        for (char &c : name) {
+            if (c >= 'a' && c <= 'z') {
+                c = static_cast<char>(c - 'a' + 'A');
+            }
+        }
+
+        return name == "ANDROID_ADB_SERVER_ADDRESS" || name == "ANDROID_ADB_SERVER_PORT" ||
+               name == "ADB_SERVER_SOCKET" || name == "ADB_TRACE" || name == "ADB_VENDOR_KEYS";
+    });
     const auto notification_port = std::to_string(sink->port());
     spec.environment["ANDROID_ADB_SERVER_ADDRESS"] = "127.0.0.1";
     spec.environment["ANDROID_ADB_SERVER_PORT"] = notification_port;
@@ -666,104 +695,8 @@ void Session::record_android_processes(bool launch_pending) {
     write_private_json(path, owner);
 }
 
-namespace {
-constexpr unsigned local_adb_server_port = 5037;
-
-bool register_emulator_with_adb(android_console_detail::Socket &server, unsigned console_port) {
-    using namespace std::chrono_literals;
-    const auto deadline = std::chrono::steady_clock::now() + 500ms;
-    const auto ports = std::to_string(console_port) + "," + std::to_string(console_port + 1);
-    const auto request = "host:connect:emu:" + ports;
-    char size[5]{};
-    std::snprintf(size, sizeof(size), "%04x", static_cast<unsigned>(request.size()));
-    server.send(size + request, deadline);
-
-    std::string response;
-    const auto connected = "Connected to emulator on ports " + ports;
-    const auto registered = "Emulator already registered on port " +
-                            std::to_string(console_port + 1);
-
-    while (response.size() < 8) {
-        response += server.receive(deadline);
-    }
-
-    if (!response.starts_with("OKAY")) {
-        return false;
-    }
-
-    std::size_t length = 0;
-    const auto size_end = response.data() + 8;
-    const auto [end, error] = std::from_chars(response.data() + 4, size_end, length, 16);
-
-    if (error != std::errc{} || end != size_end || length > 4096) {
-        return false;
-    }
-
-    while (response.size() < 8 + length) {
-        response += server.receive(deadline);
-    }
-
-    const auto payload = std::string_view(response).substr(8, length);
-
-    return payload == connected || payload == registered;
-}
-} // namespace
-
-void Session::publish_android_to_local_adb(std::chrono::steady_clock::time_point now) {
-    if (android_adb_published_ || !android_identity_ || now < next_local_adb_publish_) {
-        return;
-    }
-
-    using namespace std::chrono_literals;
-    next_local_adb_publish_ = now + 5s;
-    const auto port = android_adb_console_port_;
-
-    if (!android_adb_sink_ || !android_.alive() || !android_.owns_tcp_listener(port) ||
-        !android_.owns_tcp_listener(port + 1)) {
-        return;
-    }
-
-    try {
-        std::optional<android_console_detail::Socket> server(std::in_place);
-        try {
-            server->connect(local_adb_server_port, std::chrono::steady_clock::now() + 100ms);
-        } catch (const android_console_detail::Disconnected &) {
-            const auto sdk = android_spec_.at("android_sdk_root").get<std::string>();
-            ProcessSpec starter;
-            starter.executable = path_from_utf8(sdk) / "platform-tools" /
-                                 (os::host_windows ? "adb.exe" : "adb");
-            starter.arguments = {"start-server"};
-            starter.environment["ADB_SERVER_SOCKET"] = "tcp:127.0.0.1:5037";
-            const auto result = execute(starter, 3000, 4096);
-
-            if (result.timed_out || result.exit_code != 0) {
-                throw VoyemuError("ANDROID_ADB_SERVER", "local ADB server could not be started");
-            }
-
-            // A failed connect leaves the original socket unusable on some hosts.
-            server.emplace();
-            server->connect(local_adb_server_port, std::chrono::steady_clock::now() + 100ms);
-        }
-
-        if (!register_emulator_with_adb(*server, port)) {
-            throw VoyemuError("ANDROID_ADB_SERVER",
-                              "local ADB server rejected emulator registration");
-        }
-
-        android_adb_published_ = true;
-    } catch (const std::exception &error) {
-        logging::try_write(android_adb_registration_warned_ ? logging::Level::debug
-                                                            : logging::Level::info,
-                           "android", "local_adb.registration_failed", "reason", error.what());
-        android_adb_registration_warned_ = true;
-    }
-}
-
 void Session::stop_owned_android_adb() {
     retire_android_incidents("transport_detached");
-    android_adb_published_ = false;
-    android_adb_registration_warned_ = false;
-    next_local_adb_publish_ = {};
     cancel_android_identity_probe();
     android_identity_proof_operation_ = 0;
 
@@ -1105,6 +1038,21 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
             inputs_released = false;
         }
 
+        // A release can perform its own identity check. Never consume a revoked preflight.
+        auto require_identity = [&] {
+            if (!android_identity_bound_) {
+                return;
+            }
+
+            if (android_identity_mismatch_) {
+                throw VoyemuError("ANDROID_IDENTITY_MISMATCH", "shutdown identity changed");
+            }
+
+            if (!android_identity_) {
+                throw VoyemuError("ANDROID_STOP_IDENTITY_UNKNOWN", "shutdown proof lost");
+            }
+        };
+        require_identity();
         owned_shutdown = android_.owns_tcp_listener(port) && android_.owns_tcp_listener(port + 1);
         const int sync_budget = android_stop_sync_budget();
         auto sync = adb({"shell", "sync"}, sync_budget);
@@ -1192,6 +1140,7 @@ void Session::stop_android(std::unique_lock<std::recursive_mutex> &state, bool s
                     "ineligible_owned_clean_checkpoint";
         }
 
+        require_identity();
         auto result = adb({"emu", "kill"}, 5000);
         kill_submitted = !result.timed_out && result.exit_code == 0;
 

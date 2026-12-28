@@ -2,7 +2,7 @@
 
 The supervisor talks to the Android guest of a session through its own ADB client, built into the launcher. It connects over loopback to the `adbd` endpoint of the emulator that this session started and uses no ADB server shared with other programs. The reasons are in [embedded ADB](../why/embedded-adb.md).
 
-Voyemu also tries to register Android with the local ADB server at `127.0.0.1:5037`. If the connection fails, Voyemu tries to start the server with `adb start-server` from the SDK. Registration failures are logged and retried. After registration, `adb devices` lists the guest as `emulator-<console-port>` until Android stops. The supervisor keeps using its embedded client.
+The session neither contacts nor starts or stops the host ADB server on port `5037`. Voyemu directs SDK notifications to a private, non-listening loopback port. Other tools can still discover the emulator independently.
 
 ## What goes through it
 
