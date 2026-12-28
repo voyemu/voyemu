@@ -12,6 +12,119 @@
 #include <iostream>
 using namespace voyemu;
 
+// Syntax and duplicate errors precede command scope, even for status.
+static std::string_view option_error(bool status, std::string_view first, std::string_view last) {
+    if (first == "--network=") {
+        return "--network requires yes or no";
+    }
+
+    if (first.starts_with("--network=") && last.starts_with("--network=")) {
+        return "duplicate --network";
+    }
+
+    if (first.starts_with("--microphone=") && last.starts_with("--microphone=")) {
+        return "duplicate --microphone";
+    }
+
+    if (first == "--resume" && last == first) {
+        return "duplicate --resume";
+    }
+
+    if (last == "--network=bad") {
+        return "--network requires yes or no";
+    }
+
+    if (last == "--microphone=bad") {
+        return "--microphone requires yes or no";
+    }
+
+    if (last == "--seconds") {
+        return "missing --seconds";
+    }
+
+    if (!status) {
+        return first == "--cluster=off" && last == "--multimedia=off"
+                       ? "cluster and multimedia cannot both be off"
+                       : "";
+    }
+
+    if (first == "--cluster=off" || last == "--multimedia=off") {
+        return "subsystem selection requires start, restart or build";
+    }
+
+    if (first == "--background") {
+        return "launch options require start or restart";
+    }
+
+    if (first.starts_with("--network=") || last == "--network=yes") {
+        return "--network requires start or restart";
+    }
+
+    if (first.starts_with("--microphone=") || last == "--microphone=no") {
+        return "--microphone requires start or restart";
+    }
+
+    return first == "--resume" || last == "--resume" ? "--resume is only valid for start/restart"
+                                                     : "";
+}
+
+static void option_pairs(const auto &parse, const std::string &machine) {
+    unsigned accepted = 0, rejected = 0;
+
+    for (const std::string command : {"start", "restart", "status"}) {
+        for (const std::string first :
+             {"", "--network=yes", "--network=no", "--network=", "--microphone=yes",
+              "--microphone=no", "--resume", "--background", "--cluster=off"}) {
+            for (const std::string last :
+                 {"", "--network=bad", "--network=yes", "--microphone=no", "--microphone=bad",
+                  "--resume", "--seconds", "--multimedia=off"}) {
+                std::vector<std::string> args{command, machine};
+
+                if (!first.empty()) {
+                    args.push_back(first);
+                }
+
+                if (!last.empty()) {
+                    args.push_back(last);
+                }
+
+                const auto error = option_error(command == "status", first, last);
+                try {
+                    const auto r = parse(args);
+
+                    if (error.empty() &&
+                        r.network == (command != "status" && first != "--network=no") &&
+                        r.network_explicit ==
+                                (first.starts_with("--network=") || last == "--network=yes") &&
+                        r.microphone == (first == "--microphone=yes") &&
+                        r.microphone_explicit ==
+                                (first.starts_with("--microphone=") || last == "--microphone=no") &&
+                        r.resume == (first == "--resume" || last == "--resume") &&
+                        r.background == (first == "--background") && !r.cluster &&
+                        r.cluster_explicit == (first == "--cluster=off") &&
+                        r.multimedia == (last != "--multimedia=off") &&
+                        r.multimedia_explicit == (last == "--multimedia=off")) {
+                        ++accepted;
+                        continue;
+                    }
+                } catch (const VoyemuError &e) {
+                    if (!error.empty() && e.what() == "CLI_ARGUMENT: " + std::string(error)) {
+                        ++rejected;
+                        continue;
+                    }
+
+                    std::cerr << e.what() << '\n';
+                }
+
+                throw std::runtime_error("unexpected option result: " + command + " " + first +
+                                         " " + last);
+            }
+        }
+    }
+
+    assert(accepted == 69 && rejected == 147);
+}
+
 int main(int argc, char **argv) try {
     assert(argc == 2);
     const auto root = std::filesystem::canonical(argv[1]) / ".local/build/tmp" /
@@ -37,6 +150,7 @@ int main(int argc, char **argv) try {
 
         return cli::parse(static_cast<int>(pointers.size()), pointers.data(), executable);
     };
+    option_pairs(parse, machine.string());
     auto reject = [&](std::vector<std::string> words, const char *code) {
         bool failed = false;
         try {
