@@ -140,15 +140,17 @@ static Tree tree(const fs::path &root) {
 
 struct Fixture {
     fs::path root;
-    MachineIdentity machine = machine_identity("synthetic", "trial-" + random_token());
+    MachineIdentity machine;
     fs::path seed = root / "machines" / machine.name, data = seed / "android",
              scope = native_machine_directory(root, machine.profile, machine),
              cache = scope / "android/cache.img", user = data / "userdata-qemu.img.qcow2",
-             snaps = root / ".local/snapshots" / machine.name, set = snaps / "base.snapshot",
-             journal = seed / ".voyemu-restore.json";
+             snaps = root / ".local/machines/.snapshots" / machine.name,
+             set = snaps / "base.snapshot", journal = seed / ".voyemu-restore.json";
     std::string overlay;
 
-    explicit Fixture(const fs::path &installation) : root(installation) {
+    explicit Fixture(const fs::path &installation,
+                     const std::string &name = "trial-" + random_token())
+        : root(installation), machine(machine_identity("synthetic", name)) {
         ensure_private_directory(data);
         ensure_private_directory(scope / "active");
         ensure_private_directory(cache.parent_path());
@@ -307,6 +309,18 @@ int main(int argc, char **argv) try {
     const auto &root = installation.path();
     ensure_private_directory(root / ".local/machines");
     fs::copy_file(argv[1], root / "voyemu");
+    {
+        Fixture f(root, "snapshots");
+        check(!valid_profile_name(".snapshots"), "snapshot store is a valid machine name");
+        const auto unrelated = f.scope / "snapshots/base.snapshot";
+        ensure_private_directory(unrelated);
+        put(unrelated / "keep", "user data");
+        const auto before = tree(unrelated);
+        f.save();
+        f.command("restore", "base", 0, "Restored snapshot base");
+        f.restored();
+        check(tree(unrelated) == before, "snapshot command changed the machine namespace");
+    }
     auto test = [&](const std::string &name, auto body) {
         Fixture f(root);
         try {

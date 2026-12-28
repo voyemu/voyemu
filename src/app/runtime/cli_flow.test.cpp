@@ -1604,7 +1604,7 @@ int main(int argc, char **argv) try {
                 const auto first_byte = [](const std::filesystem::path &path) {
                     return std::ifstream(path, std::ios::binary).get();
                 };
-                const auto snapshot_path = root / ".local/snapshots" / identity.name /
+                const auto snapshot_path = root / ".local/machines/.snapshots" / identity.name /
                                            "baseline.snapshot";
                 const auto machine = [&](std::string action, std::string name = "baseline") {
                     return run(

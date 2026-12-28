@@ -588,7 +588,7 @@ void snapshot_state_checks(const std::filesystem::path &app, const std::filesyst
     fs::rename(held, scope);
     overlay(vendor, 'b');
     before = disk_hashes();
-    const auto set = app / ".local/snapshots" / machine.name / "running-disks.snapshot";
+    const auto set = app / ".local/machines/.snapshots" / machine.name / "running-disks.snapshot";
     const auto original = read_private_json(set / "manifest.json");
     auto record = original;
     record["files"][vendor.filename().string()] = nullptr;

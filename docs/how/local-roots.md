@@ -1,6 +1,6 @@
 # Local roots
 
-The installation keeps local state in five directories under `.local/`, separate from prepared machines. For the rationale, see [five `.local` roots](../why/local-roots.md).
+The installation keeps local state in four directories under `.local/`, separate from prepared machines. For the rationale, see [the `.local` roots](../why/local-roots.md).
 
 | Root | Content | Retention |
 | --- | --- | --- |
@@ -8,7 +8,7 @@ The installation keeps local state in five directories under `.local/`, separate
 | `.local/toolchains/` | Downloads, installed tools, the Android SDK, the QNX engine and `installed.json` | Check that pinned assets are available before relying on `deps` to restore tools |
 | `.local/build/` | Build trees, temporary jobs and automation receipts | Keep signing keys, patches, logs and receipts. Reclaim only reproducible outputs with no consumers |
 | `.local/machines/<name>/` | Session state of one machine | Preserve logs and the checkpoint. Without the checkpoint Android cold-boots |
-| `.local/snapshots/<name>/` | Saved disk snapshots of one machine | The current machine disks cannot reproduce a saved snapshot |
+| `.local/machines/.snapshots/<name>/` | Saved disk snapshots of one machine | Snapshot data cannot be rebuilt from the current machine disks |
 
 ## .local/profiles
 
@@ -30,10 +30,10 @@ For a profile that supports `--reuse-qnx`, a retained acceptance can move betwee
 
 ## .local/machines
 
+The leading dot keeps `.snapshots` separate from a machine named `snapshots`. Voyemu does not move snapshots from the former `.local/snapshots/<name>/` directory automatically. Stop the machine and move only verified complete `NAME.snapshot` directories into `.local/machines/.snapshots/<name>/`, never replacing existing data. Do not move the runtime directory.
+
 `.local/machines/<name>/` belongs to the machine directory with the same name. It holds the active session marker, one directory per session under `sessions/<id>/` with its logs and frame state, and the Android checkpoint. Machine disks with installed data are not here: they stay in `machines/<name>/`, see [profiles and machines](profiles-machines.md).
 
-## .local/snapshots
-
-`voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/snapshots/<name>/NAME.snapshot/`, one directory per snapshot with its disks and `manifest.json`, and `voyemu machine restore MACHINE_PATH --name NAME` puts them back; see [launch](launch.md). Restore replaces the current disk contents. First save the current state under another snapshot name. A copy of `machines/<name>/` does not include snapshots. Preserve both the machine and its snapshots.
+`voyemu machine snapshot MACHINE_PATH --name NAME` saves the writable Android and QNX disks of a stopped machine in `.local/machines/.snapshots/<name>/NAME.snapshot/`, one directory per snapshot with its disks and `manifest.json`, and `voyemu machine restore MACHINE_PATH --name NAME` puts them back; see [launch](launch.md). Restore replaces the current disk contents. First save the current state under another snapshot name. A copy of `machines/<name>/` does not include snapshots. Preserve both the machine and its snapshots.
 
 Do not delete entire roots. Before reclaiming space, check for active sessions, builds, automation, locks and backing disk references. Keep unique data and any outputs still needed.
