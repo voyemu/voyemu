@@ -192,14 +192,16 @@ struct Reader {
         std::string second;
 
         for (const auto where : {0x3000 + std::uint64_t(blocks) * blocksize, extent - blocksize}) {
+            std::string candidate;
             try {
-                second = super(where);
+                candidate = super(where);
             } catch (...) {
                 continue;
             }
 
-            if (integer(second, 48, 4) == blocksize && integer(second, 60, 4) == blocks &&
-                integer(second, 52, 4) == inode_count) {
+            if (integer(candidate, 48, 4) == blocksize && integer(candidate, 60, 4) == blocks &&
+                integer(candidate, 52, 4) == inode_count) {
+                second.swap(candidate);
                 break;
             }
         }

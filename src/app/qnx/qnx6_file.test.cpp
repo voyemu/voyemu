@@ -216,9 +216,16 @@ void fixtures() {
             caught = std::string_view(failure.what()).find(error) != std::string_view::npos;
         }
 
-        need(caught, "malformed QNX6 fixture not rejected at expected guard");
+        if (!caught) {
+            throw std::runtime_error("malformed QNX6 fixture: expected " + std::string(error));
+        }
     };
     auto changed = data;
+    // A valid checksum cannot make an older superblock of another geometry a matching pair.
+    put(changed, backup + 60, blocks - 1, 4);
+    fix_super(changed, backup);
+    rejected(changed, long_file, "QNX6_SUPERBLOCK_PAIR");
+    changed = data;
     changed[data_start + blocksize + 64 + 12] ^= 1;
     rejected(changed, long_file, "QNX6_LONGNAME_CHECKSUM");
     changed = data;
@@ -252,6 +259,46 @@ void fixtures() {
     rejected(changed, long_file, "QNX6_FILE_BOUNDS");
     rejected(data, std::string(511, 'z'), "QNX6_PATH_COMPONENT");
     rejected(data, "../outside", "QNX6_PATH_COMPONENT");
+    // Separate the flat and tail positions, which coincide in the original fixture.
+    constexpr auto tail = backup + 2 * blocksize;
+    auto spaced = data.substr(0, backup);
+    spaced.resize(tail + blocksize, 0);
+
+    for (const auto at : {backup, tail}) {
+        changed = spaced;
+        changed.replace(at, 512, data, backup, 512);
+        need(read(changed, long_file) == "owned-payload", "newer first superblock not selected");
+        put(changed, at + 8, 3, 8);
+        fix_super(changed, at);
+        rejected(changed, long_file, "QNX6_FILE_BOUNDS");
+
+        // A newer copy with unusable longnames must fail at pairing, not at file lookup.
+        for (const auto field : {48, 52, 60}) {
+            auto incompatible = changed;
+            put(incompatible, at + field, std::uint64_t{put32(changed, at + field)} * 2, 4);
+            fix_super(incompatible, at);
+            rejected(incompatible, long_file, "QNX6_SUPERBLOCK_PAIR");
+        }
+
+        changed[at + 4] ^= 1;
+        rejected(changed, long_file, "QNX6_SUPERBLOCK_PAIR");
+    }
+
+    // Only the tail has usable longnames. The incompatible flat copy has the highest serial.
+    changed = spaced;
+    changed.replace(backup, 512, data, backup, 512);
+    changed.replace(tail, 512, data, 0x2000, 512);
+    put(changed, 0x2000 + 232, 0, 8);
+    fix_super(changed, 0x2000);
+    put(changed, backup + 8, 4, 8);
+    put(changed, backup + 60, blocks - 1, 4);
+    fix_super(changed, backup);
+    put(changed, tail + 8, 3, 8);
+    fix_super(changed, tail);
+    need(read(changed, long_file) == "owned-payload", "matching tail copy not selected");
+    put(changed, tail + 60, blocks - 1, 4);
+    fix_super(changed, tail);
+    rejected(changed, long_file, "QNX6_SUPERBLOCK_PAIR");
 }
 
 void system_initialization_fixtures() {
