@@ -990,18 +990,15 @@ std::pair<Json, Json> observer_inventory(const std::filesystem::path &root) {
 
     return {sources, tests};
 }
-} // namespace
 
-Json cached_profile_ui_observer(const std::filesystem::path &root) {
-    ordinary(root);
-    const auto cache = root / ".local/toolchains/ui-observer";
+// The caller holds the cache directory lock. Every name consumes a slot, even a stage left by
+// another process. Finish the entire scan before accepting a hit or reserving the last slot.
+Json select_observer(const std::filesystem::path &root, const std::filesystem::path &cache,
+                     const std::pair<Json, Json> &inventory, bool require_room_on_miss) {
+    constexpr std::size_t capacity = 64;
 
-    if (!std::filesystem::exists(cache)) {
-        return Json::object();
-    }
-
-    ordinary(cache);
-    const auto [sources, tests] = observer_inventory(root);
+    const auto &[sources, tests] = inventory;
+    const auto &android_java = embedded_toolchain_manifest().at("androidJava").at("sha256");
     Json selected = Json::object();
     std::size_t count = 0;
     auto digest = [](const Json &value) {
@@ -1009,7 +1006,7 @@ Json cached_profile_ui_observer(const std::filesystem::path &root) {
     };
 
     for (const auto &entry : std::filesystem::directory_iterator(cache)) {
-        need(++count <= 64, "bounded observer artifact cache required");
+        need(++count <= capacity, "bounded observer artifact cache required");
         const auto name = entry.path().filename().string();
 
         if (name.starts_with(".pending-")) {
@@ -1042,7 +1039,8 @@ Json cached_profile_ui_observer(const std::filesystem::path &root) {
             need(digest(inputs.at(field)), "observer provenance pin missing");
         }
 
-        if (inputs.at("sources") != sources || inputs.at("test_sources") != tests) {
+        if (inputs.at("android_java") != android_java || inputs.at("sources") != sources ||
+            inputs.at("test_sources") != tests) {
             continue;
         }
 
@@ -1054,14 +1052,31 @@ Json cached_profile_ui_observer(const std::filesystem::path &root) {
         selected = {{"dex", path_utf8(dex)}, {"sha256", pin}};
     }
 
+    need(!require_room_on_miss || !selected.empty() || count < capacity,
+         "observer artifact cache full");
+
     return selected;
 }
 
-Json prepare_profile_ui_observer(const std::filesystem::path &root) {
+Json profile_ui_observer(const std::filesystem::path &root, bool prepare) {
     ordinary(root);
-    const auto cached = cached_profile_ui_observer(root);
+    const auto cache = root / ".local/toolchains/ui-observer";
 
-    if (!cached.empty()) {
+    if (!std::filesystem::exists(cache)) {
+        if (!prepare) {
+            return Json::object();
+        }
+
+        ensure_private_directory(cache);
+    }
+
+    ordinary(cache);
+    // Serialize cold tool installation too. Receipt locks are on child directories, never cache.
+    const os::DirectoryLock lock(cache, std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    need(lock.status() == os::DirectoryLock::Status::held, "observer cache lock unavailable");
+    const auto cached = select_observer(root, cache, observer_inventory(root), prepare);
+
+    if (!prepare || !cached.empty()) {
         return cached;
     }
 
@@ -1069,47 +1084,40 @@ Json prepare_profile_ui_observer(const std::filesystem::path &root) {
     const auto tools = ensure_java_preparation_tools(root, true);
     const auto java = tools.runtime.jdk / ("bin/java" + exe());
     const auto guest_java = installed_android_java(root);
-    Json inputs = {{"schema", 1},
-                   {"min_api", 28},
-                   {"java", hash(java, 512ULL << 20)},
-                   {"android_java", hash(guest_java, 256ULL << 20)},
-                   {"platform", tools.platform_sha256},
-                   {"sources", Json::object()}};
-    const auto [observer_sources, observer_tests] = observer_inventory(root);
-    inputs["sources"] = observer_sources;
-    inputs["test_sources"] = observer_tests;
-    // The java workflow does not run the host tests; CTest guest_android_api_java does.
-    inputs["host_test_policy"] = "android-java-v1";
-    const auto fingerprint = sha256_bytes(inputs.dump());
-    const auto folder = root / ".local/toolchains/ui-observer" / fingerprint,
-               receipt = folder / "observer.json", dex = folder / "classes.dex";
-    auto verify = [&]() {
-        hash(receipt, 128 * 1024);
-        const auto record = read_private_json(receipt, 128 * 1024);
-        need(record.at("inputs") == inputs &&
-                     record.at("sha256").get<std::string>() == hash(dex, 8 << 20),
-             "observer source/artifact cache mismatch");
+    // The checkout can change during discovery. Recheck both selection and capacity against the
+    // inventory we are about to publish, without taking the directory lock recursively.
+    const auto inventory = observer_inventory(root);
+    const auto ready = select_observer(root, cache, inventory, true);
 
-        return Json{{"dex", path_utf8(dex)}, {"sha256", record.at("sha256")}};
-    };
-
-    if (std::filesystem::exists(folder)) {
-        ordinary(folder);
-
-        return verify();
+    if (!ready.empty()) {
+        return ready;
     }
 
-    ensure_private_directory(folder.parent_path());
-    const auto stage = folder.parent_path() / (".pending-" + random_token());
-    ensure_private_directory(stage);
+    // The java workflow does not run the host tests; CTest guest_android_api_java does.
+    const Json inputs = {{"schema", 1},
+                         {"min_api", 28},
+                         {"java", hash(java, 512ULL << 20)},
+                         {"android_java", hash(guest_java, 256ULL << 20)},
+                         {"platform", tools.platform_sha256},
+                         {"sources", inventory.first},
+                         {"test_sources", inventory.second},
+                         {"host_test_policy", "android-java-v1"}};
+    const auto folder = cache / sha256_bytes(inputs.dump());
+    ensure_private_directory(cache);
+    const auto stage = cache / (".pending-" + random_token());
+    std::error_code error;
+    need(std::filesystem::create_directory(stage, error), "exclusive observer stage required");
     struct Cleanup {
-        std::filesystem::path p;
+        const std::filesystem::path *owned;
 
         ~Cleanup() {
-            std::error_code e;
-            std::filesystem::remove_all(p, e);
+            if (owned) {
+                std::error_code e;
+                std::filesystem::remove_all(*owned, e);
+            }
         }
-    } cleanup{stage};
+    } cleanup{&stage};
+    ensure_private_directory(stage);
 
     const auto archive = inputs.at("android_java").get<std::string>();
     const auto index =
@@ -1135,8 +1143,23 @@ Json prepare_profile_ui_observer(const std::filesystem::path &root) {
                                                  {"inputs", inputs},
                                                  {"sha256", hash(stage / "classes.dex", 8 << 20)}});
     publish(stage, folder);
+    cleanup.owned = &folder;
+    const auto published = select_observer(root, cache, observer_inventory(root), false);
+    need(!published.empty() && published.at("dex") == path_utf8(folder / "classes.dex") &&
+                 published.at("sha256") == sha256_bytes(observer),
+         "observer source/artifact cache mismatch");
+    cleanup.owned = nullptr;
 
-    return verify();
+    return published;
+}
+} // namespace
+
+Json cached_profile_ui_observer(const std::filesystem::path &root) {
+    return profile_ui_observer(root, false);
+}
+
+Json prepare_profile_ui_observer(const std::filesystem::path &root) {
+    return profile_ui_observer(root, true);
 }
 
 Json profile_built_frontend_bindings(const std::filesystem::path &root, std::string_view profile,

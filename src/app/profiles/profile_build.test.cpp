@@ -2257,8 +2257,10 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     put(source, "observer source fixture");
     put(test, "observer test fixture");
 
-    if (!cached_profile_ui_observer(root).empty()) {
-        throw std::runtime_error("absent observer cache accepted");
+    const auto cache = root / ".local/toolchains/ui-observer";
+
+    if (!cached_profile_ui_observer(root).empty() || std::filesystem::exists(cache)) {
+        throw std::runtime_error("absent observer cache accepted or created by a reader");
     }
 
     // An observer that an earlier launcher compiled names its compilers; it is never used.
@@ -2271,8 +2273,7 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
                            {"sources", {{"Observer.java", sha256_file(source)}}},
                            {"test_sources", {{"ObserverTest.java", sha256_file(test)}}},
                            {"host_test_policy", "assertions-enabled-v1"}};
-    const auto compiled_folder = root / ".local/toolchains/ui-observer" /
-                                 sha256_bytes(compiled.dump());
+    const auto compiled_folder = cache / sha256_bytes(compiled.dump());
     put(compiled_folder / "classes.dex", "compiled observer DEX fixture");
     write_private_json(compiled_folder / "observer.json",
                        {{"schema", 1},
@@ -2287,13 +2288,33 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     Json inputs = {{"schema", 1},
                    {"min_api", 28},
                    {"java", std::string(64, '1')},
-                   {"android_java", std::string(64, '2')},
+                   {"android_java", embedded_toolchain_manifest().at("androidJava").at("sha256")},
                    {"platform", std::string(64, '3')},
                    {"sources", {{"Observer.java", sha256_file(source)}}},
                    {"test_sources", {{"ObserverTest.java", sha256_file(test)}}},
                    {"host_test_policy", "android-java-v1"}};
-    const auto folder = root / ".local/toolchains/ui-observer" / sha256_bytes(inputs.dump()),
-               dex = folder / "classes.dex", receipt = folder / "observer.json";
+    // The same sources and tests can ship in a different android-java archive.
+    const auto previous = sha256_bytes("previous android-java archive");
+    auto stale = inputs;
+    stale["android_java"] = previous;
+    const auto old = cache / sha256_bytes(stale.dump());
+    put(old / "classes.dex", "previous observer DEX");
+    write_private_json(old / "observer.json", {{"schema", 1},
+                                               {"kind", "owned-api28-ui-observer"},
+                                               {"inputs", stale},
+                                               {"sha256", sha256_file(old / "classes.dex")}});
+    put(root / local_asset_list, previous + "  previous.zip\n");
+    LocalAssetUse assets(root);
+    const auto hit = cached_profile_ui_observer(root);
+    Json used = Json::object();
+    assets.save(used);
+
+    if (!hit.empty() || !used.empty()) {
+        throw std::runtime_error("observer from a different android-java pin was used");
+    }
+
+    const auto folder = cache / sha256_bytes(inputs.dump()), dex = folder / "classes.dex",
+               receipt = folder / "observer.json";
     put(dex, "synthetic observer DEX fixture");
     const Json record = {{"schema", 1},
                          {"kind", "owned-api28-ui-observer"},
@@ -2301,6 +2322,12 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
                          {"sha256", sha256_file(dex)}};
     write_private_json(receipt, record);
     const auto bound = prepare_profile_ui_observer(root);
+    assets.save(used);
+
+    if (!used.empty() || !std::filesystem::exists(old / "observer.json") ||
+        sha256_file(old / "classes.dex") != sha256_bytes("previous observer DEX")) {
+        throw std::runtime_error("an unrelated observer was recorded or modified");
+    }
 
     if (bound.at("dex") != dex.string() || bound.at("sha256") != sha256_file(dex)) {
         throw std::runtime_error("ready source-matched observer cache reached compiler discovery");
@@ -2341,6 +2368,45 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     if (prepare_profile_ui_observer(root) != bound) {
         throw std::runtime_error("restored observer source binding differs");
     }
+
+    // Another toolchain for the same archive and sources must not hide a conflicting DEX.
+    auto conflict = record;
+    conflict["inputs"]["java"] = sha256_bytes("another runtime");
+    const auto other = cache / sha256_bytes(conflict.at("inputs").dump());
+    put(other / "classes.dex", "another observer DEX");
+    conflict["sha256"] = sha256_file(other / "classes.dex");
+    write_private_json(other / "observer.json", conflict);
+    rejects_cache();
+
+    // All four names still count, including a foreign stage and the two obsolete receipts.
+    const auto pending = cache / ".pending-foreign";
+    std::filesystem::rename(other, pending);
+
+    for (int i = 4; i < 64; ++i) {
+        ensure_private_directory(cache / (".pending-" + std::to_string(i)));
+    }
+
+    if (prepare_profile_ui_observer(root) != bound) {
+        throw std::runtime_error("a full observer cache lost a valid hit");
+    }
+
+    put(test, "uncached host test");
+    bool full = false;
+    try {
+        (void)prepare_profile_ui_observer(root);
+    } catch (const VoyemuError &error) {
+        full = error.code() == "PROFILE_BUILD";
+    }
+
+    put(test, "observer test fixture");
+
+    if (!full || cached_profile_ui_observer(root) != bound ||
+        read_private_json(pending / "observer.json") != conflict) {
+        throw std::runtime_error("a full observer cache miss did not preserve existing entries");
+    }
+
+    ensure_private_directory(cache / ".pending-overflow");
+    rejects_cache();
 
     const auto installed = stage / "observer-installed-project",
                installed_source = installed / "src/guest/android/api/Observer.java",
@@ -2610,7 +2676,7 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
             {"schema", 1},
             {"min_api", 28},
             {"java", std::string(64, '1')},
-            {"android_java", std::string(64, '2')},
+            {"android_java", embedded_toolchain_manifest().at("androidJava").at("sha256")},
             {"platform", std::string(64, '3')},
             {"sources", {{"Observer.java", sha256_file(observer_source)}}},
             {"test_sources", {{"ObserverTest.java", sha256_file(observer_test)}}},
@@ -3488,7 +3554,7 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
             {"schema", 1},
             {"min_api", 28},
             {"java", std::string(64, '1')},
-            {"android_java", std::string(64, '2')},
+            {"android_java", embedded_toolchain_manifest().at("androidJava").at("sha256")},
             {"platform", std::string(64, '3')},
             {"sources", {{"Observer.java", sha256_file(observer_source)}}},
             {"test_sources", {{"ObserverTest.java", sha256_file(observer_test)}}},
