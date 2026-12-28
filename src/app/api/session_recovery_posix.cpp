@@ -47,9 +47,12 @@ std::optional<Json> recover_stopped_supervisor(const std::filesystem::path &root
         return session_detail::read_orphan_scope(root, profile, machine, record, ownership,
                                                  std::nullopt);
     };
-    const auto expected = read();
     const FileLock launch(active_directory / (profile + ".launch.lock")),
             supervisor(supervisor_lock);
+
+    // Both leases are held, so the exclusive zone of the recovery frames the scope readings: the
+    // expected scope is captured where a finished supervisor can no longer change any record.
+    const auto expected = read();
 
     const auto directory = std::filesystem::path(record.at("directory").get<std::string>());
 
