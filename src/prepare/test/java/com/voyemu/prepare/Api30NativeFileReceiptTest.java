@@ -63,8 +63,7 @@ public final class Api30NativeFileReceiptTest {
         Path receipt = Path.of(Json.str(Json.obj(request, "native_files"), "receipt"));
         String text = Files.readString(receipt);
         Path scratch =
-                Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "api30-native-handoff-");
+                Files.createTempDirectory(TestWorkspace.scratch(root), "api30-native-handoff-");
         int rejected = 0;
         var handoff = new Handoff(profile, request, sourcePins, android, pinned);
 

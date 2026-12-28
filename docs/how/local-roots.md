@@ -22,7 +22,7 @@ A profile with `android.system_base` keeps the image of the vehicle system parti
 
 ## .local/build
 
-Builds of Voyemu itself, preparation stages and temporary files go to `.local/build/`. The default build tree `.local/build/native/` places the launcher in the installation root. Automation keeps registered operations and their receipts in `.local/build/automation/`, so `operation.get` works only while they exist. [Command logs](logs.md#command-log) go to `.local/build/logs/` and rotate when a command starts.
+Builds of Voyemu itself, preparation stages and temporary files go to `.local/build/`. Choose a private [build directory](../dev/build.md) for each concurrent build. Automation keeps registered operations and their receipts in `.local/build/automation/`, so `operation.get` works only while they exist. [Command logs](logs.md#command-log) go to `.local/build/logs/` and rotate when a command starts.
 
 A successful `build` releases the outputs of its own preparation once the machine is published: the candidate Android disks, the artifacts it prepared and the QNX images it built and accepted. Receipts, logs, frames, signing keys and source patches of that preparation stay, as do shared inputs, outputs of a failed preparation and QNX inputs passed with `--reuse-qnx`. A file that no longer matches its receipt and a directory another preparation reads stay too; `build_outputs.retained` in the internal build result lists their paths and reasons. The error log records retention without the paths.
 

@@ -19,8 +19,8 @@ if ! command -v "${java_dir}java" >/dev/null || ! command -v "${java_dir}javac" 
     exit 2
 fi
 umask 077
-mkdir -p .local/build/tmp
-json_classes=$(mktemp -d "$(pwd -P)/.local/build/tmp/qinggan09-left-shade-json.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+json_classes=$(mktemp -d "$scratch/qinggan09-left-shade-json.XXXXXXXX")
 trap 'rm -rf -- "$json_classes" || true' EXIT
 "${java_dir}javac" -encoding UTF-8 -d "$json_classes" \
     src/prepare/java/com/voyemu/prepare/Json.java src/dev/checks/Qinggan09LeftShadeJson.java
@@ -38,7 +38,7 @@ case "${machine##*/}" in
 esac
 
 voyemu=${VOYEMU:-./voyemu}
-artifacts=$(mktemp -d "$(pwd -P)/.local/build/tmp/qinggan09-left-shade-$context.XXXXXXXX")
+artifacts=$(mktemp -d "$scratch/qinggan09-left-shade-$context.XXXXXXXX")
 echo "Evidence: $artifacts"
 session=null
 request_number=0

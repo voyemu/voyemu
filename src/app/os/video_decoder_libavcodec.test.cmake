@@ -10,7 +10,7 @@ endif()
 # which stand-in the backend selects.
 function(run_case label directory expected)
     string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef token)
-    set(work "${ROOT}/.local/build/tmp/video-decoder-libavcodec-${token}")
+    set(work "${CMAKE_CURRENT_BINARY_DIR}/video-decoder-libavcodec-${token}")
     file(MAKE_DIRECTORY "${work}")
     file(COPY "${FAKE_ROOT}/${directory}/" DESTINATION "${work}")
     foreach(soname IN ITEMS 59 60 61 62 63)

@@ -145,7 +145,7 @@ public final class CameraRecipeDvrEntryTest {
         Path project =
                 Path.of(System.getProperty("voyemu.project.root", System.getProperty("user.dir")))
                         .toRealPath();
-        Path parent = project.resolve(".local/build/tmp");
+        Path parent = TestWorkspace.scratch(project);
         Storage.directory(parent);
         Path stage = Files.createTempDirectory(parent, "camera-recipe-dvr-entry-test-");
 

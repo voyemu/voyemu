@@ -172,7 +172,7 @@ public final class NxpSystemPolicyDependencyTest {
             byte[] patched = ManifestLibraries.add(original, List.of("QGAPI"));
             Path checked =
                     Files.createTempFile(
-                            root.resolve(".local/build/jobs"), "systempolicy-qgapi-", ".apk");
+                            TestWorkspace.scratch(root), "systempolicy-qgapi-", ".apk");
 
             try {
                 NativeCore.zip(checked, Map.of("AndroidManifest.xml", patched), true);

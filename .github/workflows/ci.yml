@@ -161,13 +161,13 @@ jobs:
         runs-on: macos-15
         timeout-minutes: 75
         env:
-            TMPDIR: ${{ github.workspace }}/.local/build/tmp/ci
+            TMPDIR: ${{ github.workspace }}/.local/build/native-host/tmp
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ inputs.ref }}
                   persist-credentials: false
-            - run: mkdir -p .local/build/tmp/ci
+            - run: mkdir -p .local/build/native-host/tmp
             - uses: ./.github/actions/toolchains
               with:
                   set: macos
@@ -268,17 +268,17 @@ jobs:
             run:
                 shell: pwsh
         env:
-            TEMP: ${{ github.workspace }}\.local\build\tmp\ci
-            TMP: ${{ github.workspace }}\.local\build\tmp\ci
+            TEMP: ${{ github.workspace }}\.local\build\windows-native\tmp
+            TMP: ${{ github.workspace }}\.local\build\windows-native\tmp
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ inputs.ref }}
                   persist-credentials: false
-            - run: New-Item -ItemType Directory -Force .local/build/tmp/ci | Out-Null
+            - run: New-Item -ItemType Directory -Force .local/build/windows-native/tmp | Out-Null
             - name: Prepare private fixture location
               run: |
-                  $fixtures = Join-Path $env:USERPROFILE 'voyemu-native-test'
+                  $fixtures = Join-Path $env:USERPROFILE "voyemu-native-test-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
                   New-Item -ItemType Directory -Force (Join-Path $fixtures 'tmp') | Out-Null
                   $drive = [System.IO.DriveInfo]::new([System.IO.Path]::GetPathRoot($fixtures))
                   Write-Host "Native fixture volume: $($drive.Name) $($drive.DriveFormat)"

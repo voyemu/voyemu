@@ -2,13 +2,14 @@
 set -euo pipefail
 # Replay the diagnostic through the API and ADB doubles. No guest is started.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/tmp"
-work=$(mktemp -d "$project/.local/build/tmp/left-shade-replay.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/left-shade-replay.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+export VOYEMU_WORK_DIR="$work/replay-workspace"
 machine='test machine "8155"'
 mkdir -p "$machine" src/dev/checks src/prepare/java/com/voyemu/prepare .local/toolchains/native-sdk/platform-tools
-for file in src/dev/checks/qinggan09-left-shade.sh src/dev/checks/Qinggan09LeftShadeJson.java \
+for file in src/dev/scratch.sh src/dev/checks/qinggan09-left-shade.sh src/dev/checks/Qinggan09LeftShadeJson.java \
     src/prepare/java/com/voyemu/prepare/Json.java; do
     ln -s "$project/$file" "$file"
 done

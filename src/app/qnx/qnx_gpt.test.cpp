@@ -8,19 +8,8 @@
 using namespace voyemu;
 
 void loader_segments_fixture() {
-    auto root = std::filesystem::current_path();
-
-    for (unsigned i = 0;
-         i < 8 && !std::filesystem::is_regular_file(root / "src/app/CMakeLists.txt"); ++i) {
-        root = root.parent_path();
-    }
-
-    if (!std::filesystem::is_regular_file(root / "src/app/CMakeLists.txt")) {
-        throw std::runtime_error("segment fixture needs project directory");
-    }
-
-    const auto scratch = root / ".local/build/tmp" / ("qnx-loader-segment-test-" + random_token());
-    ensure_private_directory(scratch.parent_path());
+    const auto scratch = std::filesystem::temp_directory_path() /
+                         ("qnx-loader-segment-test-" + random_token());
 
     if (!std::filesystem::create_directory(scratch)) {
         throw std::runtime_error("fresh segment fixture");

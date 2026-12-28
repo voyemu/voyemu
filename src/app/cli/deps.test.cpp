@@ -828,12 +828,8 @@ int main(int argc, char **argv) {
                       native_ndk_tool("clang").starts_with("toolchains/llvm/prebuilt/" +
                                                            std::string(os::ndk_host) + "/"),
               "NDK binaries of another host selected");
-        const auto root = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                                  .parent_path()
-                                  .parent_path()
-                                  .parent_path()
-                                  .parent_path() /
-                          ".local/build/tmp" / ("voyemu-deps-" + random_token());
+        const auto root = std::filesystem::temp_directory_path() /
+                          ("voyemu-deps-" + random_token());
         ensure_private_directory(root);
         struct Cleanup {
             std::filesystem::path path;

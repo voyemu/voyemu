@@ -71,7 +71,7 @@ final class HostTestRunner {
     }
 
     static Path createJob(Path root, Path requested) throws IOException {
-        Path jobs = root.toRealPath().resolve(".local/build/jobs");
+        Path jobs = TestWorkspace.scratch(root);
         Path absolute = requested.toAbsolutePath();
         Path work = absolute.getRoot();
 

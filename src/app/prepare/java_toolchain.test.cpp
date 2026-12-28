@@ -196,7 +196,8 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
 
 // The dependency fixture uses prepared external JARs; the destination has no sources or JDK.
 void installed_helper_checks(const std::filesystem::path &source_root) {
-    const auto root = source_root / ".local/build/tmp" /
+    // The impostor root lives in the runner's private TMPDIR, never in the checkout.
+    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                       ("installed-helper-test-" + random_token());
 
     ensure_private_directory(root);
@@ -351,11 +352,6 @@ int main(int argc, char **argv) {
         }
 
         check(argc == 1);
-        const auto root = std::filesystem::path(__FILE__)
-                                  .parent_path()
-                                  .parent_path()
-                                  .parent_path()
-                                  .parent_path();
         pin_requirement_checks();
         bool failed = false;
         try {
@@ -366,7 +362,9 @@ int main(int argc, char **argv) {
 
         check(failed);
         check(failed);
-        const auto temporary = root / ".local/build/tmp" /
+        // Both publication scratch spaces live in the runner's private TMPDIR, never in the
+        // checkout.
+        const auto temporary = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                                ("java-helper-publication-test-" + random_token());
         ensure_private_directory(temporary);
         const auto input = temporary / "input.jar", link = temporary / "shared.jar";
@@ -486,7 +484,7 @@ int main(int argc, char **argv) {
               std::filesystem::is_empty(late_destination) &&
               read_private_json(late_stage / "toolchain-receipt.json") == owner);
         std::filesystem::remove_all(temporary);
-        const auto scratch = root / ".local/build/tmp" /
+        const auto scratch = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                              ("java-helper-install-test-" + random_token());
         ensure_private_directory(scratch);
         helper_installation_checks(scratch);

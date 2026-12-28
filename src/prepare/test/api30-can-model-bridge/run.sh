@@ -2,8 +2,8 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../../../.." && pwd)"
 if [[ $# -eq 0 ]]; then
-  mkdir -p "$root/.local/build/tmp"
-  work="$(mktemp -d "$root/.local/build/tmp/api30-can-model-XXXXXX")"
+  source "$root/src/dev/scratch.sh"
+  work="$(mktemp -d "$scratch/api30-can-model-XXXXXX")"
   trap 'rm -rf -- "$work"' EXIT
 elif [[ $# -eq 1 && "$1" = /* ]]; then
   work="$1"

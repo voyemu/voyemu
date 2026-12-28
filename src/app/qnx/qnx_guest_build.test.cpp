@@ -161,8 +161,11 @@ int main(int argc, char **argv) {
             throw std::runtime_error("Passion guest workspace inclusive disk floor");
         }
 
-        // CTest runs from the project root, where scratch, pins and the pinned Zig live.
-        const auto project = std::filesystem::canonical(std::filesystem::current_path());
+        const auto project = std::filesystem::canonical(__FILE__)
+                                     .parent_path()
+                                     .parent_path()
+                                     .parent_path()
+                                     .parent_path();
         const auto guest_source =
                 std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() /
                 "guest/qnx";
@@ -489,7 +492,8 @@ int main(int argc, char **argv) {
             check(used.contains(name), "published module set of no adapter");
         }
 
-        const auto scratch = project / ".local/build/tmp" / ("qnx-guest-test-" + random_token());
+        const auto scratch = std::filesystem::temp_directory_path() /
+                             ("qnx-guest-test-" + random_token());
         ensure_private_directory(scratch);
         const auto modules =
                 qnx_guest_module_files(qnx_adapter("free-09-chinese-20260106-6.0.3").adapter);
@@ -558,7 +562,12 @@ int main(int argc, char **argv) {
         }
 
         // The recipe reproduces the pinned Free A9 set without OEM input or NDK.
-        const auto work = project / ".local/build" / ("qnx-guest-recipe-test-" + random_token());
+        // The recipe only accepts outputs under the source checkout’s work root.
+        const auto tmp = std::filesystem::canonical(std::filesystem::temp_directory_path());
+        const auto allowed = project / ".local/build";
+        const auto relative = tmp.lexically_relative(allowed);
+        const auto base = relative.empty() || *relative.begin() == ".." ? allowed : tmp;
+        const auto work = base / ("qnx-guest-recipe-test-" + random_token());
         ensure_private_directory(work);
         const auto receipt = build_qnx_guest_recipe(
                 project, zig, work / "modules", true,

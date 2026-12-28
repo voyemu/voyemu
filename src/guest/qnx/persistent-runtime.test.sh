@@ -1,7 +1,7 @@
 #!/bin/bash
 set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-work=${VOYEMU_SUPERVISOR_TEST_TMPDIR:-$root/.local/build/tmp}
+work=${VOYEMU_SUPERVISOR_TEST_TMPDIR:-$root/.local/work/tmp}
 mkdir -p "$work"
 tmp=$(mktemp -d "$work/qnx-preload-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

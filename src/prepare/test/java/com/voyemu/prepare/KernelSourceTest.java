@@ -85,6 +85,16 @@ public final class KernelSourceTest {
     public static void main(String[] args) throws Exception {
         Path root = Path.of(args[0]).toAbsolutePath();
 
+        if (args.length == 1 && System.getenv("VOYEMU_WORK_DIR") != null) {
+            Path jobs = TestWorkspace.scratch(root).resolve("kernel");
+            var env = KernelHostTools.environment(root, root.resolve("zig"), root.resolve("make"));
+            expect(jobs.toString().equals(env.get("TMPDIR")), "host tool scratch escaped");
+
+            for (String key : List.of("ZIG_GLOBAL_CACHE_DIR", "ZIG_LOCAL_CACHE_DIR")) {
+                expect(jobs.resolve("zig-cache").toString().equals(env.get(key)), key);
+            }
+        }
+
         if (args.length == 2 && args[1].equals("without-tar")) {
             missingTool(root);
 

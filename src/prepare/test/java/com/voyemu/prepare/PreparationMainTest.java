@@ -89,7 +89,7 @@ public final class PreparationMainTest {
                 Files.isDirectory(project.resolve("src/prepare"))
                         && Files.isDirectory(project.resolve("profiles")),
                 "explicit Voyemu project root required");
-        Path parent = project.resolve(".local/build/tmp");
+        Path parent = TestWorkspace.scratch(project);
         Storage.directory(parent);
         Path root = Files.createTempDirectory(parent, "voyemu-preparation-main-");
 

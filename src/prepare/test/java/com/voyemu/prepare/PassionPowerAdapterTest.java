@@ -90,8 +90,7 @@ public final class PassionPowerAdapterTest {
                                                                 root, PassionPowerAdapter.PIN)
                                                         + "/components/mega-compat/component.json"))));
         var recipe = Json.obj(definition, "donorDex");
-        Path work =
-                Files.createTempDirectory(root.resolve(".local/build/tmp"), "passion-power-test-");
+        Path work = Files.createTempDirectory(TestWorkspace.scratch(root), "passion-power-test-");
 
         try {
             Path baseline =

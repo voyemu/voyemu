@@ -63,8 +63,7 @@ public final class PhonePackageProducerTest {
         reject(() -> PhonePackageProducer.graph(missing));
         count++;
         Path stage =
-                Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "phone-producer-guards-");
+                Files.createTempDirectory(TestWorkspace.scratch(root), "phone-producer-guards-");
 
         try {
             String source =

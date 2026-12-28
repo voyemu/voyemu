@@ -358,8 +358,32 @@ class Run {
         sdk = source(".local/toolchains/java-sdk/platforms/android-34/android.jar");
         need(Files.isRegularFile(sdk), "Prepared SDK required");
         need(ToolProvider.getSystemJavaCompiler() != null, "Full JDK25 required");
-        work = source(".local/build/jobs/nxp-phone-tests-" + UUID.randomUUID());
-        Files.createDirectories(work);
+        String selected = System.getenv("VOYEMU_WORK_DIR");
+        Path jobs = root.resolve(".local/work/tmp");
+
+        if (selected != null && !selected.isEmpty()) {
+            Path workspace = Path.of(selected);
+
+            if (!workspace.isAbsolute()
+                    || workspace.getParent() == null
+                    || workspace.equals(root)
+                    || workspace.equals(jobs.getParent())
+                    || !workspace.equals(workspace.toRealPath())) {
+                throw new IllegalArgumentException("Expected an absolute private VOYEMU_WORK_DIR");
+            }
+
+            jobs = workspace.resolve("tmp");
+        }
+
+        for (Path part = jobs; part != null; part = part.getParent()) {
+            if (Files.isSymbolicLink(part)) {
+                throw new IllegalArgumentException("Linked test directory: " + part);
+            }
+        }
+
+        work = jobs.resolve("nxp-phone-tests-" + UUID.randomUUID());
+        Files.createDirectories(jobs);
+        Files.createDirectory(work);
         String profile = "profiles/free-09-chinese-20221230-nxp-rc45/";
         String hcp = helperClasspath();
         // The adapter tests compile the component as the build materializes it.

@@ -1938,12 +1938,7 @@ struct SessionPersistenceFixture {
     }
 
     static void unbounded_restart_preflight() {
-        const auto project = std::filesystem::path(__FILE__)
-                                     .parent_path()
-                                     .parent_path()
-                                     .parent_path()
-                                     .parent_path();
-        const auto root = project / ".local/build/jobs" /
+        const auto root = std::filesystem::temp_directory_path() /
                           ("test-unbounded-restart-" + random_token());
         const auto id = random_token(), owner = random_token(), action = random_token();
         const auto directory = root / ".local/machines/test-profile/sessions" / id;
@@ -2136,7 +2131,7 @@ struct SessionPersistenceFixture {
     // other images keeps the retained runtime of a failed stop, and no foreign process is touched.
     static void acceptance_discard_run() {
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                          ("voyemu-acceptance-discard-" + random_token());
+                          ("qnx-discard-" + random_token().substr(0, 16));
         ensure_private_directory(root);
         const auto system = root / "system.img", userdata = root / "userdata.img";
 
@@ -2772,7 +2767,7 @@ static void android_nonce_authority() {
 
 static void cleanup_guards() {
     auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                ("voyemu-owned-qnx-cleanup-test-" + random_token());
+                ("qnx-cleanup-" + random_token().substr(0, 16));
     auto created = std::filesystem::create_directory(root);
 
     assert(created);

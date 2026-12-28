@@ -60,8 +60,7 @@ public final class Api30BootstrapTest {
         var component =
                 Json.object(Json.parse(Files.readString(directory.resolve("component.json"))));
         Path scratch =
-                Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "api30-bootstrap-test-");
+                Files.createTempDirectory(TestWorkspace.scratch(root), "api30-bootstrap-test-");
 
         try {
             List<String> compiler =

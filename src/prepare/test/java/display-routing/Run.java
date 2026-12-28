@@ -133,7 +133,28 @@ class Run {
             work = Files.notExists(next, NOFOLLOW_LINKS) ? next : next.toRealPath();
         }
 
-        Path jobs = root.resolve(".local/build/jobs");
+        String selected = System.getenv("VOYEMU_WORK_DIR");
+        Path jobs = root.resolve(".local/work/tmp");
+
+        if (selected != null && !selected.isEmpty()) {
+            Path workspace = Path.of(selected);
+
+            if (!workspace.isAbsolute()
+                    || workspace.getParent() == null
+                    || workspace.equals(root)
+                    || workspace.equals(jobs.getParent())
+                    || !workspace.equals(workspace.toRealPath())) {
+                throw new IllegalArgumentException("Expected an absolute private VOYEMU_WORK_DIR");
+            }
+
+            jobs = workspace.resolve("tmp");
+        }
+
+        for (Path part = jobs; part != null; part = part.getParent()) {
+            if (Files.isSymbolicLink(part)) {
+                throw new IllegalArgumentException("Linked test directory: " + part);
+            }
+        }
 
         if (!work.startsWith(jobs) || work.equals(jobs) || !Files.notExists(work, NOFOLLOW_LINKS)) {
             throw new IllegalArgumentException(

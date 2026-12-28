@@ -160,7 +160,7 @@ public final class CameraRecipeTest {
         check(
                 Files.isDirectory(project.resolve("src/prepare")),
                 "Explicit Voyemu project root required");
-        Path parent = project.resolve(".local/build/tmp");
+        Path parent = TestWorkspace.scratch(project);
         Storage.directory(parent);
         Path stage = Files.createTempDirectory(parent, "camera-recipe-test-");
 

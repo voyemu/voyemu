@@ -179,7 +179,7 @@ public final class PhonePeerTest {
                 phone = Path.of(plain[2]).toRealPath(),
                 metadata = Path.of(plain[3]).toRealPath();
         id = metadata.getFileName().toString();
-        check(work.startsWith(root.resolve(".local/build/jobs")), "isolated test work required");
+        check(work.startsWith(TestWorkspace.scratch(root)), "isolated test work required");
         Path job = work.resolve("peer-tests");
         check(!Files.exists(job), "fresh peer fixture required");
         Storage.directory(job);

@@ -4,8 +4,8 @@ set -euo pipefail
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
 reader="$project/src/dev/ci/workflow-pin.cmake"
 cmake=$(command -v cmake)
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/workflow-pin.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/workflow-pin.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir -p bin src/app

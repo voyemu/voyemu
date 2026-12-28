@@ -2,7 +2,7 @@
 set -eu
 root=$(cd "$(dirname "$0")/../../.." && pwd)
 qnx_runtime=${2:-$root/src/guest/qnx/qnx-runtime.sh}
-work=${VOYEMU_SUPERVISOR_TEST_TMPDIR:-$root/.local/build/tmp}
+work=${VOYEMU_SUPERVISOR_TEST_TMPDIR:-$root/.local/work/tmp}
 mkdir -p "$work"
 tmp=$(mktemp -d "$work/qnx-owner-restart.XXXXXX")
 cleanup() {

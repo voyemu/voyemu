@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
+include("${ROOT}/src/prepare/test/workspace.cmake")
 include("${ROOT}/src/prepare/test/jdk.cmake")
 include("${ROOT}/src/prepare/test/nxp_originals.cmake")
 # Without an explicit OEM selection Run.java runs the OEM cases only when the imported local

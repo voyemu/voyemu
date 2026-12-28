@@ -30,8 +30,7 @@ public final class SigningIntermediateTest {
 
         Path project = Path.of(args[0]).toRealPath();
         Path root =
-                Files.createTempDirectory(
-                        project.resolve(".local/build/tmp"), "signing-intermediate-");
+                Files.createTempDirectory(TestWorkspace.scratch(project), "signing-intermediate-");
 
         try {
             Path apk = args.length == 4 ? Path.of(args[1]).toRealPath() : ownApk(project, root);

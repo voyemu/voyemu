@@ -70,8 +70,11 @@ int main() try {
                                        {"passed", true}});
     }
 
+    // The output scratch lives in the runner's private TMPDIR, never in the checkout;
+    // the test runs from the project root as its working directory.
     const auto root = std::filesystem::current_path();
-    const auto work = root / ".local/build/jobs" / ("passion-mcu-output-" + random_token());
+    const auto work = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                      ("passion-mcu-output-" + random_token());
     ensure_private_directory(work);
     struct Cleanup {
         std::filesystem::path path;

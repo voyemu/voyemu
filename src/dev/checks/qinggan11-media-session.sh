@@ -19,8 +19,8 @@ if ! command -v "${java_dir}java" >/dev/null || ! command -v "${java_dir}javac" 
     exit 2
 fi
 umask 077
-mkdir -p .local/build/tmp
-json_classes=$(mktemp -d "$(pwd -P)/.local/build/tmp/qinggan11-media-json.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+json_classes=$(mktemp -d "$scratch/qinggan11-media-json.XXXXXXXX")
 trap 'rm -rf -- "$json_classes" || true' EXIT
 "${java_dir}javac" -encoding UTF-8 -d "$json_classes" \
     src/prepare/java/com/voyemu/prepare/Json.java src/dev/checks/Qinggan11MediaJson.java
@@ -39,7 +39,7 @@ esac
 
 voyemu=${VOYEMU:-./voyemu}
 interval=${VOYEMU_MEDIA_INTERVAL:-2}
-artifacts=$(mktemp -d "$(pwd -P)/.local/build/tmp/qinggan11-media.XXXXXXXX")
+artifacts=$(mktemp -d "$scratch/qinggan11-media.XXXXXXXX")
 echo "Evidence: $artifacts"
 session=null
 request_number=0

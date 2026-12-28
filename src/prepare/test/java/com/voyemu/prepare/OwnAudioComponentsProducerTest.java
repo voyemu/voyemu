@@ -43,7 +43,7 @@ public final class OwnAudioComponentsProducerTest {
         check(OwnAudioComponentsProducer.COMPONENTS.equals(List.of("audiopolicy", "bootstrap")));
         Path stage =
                 Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "own-audio-producer-guards-");
+                        TestWorkspace.scratch(root), "own-audio-producer-guards-");
 
         try {
             Map<String, String> sources =

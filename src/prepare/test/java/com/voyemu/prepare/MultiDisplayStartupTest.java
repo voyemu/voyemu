@@ -58,7 +58,7 @@ public final class MultiDisplayStartupTest {
                 """
                         + method
                         + "\n public boolean completed() { return callbackCompleted; }\n}\n";
-        Path temporary = root.resolve(".local/build/tmp");
+        Path temporary = TestWorkspace.scratch(root);
         Storage.directory(temporary);
         Path directory = Files.createTempDirectory(temporary, "multidisplay-startup-");
 

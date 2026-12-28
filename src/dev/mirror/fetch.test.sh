@@ -3,8 +3,8 @@ set -euo pipefail
 # Runs the real mirror fetch script against a manifest of fixture URLs served by a recording double of
 # the shared pinned download, which has its own test.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/mirror-fetch.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/mirror-fetch.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/served" "$work/src/dev/mirror" "$work/src/dev/toolchains"
 cp "$project/src/dev/mirror/fetch.sh" "$work/src/dev/mirror/"

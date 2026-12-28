@@ -34,6 +34,14 @@ void check(bool value, const std::source_location where = std::source_location::
                                  std::to_string(where.column()));
     }
 }
+
+// Lexical containment of a private scratch inside the caller's project root .local area.
+bool inside_private(const std::filesystem::path &child, const std::filesystem::path &root) {
+    auto parent = root / ".local";
+    auto relative = child.lexically_relative(parent);
+
+    return !relative.empty() && !relative.is_absolute() && *relative.begin() != "..";
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -256,8 +264,16 @@ int main(int argc, char **argv) {
                                       .parent_path()
                                       .parent_path()
                                       .parent_path();
-            const auto scratch = root / ".local/build/tmp" /
-                                 ("native-files-oem-test-" + random_token());
+            // The native files draft must stay inside the real project root's .local (required by
+            // the native file handoff contract). When the runner provides its validated private
+            // TMPDIR inside that root, the draft lives there; a manual run without such an area
+            // falls back to a unique self-removing directory under root/.local/work, never the
+            // shared .local/work/tmp.
+            const auto temp = std::filesystem::canonical(std::filesystem::temp_directory_path());
+            const auto scratch = inside_private(temp, root)
+                                         ? temp / ("native-files-oem-test-" + random_token())
+                                         : root / ".local/work" /
+                                                   ("native-files-oem-test-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
                 std::filesystem::path p;
@@ -371,8 +387,15 @@ int main(int argc, char **argv) {
             request.operation = JavaPreparationOperation::build_artifacts;
             request.build = JavaPreparationBuildInputs{};
             auto &b = *request.build;
-            const auto scratch = root / ".local/build/tmp" /
-                                 ("native-handoff-test-" + random_token());
+            // The handoff scratch prefers the caller's validated private TMPDIR when it lives
+            // inside that caller's project root .local (required by the native file contract);
+            // manual runs fall back to a unique self-removing directory under the caller's
+            // .local/work, never the shared checkout .local/work/tmp.
+            const auto temp = std::filesystem::canonical(std::filesystem::temp_directory_path());
+            const auto scratch = inside_private(temp, root)
+                                         ? temp / ("native-handoff-test-" + random_token())
+                                         : root / ".local/work" /
+                                                   ("native-handoff-test-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
                 std::filesystem::path p;
@@ -653,7 +676,10 @@ int main(int argc, char **argv) {
         reject(root, bad);
         bad.build->sdk = "relative";
         reject(root, bad);
-        const auto fixture = root / ".local/build/tmp" /
+        // The whole overlay/receipt fixture lives in the runner's private TMPDIR: the fixture is
+        // fully synthetic, the product contract keeps its fresh artifact work at
+        // <fixture>/overlay-root/.local/work/artifacts, and the checkout .local is never written.
+        const auto fixture = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                              ("java-platform-overlay-test-" + random_token());
         ensure_private_directory(fixture);
         struct Cleanup {
@@ -1220,8 +1246,9 @@ int main(int argc, char **argv) {
         cross.profile = request.profile;
         cross.profile_sha256 = sha256_bytes(authoring_profile_bytes(receipt_root, request.profile));
         reject(receipt_root, cross);
-        const auto destination = root / ".local/build/tmp" /
-                                 ("java-preparation-preflight-" + random_token());
+        // The preflight transport destination lives in the same private fixture area; it is
+        // never created because every preflight call is rejected before the transport guard.
+        const auto destination = fixture / "preflight-destination";
         JavaPreparationRuntime runtime;
         runtime.jdk = "relative";
         bool failed = false;

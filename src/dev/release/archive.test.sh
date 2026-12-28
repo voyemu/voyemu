@@ -13,8 +13,8 @@ cmake=$CMAKE
 build=${2:?build directory required}
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
 script="$project/src/dev/release/archive.sh"
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/release-archive-test.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/release-archive-test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 fail() {
     echo "FAIL: $*" >&2

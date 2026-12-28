@@ -126,7 +126,7 @@ public final class HiboardInputsTest {
                 "Exact retained OEM input required");
         Path work =
                 Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "qinggan11-731-hiboard-inputs-");
+                        TestWorkspace.scratch(root), "qinggan11-731-hiboard-inputs-");
 
         try {
             checkOrdinaryImport(root, work, apk, definition);

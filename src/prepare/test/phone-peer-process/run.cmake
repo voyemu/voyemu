@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.29)
 # Runs isolated peer entrypoints against actual production classes.
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
-set(WORK "${ROOT}/.local/build/jobs/prepare-java-phone-peer-${token}")
+include("${ROOT}/src/prepare/test/workspace.cmake")
+set(WORK "${prepare_tmp}/prepare-java-phone-peer-${token}")
 include("${ROOT}/src/prepare/test/jdk.cmake")
 if(CMAKE_HOST_WIN32)
     set(CP_SEPARATOR ";")
@@ -101,7 +102,7 @@ if(FAILED)
     message(FATAL_ERROR "Peer fixture failures: ${FAILED}; diagnostics: ${WORK}")
 endif()
 set(SUMMARY "${WORK}-summary")
-if(NOT WORK STREQUAL "${ROOT}/.local/build/jobs/prepare-java-phone-peer-${token}"
+if(NOT WORK STREQUAL "${prepare_tmp}/prepare-java-phone-peer-${token}"
         OR IS_SYMLINK "${WORK}" OR EXISTS "${SUMMARY}" OR IS_SYMLINK "${SUMMARY}")
     message(FATAL_ERROR "Owned success cleanup guard failed: ${WORK}")
 endif()

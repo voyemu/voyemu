@@ -19,7 +19,7 @@ int main(int argc, char **argv) try {
 
     auto cli = std::filesystem::canonical(argv[1]), fixture = std::filesystem::canonical(argv[2]);
     auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                ("voyemu-qnx-lifecycle-" + random_token());
+                ("qnx-lifecycle-" + random_token().substr(0, 16));
     ensure_private_directory(root);
     try {
         for (const char *value : {"0", "3601", "-1", "1x", "4294967297"}) {

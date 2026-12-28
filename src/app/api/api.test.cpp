@@ -9,6 +9,7 @@
 #include "platform_file.hpp"
 #include "profile_catalog.hpp"
 #include "qinggan11_startup.hpp"
+#include "scratch_directory.hpp"
 #include "session.hpp"
 #include "session_recovery.hpp"
 #include "start_machine_identity.hpp"
@@ -63,11 +64,11 @@ const std::string &qinggan11_wheel_profile() {
 }
 
 static void phone_api_contract_tests(const std::filesystem::path &base) {
-    const auto root = base / ("test-phone-api-" + random_token());
-
-    ensure_private_directory(root);
+    ScratchDirectory fixture("test-phone-api", base);
+    const auto &root = fixture.path();
     const std::string profile = qinggan09_profile(), id = random_token(), owner = random_token();
     const auto directory = root / ".local/machines" / profile / "sessions" / id;
+
     ensure_private_directory(directory);
     write_private_json(root / ".local/machines" / profile / "active" / (profile + ".json"),
                        {{"schema", 1},
@@ -391,9 +392,8 @@ int main(int argc, char **argv) try {
             assert(rejected);
         }
     }
-    const auto project =
-            std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
-    const auto base = argc > 2 ? std::filesystem::path(argv[2]) : project / ".local/build/tmp";
+    const auto base = argc > 2 ? std::filesystem::path(argv[2])
+                               : std::filesystem::temp_directory_path();
     const auto root = base / ("test-api-" + random_token());
     ensure_private_directory(root);
     owned_recovery_tests(base, std::filesystem::canonical(argv[0]));

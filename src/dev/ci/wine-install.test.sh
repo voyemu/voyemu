@@ -2,8 +2,8 @@
 set -euo pipefail
 # Run the installer with doubles for host identity, downloads, checksums, APT and Wine.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/wine-install.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/wine-install.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir -p bin src/app src/dev/ci src/dev/toolchains

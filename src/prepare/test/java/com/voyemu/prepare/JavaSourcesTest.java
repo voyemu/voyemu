@@ -15,7 +15,7 @@ public final class JavaSourcesTest {
             throw new AssertionError("Voyemu project root required");
         }
 
-        Path parent = project.resolve(".local/build/tmp");
+        Path parent = TestWorkspace.scratch(project);
         Storage.directory(parent);
         Path root = Files.createTempDirectory(parent, "voyemu-java-compiler-test-").toRealPath();
 

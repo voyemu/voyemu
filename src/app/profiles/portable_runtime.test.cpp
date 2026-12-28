@@ -4190,8 +4190,9 @@ int main(int argc, char **argv) {
                                      .parent_path()
                                      .parent_path()
                                      .parent_path();
-        const auto scratch = argc == 3 && !cross_filesystem ? std::filesystem::canonical(argv[2])
-                                                            : project / ".local/build/tmp";
+        const auto scratch = argc == 3 && !cross_filesystem
+                                     ? std::filesystem::canonical(argv[2])
+                                     : std::filesystem::temp_directory_path();
         const auto fixture = scratch / ("pr-" + random_token().substr(0, 16));
         const auto root = fixture / "project";
         ensure_private_directory(root);

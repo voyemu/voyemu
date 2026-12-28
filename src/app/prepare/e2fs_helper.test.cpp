@@ -51,8 +51,7 @@ void unreachable(const DownloadPin &, const DownloadSink &) {
 // Usage: e2fs_helper_test <project root>
 int main(int argc, char **argv) {
     try {
-        check(argc == 2, "project root argument");
-        const auto root = std::filesystem::canonical(argv[1]);
+        check(argc == 2 && std::filesystem::is_directory(argv[1]), "project root argument");
         const auto &helpers = embedded_toolchain_manifest().at("e2fsprogs").at("helpers");
 
         for (const auto *host : {"darwin-arm64", "linux-x64", "win32-x64"}) {
@@ -65,7 +64,9 @@ int main(int argc, char **argv) {
             }
         }
 
-        const auto scratch = root / ".local/build/tmp" / ("e2fs-helper-test-" + random_token());
+        // The helper scratch lives in the runner's private TMPDIR, never in the checkout.
+        const auto scratch = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                             ("e2fs-helper-test-" + random_token());
         ensure_private_directory(scratch);
         const std::string bytes = "#!/bin/sh\necho pinned helper\n";
         write(scratch / "fixture", bytes);

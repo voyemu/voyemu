@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "$0")/../scratch.sh"
 
 cd "$(git rev-parse --show-toplevel)"
 git diff --cached --check
 
-work_parent=.local/build/jobs
-mkdir -p "$work_parent"
-work=$(mktemp -d "$work_parent/pre-commit.XXXXXXXX")
+work=$(mktemp -d "$scratch/pre-commit.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 git diff --cached --name-only --no-renames --diff-filter=ACMT -z > "$work/paths"

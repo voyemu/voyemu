@@ -70,7 +70,7 @@ public final class BluetoothComponentProducerTest {
         check(BluetoothComponentProducer.COMPONENTS.equals(List.of("bluetooth")));
         Path stage =
                 Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "own-audio-producer-guards-");
+                        TestWorkspace.scratch(root), "own-audio-producer-guards-");
 
         try {
             Map<String, String> sources =

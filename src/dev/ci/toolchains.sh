@@ -121,13 +121,13 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             rm -rf "$destination"
             mkdir -p "$destination"
             if [[ "$kind" == fixture-build-tools ]]; then
-                stage=.local/build/tmp/ci-fixture-build-tools
+                stage=$(mktemp -d "${destination}.stage.XXXXXXXX")
                 mkdir -p "$stage"
                 unzip -o -q "$archive" -d "$stage"
                 mv "$stage"/*/* "$destination/"
                 rmdir "$stage"/* "$stage"
             else
-                stage=.local/build/tmp/ci-fixture-ndk
+                stage=$(mktemp -d "${destination}.stage.XXXXXXXX")
                 mkdir -p "$stage"
                 unzip -o -q "$archive" -d "$stage"
                 mv "$stage"/android-ndk-*/* "$destination/"
@@ -141,11 +141,13 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             ;;
         kernel-ndk)
             fetch "$url" "$sha" "$archive"
-            rm -rf "$destination" .local/build/tmp/ndk
-            mkdir -p "$(dirname "$destination")" .local/build/tmp/ndk
+            rm -rf "$destination"
+            mkdir -p "$(dirname "$destination")"
+            stage=$(mktemp -d "${destination}.stage.XXXXXXXX")
             unzip -q "$archive" '*/source.properties' '*/toolchains/llvm/prebuilt/linux-x86_64/*' \
-                '*/prebuilt/linux-x86_64/*' -d .local/build/tmp/ndk
-            mv .local/build/tmp/ndk/* "$destination"
+                '*/prebuilt/linux-x86_64/*' -d "$stage"
+            mv "$stage"/* "$destination"
+            rmdir "$stage"
             rm "$archive"
             ;;
         kernel-source)

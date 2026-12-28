@@ -95,8 +95,7 @@ public final class Api30ReceiptTest {
             throw new AssertionError("Ready profile visibility or source status changed");
         }
 
-        Path fixture =
-                Files.createTempDirectory(root.resolve(".local/build/tmp"), "api30-registry-");
+        Path fixture = Files.createTempDirectory(TestWorkspace.scratch(root), "api30-registry-");
 
         try {
             for (String id : new String[] {"ready", "selected", "other"}) {

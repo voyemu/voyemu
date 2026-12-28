@@ -2,6 +2,8 @@
 
 Run `lint-fix` before committing. The pre-commit hook checks staged changes, not the full set of checks below. [CI](ci.md) runs checks in separate jobs. Each uses a pinned tool, tool configurations live in `config/`, and each finding is fixed or suppressed with a comment that gives the reason.
 
+The `pre-commit` and `pre-push` hooks create a unique temporary directory for each run. If you export `VOYEMU_WORK_DIR`, both hooks use its `tmp/` even when `TMPDIR` is set. Use a canonical absolute path to a private directory. The checkout root and its shared `.local/work` are rejected regardless of the directory you run Git from. Without `VOYEMU_WORK_DIR`, the hooks use `TMPDIR` or, if unset or empty, `/tmp`.
+
 | Check | Command | Tool and configuration |
 | --- | --- | --- |
 | Formatting and Checkstyle | `cmake --build .local/build/native --target format-check` | clang-format 23.1.3 with `config/config-clang-format.yaml`, Uncrustify 0.83.0 with `config/config-uncrustify.cfg`, `src/dev/format/JavaBlankLines.java`, google-java-format 2.0.0 in AOSP style, Checkstyle 12.3.1 with `config/config-checkstyle.xml` |

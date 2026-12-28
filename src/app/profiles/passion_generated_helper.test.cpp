@@ -21,7 +21,8 @@ template <class F> void rejects(F f) {
 int main(int argc, char **argv) try {
     passion_generated_need(argc == 2, "project root argument required");
     const auto root = std::filesystem::canonical(argv[1]);
-    const auto work = root / ".local/build/jobs" /
+    // The scratch lives in the runner's private TMPDIR, never in the checkout.
+    const auto work = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                       ("passion-generated-helper-test-" + random_token());
     ensure_private_directory(work);
     struct Cleanup {

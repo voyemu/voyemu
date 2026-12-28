@@ -3,8 +3,8 @@ set -euo pipefail
 # Runs the real mirror publish script against a double of gh that keeps the releases of one repository
 # in a directory: each release is a directory with id, and each asset a JSON record with its file.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/mirror-publish.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/mirror-publish.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/bin" "$work/releases" "$work/out"
 cat > "$work/bin/gh" << 'EOF'

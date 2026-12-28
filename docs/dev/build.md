@@ -4,7 +4,7 @@ Voyemu builds with CMake and Ninja from `src/app/`, always in Release and always
 
 ## Tools
 
-`src/app/toolchain.json` pins Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 and JDK 25.0.5+8 by build host under `developerTools.macosBuild`, `developerTools.windowsBuild` and `developerTools.linuxBuild`. The wrappers in `src/dev/toolchains/` run the pinned Zig instead of a system compiler. The Zig cache defaults to `.local/build/zig-cache/` unless `ZIG_GLOBAL_CACHE_DIR` is set.
+`src/app/toolchain.json` pins Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 and JDK 25.0.5+8 by build host under `developerTools.macosBuild`, `developerTools.windowsBuild` and `developerTools.linuxBuild`. The wrappers in `src/dev/toolchains/` run the pinned Zig instead of a system compiler. The Zig cache defaults to `<build>/zig-cache/` unless `ZIG_GLOBAL_CACHE_DIR` is set.
 
 From the project root, run `cmake -P src/dev/toolchains/install.cmake` with CMake 3.19 or newer. The script checks downloaded archives against their SHA-256 pins and installs tools under `.local/toolchains/`. By default it also installs the tools for [checks](checks.md) and, on Linux, KornShell for [tests](tests.md) and 7-Zip for [ZIP packaging](ci.md#packing-zip-archives). For APK work, run `cmake -DTOOLS=profile -P src/dev/toolchains/install.cmake` separately to install apktool, smali and baksmali.
 
@@ -14,7 +14,7 @@ On macOS the build also needs the Command Line Tools SDK, which `xcode-select --
 
 ## Configure and build
 
-From the project root, run the configure command for your host.
+From the project root, run the configure command for your host. To reuse pinned tools in another worktree, point `CMAKE_TOOLCHAIN_FILE` at the matching file in the checkout with the tools and set `VOYEMU_JDK` to its JDK home. Use a different build directory for each checkout. For standalone preparation tests, Git hooks and packaging scripts, export `VOYEMU_WORK_DIR` as the canonical absolute path of an existing private directory. They use its `tmp/` even if `TMPDIR` is unset. CTest exports the selected workspace itself. Without a workspace the Bash scripts allocate unique directories under `TMPDIR` or the system temporary directory, and standalone preparation runners use the checkout’s `.local/work/tmp`.
 
 macOS (arm64):
 
@@ -41,7 +41,7 @@ cmake --build .local/build/native
 ctest --test-dir .local/build/native --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
-`-DBUILD_TESTING=OFF` disables test builds. Every configuration passes `-G Ninja` and a Zig toolchain file; CMake rejects another generator, so a tree configured with another generator needs a fresh build directory, and the build type is forced to Release. With the build tree `.local/build/native/` the launcher lands in the project root; any other tree keeps it inside the tree.
+`-DBUILD_TESTING=OFF` disables test builds. Every configuration passes `-G Ninja` and a Zig toolchain file; CMake rejects another generator, so a tree configured with another generator needs a fresh build directory, and the build type is forced to Release. Each concurrent build needs its own `-B` directory, including builds from separate Git worktrees. The launcher and test scratch (`tmp/`) stay there by default. To keep scratch beside the graph, pass `-B "$WORK/build" -DVOYEMU_WORK_DIR="$WORK"` with an absolute private directory. To place the launcher in the checkout, pass `-DVOYEMU_EXECUTABLE_OUTPUT_DIRECTORY="$PWD"` to one build only.
 
 | Toolchain file | Target |
 | --- | --- |

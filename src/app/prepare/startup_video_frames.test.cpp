@@ -661,7 +661,8 @@ int main(int argc, char **argv) {
         need(argc >= 2,
              "usage: startup_video_frames_test ROOT [--decode [--required] | --animation | "
              "--oem PROFILE]");
-        const auto directory = std::filesystem::path(argv[1]) / ".local/build/tmp" /
+        // The animation scratch lives in the runner's private TMPDIR, never in the checkout.
+        const auto directory = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                                ("startup-video-frames-" + random_token());
         std::filesystem::create_directories(directory);
         struct Cleanup {

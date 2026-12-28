@@ -2,11 +2,15 @@
 # Exercise the Git protocol with a small stand-in for the full compiler pass.
 set -euo pipefail
 hooks=$(cd "$(dirname "$0")" && pwd -P)
-work=$(mktemp -d "${TMPDIR:-/tmp}/voyemu-pre-push-test.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/voyemu-pre-push-test.XXXXXXXX")
 trap 'rm -rf -- "${work:?}"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 export GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=test@example.invalid
 export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+export VOYEMU_WORK_DIR="$work"
+export TMPDIR="$work/tmp"
+mkdir "$TMPDIR"
 remote="$work/remote"
 git init -q --bare "$remote"
 git init -q "$work/local repo"
@@ -56,7 +60,7 @@ reject() {
         exit 1
     fi
     grep -Fq "$reason" "$work/log"
-    [[ -z $(ls -A .local/build/jobs) ]]
+    [[ -z $(ls -A "$TMPDIR" | grep '^pre-push') ]]
 }
 reject 'install the pinned' HEAD:refs/heads/missing
 mkdir -p .local/toolchains
@@ -117,5 +121,5 @@ git commit -qm Delete
 reject 'wrong inputs' HEAD:refs/heads/delete
 push :refs/tags/duplicate
 [[ -z $(git -C "$remote" tag --list) ]]
-[[ -z $(ls -A .local/build/jobs) && $(<.local/toolchains/fixture) == installed ]]
+[[ -z $(ls -A "$TMPDIR" | grep '^pre-push') && $(<.local/toolchains/fixture) == installed ]]
 echo 'Pre-push fixtures passed'

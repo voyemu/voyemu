@@ -74,9 +74,7 @@ public final class DonorJarTest {
 
         Path project = Path.of(args[0]).toRealPath(),
                 platform = Path.of(args[1]).toRealPath(),
-                root =
-                        Files.createTempDirectory(
-                                project.resolve(".local/build/tmp"), "donor-jar-test-");
+                root = Files.createTempDirectory(TestWorkspace.scratch(project), "donor-jar-test-");
 
         try {
             var donor = type("Lfixture/Donor;", 42);

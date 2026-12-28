@@ -51,6 +51,33 @@ class Run {
         return root.resolve(".local/profiles/" + id).resolve("originals");
     }
 
+    private static Path scratch(Path root) throws java.io.IOException {
+        String selected = System.getenv("VOYEMU_WORK_DIR");
+        Path jobs = root.resolve(".local/work/tmp");
+
+        if (selected != null && !selected.isEmpty()) {
+            Path workspace = Path.of(selected);
+
+            if (!workspace.isAbsolute()
+                    || workspace.getParent() == null
+                    || workspace.equals(root)
+                    || workspace.equals(jobs.getParent())
+                    || !workspace.equals(workspace.toRealPath())) {
+                throw new IllegalArgumentException("Expected an absolute private VOYEMU_WORK_DIR");
+            }
+
+            jobs = workspace.resolve("tmp");
+        }
+
+        for (Path part = jobs; part != null; part = part.getParent()) {
+            if (Files.isSymbolicLink(part)) {
+                throw new IllegalArgumentException("Linked test directory: " + part);
+            }
+        }
+
+        return jobs;
+    }
+
     public static void main(String[] args) throws Exception {
         need(
                 args.length == 2 || args.length == 3,
@@ -62,8 +89,10 @@ class Run {
         Path profile = overlay.resolve("profiles/" + id);
         Path platform = root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar");
         need(Files.isRegularFile(platform), "Normal prepared SDK34 platform required");
-        Path work = root.resolve(".local/build/jobs/phone-producer-tests-" + UUID.randomUUID());
-        Files.createDirectories(work);
+        Path jobs = scratch(root);
+        Path work = jobs.resolve("phone-producer-tests-" + UUID.randomUUID());
+        Files.createDirectories(jobs);
+        Files.createDirectory(work);
         Files.copy(
                 profile.resolve("patches/api30-phone-provider.json"),
                 work.resolve("api30-phone-provider.json"));
@@ -92,6 +121,10 @@ class Run {
                 sources.put(overlay.relativize(p).toString(), p);
             }
         }
+
+        sources.put(
+                "TestWorkspace",
+                root.resolve("src/prepare/test/java/com/voyemu/prepare/TestWorkspace.java"));
 
         for (String n :
                 List.of(

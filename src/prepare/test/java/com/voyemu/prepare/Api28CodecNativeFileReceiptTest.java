@@ -92,8 +92,7 @@ public final class Api28CodecNativeFileReceiptTest {
         }
 
         Path scratch =
-                Files.createTempDirectory(
-                        root.resolve(".local/build/tmp"), "api28-codec-consumer-");
+                Files.createTempDirectory(TestWorkspace.scratch(root), "api28-codec-consumer-");
         int rejected = 0;
         var handoff = new Handoff(profile, request, pins, android, pinned);
 

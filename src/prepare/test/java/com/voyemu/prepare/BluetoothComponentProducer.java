@@ -175,7 +175,7 @@ public final class BluetoothComponentProducer {
                 context = Path.of(args[2]).toRealPath(),
                 freezeFile = Path.of(args[3]).toRealPath();
         need(
-                stage.startsWith(root.resolve(".local/build/tmp"))
+                stage.startsWith(TestWorkspace.scratch(root))
                         && !Files.exists(stage, LinkOption.NOFOLLOW_LINKS),
                 "Fresh private output required");
         var registry = new ProfileRegistry(root, PROFILE);

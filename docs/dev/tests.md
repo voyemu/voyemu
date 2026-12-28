@@ -64,4 +64,4 @@ Some legacy tests that need OEM inputs, a real ANGLE build or other pinned input
 
 ## Temporary files
 
-Tests write temporary files under `.local/build/tmp/` or the build tree, never into the source tree.
+CTest sets its working directory and `TMPDIR`, `TEMP` and `TMP` to the private scratch directory selected at [configuration](build.md#configure-and-build).

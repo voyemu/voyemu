@@ -145,7 +145,7 @@ public final class SecondDonorApkTest {
         Path project = Path.of(args[0]).toRealPath(),
                 root =
                         Files.createTempDirectory(
-                                project.resolve(".local/build/tmp"), "second-donor-apk-");
+                                TestWorkspace.scratch(project), "second-donor-apk-");
 
         try {
             Path apk =

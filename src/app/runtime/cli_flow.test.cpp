@@ -285,19 +285,12 @@ int main(int argc, char **argv) try {
     // The explicit unowned restore branch below still models a detached launcher.
     const bool quickboot = true;
     auto cli = std::filesystem::canonical(argv[1]), fixture = std::filesystem::canonical(argv[2]);
-    auto project = cli.parent_path();
-
-    while (!project.empty() && !std::filesystem::is_directory(project / "src/app")) {
-        if (project == project.parent_path()) {
-            break;
-        }
-
-        project = project.parent_path();
-    }
-
-    require(std::filesystem::is_directory(project / "src/app"), "fixture project root unavailable");
-    // Separate components keep the Windows spelling the CLI derives from its own module path.
-    auto fixture_base = project / ".local" / "build";
+    const auto project = std::filesystem::canonical(__FILE__)
+                                 .parent_path()
+                                 .parent_path()
+                                 .parent_path()
+                                 .parent_path();
+    auto fixture_base = std::filesystem::temp_directory_path();
 
     if (const auto *scratch = std::getenv("VOYEMU_NATIVE_FIXTURE_BASE")) {
         fixture_base = std::filesystem::path(scratch);

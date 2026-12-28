@@ -5,7 +5,7 @@ script=${1:-$root/src/guest/qnx/persistent-runtime.sh}
 # A second argument cluster-ui expects the script to request the Kanzi observer of Gauge.
 cluster_ui=${2-}
 case $cluster_ui in ''|cluster-ui) ;; *) echo "usage: $0 [SCRIPT [cluster-ui]]"; exit 2;; esac
-work=${VOYEMU_SUPERVISOR_TEST_TMPDIR:-$root/.local/build/tmp}
+work=${VOYEMU_SUPERVISOR_TEST_TMPDIR:-$root/.local/work/tmp}
 mkdir -p "$work"
 tmp=$(mktemp -d "$work/qnx-supervisor.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT

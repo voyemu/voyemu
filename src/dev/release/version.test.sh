@@ -7,8 +7,8 @@ set -euo pipefail
 java=${1:?java required}
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
 script="$project/src/dev/release/version.sh"
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/release-version-test.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/release-version-test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 fail() {
     echo "FAIL: $*" >&2

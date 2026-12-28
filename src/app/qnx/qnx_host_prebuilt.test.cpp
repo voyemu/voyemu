@@ -306,8 +306,7 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
 // Usage: qnx_host_prebuilt_test <project root>
 int main(int argc, char **argv) {
     try {
-        check(argc == 2, "project root argument");
-        const auto root = std::filesystem::canonical(argv[1]);
+        check(argc == 2 && std::filesystem::is_directory(argv[1]), "project root argument");
 
         // A published engine is pinned by the release URL of its tag, named by the input key of the
         // build that published it, and its asset; a pending one is null.
@@ -346,8 +345,10 @@ int main(int argc, char **argv) {
             // The engine is installed like every other release asset: HTTP 404 is ASSET_MISSING,
             // the launcher has no source build to fall back to, and other failures stay as they
             // are.
-            const auto missing_root = root / ".local/build/tmp" /
-                                      ("qnx-host-missing-test-" + random_token());
+            // Both fixtures live in the runner's private TMPDIR, never in the checkout.
+            const auto missing_root =
+                    std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                    ("qnx-host-missing-test-" + random_token());
             ensure_private_directory(missing_root);
             const auto unpublished = failure([&] {
                 extract_prebuilt_qnx_host(
@@ -372,7 +373,7 @@ int main(int argc, char **argv) {
             check(!unreachable.empty() && !unreachable.starts_with("ASSET_MISSING"),
                   "a network failure stays a download failure: " + unreachable);
         }
-        const auto scratch = root / ".local/build/tmp" /
+        const auto scratch = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                              ("qnx-host-prebuilt-test-" + random_token());
         ensure_private_directory(scratch);
         const std::map<std::string, std::string> files{

@@ -106,7 +106,7 @@ public final class AudioPolicyResourceTransportTest {
                         + " classpath");
         Path root = Path.of(args[0]).toRealPath(), work = Path.of(args[3]);
         check(
-                work.startsWith(root.resolve(".local/build/tmp")) && !Files.exists(work),
+                work.startsWith(TestWorkspace.scratch(root)) && !Files.exists(work),
                 "fresh private work required");
         Files.createDirectories(work);
         var source = new ProfileRegistry.Profile("fixture", "test", Map.of(), "", root);

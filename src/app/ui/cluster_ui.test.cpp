@@ -664,13 +664,9 @@ void profile_wheel_layout(const std::filesystem::path &assets) {
               "neither rocker center is a clickable button");
     }
 
-    const auto root = std::filesystem::absolute(assets)
-                              .lexically_normal()
-                              .parent_path()
-                              .parent_path()
-                              .parent_path()
-                              .parent_path();
-    const auto scratch = root / ".local/build/tmp" / ("qinggan11-wheel-layout-" + random_token());
+    // The invalid-layout scratch lives in the runner's private TMPDIR, never in the checkout.
+    const auto scratch = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                         ("qinggan11-wheel-layout-" + random_token());
     ensure_private_directory(scratch);
     struct Cleanup {
         std::filesystem::path p;

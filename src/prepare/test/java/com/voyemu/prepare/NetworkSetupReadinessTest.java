@@ -122,7 +122,7 @@ public final class NetworkSetupReadinessTest {
         require(
                 Files.isRegularFile(source),
                 "Run from the Voyemu repository root or supply --root ROOT");
-        Path scratch = root.resolve(".local/build/jobs");
+        Path scratch = TestWorkspace.scratch(root);
         Files.createDirectories(scratch);
         Path work = Files.createTempDirectory(scratch, "network-readiness-");
 

@@ -124,7 +124,9 @@ int main(int argc, char **argv) {
                                      : "LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb ") +
                 quote(self.string()) + " --record";
         prefix.replace(at, marker.size(), replacement);
-        const auto work = root / ".local/build/tmp" / ("qnx-native-runtime-test-" + random_token());
+        // The runtime receipt lives in the runner's private TMPDIR, never in the checkout.
+        const auto work = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                          ("qnx-native-runtime-test-" + random_token());
         ensure_private_directory(work);
         const auto receipt = work / "record.json";
         struct Cleanup {

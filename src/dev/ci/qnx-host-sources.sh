@@ -14,8 +14,8 @@ project=$(git rev-parse --show-toplevel)
 mkdir -p "$3"
 out=$(cd "$3" && pwd -P)
 cache=${4:-$project/.local/toolchains/downloads/qnx-host}
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/qnx-host-sources.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/qnx-host-sources.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 payload="$work/payload"
 mkdir -p "$payload/inputs"

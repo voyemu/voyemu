@@ -2,13 +2,14 @@
 set -euo pipefail
 # Replay the media session check through an API double. No guest is started.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/tmp"
-work=$(mktemp -d "$project/.local/build/tmp/media-session-replay.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/media-session-replay.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+export VOYEMU_WORK_DIR="$work/replay-workspace"
 machine='test machine "8155"'
 mkdir -p "$machine" src/dev/checks src/prepare/java/com/voyemu/prepare
-for file in src/dev/checks/qinggan11-media-session.sh src/dev/checks/Qinggan11MediaJson.java \
+for file in src/dev/scratch.sh src/dev/checks/qinggan11-media-session.sh src/dev/checks/Qinggan11MediaJson.java \
     src/prepare/java/com/voyemu/prepare/Json.java; do
     ln -s "$project/$file" "$file"
 done

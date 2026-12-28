@@ -2,8 +2,8 @@
 set -euo pipefail
 # Exercise the POSIX bootstrap with local downloads, a real digest check and no jq.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/toolchains-install.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/toolchains-install.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 cd "$work"
 mkdir -p bin src/dev/ci src/dev/toolchains src/app/{api,platform} src/guest/qnx src/prepare
@@ -13,7 +13,7 @@ cp "$project"/src/dev/ci/{toolchains.sh,toolchain-pins.cmake,asset-pin-json.cmak
 printf 'file(APPEND "$ENV{CALLS}" "install ${TOOLS}\\n")\n' > src/dev/toolchains/install.cmake
 printf 'file(APPEND "$ENV{CALLS}" "download ${URL} ${SHA256} ${FILE}\\n")\nfile(WRITE "${FILE}" "synthetic archive bytes\\n")\n' \
     > src/dev/toolchains/pinned-download.cmake
-for tool in cmake dirname mkdir mv rm rmdir shasum base64; do
+for tool in cmake dirname mkdir mktemp mv rm rmdir shasum base64; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 if PATH="$work/bin" command -v jq >/dev/null; then
@@ -57,14 +57,26 @@ cat > bin/unzip <<'STUB'
 printf 'unzip %s\n' "$*" >> "$CALLS"
 destination=${!#}
 case "$destination" in
-    */ci-fixture-build-tools) mkdir -p "$destination/build-tools/lib" ;;
-    */ci-fixture-ndk) mkdir -p "$destination/android-ndk-r29/toolchains" ;;
+    *stage.????????)
+        # toolchains.sh unpacks into a per-run mktemp stage next to the destination.
+        case "$destination" in
+            *java-sdk/build-tools/*.stage.*) mkdir -p "$destination/build-tools/lib" ;;
+            *native-sdk/ndk/*.stage.*) mkdir -p "$destination/android-ndk-r29/toolchains" ;;
+        esac
+        ;;
 esac
 STUB
 chmod +x bin/{tar,unzip}
 
 run() {
     PATH="$work/bin" /bin/bash src/dev/ci/toolchains.sh "$@"
+}
+check_stages() {
+    if compgen -G '.local/toolchains/native-sdk/ndk/*.stage.*' > /dev/null ||
+       compgen -G '.local/toolchains/java-sdk/build-tools/*.stage.*' > /dev/null; then
+        echo 'Temporary extraction directory left behind' >&2
+        exit 1
+    fi
 }
 for set in macos linux; do
     > "$CALLS"
@@ -81,7 +93,7 @@ for set in macos linux; do
     expected=build
     [[ "$set" == linux ]] && expected=build,test,package,clangTidy
     test "$(head -n 1 "$CALLS")" == "install $expected"
-    test ! -e .local/build/tmp/ci-fixture-ndk
+    check_stages
     # A restored cache with the same pins unpacks nothing again.
     > "$CALLS"
     run "$set" true > "$set-again.log"
@@ -90,9 +102,29 @@ for set in macos linux; do
         exit 1
     fi
     test -d .local/toolchains/native-sdk/ndk/29.0/toolchains
+    check_stages
     test ! -e .local/toolchains/downloads/ndk.zip
     rm -rf .local
 done
+
+# The kernel set extracts just the Linux toolchain from the NDK archive.
+mkdir -p profiles/common-qinggan-09/components/kernel
+printf '%s\n' '{"abi":"x86_64","android_api":28,"source":{"url":"https://fixture.invalid/kernel.tar.gz","archive_file":".local/toolchains/downloads/kernel.tar.gz"}}' \
+    > profiles/common-qinggan-09/components/kernel/component.json
+for pass in cold cached; do
+    > "$CALLS"
+    run kernel-qinggan-09 > "kernel-$pass.log"
+    test -d .local/toolchains/native-sdk/ndk/29.0/toolchains
+    test ! -e .local/toolchains/downloads/ndk.zip
+    check_stages
+    if [[ $pass == cold ]]; then
+        grep -Fq '*/toolchains/llvm/prebuilt/linux-x86_64/*' "$CALLS"
+    elif grep -q '^unzip' "$CALLS"; then
+        echo 'Unpacked the installed kernel NDK again' >&2
+        exit 1
+    fi
+done
+rm -rf .local
 
 export GITHUB_PATH="$work/github-path" GITHUB_ENV="$work/github-env"
 > "$CALLS"

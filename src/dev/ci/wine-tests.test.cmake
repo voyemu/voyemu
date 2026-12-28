@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.29)
 # Execute the real runner with a Wine double: enforce selection completeness and failed/skip exits.
 get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
-set(work "${root}/.local/build/jobs/wine-ci-runner-${token}")
+set(work "${CMAKE_CURRENT_BINARY_DIR}/wine-ci-runner-${token}")
 file(MAKE_DIRECTORY "${work}/build")
 set(runner "${CMAKE_CURRENT_LIST_DIR}/wine-tests.cmake")
 # The executable selection is an input fixture, not inferred from the implementation source.

@@ -410,7 +410,8 @@ static void companion_inputs(const std::filesystem::path &root) {
 }
 
 static void flat_owner_payload(const std::filesystem::path &project) {
-    const auto root = project / ".local/build/tmp" / ("voyemu-flat-ota-" + random_token());
+    const auto root = std::filesystem::temp_directory_path() /
+                      ("voyemu-flat-ota-" + random_token());
 
     ensure_private_directory(root);
     struct Cleanup {
@@ -831,12 +832,8 @@ static void flat_owner_payload(const std::filesystem::path &project) {
 
 #ifdef __APPLE__
 static void owner_fetch_sequence(const std::filesystem::path &project) {
-    const auto root = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                              .parent_path()
-                              .parent_path()
-                              .parent_path()
-                              .parent_path() /
-                      ".local/build/tmp" / ("voyemu-owner-sequence-" + random_token());
+    const auto root = std::filesystem::temp_directory_path() /
+                      ("voyemu-owner-sequence-" + random_token());
 
     ensure_private_directory(root);
     struct Cleanup {
@@ -1704,12 +1701,8 @@ int main(int argc, char **argv) {
             check(rejected, "unsafe missing or ambiguous input declarations rejected");
         }
 
-        const auto root = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                                  .parent_path()
-                                  .parent_path()
-                                  .parent_path()
-                                  .parent_path() /
-                          ".local/build/tmp" / ("voyemu-fetch-" + random_token());
+        const auto root = std::filesystem::temp_directory_path() /
+                          ("voyemu-fetch-" + random_token());
         ensure_private_directory(root);
         struct Cleanup {
             std::filesystem::path path;

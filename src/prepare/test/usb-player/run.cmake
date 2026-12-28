@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
+include("${ROOT}/src/prepare/test/workspace.cmake")
 include("${ROOT}/src/prepare/test/jdk.cmake")
 execute_process(COMMAND "${JAVA}" -Xmx512m "${CMAKE_CURRENT_LIST_DIR}/Run.java" "${ROOT}"
     TIMEOUT 120 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)

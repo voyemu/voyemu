@@ -20,7 +20,7 @@ public final class DonorJarBranchTest {
                 platform = Path.of(args[1]).toRealPath(),
                 root =
                         Files.createTempDirectory(
-                                project.resolve(".local/build/tmp"), "donor-jar-branch-");
+                                TestWorkspace.scratch(project), "donor-jar-branch-");
 
         try {
             Storage storage =

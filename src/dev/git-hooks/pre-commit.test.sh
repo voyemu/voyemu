@@ -3,7 +3,8 @@
 set -euo pipefail
 export LC_ALL=C
 hooks=$(cd "$(dirname "$0")" && pwd -P)
-work=$(mktemp -d "${TMPDIR:-/tmp}/voyemu-pre-commit-test.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/voyemu-pre-commit-test.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 
 mkdir -p "$work/bin" "$work/repo/src/app"

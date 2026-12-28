@@ -887,12 +887,8 @@ void verify_candidate_rich_ui() {
     reject(bad);
     reject(response, 1);
     reject(response, 0);
-    const auto directory = std::filesystem::path(__FILE__)
-                                   .parent_path()
-                                   .parent_path()
-                                   .parent_path()
-                                   .parent_path() /
-                           ".local/build/tmp" / ("rich-ui-extent-" + random_token());
+    const auto directory = std::filesystem::temp_directory_path() /
+                           ("rich-ui-extent-" + random_token());
     ensure_private_directory(directory);
     struct Cleanup {
         std::filesystem::path p;
@@ -4306,8 +4302,7 @@ int main(int argc, char **argv) {
             // account token directory; a later vendor entry overrides the platform default.
             {
                 using namespace machine_preparation_detail;
-                const auto label_root = std::filesystem::canonical(source_root) /
-                                        ".local/build/tmp" /
+                const auto label_root = std::filesystem::temp_directory_path() /
                                         ("root-layout-label-" + random_token());
                 auto labelled = older;
                 const std::map<std::string, std::string> contexts = {
@@ -7090,7 +7085,7 @@ int main(int argc, char **argv) {
 
             check(refused);
 #ifndef _WIN32
-            const auto fixture = root / ".local/build/tmp" /
+            const auto fixture = std::filesystem::temp_directory_path() /
                                  ("art-diagnostic-test-" + random_token());
             ensure_private_directory(fixture);
             struct Cleanup {

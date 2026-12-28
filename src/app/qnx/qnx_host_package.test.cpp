@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     }
 
     try {
-        const auto jobs = std::filesystem::current_path() / ".local" / "build" / "jobs";
+        const auto jobs = std::filesystem::current_path() / ".local" / "work" / "tmp";
         std::filesystem::create_directories(jobs);
         const auto root =
                 std::filesystem::canonical(jobs) /

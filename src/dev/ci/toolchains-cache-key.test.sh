@@ -2,8 +2,8 @@
 set -euo pipefail
 # Exercise the read-only cache suffix with synthetic inputs, before any install can run.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/toolchains-cache-key.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/toolchains-cache-key.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 cd "$work"

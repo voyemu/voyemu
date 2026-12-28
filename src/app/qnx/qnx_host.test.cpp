@@ -492,12 +492,8 @@ int main(int argc, char **argv) {
                       linux_recipe.at("patched_sources").at("hw/misc/voyemu_ram_window.c") ==
                               mac.at("patched_sources").at("hw/misc/voyemu_ram_window.c"),
               "RAM window patch shared by the CMake recipes");
-        const auto root = std::filesystem::canonical(std::filesystem::path(__FILE__)
-                                                             .parent_path()
-                                                             .parent_path()
-                                                             .parent_path()
-                                                             .parent_path() /
-                                                     ".local/build/tmp") /
+        // The host install fixture lives in the runner's private TMPDIR, never in the checkout.
+        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                           ("voyemu-qnx-host-" + random_token());
         ensure_private_directory(root);
         struct Cleanup {

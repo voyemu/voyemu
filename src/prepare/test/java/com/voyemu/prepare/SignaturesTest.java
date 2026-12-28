@@ -17,7 +17,7 @@ public final class SignaturesTest {
             throw new AssertionError("Voyemu project root required");
         }
 
-        Path parent = project.resolve(".local/build/tmp");
+        Path parent = TestWorkspace.scratch(project);
         Storage.directory(parent);
         Path root = Files.createTempDirectory(parent, "voyemu-native-donor-test-").toRealPath();
 

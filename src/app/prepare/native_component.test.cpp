@@ -235,7 +235,9 @@ int main(int argc, char **argv) {
                                         .get<std::string>();
             const auto compiler = std::filesystem::canonical(native_ndk_directory(root) /
                                                              native_ndk_tool("clang"));
-            const auto job = root / ".local/build/jobs" / ("native-recipe-pin-" + random_token());
+            // The pin job lives in the runner's private TMPDIR, never in the checkout.
+            const auto job = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                             ("native-recipe-pin-" + random_token());
             struct Job {
                 std::filesystem::path path;
 

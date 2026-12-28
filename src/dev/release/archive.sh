@@ -34,9 +34,10 @@ else
 fi
 name="voyemu-$version"
 file="voyemu-$version-$host.$extension"
-mkdir -p "$project/.local/build/jobs" "$output"
+source "$(dirname "$0")/../scratch.sh"
+mkdir -p "$output"
 output=$(cd "$output" && pwd -P)
-work=$(mktemp -d "$project/.local/build/jobs/release-archive.XXXXXXXX")
+work=$(mktemp -d "$scratch/release-archive.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 tree="$work/$name"
 mkdir "$tree"

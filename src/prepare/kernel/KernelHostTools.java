@@ -186,7 +186,7 @@ final class KernelHostTools {
                         Storage.confined(project, ".local/toolchains/downloads/sources"),
                         MAX_SOURCE_BYTES,
                         false);
-        Path jobs = Storage.confined(project, ".local/build/jobs/kernel");
+        Path jobs = scratch(project);
         Files.createDirectories(jobs);
         Path job = Files.createTempDirectory(jobs, "host-" + name + "-");
 
@@ -285,12 +285,33 @@ final class KernelHostTools {
         return root;
     }
 
+    private static Path scratch(Path project) throws Exception {
+        String selected = System.getenv("VOYEMU_WORK_DIR");
+
+        if (selected == null || selected.isEmpty()) {
+            return Storage.confined(project, ".local/work/tmp/kernel");
+        }
+
+        Path workspace = Path.of(selected);
+        require(
+                workspace.isAbsolute()
+                        && workspace.getParent() != null
+                        && !workspace.equals(project)
+                        && !workspace.equals(project.resolve(".local/work"))
+                        && workspace.equals(workspace.toRealPath()),
+                "Expected an absolute private VOYEMU_WORK_DIR");
+
+        return Storage.confined(workspace, "tmp/kernel");
+    }
+
     /** Minimal environment for host-tool and kernel builds; host PATH tools stay last. */
     static Map<String, String> environment(Path project, Path zig, Path make) throws Exception {
         var env = new LinkedHashMap<String, String>();
-        Path cache = Storage.confined(project, ".local/build/jobs/kernel/zig-cache");
+        Path jobs = scratch(project);
+        Path cache = Storage.confined(jobs, "zig-cache");
 
         Files.createDirectories(cache);
+        env.put("TMPDIR", jobs.toString());
         env.put("PATH", make.getParent() + ":/usr/bin:/bin:/usr/sbin:/sbin");
         env.put("LC_ALL", "C");
         env.put("TZ", "UTC");

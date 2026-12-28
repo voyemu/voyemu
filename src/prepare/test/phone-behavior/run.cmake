@@ -1,7 +1,8 @@
 cmake_minimum_required(VERSION 3.29)
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
-set(WORK "${ROOT}/.local/build/jobs/prepare-java-phone-behavior-${token}")
+include("${ROOT}/src/prepare/test/workspace.cmake")
+set(WORK "${prepare_tmp}/prepare-java-phone-behavior-${token}")
 if(CMAKE_HOST_WIN32)
  set(CP_SEPARATOR ";")
 else()
@@ -88,7 +89,7 @@ if(FAILED)
 endif()
 # Keep compact evidence, then remove only the fresh random directory owned by this invocation.
 set(SUMMARY "${WORK}-summary")
-if(NOT WORK STREQUAL "${ROOT}/.local/build/jobs/prepare-java-phone-behavior-${token}"
+if(NOT WORK STREQUAL "${prepare_tmp}/prepare-java-phone-behavior-${token}"
         OR IS_SYMLINK "${WORK}" OR EXISTS "${SUMMARY}" OR IS_SYMLINK "${SUMMARY}")
     message(FATAL_ERROR "Owned success cleanup guard failed: ${WORK}")
 endif()

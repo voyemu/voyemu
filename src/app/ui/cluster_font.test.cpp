@@ -22,9 +22,9 @@ void check(bool condition, const char *message) {
 // A copy of the fixture directory without one face, or with one face unreadable.
 std::filesystem::path broken_directory(const std::filesystem::path &fonts, const char *face,
                                        bool remove) {
+    // The face-copy scratch lives in the runner's private TMPDIR, never in the checkout.
     const auto scratch =
-            fonts.parent_path().parent_path().parent_path().parent_path().parent_path() /
-            ".local/build/tmp" /
+            std::filesystem::canonical(std::filesystem::temp_directory_path()) /
             (".voyemu-fonts-" +
              std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
 

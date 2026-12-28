@@ -1,0 +1,27 @@
+# The caller supplies ROOT for inputs, not for an explicitly selected output tree.
+# CTest exports the parent of its private tmp; standalone scripts can use -D or env.
+set(prepare_workspace "$ENV{VOYEMU_WORK_DIR}")
+if(DEFINED VOYEMU_WORK_DIR)
+    set(prepare_workspace "${VOYEMU_WORK_DIR}")
+endif()
+if("${prepare_workspace}" STREQUAL "")
+    set(prepare_tmp "${ROOT}/.local/work/tmp")
+else()
+    file(TO_CMAKE_PATH "${prepare_workspace}" prepare_workspace)
+    file(REAL_PATH "${prepare_workspace}" prepare_real)
+    get_filename_component(prepare_parent "${prepare_real}" DIRECTORY)
+    if(NOT IS_ABSOLUTE "${prepare_workspace}" OR NOT prepare_workspace STREQUAL prepare_real
+            OR prepare_parent STREQUAL prepare_real OR prepare_real STREQUAL ROOT
+            OR prepare_real STREQUAL "${ROOT}/.local/work")
+        message(FATAL_ERROR "Expected an absolute private VOYEMU_WORK_DIR")
+    endif()
+    set(prepare_tmp "${prepare_real}/tmp")
+    set(ENV{VOYEMU_WORK_DIR} "${prepare_real}")
+endif()
+if(IS_SYMLINK "${prepare_tmp}")
+    message(FATAL_ERROR "Refusing a linked preparation scratch directory")
+endif()
+file(MAKE_DIRECTORY "${prepare_tmp}")
+foreach(variable TMPDIR TMP TEMP)
+    set(ENV{${variable}} "${prepare_tmp}")
+endforeach()

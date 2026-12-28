@@ -23,7 +23,8 @@ if(NOT PLAN AND NOT EXISTS "${PLATFORM}")
     cmake_language(EXIT 77)
 endif()
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef TOKEN)
-set(WORK "${ROOT}/.local/build/jobs/prepare-java-oem-${GROUP}-${TOKEN}")
+include("${ROOT}/src/prepare/test/workspace.cmake")
+set(WORK "${prepare_tmp}/prepare-java-oem-${GROUP}-${TOKEN}")
 # Each case has its own execution key: the class name, extended with a short digest of the
 # case line when one group repeats the class for another profile or ABI. Arguments,
 # directories and logs are keyed by it, so repeated classes cannot overwrite each other and

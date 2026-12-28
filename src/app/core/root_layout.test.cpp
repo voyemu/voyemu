@@ -44,18 +44,8 @@ int main(int argc, char **argv) {
     try {
         check(argc == 2, "native CLI path required");
         const auto executable = std::filesystem::canonical(argv[1]);
-        auto project = executable.parent_path();
-
-        while (!project.empty() && !std::filesystem::is_directory(project / "src/app")) {
-            if (project == project.parent_path()) {
-                break;
-            }
-
-            project = project.parent_path();
-        }
-
-        check(std::filesystem::is_directory(project / "src/app"), "project root required");
-        const auto root = project / ".local/build/tmp" / ("voyemu-root-layout-" + random_token());
+        const auto root = std::filesystem::temp_directory_path() /
+                          ("voyemu-root-layout-" + random_token());
         ensure_private_directory(root / "unrelated/.local/machines");
         write_private_json(root / "unrelated/profiles/working-directory-only/profile.json",
                            {{"schema", 1}});

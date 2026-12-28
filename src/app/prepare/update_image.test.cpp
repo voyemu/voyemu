@@ -114,9 +114,9 @@ int main(int argc, char **argv) {
             return 0;
         }
 
-        const auto project = std::filesystem::canonical(argv[1]);
-        ensure_private_directory(project / ".local/build/tmp");
-        const auto root = project / ".local/build/tmp" / ("update-image-fixture-" + random_token());
+        // The import fixture lives in the runner's private TMPDIR, never in the checkout.
+        const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+                          ("update-image-fixture-" + random_token());
         check(std::filesystem::create_directory(root), "fresh fixture root");
         struct Cleanup {
             std::filesystem::path path;

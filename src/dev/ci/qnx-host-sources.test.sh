@@ -3,8 +3,8 @@ set -euo pipefail
 # Exercise the packager against frozen, synthetic source trees; no network or build.
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
 packager="$project/src/dev/ci/qnx-host-sources.sh"
-mkdir -p "$project/.local/build/jobs"
-work=$(mktemp -d "$project/.local/build/jobs/qnx-host-sources-test.XXXXXXXX")
+source "$(dirname "$0")/../scratch.sh"
+work=$(mktemp -d "$scratch/qnx-host-sources-test.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/bin"
 for tool in cat chmod cmake cp cut dirname env find git mkdir mktemp mv rm shasum sort; do

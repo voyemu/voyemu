@@ -1,9 +1,10 @@
 get_filename_component(ROOT "${CMAKE_CURRENT_LIST_DIR}/../../../.." ABSOLUTE)
+include("${ROOT}/src/prepare/test/workspace.cmake")
 include("${ROOT}/src/prepare/test/jdk.cmake")
 execute_process(COMMAND "${JAVA}" "${CMAKE_CURRENT_LIST_DIR}/ProfileVinTest.java"
   "${ROOT}/profiles/free-11-chinese-20260731-7.3.1/files" COMMAND_ERROR_IS_FATAL ANY)
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef TOKEN)
-set(WORK "${ROOT}/.local/build/tmp/original-navi-identity-${TOKEN}")
+set(WORK "${prepare_tmp}/original-navi-identity-${TOKEN}")
 file(MAKE_DIRECTORY "${WORK}/fixture")
 file(GLOB_RECURSE TEST_SOURCES "${CMAKE_CURRENT_LIST_DIR}/android/*.java" "${CMAKE_CURRENT_LIST_DIR}/dalvik/*.java" "${CMAKE_CURRENT_LIST_DIR}/com/*.java")
 execute_process(COMMAND "${JAVAC}" --release 25 -sourcepath "${ROOT}/src/prepare/java" -d "${WORK}/stage"

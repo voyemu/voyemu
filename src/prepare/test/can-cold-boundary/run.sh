@@ -3,8 +3,8 @@ set -euo pipefail
 umask 077
 repo=$(cd "$(dirname "$0")/../../../.." && pwd -P)
 tests="$(cd "$(dirname "$0")" && pwd -P)"
-mkdir -p "$repo/.local/build/jobs"
-boundary_test_dir=$(mktemp -d "$repo/.local/build/jobs/can-boundary-host-test.XXXXXXXX")
+source "$repo/src/dev/scratch.sh"
+boundary_test_dir=$(mktemp -d "$scratch/can-boundary-host-test.XXXXXXXX")
 trap 'rm -rf "$boundary_test_dir"' EXIT
 # Every profile simulator and observer must speak the boundary ABI of its development kernel. Each
 # recipe names the C sources and headers of the simulator and the C sources and headers of the
