@@ -5,6 +5,7 @@
 #include "process.hpp"
 #include "progress.hpp"
 #include "project_files.hpp"
+#include <cstdlib>
 #include <fstream>
 #include <optional>
 #include <set>
@@ -167,6 +168,20 @@ void LocalAssetUse::save(Json &receipt) const {
 void record_local_asset_use(const std::filesystem::path &root, std::string_view sha) {
     if (current_use && current_use->root_ == root && local_asset(root, sha)) {
         current_use->used_.emplace(sha);
+    }
+}
+
+bool upgrade_refuses_unpublished_assets() {
+    const char *const requested = std::getenv("VOYEMU_UPGRADE_PUBLISHED_ONLY");
+
+    return requested != nullptr && *requested != '\0' && std::string_view(requested) != "0";
+}
+
+void LocalAssetUse::refuse_unpublished_upgrade(std::string_view operation) const {
+    if (!used_.empty() && upgrade_refuses_unpublished_assets()) {
+        throw VoyemuError("ASSET_UNPUBLISHED",
+                          std::string(operation) +
+                                  " would keep locally built assets that CI has not published");
     }
 }
 } // namespace voyemu

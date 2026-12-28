@@ -2,12 +2,14 @@
 #include "api30_framework_boot.hpp"
 #include "base_image.hpp"
 #include "cli_arguments.hpp"
+#include "deps.hpp"
 #include "java_preparation.hpp"
 #include "java_toolchain.hpp"
 #include "machine_preparation.hpp"
 #include "model.hpp"
 #include "native_component.hpp"
 #include "os/fs.hpp"
+#include "os/platform.hpp"
 #include "os/process.hpp"
 #include "portable_resources.hpp"
 #include "portable_runtime.hpp"
@@ -22,6 +24,7 @@
 #include "quickboot.hpp"
 #include "startup_video_fixture.hpp"
 #include "toolchain_manifest.hpp"
+#include "upgrade_fixture.hpp"
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -3040,6 +3043,66 @@ static void runtime_sdk_activation_checks(const std::filesystem::path &stage) {
     }
 }
 
+// Writes the installed pinned native SDK of the QNX reuse project, so in-place machine paths
+// that install host dependencies reuse it instead of downloading the pinned archives.
+static void installed_profile_sdk_fixture(const std::filesystem::path &root,
+                                          std::string_view guest_abi) {
+    const auto sdk = root / ".local/toolchains/native-sdk";
+    auto put = [](const std::filesystem::path &file, const std::string &bytes) {
+        ensure_private_directory(file.parent_path());
+        std::ofstream(file, std::ios::binary) << bytes;
+    };
+    const std::string binary = os::executable_format == "PE" ? std::string("MZ") + "sdk fixture"
+                               : os::executable_format == "Mach-O"
+                                       ? std::string("\xcf\xfa\xed\xfe", 4) + "sdk fixture"
+                                       : std::string("\177ELF") + "sdk fixture";
+    Json components = Json::array();
+
+    for (const auto &component : native_dependencies(native_dependency_host())) {
+        put(sdk / component.target / "source.properties",
+            "Pkg.Revision=" + component.revision + "\n");
+
+        for (const auto &executable : component.executables) {
+            const auto file = sdk / component.target / executable;
+            put(file, binary);
+
+            if (!os::host_windows) {
+                std::filesystem::permissions(file, std::filesystem::perms::owner_all);
+            }
+        }
+
+        components.push_back({{"target", component.target},
+                              {"revision", component.revision},
+                              {"archive_sha256", component.pin.sha256}});
+    }
+
+    // The in-place upgrade paths hash the disk tool and the pinned engine of the guest ABI.
+    const std::string suffix(os::executable_suffix);
+    put(sdk / "emulator" / ("qemu-img" + suffix), binary);
+    put(sdk / "emulator" / "qemu" / std::string(os::emulator_host) /
+                ("qemu-system-" + std::string(android_qemu_arch(guest_abi)) + suffix),
+        binary);
+
+    Json files = Json::array();
+
+    for (const auto &entry : std::filesystem::recursive_directory_iterator(sdk)) {
+        if (entry.is_regular_file()) {
+            files.push_back({{"path", entry.path().lexically_relative(sdk).generic_string()},
+                             {"bytes", entry.file_size()},
+                             {"sha256", sha256_file(entry.path())}});
+        }
+    }
+
+    std::sort(files.begin(), files.end(), [](const Json &a, const Json &b) {
+        return a.at("path").get<std::string>() < b.at("path").get<std::string>();
+    });
+    write_private_json(sdk / "native-deps.json", {{"schema", 1},
+                                                  {"host", native_dependency_host()},
+                                                  {"components", components},
+                                                  {"files", files.size()},
+                                                  {"tree_sha256", sha256_bytes(files.dump())}});
+}
+
 static void qnx_reuse_checks(const std::filesystem::path &stage) {
     const auto root = stage / "reuse-project";
     const std::string id(qnx_reuse_profile);
@@ -3054,7 +3117,8 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
         ensure_private_directory(p.parent_path());
         std::ofstream(p, std::ios::binary) << text;
     };
-    Json definition = {{"status", "incomplete"},
+    Json definition = {{"id", id},
+                       {"status", "incomplete"},
                        {"android_recipe_fixture", "changed after original acceptance"}};
     write_private_json(profile, definition);
     const auto adapter = qnx_runtime_layout(id);
@@ -3570,6 +3634,28 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     }
 
     inspect_portable_runtime(root, id, machine_identity(id, "reused-combined"));
+    // The API30 combined upgrade uses the nonpersistent closure verified above. Keep the
+    // persistent acceptance intact for the relocation and mutable-role checks.
+    const auto closure = dir.parent_path() / "upgrade-closure";
+    const auto proof = closure / "acceptance.json";
+    ensure_private_directory(closure / "qnx");
+
+    for (const auto &image : transient.at("images")) {
+        const auto file = image.at("file").get<std::string>();
+        std::filesystem::copy_file(dir / file, closure / file);
+    }
+
+    write_private_json(closure / "source-receipt.json", transient_source);
+    write_private_json(closure / "cold-boot-evidence.json", transient_cold);
+    write_private_json(proof, transient);
+    auto transient_config = storage_config;
+    transient_config.erase("persistence");
+    write_private_json(config, transient_config);
+    const auto upgrading = machine_identity(id, "upgrading");
+    finalize_profile_build(root, id, upgrading, candidate, proof, sha256_file(proof), true,
+                           closure);
+    write_private_json(config, storage_config);
+
     const auto moved = root / "machines" / id;
     ensure_private_directory(moved);
     std::filesystem::rename(dir / "qnx", moved / "qnx");
@@ -3661,6 +3747,63 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     if (sha256_file(accepted_file) != pin) {
         throw std::runtime_error("original accepted receipt mutated");
     }
+
+    installed_profile_sdk_fixture(root, "arm64-v8a");
+    write_private_json(config, transient_config);
+    const auto upgraded = root / "machines/upgrading";
+    const auto scoped = profile_launch_directory(root, id, upgrading);
+    const auto image_path = upgraded / "android/system.img";
+    write_private_json(scoped / "activation.json",
+                       {{"schema", 1},
+                        {"kind", "runtime-configuration"},
+                        {"profile", id},
+                        {"machine", "upgrading"},
+                        {"seed", upgraded.string()},
+                        {"manifest_sha256", sha256_file(upgraded / "runtime.json")},
+                        {"integrity_audited", false}});
+    write_private_json(scoped / "android-launch.json",
+                       {{"api", 30},
+                        {"pins", Json::array({{{"path", image_path.string()},
+                                               {"sha256", sha256_file(image_path)}}})},
+                        {"machine", (upgraded / "android").string()},
+                        {"args", Json::array({"-memory", "4096"})}});
+    const auto upgrade = [&] {
+        return finalize_profile_build(root, id, upgrading, candidate, proof, sha256_file(proof),
+                                      true, closure);
+    };
+    const auto local_mark = sha256_bytes("local QNX seed asset");
+    auto local_qnx = transient;
+    local_qnx["unpublished_assets"] = {local_mark};
+    write_private_json(proof, local_qnx);
+    upgrade_fixture::expect_refusal(upgraded, scoped, "combined in-place system and QNX upgrade",
+                                    upgrade);
+    write_private_json(proof, transient);
+
+    // Only the cached observer is local. The candidate APK must not land before its refresh.
+    put(root / local_asset_list,
+        observer_inputs.at("android_java").get<std::string>() + "  observer.zip\n");
+    upgrade_fixture::expect_refusal(upgraded, scoped, "in-place system upgrade", upgrade);
+    put(root / local_asset_list, "");
+    upgrade_fixture::published_only(true);
+    const auto clean = upgrade();
+    upgrade_fixture::published_only(false);
+
+    if (clean.at("profile_ready") != true || clean.at("qnx_updated") != true ||
+        read_private_json(upgraded / "runtime.json").contains("unpublished_assets") ||
+        sha256_file(upgraded / "android/packages" / (package_sha + ".apk")) != package_sha) {
+        throw std::runtime_error("strict mode refused a fully published combined upgrade");
+    }
+
+    write_private_json(proof, local_qnx);
+
+    if (upgrade().at("qnx_updated") != true ||
+        read_private_json(upgraded / "runtime.json").at("unpublished_assets") !=
+                Json::array({local_mark})) {
+        throw std::runtime_error("default mode dropped local QNX provenance");
+    }
+
+    write_private_json(proof, transient);
+    upgrade_fixture::expect_refusal(upgraded, scoped, "in-place system upgrade", upgrade);
 }
 
 static void api28_system_upgrade_preflight_check(const std::filesystem::path &stage) {

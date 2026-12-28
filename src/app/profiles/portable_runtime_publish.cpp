@@ -186,6 +186,7 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     LocalAssetUse assets(root);
     assets.retain(manifest);
     auto observer = prepare();
+    assets.refuse_unpublished_upgrade("in-place UI observer refresh");
     need(observer.is_object() && observer.size() == 2, "source-built observer descriptor required");
 
     if (named_observer) {
@@ -572,11 +573,19 @@ Json publish_machine_android_system(
                            manifest.at("android").contains("camera_package");
     }
 
+    const bool system_changed = old.at("sha256") != source_sha;
+    const bool packages_changed = package_changed || camera_changed || prepared_changed;
     const auto verify = [&] {
         stopped();
         need(read_private_json_bytes(manifest_file, 128 * 1024) == before,
              "system upgrade manifest CAS differs");
         verify_source();
+
+        // Verification can discover local pins, even on a system cache hit with a new APK.
+        // The first call precedes staging inside the machine. A true no-op writes nothing.
+        if (system_changed || packages_changed) {
+            assets.refuse_unpublished_upgrade("in-place system upgrade");
+        }
 
         if (!package_source.empty()) {
             need(checked_file(package_source, owned_package.at("sha256").get<std::string>(),
@@ -715,7 +724,7 @@ Json publish_machine_android_system(
         }
     };
 
-    if (old.at("sha256") == source_sha) {
+    if (!system_changed) {
         if (!source_evidence.is_null()) {
             const auto evidence = passion_system_evidence(seed, manifest);
             const auto &lineage = manifest.at("android").at("system_upgrade");
@@ -730,7 +739,7 @@ Json publish_machine_android_system(
 
         need(old.at("bytes") == source_bytes, "existing system extent differs");
 
-        if (package_changed || camera_changed || prepared_changed) {
+        if (packages_changed) {
             publish_package();
             publish_camera();
             publish_prepared();
@@ -756,7 +765,7 @@ Json publish_machine_android_system(
         return {{"profile", profile},
                 {"machine", machine.selector()},
                 {"system_sha256", source_sha},
-                {"cached", !package_changed && !camera_changed && !prepared_changed},
+                {"cached", !packages_changed},
                 {"applications_preserved", true},
                 {"guest_started", false}};
     }
@@ -1107,7 +1116,16 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
         stopped();
         need(read_private_json_bytes(manifest_file, 128 * 1024) == before,
              "QNX upgrade manifest CAS differs");
-        verify_source();
+
+        if (upgrade_refuses_unpublished_assets()) {
+            LocalAssetUse inputs(root);
+            inputs.retain(manifest);
+            inputs.retain(asset_receipt);
+            verify_source();
+            inputs.refuse_unpublished_upgrade("in-place QNX upgrade");
+        } else {
+            verify_source();
+        }
 
         for (const auto &[path, state] : preserved) {
             need(cache_file_identity(path) == state.first && sha256_file(path) == state.second,

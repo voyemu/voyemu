@@ -35,6 +35,8 @@ public:
 
     void retain(const Json &receipt);
     void save(Json &receipt) const;
+    // Check all retained and newly used pins before publishing any part of an upgrade.
+    void refuse_unpublished_upgrade(std::string_view operation) const;
 
 private:
     friend void record_local_asset_use(const std::filesystem::path &, std::string_view);
@@ -44,4 +46,6 @@ private:
 };
 
 void record_local_asset_use(const std::filesystem::path &root, std::string_view sha);
+// Unset, empty and "0" leave in-place upgrades permissive.
+bool upgrade_refuses_unpublished_assets();
 } // namespace voyemu

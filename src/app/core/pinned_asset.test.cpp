@@ -163,6 +163,45 @@ int main(int argc, char **) {
         check(published == receipt, "reuse preserves the receipt without consulting the index");
         std::cout << "PASS unpublished assets\n";
 
+        const char *option = "VOYEMU_UPGRADE_PUBLISHED_ONLY";
+        check(os::set_environment_variable(option, "") && !upgrade_refuses_unpublished_assets(),
+              "strict mode is off by default");
+        reuse.refuse_unpublished_upgrade("fixture");
+
+        if (os::export_empty_for_test(option)) {
+            check(!upgrade_refuses_unpublished_assets(), "empty option enables strict mode");
+        }
+
+        check(os::set_environment_variable(option, "0") && !upgrade_refuses_unpublished_assets(),
+              "zero enables strict mode");
+        reuse.refuse_unpublished_upgrade("fixture");
+
+        for (const auto *value : {"1", "yes", "00"}) {
+            check(os::set_environment_variable(option, value) &&
+                          upgrade_refuses_unpublished_assets(),
+                  "nonzero option must enable strict mode");
+            check(failure([&] {
+                      reuse.refuse_unpublished_upgrade("fixture");
+                  }).starts_with("ASSET_UNPUBLISHED:"),
+                  "strict mode accepted inherited local provenance");
+            LocalAssetUse clean(local);
+            clean.refuse_unpublished_upgrade("fixture");
+        }
+
+        write(list, pin.sha256 + "  out/asset\n");
+        check(failure([&] {
+                  LocalAssetUse use(local);
+                  install_pinned_asset(local, pin, true, 0, missing);
+                  use.refuse_unpublished_upgrade("fixture");
+              }).starts_with("ASSET_UNPUBLISHED:"),
+              "strict mode accepted newly used local provenance on a cache hit");
+        check(os::set_environment_variable(option, ""), "cannot reset upgrade mode");
+        reuse.refuse_unpublished_upgrade("fixture");
+        Json retained = Json::object();
+        reuse.save(retained);
+        check(retained == receipt, "strict mode lost local provenance");
+        std::cout << "PASS strict upgrade mode\n";
+
         return 0;
     } catch (const std::exception &error) {
         std::cerr << "FAIL " << error.what() << '\n';

@@ -27,6 +27,8 @@
 #include "qnx_process_ram.hpp"
 #include "qnx_runtime_layout.hpp"
 #include "quickboot.hpp"
+#include "upgrade_fixture.hpp"
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -836,7 +838,19 @@ void observer_configuration_checks(const std::filesystem::path &stage, bool a9 =
     }
 
     put(scoped / "android-launch.json", before);
+    ensure_private_directory(root / "src/app");
+    ensure_private_directory(root / "profiles");
+    put(root / local_asset_list, sha256_file(dex) + "  classes.dex\n");
+    upgrade_fixture::expect_refusal(seed, scoped, "UI observer refresh", [&] {
+        refresh_machine_ui_observer(root, profile, selected_machine, seed, [&] {
+            record_local_asset_use(root, sha256_file(dex));
+
+            return descriptor;
+        });
+    });
+    upgrade_fixture::published_only(true);
     auto result = refresh_machine_ui_observer(root, profile, selected_machine, seed, prepare);
+    upgrade_fixture::published_only(false);
     check(result.at("guest_started") == false && prepares == 1,
           "refresh did not prepare exactly once");
     auto expected = launch;
@@ -1172,6 +1186,21 @@ void qnx_upgrade_checks(const std::filesystem::path &stage, bool firmware_611 = 
     std::filesystem::remove_all(seed / "qnx");
     std::filesystem::rename(retained / "old", seed / "qnx");
     std::filesystem::remove_all(retained);
+    const Json local_qnx = {{"unpublished_assets", {std::string(64, '9')}}};
+    upgrade_fixture::expect_refusal(seed, scoped, "in-place QNX upgrade", [&] {
+        publish_machine_qnx(
+                root, profile, selected_machine, qnx_pin, qnx_source, new_qnx, [] {}, local_qnx);
+    });
+    auto inherited = with_qnx;
+    inherited.update(local_qnx);
+    write_private_json(seed / "runtime.json", inherited);
+    upgrade_fixture::expect_refusal(seed, scoped, "in-place QNX upgrade", [&] {
+        publish_machine_qnx(root, profile, selected_machine, sha256_file(seed / "runtime.json"),
+                            qnx_source, new_qnx, [] {});
+    });
+    write_private_json_bytes(seed / "runtime.json", qnx_before);
+    preserved();
+    upgrade_fixture::published_only(true);
     const auto qnx_result = publish_machine_qnx(root, profile, selected_machine, qnx_pin,
                                                 qnx_source, new_qnx, [] {});
     auto expected_qnx = with_qnx;
@@ -1182,6 +1211,7 @@ void qnx_upgrade_checks(const std::filesystem::path &stage, bool firmware_611 = 
                           sha256_file(qnx_source / "qnx/hyp-hvf.img"),
           "QNX source publication differs");
     preserved();
+    upgrade_fixture::published_only(false);
 }
 
 void qnx_persistent_upgrade_checks(const std::filesystem::path &stage, bool external = false) {
@@ -1456,6 +1486,20 @@ void system_upgrade_checks(const std::filesystem::path &stage,
 #else
     setenv("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1", 1);
 #endif
+    // Reject even before creating the first system-versions directory.
+    check(!std::filesystem::exists(target.parent_path()), "system generations already present");
+    ensure_private_directory(root / "profiles");
+    ensure_private_directory(root / "src/app");
+    put(root / local_asset_list, sha + "  candidate/system.img\n");
+    upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade", [&] {
+        publish_machine_android_system(
+                root, profile, selected_machine, before_sha, source, sha, extent,
+                [&] {
+                    record_local_asset_use(root, sha);
+                },
+                disk_tool, Json(), 0);
+    });
+    preserved();
     {
         auto bad_tool = disk_tool;
         bad_tool["sha256"] = std::string(64, '0');
@@ -1588,6 +1632,62 @@ void system_upgrade_checks(const std::filesystem::path &stage,
                           .at("cached") == true,
           "idempotent owned package publication rejected");
     preserved();
+
+    // A new APK still publishes when the system SHA is cached. Detect temporary writes too.
+    {
+        const auto apk = root / "candidate/strict-provider.apk";
+        put(apk, "strict owned provider package");
+        const auto pin = sha256_file(apk);
+        const auto packages = data / "packages";
+        const auto target = packages / (pin + ".apk");
+        const Json package = {{"package", "com.voyemu.input.wheel"},
+                              {"file", apk.string()},
+                              {"sha256", pin},
+                              {"bytes", std::filesystem::file_size(apk)}};
+        const auto publish_apk = [&](const std::function<void()> &verify) {
+            return publish_machine_android_system(root, profile, selected_machine,
+                                                  sha256_file(seed / "runtime.json"), source, sha,
+                                                  extent, verify, disk_tool, package, 0);
+        };
+        std::filesystem::last_write_time(packages, std::filesystem::last_write_time(packages) -
+                                                           std::chrono::hours(12));
+        auto inherited = expected_package;
+        inherited["unpublished_assets"] = {sha256_bytes("inherited local asset")};
+        write_private_json(seed / "runtime.json", inherited);
+        upgrade_fixture::published_only(true);
+        check(publish_machine_android_system(
+                      root, profile, selected_machine, sha256_file(seed / "runtime.json"), source,
+                      sha, extent, [] {}, disk_tool, Json(), 0)
+                                      .at("cached") == true &&
+                      read_private_json(seed / "runtime.json") == inherited,
+              "strict no-op changed inherited provenance");
+        upgrade_fixture::published_only(false);
+        upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade", [&] {
+            publish_apk([] {});
+        });
+        write_private_json(seed / "runtime.json", expected_package);
+        put(root / local_asset_list, pin + "  candidate/strict-provider.apk\n");
+        upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade", [&] {
+            publish_apk([&] {
+                record_local_asset_use(root, pin);
+            });
+        });
+        check(!std::filesystem::exists(target), "strict refusal published the new package");
+        preserved();
+        put(root / local_asset_list, "");
+        upgrade_fixture::published_only(true);
+        check(publish_apk([] {}).at("cached") == false && sha256_file(target) == pin,
+              "strict mode refused a fully published package");
+        upgrade_fixture::published_only(false);
+        auto expected = expected_package;
+        expected["android"]["owned_package"] = package;
+        expected["android"]["owned_package"]["file"] = "android/packages/" + pin + ".apk";
+        check(read_private_json(seed / "runtime.json") == expected &&
+                      publish_apk([] {}).at("cached") == true,
+              "idempotent package publication changed the machine");
+        write_private_json(seed / "runtime.json", expected_package);
+        preserved();
+    }
 
     const auto camera_source = root / "candidate/camera.apk";
     put(camera_source, "prepared camera package");
@@ -2175,7 +2275,18 @@ void can_model_system_upgrade_checks(const std::filesystem::path &stage,
     write_private_json(can_source, candidate);
     can["sha256"] = sha256_file(can_source);
     can["bytes"] = std::filesystem::file_size(can_source);
+
+    if (android_only) {
+        upgrade_fixture::published_only(true);
+    } else {
+        upgrade_fixture::expect_refusal(seed, profile_launch_directory(root, profile, machine),
+                                        "in-place system upgrade", [&] {
+                                            publish(can, [] {});
+                                        });
+    }
+
     const auto result = publish(can, [] {});
+    upgrade_fixture::published_only(false);
     can["file"] = "android/system-versions/" + sha + "/can-model.json";
 #ifdef _WIN32
     _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "");
@@ -3584,41 +3695,6 @@ int main(int argc, char **argv) {
             // A base API without versioned generations takes no generation path.
             rejected(descriptor, 27);
         }
-        {
-            const std::string qinggan11_731 = "free-11-chinese-20260731-7.3.1";
-            Json binding = {{"dex", "/owned/classes.dex"}, {"sha256", std::string(64, 'a')}};
-            check(portable_ui_observer_binding(binding, "") &&
-                          portable_ui_observer_binding(binding, qinggan11_731),
-                  "legacy observer binding rejected");
-            binding["profile"] = "passion-11-russian-20260403-2.1.4.80";
-            check(portable_ui_observer_binding(binding, "passion-11-russian-20260403-2.1.4.80"),
-                  "exact Passion observer binding rejected");
-            binding["profile"] = "free-11-chinese-20250710-6.11.1";
-            check(portable_ui_observer_binding(binding, "free-11-chinese-20250710-6.11.1"),
-                  "exact Free A11 6.11.1 observer binding rejected");
-            check(!portable_ui_observer_binding(binding, "free-11-chinese-20250710-6.11.1x"),
-                  "nearby Free A11 6.11.1 observer profile accepted");
-            binding["profile"] = qinggan11_731;
-            check(portable_ui_observer_binding(binding, qinggan11_731),
-                  "exact Free A11 7.3.1 observer binding rejected");
-            check(!portable_ui_observer_binding(binding, "free-09-chinese-20260106-6.0.3") &&
-                          !portable_ui_observer_binding(binding,
-                                                        "passion-11-russian-20260403-2.1.4.80"),
-                  "foreign observer profile accepted");
-            auto invalid = binding;
-            invalid["extra"] = true;
-            check(!portable_ui_observer_binding(invalid, qinggan11_731),
-                  "open observer schema accepted");
-            invalid = binding;
-            invalid["profile"] = qinggan11_731 + "x";
-            check(!portable_ui_observer_binding(invalid, qinggan11_731),
-                  "nearby observer profile accepted");
-            invalid = binding;
-            invalid["sha256"] = 3;
-            check(!portable_ui_observer_binding(invalid, qinggan11_731),
-                  "invalid observer pin type accepted");
-        }
-
         const auto invoked = std::filesystem::path(argv[0]).filename().string();
 
         if (invoked == "mkfs.ext4" || invoked == "mkfs.ext4.exe") {
@@ -3688,6 +3764,41 @@ int main(int argc, char **argv) {
             }
 
             return 11;
+        }
+
+        {
+            const std::string qinggan11_731 = "free-11-chinese-20260731-7.3.1";
+            Json binding = {{"dex", "/owned/classes.dex"}, {"sha256", std::string(64, 'a')}};
+            check(portable_ui_observer_binding(binding, "") &&
+                          portable_ui_observer_binding(binding, qinggan11_731),
+                  "legacy observer binding rejected");
+            binding["profile"] = "passion-11-russian-20260403-2.1.4.80";
+            check(portable_ui_observer_binding(binding, "passion-11-russian-20260403-2.1.4.80"),
+                  "exact Passion observer binding rejected");
+            binding["profile"] = "free-11-chinese-20250710-6.11.1";
+            check(portable_ui_observer_binding(binding, "free-11-chinese-20250710-6.11.1"),
+                  "exact Free A11 6.11.1 observer binding rejected");
+            check(!portable_ui_observer_binding(binding, "free-11-chinese-20250710-6.11.1x"),
+                  "nearby Free A11 6.11.1 observer profile accepted");
+            binding["profile"] = qinggan11_731;
+            check(portable_ui_observer_binding(binding, qinggan11_731),
+                  "exact Free A11 7.3.1 observer binding rejected");
+            check(!portable_ui_observer_binding(binding, "free-09-chinese-20260106-6.0.3") &&
+                          !portable_ui_observer_binding(binding,
+                                                        "passion-11-russian-20260403-2.1.4.80"),
+                  "foreign observer profile accepted");
+            auto invalid = binding;
+            invalid["extra"] = true;
+            check(!portable_ui_observer_binding(invalid, qinggan11_731),
+                  "open observer schema accepted");
+            invalid = binding;
+            invalid["profile"] = qinggan11_731 + "x";
+            check(!portable_ui_observer_binding(invalid, qinggan11_731),
+                  "nearby observer profile accepted");
+            invalid = binding;
+            invalid["sha256"] = 3;
+            check(!portable_ui_observer_binding(invalid, qinggan11_731),
+                  "invalid observer pin type accepted");
         }
 
         {

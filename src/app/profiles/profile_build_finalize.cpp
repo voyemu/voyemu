@@ -109,6 +109,19 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
                                   artifact_receipt_pin) == navi_source,
              "Navi artifact source epoch changed during upgrade");
     };
+    // The observer refresh follows Android publication. Resolve its exact input once, before
+    // any system or package write, so a local observer cannot cause a late refusal.
+    Json observer;
+
+    if (upgrade_refuses_unpublished_assets()) {
+        LocalAssetUse assets(root);
+        assets.retain(accepted);
+        assets.retain(candidate);
+        assets.refuse_unpublished_upgrade("in-place system upgrade");
+        observer = prepare_profile_ui_observer(root);
+        assets.refuse_unpublished_upgrade("in-place system upgrade");
+    }
+
     auto result = publish_machine_android_system(
             root, profile, machine, expected, system_directory / "android/system.img",
             image.at("sha256").get<std::string>(), image.at("bytes").get<std::uint64_t>(),
@@ -125,7 +138,7 @@ Json upgrade_profile_android_system(const std::filesystem::path &root, std::stri
     result["ui_observer"] = refresh_machine_ui_observer(
             root, profile, machine, target,
             [&] {
-                return prepare_profile_ui_observer(root);
+                return observer.is_null() ? prepare_profile_ui_observer(root) : observer;
             },
             false);
     const bool cluster = accepted.contains("qnx");
@@ -414,6 +427,16 @@ static Json upgrade_profile_combined(const std::filesystem::path &root, std::str
 
     validate_profile_android_system_candidate(root, profile, android, android_pin);
     validate_accepted_qnx_reuse(root, profile, qnx_file, qnx_pin, payload_source);
+
+    // Android is published first. Check the exact accepted QNX receipt before either step.
+    if (upgrade_refuses_unpublished_assets()) {
+        const auto bytes = read_private_json_bytes(qnx_file, 1 << 20);
+        need(sha256_bytes(bytes) == qnx_pin, "accepted QNX receipt changed during upgrade");
+        LocalAssetUse assets(root);
+        assets.retain(Json::parse(bytes));
+        assets.refuse_unpublished_upgrade("combined in-place system and QNX upgrade");
+    }
+
     auto result = upgrade_profile_android_system(root, profile, machine, android, android_pin);
     const auto published = upgrade_profile_qnx(root, profile, machine, qnx_file, qnx_pin,
                                                payload_source);
