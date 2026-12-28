@@ -88,7 +88,9 @@ case "$request" in
             video-playing)
                 position=$(cat "$REPLAY/position")
                 if [[ $REPLAY_MODE != stalled ]]; then echo $((position + 1000)) > "$REPLAY/position"; fi
-                ui $v "$(node v1 null $v android.view.SurfaceView "" 0 0 1920 720),$(node v2 null $v com.qinggan.app.commonlib.widget.video.VideoTimeBar timeBar 0 600 1920 20 ",\"progress\":{\"status\":\"available\",\"indeterminate\":false,\"progress\":$position}")" ;;
+                # Build JSON outside the nested substitution: Bash 3 can expand its braces.
+                printf -v progress ',"progress":{"status":"available","indeterminate":false,"progress":%d}' "$position"
+                ui $v "$(node v1 null $v android.view.SurfaceView "" 0 0 1920 720),$(node v2 null $v com.qinggan.app.commonlib.widget.video.VideoTimeBar timeBar 0 600 1920 20 "$progress")" ;;
             gallery-list)
                 ui $g "$(node g1 null $g android.widget.ImageView "" 100 100 300 300 ',"image":{"drawable_status":"available","drawable_intrinsic_width":300}')" ;;
             gallery-photo)
