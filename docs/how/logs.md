@@ -50,6 +50,8 @@ Each session has a directory `.local/machines/<name>/sessions/<id>/`, see [local
 | `qnx-serial.log` | The QNX serial console |
 | `graphics-*.log` | The graphics worker |
 
+Before removing its temporary copy of cluster RAM, Voyemu saves a report under `handoffs/` in the session directory and verifies its SHA-256. If writing or verification fails, the RAM copy stays in place.
+
 When the cluster restarts within a session, its logs and frame files move to `cluster-history/<generation>/`, so every generation keeps its own logs.
 
 ## Logs through the API

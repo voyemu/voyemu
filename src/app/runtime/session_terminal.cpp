@@ -202,7 +202,8 @@ Json finalize_owned_qnx_session(const std::filesystem::path &directory,
                                 const std::string &session_id, const std::filesystem::path &ram,
                                 const Json &evidence) {
     auto session = std::filesystem::absolute(directory).lexically_normal();
-    auto project = qnx_project(session, session_id);
+
+    qnx_project(session, session_id);
     auto expected = session / "qnx-ram.bin";
 
     if (std::filesystem::absolute(ram).lexically_normal() != expected) {
@@ -271,10 +272,9 @@ Json finalize_owned_qnx_session(const std::filesystem::path &directory,
     record["ram_removal_permitted"] = true;
     auto now = std::time(nullptr);
     const auto local = local_time(now);
-    char date[16], stamp[32];
-    std::strftime(date, sizeof date, "%Y-%m-%d", &local);
+    char stamp[32];
     std::strftime(stamp, sizeof stamp, "%Y-%m-%d-%H-%M-%S", &local);
-    auto handoff = project / "plans" / date /
+    auto handoff = session / "handoffs" /
                    (std::string(stamp) + "-handoff-qnx-native-" + session_id + "-g" +
                     std::to_string(evidence.value("cluster_generation", std::uint64_t{0})) + ".md");
     std::string text =

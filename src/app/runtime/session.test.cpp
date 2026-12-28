@@ -2423,7 +2423,7 @@ struct SessionPersistenceFixture {
                     session.stop();
                 } else if (test == "cleanup-failure") {
                     {
-                        std::ofstream blocked(project / "plans");
+                        std::ofstream blocked(directory / "handoffs");
                         blocked << "do not replace";
                     }
                     rejects([&] {
@@ -2896,11 +2896,12 @@ static void cleanup_guards() {
     assert(std::filesystem::exists(valid / "qnx-console.log") &&
            std::filesystem::exists(valid / "OEM-input.bin"));
     auto handoff = std::filesystem::path(finalized.at("handoff").get<std::string>());
-    assert(std::filesystem::exists(handoff) &&
+    assert(handoff.parent_path() == valid / "handoffs" &&
+           handoff.filename().string().ends_with("-handoff-qnx-native-" +
+                                                 valid.filename().string() + "-g0.md") &&
            sha256_file(handoff) == finalized.at("handoff_sha256").get<std::string>());
     std::ifstream input(handoff);
     std::string text{std::istreambuf_iterator<char>(input), {}};
-    // Windows neither renames the plans directory nor unlinks the handoff while it is open.
     input.close();
     assert(text.find("\"frame_count\": 0") != std::string::npos &&
            text.find("guest poll acknowledgement only") != std::string::npos);
@@ -2990,15 +2991,28 @@ static void cleanup_guards() {
     }
 
     auto blocked = make();
-    std::filesystem::rename(root / "plans", root / "preserved-plans");
-    { std::ofstream(root / "plans") << "block handoff parent"; }
+    { std::ofstream(blocked / "handoffs") << "block handoff parent"; }
     rejects([&] {
         finalize_owned_qnx_session(blocked, blocked.filename().string(), blocked / "qnx-ram.bin",
                                    terminal);
     });
     assert(std::filesystem::exists(blocked / "qnx-ram.bin") &&
-           std::filesystem::exists(root / "preserved-plans" /
-                                   handoff.lexically_relative(root / "plans")));
+           std::filesystem::is_regular_file(blocked / "handoffs"));
+
+    if (!os::host_windows) {
+        auto redirected = make();
+        std::filesystem::create_directory(root / "outside");
+        std::filesystem::create_directory_symlink(root / "outside", redirected / "handoffs");
+        rejects([&] {
+            finalize_owned_qnx_session(redirected, redirected.filename().string(),
+                                       redirected / "qnx-ram.bin", terminal);
+        });
+        assert(std::filesystem::exists(redirected / "qnx-ram.bin") &&
+               std::filesystem::is_empty(root / "outside"));
+    }
+
+    assert(!std::filesystem::exists(root / "plans") &&
+           sha256_file(handoff) == finalized.at("handoff_sha256").get<std::string>());
     std::filesystem::remove_all(root);
 }
 
@@ -3022,6 +3036,7 @@ static void configured_cluster_without_launch() {
     assert(terminal.at("stopped") == true && terminal.at("qnx_pid") == 0);
     assert(!terminal.at("deliveries").at("qnx").value("cleanup", Json::object()).contains("error"));
     assert(read_private_json(directory / "session-owner.json") == owner &&
+           !std::filesystem::exists(directory / "handoffs") &&
            !std::filesystem::exists(root / "plans"));
     std::filesystem::remove_all(root);
 }

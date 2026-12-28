@@ -45,6 +45,15 @@ int main(int argc, char **argv) try {
                     {"VOYEMU_FIXTURE_RUNTIME_PATH", "${RUNTIME}/${TOKEN}-qmp.sock"},
                     {"TMPDIR", (root / "foreign-project-tmp").string()}}}}}};
 
+        const auto check_handoff = [&](const auto &directory, const Json &cleanup) {
+            const auto path = std::filesystem::path(cleanup.at("handoff").get<std::string>());
+            require(path.parent_path() == directory / "handoffs" &&
+                            std::filesystem::is_regular_file(path) &&
+                            sha256_file(path) == cleanup.at("handoff_sha256").get<std::string>() &&
+                            !std::filesystem::exists(root / "plans"),
+                    "expected a verified session-local handoff");
+        };
+
         for (bool bounded : {false, true}) {
             auto id = random_token();
             auto directory = root / ".local/machines/test-profile/sessions" / id;
@@ -85,6 +94,7 @@ int main(int argc, char **argv) try {
             auto terminal = read_private_json(directory / "runtime.json");
             require(!terminal["deliveries"]["qnx"]["cleanup"].contains("error"),
                     "owned terminal cleanup changed");
+            check_handoff(directory, terminal["deliveries"]["qnx"]["cleanup"]);
         }
 
         {
@@ -401,10 +411,8 @@ int main(int argc, char **argv) try {
                                 status["deliveries"]["qnx"]["cleanup"]["ram_removed"] == true &&
                                 !std::filesystem::exists(directory / "qnx-ram.bin"),
                         "failed process launch leaked its RAM clone");
-                const auto evidence = std::filesystem::path(
-                        status["deliveries"]["qnx"]["cleanup"]["handoff"].get<std::string>());
-                require(std::filesystem::is_regular_file(evidence) && std::filesystem::exists(ram),
-                        "failed launch deleted source or omitted durable handoff");
+                check_handoff(directory, status["deliveries"]["qnx"]["cleanup"]);
+                require(std::filesystem::exists(ram), "failed launch deleted source");
                 no_child.stop();
             }
         }
