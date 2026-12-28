@@ -4,6 +4,12 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ## 1.0.0-beta8 — 2026-12-26
 
+### Upgrading from beta7
+
+1. Run `voyemu deps` to update Android Emulator from 37.3.10 to 37.4.4. On Linux, `--background` no longer needs an X11 or Wayland display server, but the SDK still needs the X11 libraries.
+2. For a new machine, replace `fetch` followed by `build` with `voyemu build PROFILE machines/NAME --source=FILE`. Choose an unused name and provide the firmware archive path. To import from a vehicle, replace `FILE` with `adb`, `SERIAL` or `IP:PORT`. For an existing kit, use `--source=DIR` with the kit directory or its library root.
+3. To run a prepared machine, use `voyemu start MACHINE_PATH`. The `machine restore` command restores disks, not memory. The guests then cold boot instead of resuming from a RAM checkpoint.
+
 ### Profiles and cluster navigation
 
 - Passion 2.1.4.80: duplicate class names in separate original MonzaDVR DEX files no longer cause `DEX_CLASS_COLLISION` during multimedia preparation. Voyemu still rejects conflicts involving added classes ([#53](https://github.com/voyemu/voyemu/pull/53)).
@@ -11,7 +17,7 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 - Passion 2.1.4.80: when the firmware offers more than one compatible back camera for the DVR, the virtual DVR camera no longer picks one of them arbitrarily. Without a single unambiguous device the DVR reports no camera, and the ordinary virtual camera keeps working as before.
 - Free 7.3.1: if the emulator cannot provide 4× MSAA for the map, Android retries without multisampling. The original Baidu Navi APK stays unchanged.
 - Free 6.11.1: the specific key-43 vehicle-type read failure is gone. This firmware keeps the car type reader inside the APK, so preparation now routes the key-43 read through the NVRAM wrapper of `QGAPI.jar` to the `qg.canbus` service; the patched jar returns the vehicle type to the application. This fixes that read alone and does not promise the Baidu Maps application starts or runs.
-- Voyemu matches navigation readiness replies to the active cluster request. It ignores duplicate replies and replies from a previous connection. A delayed TCP close or reset without data from the old port no longer cancels the new request.
+- Voyemu matches navigation readiness replies to the active cluster request. A duplicate readiness reply invalidates the confirmation. A delayed TCP close or reset without data from the old port no longer cancels the new request.
 - To trace a navigation request, pass `"navigation": true` to `cluster.ipk.history`. When `status` is `observed`, the response includes a separate log of requests and replies, Android window and layer details, and the list of emulator display channels when available.
 - The navigation receiver can read frames from a private Android display without capturing the main screen. Voyemu checks the Android and cluster sessions before and after each read and discards incomplete frames.
 - For Free 6.11.1 and Free 7.3.1, Voyemu reads the cluster navigation video input from `hmimgr.conf` in each profile’s pinned QNX image. Preparation stops if the required navigation surface is missing.
@@ -19,34 +25,39 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 ### Launch and automation
 
 - The synthetic phone peer gained a call log: `multimedia.phone.call_log` takes up to 16 `{number, direction, date_epoch_ms}` records and an empty list clears it, `multimedia.phone.state` reports the closed `capabilities {contact_structured, contact_vcard, call_log_entries}`, and `info` reports the static `phone.capabilities` block. The peer file `voyemu-phone-peer.json` gains the `call_log` key; peer files of an earlier beta without the key are rejected (backward compatibility is not preserved in the beta).
-- Linux: [background sessions](docs/how/launch.md) can run without an X11 or Wayland display server. Run `voyemu deps` to install Android Emulator 37.4.4, then start the machine with `--background`.
 - When two clients start different machines in the same installation, `session.start` now waits up to three seconds for the shared lock. If the lock is still busy, it returns `TEST_BUSY` with `outcome: not_started`.
 - On Passion, Voyemu checks that both Android displays are on in the current boot before sending a gesture. The [`session.wait` predicate](docs/how/api.md) `android.displays_on` waits for fresh confirmation without turning on the displays or sending input.
-- The guest network is on by default: a new session started without a network flag has internet, `start` and `restart` give Android outbound NAT, and `--network=no` turns the WAN off for that launch only, while the guest network interfaces and the inter-guest channel stay up; the next launch and a snapshot restore use NAT again. A running session is never reconfigured: a repeated `start` of an active session keeps its network mode, and only a network choice explicitly passed to `start` is verified against the stored session mode of `status` — restart the machine with `--network=yes` or `--network=no` to change it.
+- For a new session, `start` and `restart` enable outbound NAT for Android by default, including when resuming from a RAM checkpoint. The `--network=no` option applies only to that launch. Repeating `start` keeps the running session’s network mode and checks it only if explicitly requested. To change it, use `restart` with `--network=yes` or `--network=no`.
+- Android sessions no longer register the emulator with the host ADB server on port 5037 or start that server. The emulator may not appear in `adb devices`. Import from a vehicle with `--source=adb` is unchanged.
 - When the host has no pinned QNX engine while multimedia is enabled, `start` now skips the cluster with a warning instead of failing the launch; `--cluster=on` requires the cluster. On a machine with both subsystems, `--multimedia=off` starts the cluster alone.
 - USB sticks: emulator events read before an attach or detach command no longer change the state of the volume. Events of foreign device identifiers and stale removals are ignored, so a reconnect of the same stick reports it once, without duplicates.
 - Windows hosts: non-ASCII paths — user names and directories with Cyrillic letters — reach QEMU arguments, its environment and the session files as correct UTF-8, and host child processes start through safe handles.
 - Voyemu prevents two installations from starting the same machine at once and blocks snapshots and restores while the machine is in use. After a verified stop, a new automation client can start an exclusive session without reusing the previous owner's ID.
-- If the supervisor closes the connection during `stop`, Voyemu checks the final session record and resource release instead of resending the command. A late button release from an earlier request no longer ends a newer steering wheel button press.
+- If the supervisor closes the connection during `stop`, Voyemu checks the final session record and resource release instead of resending the command. On macOS and Linux, when completing a stop after the supervisor exits, `session.stop` now checks ownership and process records with both locks held. This prevents it from treating records the supervisor could still change as final.
+- A late button release from an earlier request no longer ends a newer steering wheel button press.
 - API diagnostics hide known session secrets. After a stop, the API also masks free-form diagnostic text in the returned receipt. [Local logs](docs/how/logs.md) can still contain private data.
 
 ### Preparation source rework
 
 - `fetch` is removed: whatever its arguments, it only reports its replacement. `build PROFILE --source` imports the OEM inputs and prepares the machine in one step, and `export PROFILE --source=... --output=ROOT` writes the same portable kit that `build --source=DIR` reads back in place.
-- `--source` is required for `build` and `export` and takes one explicit source: the profile kit or its library directory, the owner OTA archive or a vehicle (`adb`, `SERIAL`, `IP:PORT`). No environment, cache or another profile replaces it.
-- `--serial` is removed: adb resolves the single connected vehicle, and several vehicles list each one with its exact `--source`. A wrong local path stays a local error and never connects to a vehicle.
+- Both `build` and `export` require one explicit `--source` and accept a firmware archive or a vehicle. Only `build` accepts a kit directory or library root. The environment, cache and other profiles cannot override the selected source.
+- `--serial` is removed. With `--source=adb`, Voyemu selects the only connected vehicle or lists each vehicle with its exact `--source` if several are connected. Use `./` to mark a local path explicitly: if `kit` does not exist, `--source=kit` can select an ADB serial, but `--source=./kit` reports a local error.
 - `deps` checks the installed SDK tools and the base images for the selected target before reusing them. `--offline` now also applies to the ext4 helpers. Interrupted downloads and extractions no longer leave incomplete entries under the final cache key.
 
-### Limitations in beta8
+### Known issues
 
 - On Free 7.3.1, transferring an active Baidu route to the cluster can change the instrument layout but leave the center black. Neither the small nor the full-screen map is confirmed on Free 7.3.1 or Free 6.11.1.
-- On Free 6.11.1 and 7.3.1, the side panels may not open and their edge indicators may be missing.
-- On Linux, the SDK still requires X11 libraries. `gpuMode: host` requires a working Vulkan driver.
+- On Free 6.11.1 and 7.3.1, the side drawers may not open and their edge indicators may be missing.
+- Ivoka stores the Android boot number (`BOOT_COUNT`). If the process exits after saving the number but before boot completes, the alert may sound again. Without a saved number, the first notification on a manual start may be silent. Ivoka cannot guarantee silence if storage is unavailable or the service posts the notification before the guard takes effect.
+
+### Limitations
+
+- On Linux, `gpuMode: host` requires a working Vulkan driver even for [background sessions](docs/how/launch.md).
 - Voyemu uses SLIRP for outbound NAT by default. It is not a firewall and does not guarantee isolation from the host or LAN. `--network=no` disables WAN access, not the network interfaces or the inter-guest channel.
-- USB drive handling, the Passion DVR camera choice and the interguest Ethernet channel are covered by standalone and synthetic tests; live guest acceptance — playback, recording and the actual guest-to-guest exchange — did not run in this release.
-- An OEM instrument reading through the MCU/IVC trace is not confirmed: the first unproven step is the transition from the returned buffer to the value the OEM consumer actually parses.
-- The power-on sound guard of Ivoka stores the Android `BOOT_COUNT` of the current boot, not a publication counter. If the Ivoka process dies after it has saved that boot number but before boot completion, its replacement may sound again; a first manual publication on an already running system without a saved number can stay silent; with unavailable storage or a foreground service publishing first, the guard is not guaranteed.
-- See also the [beta7 limitations](#known-limitations) and [known issues](#known-issues). The display server requirement no longer applies to background sessions on Linux.
+- USB drive playback, Passion DVR camera recording and Ethernet traffic between guests remain unverified on a running machine. Host tests use simulated devices.
+- It is not yet clear whether the OEM cluster app reads the instrument values correctly from MCU/IVC data.
+
+See the beta7 section for other limitations and known issues. The notes on the Linux background display server requirement and automatic connection to the host ADB server no longer apply.
 
 ## 1.0.0-beta7 — 2026-12-16
 
