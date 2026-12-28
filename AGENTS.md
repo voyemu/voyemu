@@ -23,6 +23,7 @@
 # Implementation
 
 - Run exactly what the car runs; add only the minimum the emulator needs, with a stated reason
+- Use the original implementations from the firmware everywhere; emulate only missing hardware and its interfaces. Never reimplement or replace firmware logic in Voyemu
 - Use one profile and recipe per firmware, with every feature on all supported hosts and guest architectures
 - Run prepared machines on compatible hosts without rebuilding or relying on the original checkout or build inputs
 - Read authoring profiles directly from `profiles/`; embed the launch profile and resources in each prepared machine
