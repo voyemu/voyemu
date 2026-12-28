@@ -24,7 +24,7 @@ inline std::filesystem::path qnx_capture_project(const std::filesystem::path &se
     }
 
     auto root = parent.parent_path().parent_path().parent_path().parent_path();
-    const auto relative = output.lexically_relative(root / ".local/build/tmp");
+    const auto relative = output.lexically_relative(root / ".local/work/tmp");
 
     if (relative.empty() || relative == "." || *relative.begin() == "..") {
         throw std::runtime_error("QNX_CAPTURE_PATH: output must be project local scratch");

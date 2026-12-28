@@ -1085,7 +1085,7 @@ Json portable_sdk_control_binding(const std::filesystem::path &root,
     const auto diagnostic = wine_native_diagnostic_binding();
     const auto discovery =
             diagnostic.empty()
-                    ? sdk_registration_directory(os_root, root / ".local/build/sdk-registration")
+                    ? sdk_registration_directory(os_root, root / ".local/work/sdk-registration")
                     : path_from_utf8(diagnostic.at("discovery_root").get<std::string>());
     need(grpc >= 1024 && grpc <= 65535 && grpc != host.android_port &&
                  grpc != host.android_port + 1 && discovery.is_absolute(),

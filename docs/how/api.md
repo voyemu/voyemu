@@ -38,7 +38,7 @@ Voyemu registers every action, screenshot and `test.run` before it runs. The key
 - The same `request_id` with different content fails with `REQUEST_CONFLICT`.
 - Repeating a request that is still running returns `OPERATION_PENDING_UNKNOWN`, and repeating an interrupted one returns `OPERATION_UNKNOWN`: an operation in the `pending` or `unknown` state never runs again by itself.
 
-`operation.get` reads a receipt later, for example after the client process crashed. It accepts exactly one lookup method: `target: {operation_id: "32-hex-id"}` or `target: {request_id: "original-id"}`; the request's own `request_id` identifies the lookup itself. Results are stored in `.local/build/automation`. If Voyemu rejected an action because it could not write its first receipt, lookup by `operation_id` requires the original profile. Include the same session and ownership proof if the action supplied them. Ending the CLI process does not stop the supervisor, so the outcome can remain `unknown`.
+`operation.get` reads a receipt later, for example after the client process crashed. It accepts exactly one lookup method: `target: {operation_id: "32-hex-id"}` or `target: {request_id: "original-id"}`; the request's own `request_id` identifies the lookup itself. Results are stored in `.local/work/automation`. If Voyemu rejected an action because it could not write its first receipt, lookup by `operation_id` requires the original profile. Include the same session and ownership proof if the action supplied them. Ending the CLI process does not stop the supervisor, so the outcome can remain `unknown`.
 
 In a terminal receipt (`receipt`), `outcome` follows from the saved response: `ok: true` gives `completed`, `ok: false` keeps `error.outcome` (`not_started` or `unknown`), and an unrecognized response gives `unknown`. `completed` means that the command finished, not that the UI changed visibly. `unknown` does not permit a retry. A failure has `error.outcome: unknown` when `error.code` ends with `_UNKNOWN` or is `TEST_OPERATION_RECORD`.
 
@@ -399,7 +399,7 @@ A UI subscription reports the coverage `sampled_state_with_accessibility_notific
 
 ## Screenshots
 
-`session.screenshot` takes a screen or a list of screens, a new absolute `artifact_dir` within the current project's `.local/build/tmp`, `timeout_ms`, `max_skew_ms: 1..10000` (default `500`) and an optional `expected_generation`. The `rect: {x, y, width, height}` field crops one screen in original coordinates. The manifest records the SHA-256 of each PNG, the source, read intervals and the consistency verdict. A joint three-screen screenshot takes `screens: [primary, secondary, cluster]` and a new `artifact_dir`; `max_age_ms` is unsupported in such a request because it is for Android only.
+`session.screenshot` takes a screen or a list of screens, a new absolute `artifact_dir` within the current project's `.local/work/tmp`, `timeout_ms`, `max_skew_ms: 1..10000` (default `500`) and an optional `expected_generation`. The `rect: {x, y, width, height}` field crops one screen in original coordinates. The manifest records the SHA-256 of each PNG, the source, read intervals and the consistency verdict. A joint three-screen screenshot takes `screens: [primary, secondary, cluster]` and a new `artifact_dir`; `max_age_ms` is unsupported in such a request because it is for Android only.
 
 Parallel reads check that the session, boot and frame generation remain unchanged, but screen output is not synchronized. A positive `after_sequence` requires a strictly greater cluster frame sequence. If the backing file changes while the request waits and the resulting frame is at or below the cursor, the request returns `TEST_FRAME_EPOCH`. Zero or an omitted cursor captures the current frame. Android supports only a zero or omitted cursor. For one Android screen, `max_age_ms: 1..10000` checks the SDK frame creation-time estimate on the Unix clock at receipt, with a 2 ms margin. When the realtime and steady clocks differ by more than 2 ms or the timestamp is zero or in the future, the response is `TEST_FRAME_CLOCK`; when the frame is older than the limit, `TEST_FRAME_STALE`.
 
@@ -436,7 +436,7 @@ The restart sequence:
 | `start` | `{profile, with_cluster, seconds, scenario, boot}` for a new session | — |
 | `profile`, `session` | An existing session instead of `start` | — |
 | `cases` | `[{id, op, ...}]`, 1 to 64 tests with unique `id` values | — |
-| `artifact_dir` | An absolute, normalized path to a new directory under `.local/build/tmp` | — |
+| `artifact_dir` | An absolute, normalized path to a new directory under `.local/work/tmp` | — |
 | `artifact_budget_bytes` | 16777216..536870912 | `134217728` |
 | `cleanup` | `stop` or `leave_running` | `stop` for a new session, `leave_running` for an existing one |
 

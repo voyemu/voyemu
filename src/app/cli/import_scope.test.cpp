@@ -46,7 +46,7 @@ int main(int argc, char **argv) try {
         return 0;
     }
 
-    const auto root = std::filesystem::absolute(".local/build/tmp") /
+    const auto root = std::filesystem::absolute(".local/work/tmp") /
                       ("import-scope-" + random_token());
     ensure_private_directory(root);
     struct Cleanup {

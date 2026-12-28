@@ -241,7 +241,7 @@ int main(int argc, char **argv) {
             bool mutation_rejected = false;
             try {
                 prepare_java_artifacts(root, mutation_runtime, mutation_request,
-                                       root / ".local/build/inflight-fixture", 10000);
+                                       root / ".local/work/inflight-fixture", 10000);
             } catch (const std::exception &error) {
                 mutation_rejected =
                         std::string(error.what()).find("profile source changed during operation") !=
@@ -249,7 +249,7 @@ int main(int argc, char **argv) {
             }
 
             check(mutation_rejected &&
-                  !std::filesystem::exists(root / ".local/build/inflight-fixture/result.json"));
+                  !std::filesystem::exists(root / ".local/work/inflight-fixture/result.json"));
             std::cout << "Pinned helper cuts survive unrelated Java edit; corrupt helper, "
                          "receipt, dependency and owner rejected independently\n";
 
@@ -720,7 +720,10 @@ int main(int argc, char **argv) {
         auto &b = *build.build;
         b.sdk = overlay_root / ".local/sdk";
         ensure_private_directory(b.sdk);
-        b.work = overlay_root / ".local/work";
+        // The artifact work directory is a dedicated fresh subdirectory: the handoff receipts
+        // below live in sibling .local/work/{first,second,library}, so the product's
+        // fresh-work contract stays intact without creating b.work ahead of the requests.
+        b.work = overlay_root / ".local/work" / "artifacts";
         b.patch_data = fixture / "patch-data.json";
         b.patch_data_sha256 = file(b.patch_data, "{}");
         b.key = fixture / "platform.pk8";
@@ -831,7 +834,7 @@ int main(int argc, char **argv) {
             const std::string name = id;
             const bool library = name == "library";
             const auto output = library ? std::string("libown.so") : name;
-            const auto dir = overlay_root / ".local/build" / id;
+            const auto dir = overlay_root / ".local/work" / id;
             const auto output_pin = file(dir / output, elf_bytes);
             const auto url = "https://example.invalid/" + build.profile + "-" + name + "-" + output;
             manifest["androidNativeComponents"][build.profile + "/" + name] = {
@@ -918,9 +921,9 @@ int main(int argc, char **argv) {
         std::swap(invalid_executable.build.value().native_components["first"],
                   invalid_executable.build.value().native_components["second"]);
         reject(overlay_root, invalid_executable);
-        file(overlay_root / ".local/build/first/first", "tampered");
+        file(overlay_root / ".local/work/first/first", "tampered");
         reject(overlay_root, executable_build);
-        file(overlay_root / ".local/build/first/first", elf_bytes);
+        file(overlay_root / ".local/work/first/first", elf_bytes);
         write_private_json(profile_dir / "profile.json", overlay_profile);
         std::filesystem::remove(overlay_root / "src/app/toolchain.json");
         std::filesystem::copy_file(root / "src/app/toolchain.json",
@@ -1114,7 +1117,8 @@ int main(int argc, char **argv) {
         a11build.profile_sha256 =
                 sha256_bytes(authoring_profile_bytes(receipt_root, a11build.profile));
         a11build.build->sdk = receipt_root / ".local/sdk";
-        a11build.build->work = receipt_root / ".local/work";
+        // Same fresh dedicated artifact subdirectory, distinct from every fixture input.
+        a11build.build->work = receipt_root / ".local/work" / "artifacts";
 
         for (const auto &[name, pin] : b.tool_files) {
             (void)pin;

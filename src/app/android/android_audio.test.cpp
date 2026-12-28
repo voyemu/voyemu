@@ -139,7 +139,7 @@ int main() {
         }
 
         {
-            const auto fixture = std::filesystem::current_path() / ".local/build/tmp" /
+            const auto fixture = std::filesystem::current_path() / ".local/work/tmp" /
                                  ("audio-diagnostic-" + random_token());
             const auto directory = fixture / ".local/machines/profile/sessions" /
                                    std::string(32, 'a');
@@ -249,7 +249,7 @@ int main() {
         }
 
         {
-            const auto directory = std::filesystem::current_path() / ".local/build/tmp" /
+            const auto directory = std::filesystem::current_path() / ".local/work/tmp" /
                                    ("preparation-audio-" + random_token());
             ensure_private_directory(directory);
             struct Cleanup {

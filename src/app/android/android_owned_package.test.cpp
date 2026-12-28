@@ -32,7 +32,7 @@ int main() {
         check(android_package_detail::install_failure("owned.package", 9, "")
                               .find("exit=9 pm=<empty PM output>") != std::string::npos,
               "empty PM failure hidden");
-        const auto stage = std::filesystem::current_path() / ".local/build/tmp" /
+        const auto stage = std::filesystem::current_path() / ".local/work/tmp" /
                            ("owned-package-test-" + random_token()),
                    machine = stage / "android";
         ensure_private_directory(machine / "packages");

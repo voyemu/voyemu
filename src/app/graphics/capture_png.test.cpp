@@ -89,12 +89,7 @@ int main() try {
     }
 
     assert(rejected);
-    const auto root = std::filesystem::path(__FILE__)
-                              .parent_path()
-                              .parent_path()
-                              .parent_path()
-                              .parent_path() /
-                      ".local/build/tmp" / ("test-png-" + random_token());
+    const auto root = std::filesystem::temp_directory_path() / ("test-png-" + random_token());
     ensure_private_directory(root);
     output::write_artifact(root / "frame.png", png);
     assert(std::filesystem::file_size(root / "frame.png") == png.size());

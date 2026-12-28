@@ -29,7 +29,7 @@ jobs:
               if: inputs.key != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/qnx-guest/asset
+                  path: .local/work/qnx-guest/asset
                   key: asset-qnx-guest-${{ inputs.key }}
             # Restores or installs Zig, CMake, Ninja and the JDK of the linux set; the recipe downloads the pinned headers.
             - uses: ./.github/actions/toolchains
@@ -41,7 +41,7 @@ jobs:
             - name: Build every module set twice
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  out="$PWD/.local/build/qnx-guest"
+                  out="$PWD/.local/work/qnx-guest"
                   for copy in asset repeat; do
                       cmake -DKIND=qnx-guest "-DOUTPUT=$out/$copy" -DPARALLEL=4 -P src/dev/ci/asset-build.cmake
                   done
@@ -49,16 +49,16 @@ jobs:
             - name: List the built files
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  cd .local/build/qnx-guest/asset
+                  cd .local/work/qnx-guest/asset
                   rm -f SHA256SUMS
                   find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
             - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/qnx-guest/asset
+                  path: .local/work/qnx-guest/asset
                   key: asset-qnx-guest-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-qnx-guest
-                  path: .local/build/qnx-guest/asset/
+                  path: .local/work/qnx-guest/asset/
                   if-no-files-found: error

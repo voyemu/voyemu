@@ -455,7 +455,7 @@ static int listener_child(const char *path, unsigned port, bool pair) {
 }
 
 static void retained_owner_tests(const std::filesystem::path &self) {
-    const auto root = std::filesystem::current_path() / ".local/build/tmp" /
+    const auto root = std::filesystem::current_path() / ".local/work/tmp" /
                       ("adb-lease-" + random_token());
 
     ensure_private_directory(root);

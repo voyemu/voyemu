@@ -192,9 +192,9 @@ public final class PreparationMainTest {
                             root.resolve(".local"),
                             root.resolve(".local/toolchains"),
                             root.resolve(".local/toolchains/downloads"),
-                            root.resolve(".local/build"),
-                            root.resolve(".local/build/tmp"),
-                            root.resolve(".local/build/logs"));
+                            root.resolve(".local/work"),
+                            root.resolve(".local/work/tmp"),
+                            root.resolve(".local/work/logs"));
             Path sdk = root.resolve("native-sdk");
             Toolchains explicit =
                     new Toolchains(storage, Map.of(), sdk, null, null, separatePlatform);

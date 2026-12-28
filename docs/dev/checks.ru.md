@@ -6,9 +6,9 @@
 
 | Проверка | Команда | Инструмент и настройка |
 | --- | --- | --- |
-| Форматирование и Checkstyle | `cmake --build .local/build/native --target format-check` | clang-format 23.1.3 с `config/config-clang-format.yaml`, Uncrustify 0.83.0 с `config/config-uncrustify.cfg`, `src/dev/format/JavaBlankLines.java`, google-java-format 2.0.0 в стиле AOSP, Checkstyle 12.3.1 с `config/config-checkstyle.xml` |
-| clang-tidy | `cmake --build .local/build/native --target tidy-check` | clang-tidy 23.1.3 с `config/config-clang-tidy.yaml` |
-| Error Prone | `cmake --build .local/build/native --target errorprone-check` | Error Prone 2.52.0 на закреплённом JDK |
+| Форматирование и Checkstyle | `cmake --build .local/work/example/build --target format-check` | clang-format 23.1.3 с `config/config-clang-format.yaml`, Uncrustify 0.83.0 с `config/config-uncrustify.cfg`, `src/dev/format/JavaBlankLines.java`, google-java-format 2.0.0 в стиле AOSP, Checkstyle 12.3.1 с `config/config-checkstyle.xml` |
+| clang-tidy | `cmake --build .local/work/example/build --target tidy-check` | clang-tidy 23.1.3 с `config/config-clang-tidy.yaml` |
+| Error Prone | `cmake --build .local/work/example/build --target errorprone-check` | Error Prone 2.52.0 на закреплённом JDK |
 | EditorConfig | `java src/dev/checks/EditorConfigCheck.java .` | Окончания строк, финальный перевод строки, пробелы в конце строк и отступы по `config/config-editor` |
 | Документация | `java src/dev/checks/CheckDocs.java .` | Пары страниц, ссылки, термины глоссария и записи о решениях |
 | Платформенные макросы | `java src/dev/checks/CheckPlatformMacros.java .` | Условия по хосту и архитектуре и имена файлов отдельных хостов вне `src/app/os/`, оставшиеся файлы перечислены в `config/config-platform-macros.txt` и `config/config-platform-files.txt` |
@@ -23,8 +23,8 @@
 `lint` запускает все проверки из таблицы, не меняя файлы; `src/dev/checks/checks.cmake` запускает проверки Java из `src/dev/checks` и сообщает о каждой проверке с замечаниями. [CI](ci.ru.md#рабочий-процесс-ci) запускает те же проверки в своих заданиях. `lint-fix` — локальная команда перед коммитом: она применяет все автоматические исправления, затем запускает `lint`, который завершается ошибкой, если замечания остались. Их разработчик исправляет вручную.
 
 ```sh
-cmake --build .local/build/native --target lint-fix
-cmake --build .local/build/native --target lint
+cmake --build .local/work/example/build --target lint-fix
+cmake --build .local/work/example/build --target lint
 ```
 
 `lint-fix` сначала запускает `tidy-fix`: он применяет исправления тех проверок clang-tidy, которые лишь переписывают тот же код, — фигурные скобки вокруг операторов, `else` после `return`, лишние переходы, `nullptr` и `override`. Исправления проверок `bugprone` меняют поведение, поэтому их вносят вручную. Затем `lint-fix` запускает цель `format`, которая заодно форматирует исправления clang-tidy. `lint-fix` выполняет свои шаги через `cmake --build`; `CMAKE_BUILD_PARALLEL_LEVEL` ограничивает их параллельные задания.

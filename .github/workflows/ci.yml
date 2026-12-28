@@ -59,19 +59,19 @@ jobs:
                   fi
                   # A pull request runs on its merge commit, whose first parent is the base branch.
                   if [[ "$EVENT" == pull_request ]]; then base=HEAD^1; else base=$(git merge-base origin/main HEAD); fi
-                  mkdir -p .local/build
-                  git diff --name-only --no-renames "$base" HEAD > .local/build/changes.txt
+                  mkdir -p .local/work
+                  git diff --name-only --no-renames "$base" HEAD > .local/work/changes.txt
                   {
                       echo full=false
-                      java src/dev/ci/ChangeScope.java scope .local/build/changes.txt
+                      java src/dev/ci/ChangeScope.java scope .local/work/changes.txt
                       echo 'files<<CHANGES_END'
-                      cat .local/build/changes.txt
+                      cat .local/work/changes.txt
                       echo CHANGES_END
                   } >> "$GITHUB_OUTPUT"
-                  cat .local/build/changes.txt
+                  cat .local/work/changes.txt
             - run: cmake -DJAVA="$JAVA_HOME/bin/java" -P src/dev/checks/checks.cmake
             # The formatter fixtures first, so the rules are proven on known inputs before they judge the tree.
-            - run: cmake -DWORK="$PWD/.local/build/format-test" -P src/dev/format/format.test.cmake
+            - run: cmake -DWORK="$PWD/.local/work/format-test" -P src/dev/format/format.test.cmake
             - run: cmake -DVOYEMU_FORMAT_MODE=check -P src/dev/format/format.cmake
 
     errorprone:
@@ -88,7 +88,7 @@ jobs:
             - uses: ./.github/actions/toolchains
               with:
                   set: lint
-            - run: cmake -DVOYEMU_ERRORPRONE_OUTPUT="$PWD/.local/build/errorprone" -P src/app/errorprone.cmake
+            - run: cmake -DVOYEMU_ERRORPRONE_OUTPUT="$PWD/.local/work/errorprone" -P src/app/errorprone.cmake
 
     linux:
         needs: lint
@@ -107,17 +107,17 @@ jobs:
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: linux
-            - run: cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            - run: cmake -S src/app -B .local/work/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - id: build
-              run: cmake --build .local/build/linux --parallel 4
+              run: cmake --build .local/work/linux --parallel 4
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
                   variant: linux
                   save: 'true'
-            - run: ./.local/build/linux/voyemu --help
+            - run: ./.local/work/linux/voyemu --help
             # The size of the launcher and of its sections, to compare size changes between commits.
-            - run: ls -l .local/build/linux/voyemu && size -A .local/build/linux/voyemu
+            - run: ls -l .local/work/linux/voyemu && size -A .local/work/linux/voyemu
             # Tests labeled deps need toolchains installed by deps and tests labeled oem need imported OEM inputs.
             - name: Check workflow pin reader
               run: bash src/dev/ci/workflow-pin.test.sh
@@ -136,8 +136,8 @@ jobs:
                   sudo chown "$(id -u):$(id -g)" "$volume"
                   echo "VOYEMU_TEST_EXTERNAL_MACHINE_VOLUME=$volume" >> "$GITHUB_ENV"
             - run: |
-                  ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure --parallel 2 --no-tests=error --output-junit host-tests.xml
-                  cmake -DHOST=linux-x64 "-DRESULT=$PWD/.local/build/linux/host-tests.xml" -P src/dev/ci/test-result.cmake
+                  ctest --test-dir .local/work/linux --label-exclude 'oem|deps' --output-on-failure --parallel 2 --no-tests=error --output-junit host-tests.xml
+                  cmake -DHOST=linux-x64 "-DRESULT=$PWD/.local/work/linux/host-tests.xml" -P src/dev/ci/test-result.cmake
             # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
             - name: Run the source-fixture suites
               if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -145,15 +145,15 @@ jobs:
               env:
                   JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
               run: |
-                  ctest --test-dir .local/build/linux --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
-                  cmake -DRESULT="$PWD/.local/build/linux/source-fixtures.xml" -P src/dev/ci/test-result.cmake
+                  ctest --test-dir .local/work/linux --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
+                  cmake -DRESULT="$PWD/.local/work/linux/source-fixtures.xml" -P src/dev/ci/test-result.cmake
             # The tree is built, so generated headers and the recorded dependencies exist.
             - name: Run clang-tidy
               if: ${{ !cancelled() && steps.build.outcome == 'success' }}
               env:
                   FULL: ${{ needs.lint.outputs.full }}
                   CHANGES: ${{ needs.lint.outputs.files }}
-              run: bash src/dev/ci/tidy.sh .local/build/linux
+              run: bash src/dev/ci/tidy.sh .local/work/linux
 
     macos-native:
         needs: lint
@@ -161,13 +161,13 @@ jobs:
         runs-on: macos-15
         timeout-minutes: 75
         env:
-            TMPDIR: ${{ github.workspace }}/.local/build/native-host/tmp
+            TMPDIR: ${{ github.workspace }}/.local/work/native-host/tmp
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ inputs.ref }}
                   persist-credentials: false
-            - run: mkdir -p .local/build/native-host/tmp
+            - run: mkdir -p .local/work/native-host/tmp
             - uses: ./.github/actions/toolchains
               with:
                   set: macos
@@ -177,20 +177,20 @@ jobs:
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: macos
-            - run: cmake -S src/app -B .local/build/native-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
+            - run: cmake -S src/app -B .local/work/native-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_OBJC_COMPILER_LAUNCHER=ccache -DCMAKE_OBJCXX_COMPILER_LAUNCHER=ccache
             - id: build
-              run: cmake --build .local/build/native-host --parallel 3
+              run: cmake --build .local/work/native-host --parallel 3
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
                   variant: macos
                   save: 'true'
-            - run: ./.local/build/native-host/voyemu --help
-            - run: codesign --verify --strict ./.local/build/native-host/voyemu
-            - run: ls -l .local/build/native-host/voyemu && size -m .local/build/native-host/voyemu
+            - run: ./.local/work/native-host/voyemu --help
+            - run: codesign --verify --strict ./.local/work/native-host/voyemu
+            - run: ls -l .local/work/native-host/voyemu && size -m .local/work/native-host/voyemu
             - run: |
-                  ctest --test-dir .local/build/native-host --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
-                  cmake -DHOST=macos-arm64 "-DRESULT=$PWD/.local/build/native-host/host-tests.xml" -P src/dev/ci/test-result.cmake
+                  ctest --test-dir .local/work/native-host --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
+                  cmake -DHOST=macos-arm64 "-DRESULT=$PWD/.local/work/native-host/host-tests.xml" -P src/dev/ci/test-result.cmake
             # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
             - name: Run the source-fixture suites
               if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.lint.outputs.prepare == 'true' }}
@@ -198,8 +198,8 @@ jobs:
               env:
                   JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
               run: |
-                  ctest --test-dir .local/build/native-host --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
-                  cmake -DRESULT="$PWD/.local/build/native-host/source-fixtures.xml" -P src/dev/ci/test-result.cmake
+                  ctest --test-dir .local/work/native-host --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
+                  cmake -DRESULT="$PWD/.local/work/native-host/source-fixtures.xml" -P src/dev/ci/test-result.cmake
 
     windows-cross:
         needs: lint
@@ -207,7 +207,7 @@ jobs:
         runs-on: ubuntu-24.04
         timeout-minutes: 75
         env:
-            WINEPREFIX: ${{ github.workspace }}/.local/build/wine-ci/prefix
+            WINEPREFIX: ${{ github.workspace }}/.local/work/wine-ci/prefix
             WINEARCH: win64
             WINEDEBUG: -all
             WINEDLLOVERRIDES: mscoree,mshtml=
@@ -222,28 +222,28 @@ jobs:
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: windows-cross
-            - run: cmake -S src/app -B .local/build/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            - run: cmake -S src/app -B .local/work/windows-cross -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - id: build
-              run: cmake --build .local/build/windows-cross --parallel 4
+              run: cmake --build .local/work/windows-cross --parallel 4
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
                   variant: windows-cross
                   save: 'true'
             # Cross-built binaries run through Wine below; no PDB may be produced.
-            - run: test -f .local/build/windows-cross/voyemu.exe && test -z "$(find .local/build/windows-cross -name '*.pdb' -print -quit)"
-            - run: ls -l .local/build/windows-cross/voyemu.exe && objdump -h .local/build/windows-cross/voyemu.exe
+            - run: test -f .local/work/windows-cross/voyemu.exe && test -z "$(find .local/work/windows-cross -name '*.pdb' -print -quit)"
+            - run: ls -l .local/work/windows-cross/voyemu.exe && objdump -h .local/work/windows-cross/voyemu.exe
             - run: bash src/dev/ci/wine-install.sh
             - run: |
                   mkdir -p "$WINEPREFIX"
                   xvfb-run -a wineboot -u
-            - run: xvfb-run -a cmake -DBUILD="$PWD/.local/build/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
+            - run: xvfb-run -a cmake -DBUILD="$PWD/.local/work/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
             - name: Run clang-tidy
               if: ${{ !cancelled() && steps.build.outcome == 'success' }}
               env:
                   FULL: ${{ needs.lint.outputs.full }}
                   CHANGES: ${{ needs.lint.outputs.files }}
-              run: bash src/dev/ci/tidy.sh .local/build/windows-cross
+              run: bash src/dev/ci/tidy.sh .local/work/windows-cross
             - if: always()
               run: |
                   if [[ -d "$WINEPREFIX" ]]; then
@@ -268,14 +268,14 @@ jobs:
             run:
                 shell: pwsh
         env:
-            TEMP: ${{ github.workspace }}\.local\build\windows-native\tmp
-            TMP: ${{ github.workspace }}\.local\build\windows-native\tmp
+            TEMP: ${{ github.workspace }}\.local\work\windows-native\tmp
+            TMP: ${{ github.workspace }}\.local\work\windows-native\tmp
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ inputs.ref }}
                   persist-credentials: false
-            - run: New-Item -ItemType Directory -Force .local/build/windows-native/tmp | Out-Null
+            - run: New-Item -ItemType Directory -Force .local/work/windows-native/tmp | Out-Null
             - name: Prepare private fixture location
               run: |
                   $fixtures = Join-Path $env:USERPROFILE "voyemu-native-test-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
@@ -290,23 +290,23 @@ jobs:
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: windows
-            - run: cmake -S src/app -B .local/build/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            - run: cmake -S src/app -B .local/work/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - id: build
-              run: cmake --build .local/build/windows-native --parallel 4
+              run: cmake --build .local/work/windows-native --parallel 4
             - if: always()
               uses: ./.github/actions/compiler-cache
               with:
                   variant: windows
                   save: 'true'
-            - run: .\.local\build\windows-native\voyemu.exe --help
-            - run: (Get-Item .local/build/windows-native/voyemu.exe).Length
+            - run: .\.local\work\windows-native\voyemu.exe --help
+            - run: (Get-Item .local/work/windows-native/voyemu.exe).Length
             # Host-only checks exclude dependency and OEM suites; missing inputs remain failures in strict suites.
             - name: Run native Windows host tests
               id: host-tests
               run: |
-                  ctest --test-dir .local/build/windows-native --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
+                  ctest --test-dir .local/work/windows-native --label-exclude 'oem|deps' --output-on-failure --parallel 1 --no-tests=error --output-junit host-tests.xml
                   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-                  cmake -DHOST=windows-x64 "-DRESULT=$PWD/.local/build/windows-native/host-tests.xml" -P src/dev/ci/test-result.cmake
+                  cmake -DHOST=windows-x64 "-DRESULT=$PWD/.local/work/windows-native/host-tests.xml" -P src/dev/ci/test-result.cmake
             # Suites labeled source-fixture need only public pinned tools; OEM inputs stay explicitly excluded.
             - name: Run the source-fixture suites
               if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.lint.outputs.prepare == 'true' }}
@@ -314,8 +314,8 @@ jobs:
               env:
                   JAVA_TOOL_OPTIONS: -XX:ActiveProcessorCount=1 -Xmx512m
               run: |
-                  ctest --test-dir .local/build/windows-native --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
-                  cmake -DRESULT="$PWD/.local/build/windows-native/source-fixtures.xml" -P src/dev/ci/test-result.cmake
+                  ctest --test-dir .local/work/windows-native --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
+                  cmake -DRESULT="$PWD/.local/work/windows-native/source-fixtures.xml" -P src/dev/ci/test-result.cmake
             # Failed CLI fixtures retain supervisor logs and state; passing fixtures remove their roots.
             - name: Upload retained native fixture diagnostics
               if: failure() && steps.host-tests.outcome == 'failure'

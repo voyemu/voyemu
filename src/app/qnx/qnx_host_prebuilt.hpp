@@ -234,7 +234,7 @@ inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const J
     ensure_private_directory(parent);
     const auto lock = owner_lock(parent / "qnx-host.lock");
     require(lock->held(), "installation already owned");
-    const auto stage = root / ".local/build/tmp" / ("qnx-host-prebuilt-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("qnx-host-prebuilt-" + random_token());
     struct Stage {
         std::filesystem::path path;
 

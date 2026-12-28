@@ -316,8 +316,8 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
     }
 
     need(root.is_absolute() && std::filesystem::canonical(root) == root && output.is_absolute() &&
-                 output.lexically_normal() == output && inside(output, root / ".local/build") &&
-                 output != root / ".local/build" && !std::filesystem::exists(output),
+                 output.lexically_normal() == output && inside(output, root / ".local/work") &&
+                 output != root / ".local/work" && !std::filesystem::exists(output),
          "QNX_GUEST_PATH");
     need(zig.is_absolute() && std::filesystem::is_regular_file(zig) &&
                  !std::filesystem::is_symlink(zig),
@@ -780,8 +780,8 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
     }
 
     need(root.is_absolute() && std::filesystem::canonical(root) == root && output.is_absolute() &&
-                 output.lexically_normal() == output && inside(output, root / ".local/build") &&
-                 output != root / ".local/build" && !std::filesystem::exists(output),
+                 output.lexically_normal() == output && inside(output, root / ".local/work") &&
+                 output != root / ".local/work" && !std::filesystem::exists(output),
          "QNX_GUEST_PATH");
     need(qinggan09 == !startup_baseline.empty() && qinggan09 == !sysmgrtool_original.empty(),
          "QNX_GUEST_OEM_DATA_ADAPTER");

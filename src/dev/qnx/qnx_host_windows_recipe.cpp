@@ -254,9 +254,9 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
             "insufficient source build disk reserve");
     const auto token = random_token();
     // The pinned QEMU tar contains nested ROM paths up to 180 characters long.
-    const auto stage = root / ".local/build/tmp" / ("qw-" + token);
+    const auto stage = root / ".local/work/tmp" / ("qw-" + token);
     ensure_private_directory(stage);
-    QnxHostBuildStage cleanup{stage, root / ".local/build" / ("qnx-windows-source-" + token)};
+    QnxHostBuildStage cleanup{stage, root / ".local/work" / ("qnx-windows-source-" + token)};
     const auto cache = root / ".local/toolchains/downloads/qnx-host";
     ensure_private_directory(cache);
     auto get = [&](const Json &spec) {

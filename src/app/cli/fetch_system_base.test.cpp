@@ -44,7 +44,7 @@ static std::string failure(const std::function<void()> &call) {
 
 int main() {
     try {
-        const auto root = std::filesystem::absolute(".local/build/tmp/fetch-system-base-test-" +
+        const auto root = std::filesystem::absolute(".local/work/tmp/fetch-system-base-test-" +
                                                     random_token());
         ensure_private_directory(root);
         const std::string profile = "test-system-base";

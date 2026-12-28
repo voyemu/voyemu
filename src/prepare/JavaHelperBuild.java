@@ -799,8 +799,8 @@ public final class JavaHelperBuild {
 
         if (args.length == 8) {
             need(
-                    sourceRoot.startsWith(root.resolve(".local/build/tmp"))
-                            && !sourceRoot.equals(root.resolve(".local/build/tmp")),
+                    sourceRoot.startsWith(root.resolve(".local/work/tmp"))
+                            && !sourceRoot.equals(root.resolve(".local/work/tmp")),
                     "owned source snapshot required");
         }
 

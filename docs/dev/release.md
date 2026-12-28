@@ -50,7 +50,7 @@ OEM inputs and images derived from them are never part of a release.
 
 The extracted directory is the installation root: `deps`, `build` and `export` create `.local/` in it, and `build` creates `machines/`, see [local roots](../how/local-roots.md). The launcher selects the root from its own location, so commands need no root option. It takes the first of:
 
-1. The directory of the resolved launcher if it contains `profiles/` or at least one of `.local/machines/`, `.local/toolchains/` and `.local/build/`.
+1. The directory of the resolved launcher if it contains `profiles/` or at least one of `.local/machines/`, `.local/toolchains/` and `.local/work/`.
 2. The nearest ancestor of the launcher with both `profiles/` and `src/app/` (a source checkout).
 3. The working directory if it contains one of the three `.local/` directories above.
 4. On macOS, an existing installation with `voyemu` and `profiles/` in `~/Library/Application Support/Voyemu`.
@@ -68,8 +68,8 @@ Preparation uses the pinned Java helper and guest Java assets even in a source c
 On Linux, set `VERSION` to the version of the launcher built from `HEAD`.
 
 ```sh
-cmake --install .local/build/native --component Runtime --prefix "$PWD/.local/build/stage"
-src/dev/release/archive.sh "${VERSION:?}" linux-x64 .local/build/stage .local/build/release
+cmake --install .local/work/example/build --component Runtime --prefix "$PWD/.local/work/example/stage"
+src/dev/release/archive.sh "${VERSION:?}" linux-x64 .local/work/example/stage .local/work/example/release
 ```
 
 The `Runtime` install component of CMake holds the launcher, `notices/` and the window artwork of `profiles/common/`. `archive.sh VERSION HOST STAGE OUTPUT` takes the launcher and `notices/` from it, adds the tracked files of `profiles/` and the root texts and writes the archive of `HOST` with its `.sha256` file to `OUTPUT`. Entries are sorted, directories have mode 755, files 644 and the launcher 755, owner and group are 0, and every time is 00:00 UTC of `VOYEMU_RELEASE_DATE` in the HEAD commit, or `SOURCE_DATE_EPOCH` when it is set, so a rerun writes the same bytes. The script runs on Linux with git, GNU tar and xz; the [ZIP packer](ci.md#packing-zip-archives) packs the Windows zip with the CMake in `CMAKE`, by default `cmake`, and the pinned 7-Zip, so its entries follow the path components and its times the 2-second steps of a DOS time. The CTest `release_archive` builds the Linux and Windows archives twice, compares them, checks their layout and runs the extracted Linux launcher without `src/`.

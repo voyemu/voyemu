@@ -32,7 +32,7 @@ runs:
                   .local/toolchains
                   !.local/toolchains/kernel-host
                   !.local/toolchains/kernel-clang
-                  .local/build/kernel/base
+                  .local/work/kernel/base
               key: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-${{ hashFiles('src/app/toolchain.json', 'src/prepare/toolchain.json', 'src/prepare/libraries.json', 'src/app/dependencies.lock.json', 'src/app/platform/component.json', 'src/app/api/component.json', 'src/guest/qnx/component.json', 'profiles/common-*/components/kernel/component.json', 'src/dev/ci/toolchains.sh', 'src/dev/toolchains/install.cmake', 'src/dev/format/uncrustify.cmake', 'src/dev/ci/toolchain-pins.cmake', 'src/dev/ci/asset-pin-json.cmake', 'src/dev/toolchains/download.cmake', 'src/dev/toolchains/pinned-download.cmake', '.github/actions/toolchains/action.yml') }}${{ steps.kernel-base.outputs.suffix }}
               restore-keys: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-
         - if: startsWith(inputs.set, 'kernel-')
@@ -126,7 +126,7 @@ runs:
                   .local/toolchains
                   !.local/toolchains/kernel-host
                   !.local/toolchains/kernel-clang
-                  .local/build/kernel/base
+                  .local/work/kernel/base
               key: ${{ steps.toolchains.outputs.cache-primary-key }}
         - if: runner.os == 'Windows'
           shell: pwsh

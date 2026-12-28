@@ -38,7 +38,7 @@ public final class QnxOriginalsTest {
                     originals = inputs.resolve("qnx");
             Files.createDirectories(directory);
             Files.createDirectories(originals);
-            Files.createDirectories(root.resolve(".local/build/tmp"));
+            Files.createDirectories(root.resolve(".local/work/tmp"));
             Map<String, byte[]> bytes = new LinkedHashMap<>();
             Map<String, Object> pins = new LinkedHashMap<>();
 

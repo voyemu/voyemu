@@ -271,7 +271,7 @@ void errors() {
           "uncatalogued errors keep English");
     // With the log file of the command, a catalog error names it, and an uncatalogued error shows
     // only its code and points to the local log.
-    const std::filesystem::path log = "/root/.local/build/logs/build-20261120-101512.log";
+    const std::filesystem::path log = "/root/.local/work/logs/build-20261120-101512.log";
     check(human_cli_error(std::make_exception_ptr(error), Language::russian, log) ==
                   "Voyemu: CLI_ARGUMENT: неизвестный параметр --x\nЛог: " + log.string() + "\n",
           "a catalog error names the log");

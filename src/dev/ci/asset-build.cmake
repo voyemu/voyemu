@@ -3,8 +3,8 @@
 # once for a developer. A recipe that runs a test executable of the launcher sources builds it in the build
 # directory beside OUTPUT with PARALLEL jobs, 3 by default. The Java recipes, android-java and the development
 # kernels run on Linux x64; a kernel kind builds the recipe that its "kernel" member in src/dev/ci/assets.json
-# names in .local/build/kernel/work with the toolchain set of the kind name, which for an API 30 recipe extracts
-# the kernel and ramdisk of the emulator image into .local/build/kernel/base.
+# names in .local/work/kernel/work with the toolchain set of the kind name, which for an API 30 recipe extracts
+# the kernel and ramdisk of the emulator image into .local/work/kernel/base.
 # Usage: cmake -DKIND=<kind> -DOUTPUT=<directory> [-DPARALLEL=<jobs>] -P src/dev/ci/asset-build.cmake
 cmake_minimum_required(VERSION 3.19)
 
@@ -95,10 +95,10 @@ elseif(KIND MATCHES "^kernel-")
         file(READ "${root}/profiles/${base}/components/kernel/component.json" component)
     endif()
     string(JSON api GET "${component}" android_api)
-    set(workspace "${root}/.local/build/kernel/work")
+    set(workspace "${root}/.local/work/kernel/work")
     set(images "")
     if(api EQUAL 30)
-        set(images "${root}/.local/build/kernel/base")
+        set(images "${root}/.local/work/kernel/base")
     endif()
     file(REMOVE_RECURSE "${workspace}")
     set(tool bash "${root}/src/prepare/kernel/kernel-tool.sh" "${recipe}")

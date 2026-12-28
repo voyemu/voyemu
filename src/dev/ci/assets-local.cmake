@@ -1,7 +1,7 @@
 # Builds each asset kind of the list KIND with the recipe of src/dev/ci/asset-build.cmake into
-# .local/build/<kind>/asset, which it replaces, and runs AssetPins local with the pinned JDK of the host: the pins of
+# .local/work/<kind>/asset, which it replaces, and runs AssetPins local with the pinned JDK of the host: the pins of
 # each kind name the release that the assets workflow publishes for the same inputs, and
-# .local/build/assets/SHA256SUMS lists the local files for the launcher of the source checkout. Rebuild the launcher
+# .local/work/assets/SHA256SUMS lists the local files for the launcher of the source checkout. Rebuild the launcher
 # afterwards. An empty KIND only removes the list.
 # Usage: cmake -DKIND=<kind>[;<kind>...] [-DPARALLEL=<jobs>] -P src/dev/ci/assets-local.cmake
 cmake_minimum_required(VERSION 3.19)
@@ -34,7 +34,7 @@ if(NOT EXISTS "${java}")
 endif()
 
 foreach(kind IN LISTS KIND)
-    set(output "${root}/.local/build/${kind}/asset")
+    set(output "${root}/.local/work/${kind}/asset")
     file(REMOVE_RECURSE "${output}")
     execute_process(COMMAND "${CMAKE_COMMAND}" "-DKIND=${kind}" "-DOUTPUT=${output}" "-DPARALLEL=${PARALLEL}"
                             -P "${root}/src/dev/ci/asset-build.cmake"

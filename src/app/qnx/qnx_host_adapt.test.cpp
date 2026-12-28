@@ -682,7 +682,7 @@ int main(int argc, char **argv) {
                                read(built / "readstub.bin"),
                                sha256_bytes(read_qnx_imagefs_file(ifs, "ifs_display.img")),
                                sha256_bytes(read_qnx_imagefs_file(ifs, "ifs_disk.img")));
-            const auto diagnostic = root / ".local/build/tmp/startupmgr-adapt-parity-v1.bin";
+            const auto diagnostic = root / ".local/work/tmp/startupmgr-adapt-parity-v1.bin";
 
             if (!std::filesystem::exists(diagnostic)) {
                 std::ofstream out(diagnostic, std::ios::binary);

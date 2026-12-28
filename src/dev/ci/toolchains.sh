@@ -156,8 +156,8 @@ while IFS=$'\t' read -r kind url sha destination binary; do
             ;;
         kernel-base)
             fetch "$url" "$sha" "$archive"
-            mkdir -p .local/build/kernel/base
-            unzip -j -o -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/build/kernel/base
+            mkdir -p .local/work/kernel/base
+            unzip -j -o -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/work/kernel/base
             rm "$archive"
             ;;
         *) echo "Invalid toolchain bootstrap record: $kind" >&2; exit 2 ;;

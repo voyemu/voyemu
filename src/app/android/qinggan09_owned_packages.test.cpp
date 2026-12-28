@@ -18,7 +18,7 @@ struct Fixture {
     Json packages = Json::array(), descriptor, spec;
 
     Fixture() {
-        root = std::filesystem::current_path() / ".local/build/tmp" /
+        root = std::filesystem::current_path() / ".local/work/tmp" /
                ("qinggan09-packages-" + random_token());
         machine = root / "android";
         ensure_private_directory(machine / "packages");

@@ -480,12 +480,15 @@ public final class CheckDocsTest {
                 files.get("docs/index.md")
                         .replace(
                                 "The cluster shows",
-                                "See /home/user/x and plans/2026 on KLG in .local/build/jobs/a; the"
+                                "See /home/user/x and plans/2026 on KLG in .local/work/tmp/a; the"
                                         + " cluster shows"));
         expect("internal markers", files, 1, "absolute home path /home/");
         expect("internal host", files, 1, "internal host name KLG");
         expect("plans reference", files, 1, "internal plans/ reference");
-        expect("private job path", files, 1, "private job path .local/build/jobs");
+        expect("private job path", files, 1, "private job path .local/work/tmp");
+        files = valid();
+        files.put("docs/index.md", files.get("docs/index.md") + "\nUse `.local/work/tmp`.\n");
+        expect("public artifact root", files, 0, "");
     }
 
     private static void expect(String name, Map<String, String> files, int exit, String output)

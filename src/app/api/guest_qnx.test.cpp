@@ -232,7 +232,7 @@ void observations(const std::filesystem::path &base) {
         auto request = owned.request("session.screenshot");
         request["screens"] = {"cluster"};
         request["timeout_ms"] = timeout;
-        request["artifact_dir"] = (owned.root / ".local/build/tmp" / random_token()).string();
+        request["artifact_dir"] = (owned.root / ".local/work/tmp" / random_token()).string();
 
         return instance.call(request);
     };
@@ -297,7 +297,7 @@ void screenshot_replaced_backing(const std::filesystem::path &base) {
 
         return instance.call(request);
     };
-    const auto artifacts = owned.root / ".local/build/tmp";
+    const auto artifacts = owned.root / ".local/work/tmp";
     const auto reset = screenshot(14, artifacts / "cursor-reset");
 
     if (reset.at("ok") != false) {

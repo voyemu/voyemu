@@ -323,7 +323,7 @@ public final class PreparationMain {
                     pinned.verify(
                             absolute(Json.str(item, "receipt")), Json.str(item, "receipt_sha256"));
             Failure.require(
-                    receipt.startsWith(root.resolve(".local/build"))
+                    receipt.startsWith(root.resolve(".local/work"))
                             && Files.size(receipt) <= 1024 * 1024,
                     "PREPARATION_NATIVE_COMPONENT",
                     "Owned receipt required",
@@ -509,9 +509,9 @@ public final class PreparationMain {
                         local,
                         local.resolve("toolchains"),
                         local.resolve("toolchains/downloads"),
-                        local.resolve("build"),
-                        local.resolve("build/tmp"),
-                        local.resolve("build/logs"));
+                        local.resolve("work"),
+                        local.resolve("work/tmp"),
+                        local.resolve("work/logs"));
         Inputs.Checked checked = Inputs.check(profile, storage, originals);
         Failure.require(
                 checked.ok(),

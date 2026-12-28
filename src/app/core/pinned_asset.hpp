@@ -9,7 +9,7 @@ namespace voyemu {
 // The checksum list of the locally built assets of a source checkout, relative to its root, which
 // `java src/dev/ci/AssetPins.java . local KIND...` writes in the format of sha256sum; each line
 // names a file by its SHA-256 and its path relative to the root.
-inline constexpr std::string_view local_asset_list = ".local/build/assets/SHA256SUMS";
+inline constexpr std::string_view local_asset_list = ".local/work/assets/SHA256SUMS";
 // The shared cache of the release assets of root, one <sha256>.blob per asset.
 std::filesystem::path pinned_asset_cache(const std::filesystem::path &root);
 // Installs the release asset that pin names, a {url, sha256} pin of toolchain.json built in CI and

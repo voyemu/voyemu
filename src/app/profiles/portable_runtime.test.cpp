@@ -1162,7 +1162,7 @@ void qnx_upgrade_checks(const std::filesystem::path &stage, bool firmware_611 = 
         publish_machine_qnx(root, profile, selected_machine, qnx_pin, qnx_source, new_qnx, [&] {
             if (++fail_at == 3) {
                 for (const auto &entry :
-                     std::filesystem::directory_iterator(root / ".local/build/tmp")) {
+                     std::filesystem::directory_iterator(root / ".local/work/tmp")) {
                     if (entry.is_directory() &&
                         entry.path().filename().string().starts_with("qnx-upgrade-")) {
                         retained = entry.path();
@@ -1217,7 +1217,7 @@ void qnx_upgrade_checks(const std::filesystem::path &stage, bool firmware_611 = 
 void qnx_persistent_upgrade_checks(const std::filesystem::path &stage, bool external = false) {
     const std::string profile = "free-09-chinese-20260106-6.0.3";
     const auto root = stage / (external ? "qnx-portable-upgrade" : "qnx-persistent-upgrade"),
-               seed = external ? root / ".local/build/portable-machine"
+               seed = external ? root / ".local/work/portable-machine"
                                : root / "machines" / profile;
     const std::string machine = external ? seed.filename().string() : "";
     const auto selected_machine = machine_identity(profile, machine);
@@ -1305,7 +1305,7 @@ void qnx_persistent_upgrade_checks(const std::filesystem::path &stage, bool exte
         }
 
         check(legacy_denied, "name-only publisher unexpectedly found a portable machine");
-        const auto alias = root / ".local/build/alias";
+        const auto alias = root / ".local/work/alias";
         std::filesystem::create_directory_symlink(seed, alias);
         bool alias_denied = false;
         try {
@@ -3409,7 +3409,7 @@ int main(int argc, char **argv) {
 
         if (option == "--observer-publication-lock") {
             const auto root = std::filesystem::canonical(std::filesystem::current_path()) /
-                              ".local/build/tmp" / ("observer-lock-" + random_token());
+                              ".local/work/tmp" / ("observer-lock-" + random_token());
             ensure_private_directory(root);
             struct Cleanup {
                 std::filesystem::path path;
@@ -3426,7 +3426,7 @@ int main(int argc, char **argv) {
 
         if (option == "--vbmeta-boot-pins-only" || option == "--vbmeta-publication-only") {
             const auto root = std::filesystem::canonical(std::filesystem::current_path()) /
-                              ".local/build/tmp" / ("vbmeta-regression-" + random_token());
+                              ".local/work/tmp" / ("vbmeta-regression-" + random_token());
             ensure_private_directory(root);
             struct Cleanup {
                 std::filesystem::path path;
@@ -3444,12 +3444,7 @@ int main(int argc, char **argv) {
         }
 
         if (argc == 2 && std::string_view(argv[1]) == "--passion-wheel-refresh-only") {
-            const auto scratch = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path() /
-                                 ".local/build/tmp" /
+            const auto scratch = std::filesystem::temp_directory_path() /
                                  ("passion-wheel-regression-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
@@ -3471,12 +3466,7 @@ int main(int argc, char **argv) {
 
         if (can_upgrade_only ||
             (argc == 2 && std::string_view(argv[1]) == "--passion-system-upgrade-only")) {
-            const auto scratch = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path() /
-                                 ".local/build/tmp" /
+            const auto scratch = std::filesystem::temp_directory_path() /
                                  ("system-upgrade-regression-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
@@ -3503,12 +3493,7 @@ int main(int argc, char **argv) {
         }
 
         if (argc == 2 && std::string_view(argv[1]) == "--qnx-upgrade-only") {
-            const auto project = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path();
-            const auto scratch = project / ".local/build/tmp" /
+            const auto scratch = std::filesystem::temp_directory_path() /
                                  ("qnx-upgrade-regression-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
@@ -5224,7 +5209,7 @@ int main(int argc, char **argv) {
                                   clock_identity,
                   "current QNX clock policy rebuilt its launch cache");
             auto stale_graphics = clock_launch;
-            const auto diagnostic_program = app / ".local/build/tmp/diagnostics-epoch/diag-host";
+            const auto diagnostic_program = app / ".local/work/tmp/diagnostics-epoch/diag-host";
             put(diagnostic_program, "old diagnostic host");
             stale_graphics["graphics"]["executable"] = diagnostic_program.string();
             stale_graphics["pins"].push_back({{"path", diagnostic_program.string()},

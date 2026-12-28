@@ -30,7 +30,7 @@ jobs:
               if: inputs.key != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/android-native/asset
+                  path: .local/work/android-native/asset
                   key: asset-android-native-${{ inputs.key }}
             # Restores or installs Zig, CMake, Ninja and the JDK of the linux set and, as a source-fixture input,
             # the pinned NDK; the recipe downloads the pinned AOSP sources of the components.
@@ -44,7 +44,7 @@ jobs:
             - name: Build every native component twice
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  out="$PWD/.local/build/android-native"
+                  out="$PWD/.local/work/android-native"
                   for copy in asset repeat; do
                       cmake -DKIND=android-native "-DOUTPUT=$out/$copy" -DPARALLEL=4 -P src/dev/ci/asset-build.cmake
                   done
@@ -52,16 +52,16 @@ jobs:
             - name: List the built files
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  cd .local/build/android-native/asset
+                  cd .local/work/android-native/asset
                   rm -f SHA256SUMS
                   find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
             - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/android-native/asset
+                  path: .local/work/android-native/asset
                   key: asset-android-native-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-android-native
-                  path: .local/build/android-native/asset/
+                  path: .local/work/android-native/asset/
                   if-no-files-found: error

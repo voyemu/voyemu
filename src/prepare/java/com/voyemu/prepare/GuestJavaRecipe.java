@@ -44,9 +44,9 @@ public final class GuestJavaRecipe {
                         local,
                         local.resolve("toolchains"),
                         local.resolve("toolchains/downloads"),
-                        local.resolve("build"),
-                        local.resolve("build/tmp"),
-                        local.resolve("build/logs"));
+                        local.resolve("work"),
+                        local.resolve("work/tmp"),
+                        local.resolve("work/logs"));
         Toolchains tools =
                 new Toolchains(
                         storage,

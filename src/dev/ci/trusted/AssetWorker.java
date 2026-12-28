@@ -25,7 +25,7 @@ final class AssetWorker extends AssetProtocol {
         this.sha = sha;
         this.repeat = repeat;
         this.mac = mac;
-        work = root.resolve(".local/build").resolve(id);
+        work = root.resolve(".local/work").resolve(id);
         k = kind(root, new AssetPins(root), id);
         require(k.key().equals(key), "Wrong worker key");
     }
@@ -98,8 +98,8 @@ final class AssetWorker extends AssetProtocol {
             String file = line.substring(66);
             require(
                     file.startsWith(".local/toolchains/")
-                            || file.startsWith(".local/build/java-runtime/downloads/")
-                            || file.startsWith(".local/build/kernel/base/"),
+                            || file.startsWith(".local/work/java-runtime/downloads/")
+                            || file.startsWith(".local/work/kernel/base/"),
                     "Unapproved input location");
             Path f = child(root.resolve(".local"), file.substring(7));
             require(
@@ -168,7 +168,7 @@ final class AssetWorker extends AssetProtocol {
                     "SDK archive pin");
 
             if (row[0].equals("kernel-base")) {
-                Path base = Files.createDirectories(root.resolve(".local/build/kernel/base"));
+                Path base = Files.createDirectories(root.resolve(".local/work/kernel/base"));
                 execute(
                         "unzip",
                         "-jq",
@@ -338,7 +338,7 @@ final class AssetWorker extends AssetProtocol {
         Path cache = source.resolve(".local/toolchains/downloads/qnx-host");
         binding(cache);
         String test = runner();
-        Path built = source.resolve(".local/build/qnx-host-payload");
+        Path built = source.resolve(".local/work/qnx-host-payload");
         execute(
                 "cmake",
                 "-DHOST=" + host,

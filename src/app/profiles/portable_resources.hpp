@@ -148,8 +148,8 @@ inline Json export_portable_resources(const std::filesystem::path &root, const J
 
         const auto bytes = project_file_bytes(root, file.generic_string(),
                                               portable_resource_limit(name));
-        ensure_private_directory(root / ".local/build/tmp");
-        const auto copy = root / ".local/build/tmp" / ("project-file-" + random_token());
+        ensure_private_directory(root / ".local/work/tmp");
+        const auto copy = root / ".local/work/tmp" / ("project-file-" + random_token());
         struct Cleanup {
             std::filesystem::path path;
 

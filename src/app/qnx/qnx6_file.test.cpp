@@ -139,7 +139,7 @@ std::string fixture() {
 }
 
 void fixtures() {
-    const auto directory = std::filesystem::current_path() / ".local" / "build" / "tmp" /
+    const auto directory = std::filesystem::current_path() / ".local" / "work" / "tmp" /
                            ("qnx6-longnames-" + random_token());
 
     need(std::filesystem::create_directories(directory), "fixture directory");
@@ -303,7 +303,7 @@ void fixtures() {
 
 void system_initialization_fixtures() {
     const auto directory = std::filesystem::absolute(std::filesystem::current_path() /
-                                                     ".local/build/tmp" /
+                                                     ".local/work/tmp" /
                                                      ("qnx6-system-" + random_token()));
 
     need(std::filesystem::create_directories(directory), "system fixture directory");
@@ -435,7 +435,7 @@ void system_initialization_fixtures() {
 // navigation video input and the exported input of the guest runtime. No OEM bytes and no live
 // map: the fixture carries only the file and the markers the product functions read.
 void navigation_fixtures() {
-    const auto directory = std::filesystem::current_path() / ".local" / "build" / "tmp" /
+    const auto directory = std::filesystem::current_path() / ".local" / "work" / "tmp" /
                            ("qnx6-navigation-" + random_token());
 
     need(std::filesystem::create_directories(directory), "navigation fixture directory");

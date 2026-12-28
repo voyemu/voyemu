@@ -172,7 +172,7 @@ Json import_snapshot_profile_inputs(const std::filesystem::path &root, std::stri
         return result;
     }
 
-    const auto stage = root / ".local/build/tmp" / ("snapshot-owner-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("snapshot-owner-" + random_token());
     ensure_private_directory(stage);
     struct Cleanup {
         std::filesystem::path path;

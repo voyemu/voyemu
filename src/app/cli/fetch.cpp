@@ -565,7 +565,7 @@ Json fetch_nxp_update(const std::filesystem::path &root, std::string_view profil
         return receipt;
     }
 
-    const auto stage = root / ".local/build/tmp" / ("nxp-owner-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("nxp-owner-" + random_token());
     ensure_private_directory(stage);
     const auto token = random_token();
     write_private_json(stage / "owner.json", {{"token", token}});
@@ -1178,7 +1178,7 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
             }
         });
 
-        const auto stage = root / ".local/build/tmp" / ("owner-extend-" + random_token());
+        const auto stage = root / ".local/work/tmp" / ("owner-extend-" + random_token());
         ensure_private_directory(stage);
         const auto token = random_token();
         write_private_json(stage / "owner.json", {{"token", token}});
@@ -1530,9 +1530,9 @@ Json fetch_update(const std::filesystem::path &root, std::string_view profile,
         }
     }
 
-    ensure_private_directory(root / ".local/build/tmp");
+    ensure_private_directory(root / ".local/work/tmp");
     ensure_private_directory(destination.parent_path());
-    const auto stage = root / ".local/build/tmp" / ("owner-fetch-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("owner-fetch-" + random_token());
     ensure_private_directory(stage);
     const auto token = random_token();
     write_private_json(stage / "owner.json", {{"token", token}});
@@ -2010,7 +2010,7 @@ Json import_owner_profile_inputs(const std::filesystem::path &root, std::string_
     const auto bytes = inner.at("bytes").get<std::uint64_t>();
     PinnedUpdateSource directory(update, owner.at("sha256"),
                                  {{name, {{"bytes", bytes}, {"sha256", inner.at("sha256")}}}});
-    const auto stage = root / ".local/build/tmp" / ("owner-tgz-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("owner-tgz-" + random_token());
     ordinary_ancestors(stage);
     ensure_private_directory(stage.parent_path());
 
@@ -2416,7 +2416,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
         }
 
         const auto adb = vehicle_adb();
-        const auto stage = root / ".local/build/tmp" / ("native-fetch-" + random_token());
+        const auto stage = root / ".local/work/tmp" / ("native-fetch-" + random_token());
         ensure_private_directory(stage);
         struct Cleanup {
             std::filesystem::path path;

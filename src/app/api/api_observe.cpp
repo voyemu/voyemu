@@ -573,7 +573,7 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
     if (op == "operation.get") {
         std::string id;
         std::optional<AdmissionResult> admitted;
-        const auto admissions = root_ / ".local/build/automation/admissions";
+        const auto admissions = root_ / ".local/work/automation/admissions";
         const bool by_request = request.contains("lookup_request_id");
 
         if (by_request) {
@@ -597,7 +597,7 @@ Json Api::dispatch_observe(const std::string &op, const Json &request, Clock::ti
             throw VoyemuError("TEST_ARGUMENT", "valid operation ID required");
         }
 
-        const auto path = root_ / ".local/build/automation/operations" / (id + ".json");
+        const auto path = root_ / ".local/work/automation/operations" / (id + ".json");
 
         const bool mirror_absent = !std::filesystem::exists(path) &&
                                    !std::filesystem::is_symlink(path);

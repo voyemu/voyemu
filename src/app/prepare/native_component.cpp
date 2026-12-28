@@ -892,7 +892,7 @@ std::filesystem::path install_native_component(const std::filesystem::path &root
     }
 
     elf(installed, abi, output_type == "executable");
-    const auto handoff = root / ".local/build" / ("native-component-" + random_token());
+    const auto handoff = root / ".local/work" / ("native-component-" + random_token());
     ensure_private_directory(handoff);
     std::filesystem::copy_file(installed, handoff / output);
 

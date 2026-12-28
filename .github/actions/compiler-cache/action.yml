@@ -23,17 +23,17 @@ runs:
           run: |
               {
                   echo "CCACHE_CONFIGPATH=$WORKSPACE/config/config-ccache.conf"
-                  echo "CCACHE_DIR=$WORKSPACE/.local/build/ccache"
+                  echo "CCACHE_DIR=$WORKSPACE/.local/work/ccache"
                   echo "CCACHE_MAXSIZE=500M"
               } >> "$GITHUB_ENV"
         - if: inputs.save != 'true'
           uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               # The Zig wrappers keep one private cache per build tree, so a CI job caches the
-              # build tree it configured in .local/build/, not one shared checkout-wide directory.
+              # build tree it configured in .local/work/, not one shared checkout-wide directory.
               path: |
-                  .local/build/ccache
-                  .local/build/*/zig-cache
+                  .local/work/ccache
+                  .local/work/*/zig-cache
               key: compiler-${{ inputs.variant }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
               restore-keys: compiler-${{ inputs.variant }}-${{ runner.os }}-
         - if: inputs.save == 'true'
@@ -43,6 +43,6 @@ runs:
           uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: |
-                  .local/build/ccache
-                  .local/build/*/zig-cache
+                  .local/work/ccache
+                  .local/work/*/zig-cache
               key: compiler-${{ inputs.variant }}-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}

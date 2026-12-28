@@ -4,7 +4,7 @@
 # installs. The launcher never builds the engine.
 # Usage: cmake -DHOST=linux-x64|macos-arm64 -DOUTPUT=<new directory> [-DNINJA=<ninja>]
 #              -P src/dev/qnx/qnx-host-build.cmake
-# The build runs in a private stage below .local/build/tmp of the checkout that holds this script, and the
+# The build runs in a private stage beside the output, and the
 # pinned inputs are cached in .local/toolchains/downloads/qnx-host as <SHA-256>.blob.
 # NINJA defaults to the pinned Ninja of the developer tools that src/dev/toolchains/install.cmake installs. The file prefix map removes the stage from every
 # object, so builds in different roots yield the same bytes. A failed step keeps the stage and names its
@@ -47,10 +47,12 @@ get_filename_component(ninja_directory "${NINJA}" DIRECTORY)
 set(cache "${root}/.local/toolchains/downloads/qnx-host")
 
 # Every host reserves the same free space for the expanded build tree: 4 GiB, the largest recipe need.
-execute_process(COMMAND df -Pk "${root}" OUTPUT_VARIABLE space RESULT_VARIABLE result)
+get_filename_component(stage_parent "${OUTPUT}" DIRECTORY)
+file(MAKE_DIRECTORY "${stage_parent}")
+execute_process(COMMAND df -Pk "${stage_parent}" OUTPUT_VARIABLE space RESULT_VARIABLE result)
 string(REGEX MATCH "\n[^\n]*[ \t]+[0-9]+[ \t]+[0-9]+[ \t]+([0-9]+)[ \t]+[0-9]+%" row "${space}")
 if(NOT result EQUAL 0 OR NOT CMAKE_MATCH_1 OR CMAKE_MATCH_1 LESS 4194304)
-    message(FATAL_ERROR "The QNX engine build needs 4 GiB of free space below ${root}")
+    message(FATAL_ERROR "The QNX engine build needs 4 GiB of free space below ${stage_parent}")
 endif()
 
 # The pinned download of spec, a JSON object with url and sha256, in the shared engine download cache.
@@ -212,7 +214,7 @@ function(qnx_patch_sources)
 endfunction()
 
 string(RANDOM LENGTH 16 ALPHABET 0123456789abcdef token)
-set(stage "${root}/.local/build/tmp/qnx-host-${token}")
+set(stage "${stage_parent}/qnx-host-${token}")
 file(MAKE_DIRECTORY "${stage}")
 set_property(GLOBAL PROPERTY qnx_step 0)
 set(sources "${stage}/qemu-${qemu_version}")

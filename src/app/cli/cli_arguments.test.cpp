@@ -127,10 +127,19 @@ static void option_pairs(const auto &parse, const std::string &machine) {
 
 int main(int argc, char **argv) try {
     assert(argc == 2);
-    const auto root = std::filesystem::canonical(argv[1]) / ".local/build/tmp" /
-                      ("cli-arguments-" + random_token());
+    const auto root = std::filesystem::canonical(argv[1]) / ("cli-arguments-" + random_token());
     // Parsing never reads profiles/, so a synthetic identifier stands for any profile.
     const std::string profile = "synthetic-profile";
+
+    for (const auto *marker : {"work", "build"}) {
+        const auto installation = root / marker;
+        ensure_private_directory(installation / ".local" / marker);
+        const auto launcher = installation / "voyemu";
+        std::vector<std::string> words{launcher.string(), "list"};
+        char *arguments[] = {words[0].data(), words[1].data()};
+        assert(cli::parse(2, arguments, launcher).root == installation);
+    }
+
     ensure_private_directory(root / ".local/machines");
     const auto machine = root / "machines" / profile;
     ensure_private_directory(machine);
@@ -535,7 +544,7 @@ int main(int argc, char **argv) try {
     reject({"build", profile, "--cluster=off", "--multimedia=off"}, "CLI_ARGUMENT:");
     reject({"build", profile, "--background"}, "CLI_ARGUMENT:");
     reject({"build", profile, "--seconds", "1"}, "CLI_ARGUMENT:");
-    const auto accepted = root / ".local/build/accepted/acceptance.json";
+    const auto accepted = root / ".local/work/accepted/acceptance.json";
     const std::string accepted_pin(64, 'a');
     const auto reuse =
             parse({"build", "free-11-chinese-20260731-7.3.1", "--reuse-qnx", accepted.string(),

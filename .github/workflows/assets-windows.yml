@@ -78,7 +78,7 @@ jobs:
                   [[ $(printf %s "$facts" | sha256sum | cut -d ' ' -f1) == "$HOST" ]] || exit 1
                   actual=$(java src/dev/ci/AssetPins.java . key qnx-host-windows-x64)
                   [[ ${actual%$'\r'} == $'qnx-host-windows-x64\t'"$KEY" ]] || exit 1
-                  work=.local/build/qnx-host
+                  work=.local/work/qnx-host
                   cmake -S src/app -B "$work" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
                   cmake --build "$work" --target qnx_host_windows_test --parallel 3
                   root=$(cygpath -u "$RUNNER_TEMP")
@@ -91,5 +91,5 @@ jobs:
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: qnx-host-windows-x64-${{ matrix.copy }}-tree
-                  path: .local/build/qnx-host/out/
+                  path: .local/work/qnx-host/out/
                   if-no-files-found: error

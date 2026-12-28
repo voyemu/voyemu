@@ -20,7 +20,7 @@ constexpr const char *build_output_lock = "build-output.lock";
 bool candidate_uses_artifacts(const std::filesystem::path &root,
                               const std::filesystem::path &own_candidate,
                               const std::filesystem::path &work) {
-    for (const auto &entry : std::filesystem::directory_iterator(root / ".local/build")) {
+    for (const auto &entry : std::filesystem::directory_iterator(root / ".local/work")) {
         const auto candidate = entry.path();
 
         if (candidate == own_candidate || entry.is_symlink() || !entry.is_directory() ||
@@ -642,7 +642,7 @@ Json release_build_generation(const std::filesystem::path &root, Json publicatio
         need(hash(runtime, 128 * 1024) == publication.at("runtime_sha256").get<std::string>(),
              "published runtime differs from the build result");
         ordinary(android);
-        inside(root / ".local/build", android);
+        inside(root / ".local/work", android);
         write_private_json(android / "build-publication.json",
                            {{"candidate_receipt_sha256", hash(android / "receipt.json", 1 << 20)},
                             {"runtime", runtime.string()},
@@ -684,7 +684,7 @@ Json release_build_generation(const std::filesystem::path &root, Json publicatio
         for (const auto &[directory, scratch] : owned) {
             try {
                 ordinary(directory);
-                inside(root / ".local/build", directory);
+                inside(root / ".local/work", directory);
                 const os::FileLock lease(directory / build_output_lock, true);
 
                 if (!lease.held()) {
@@ -1031,7 +1031,7 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
         std::vector<std::unique_ptr<os::FileLock>> leases;
 
         for (const auto &directory : {reuse_qnx.parent_path(), reuse_qnx_source}) {
-            const auto relative = directory.lexically_relative(root / ".local/build");
+            const auto relative = directory.lexically_relative(root / ".local/work");
 
             if (!directory.empty() && !relative.empty() && *relative.begin() != ".." &&
                 std::filesystem::is_directory(directory)) {
@@ -1141,7 +1141,7 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     checking.done();
     const auto authoring_unchanged = capture_authoring_inputs(root, profile);
     const auto token = random_token(), name = std::string(profile);
-    const auto qnx_source = root / ".local/build" / ("qnx-source-" + name + "-" + token);
+    const auto qnx_source = root / ".local/work" / ("qnx-source-" + name + "-" + token);
     progress::Phase building("build_qnx_images");
     const auto source = prepare_qnx_images(root, profile, qnx_source, offline);
     building.done();
@@ -1151,7 +1151,7 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
         throw VoyemuError("PROFILE_BUILD", "cancelled after QNX source build");
     }
 
-    const auto temporary = root / ".local/build/tmp";
+    const auto temporary = root / ".local/work/tmp";
     ensure_private_directory(temporary);
 #ifdef _WIN32
     for (const auto *name : {L"TMPDIR", L"TMP", L"TEMP"}) {
@@ -1176,7 +1176,7 @@ Json build_profile(const std::filesystem::path &root, std::string_view profile,
     }
 
     const auto request_file = temporary / ("qnx-source-acceptance-" + token + ".json"),
-               accepted = root / ".local/build" / ("qnx-accepted-" + name + "-" + token);
+               accepted = root / ".local/work" / ("qnx-accepted-" + name + "-" + token);
     Json acceptance_request = {
             {"schema", 1},
             {"profile", name},
@@ -1351,7 +1351,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
     need(!passion_mcu_requested(definition),
          "PASSION_MCU: Windows partial projection is unsupported");
 #endif
-    const auto candidate = root / ".local/build" /
+    const auto candidate = root / ".local/work" /
                            ("candidate-" + std::string(profile) + "-" + random_token());
     auto receipt = [&] {
         const auto family = runtime_profile_reference(definition, profile);

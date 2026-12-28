@@ -44,7 +44,7 @@ Json native_qnx_originals(const std::filesystem::path &root, std::string_view pr
                           "owner archive differs from explicit profile pin");
     }
 
-    const auto temporary = root / ".local/build/tmp";
+    const auto temporary = root / ".local/work/tmp";
     ensure_private_directory(temporary);
     const auto stage = temporary / ("native-qnx-originals-" + random_token());
     const auto receipt = import_qnx_update(archive, archive_pin, config.at("originals"), stage,
@@ -335,7 +335,7 @@ Json materialize_qnx_originals(const std::filesystem::path &root, std::string_vi
     const auto cp = java_preparation_classpath(root, tools.runtime);
     const std::string suffix(os::executable_suffix);
     const auto java = tools.runtime.jdk / "bin" / ("java" + suffix),
-               stage = root / ".local/build/tmp" / ("qnx-originals-transport-" + random_token());
+               stage = root / ".local/work/tmp" / ("qnx-originals-transport-" + random_token());
     ensure_private_directory(stage);
 
     if (sha256_file(java) != tools.runtime.java_sha256) {
@@ -430,7 +430,7 @@ Json capture_vehicle_inputs(const std::filesystem::path &root, std::string_view 
     const std::string suffix(os::executable_suffix);
     const auto adb = tools.sdk / "platform-tools" / ("adb" + suffix),
                java = tools.runtime.jdk / "bin" / ("java" + suffix),
-               stage = root / ".local/build/tmp" / ("vehicle-capture-transport-" + random_token());
+               stage = root / ".local/work/tmp" / ("vehicle-capture-transport-" + random_token());
     ensure_private_directory(stage);
 
     if (sha256_file(java) != tools.runtime.java_sha256) {
@@ -512,7 +512,7 @@ Json survey_vehicle_inputs(const std::filesystem::path &root, std::string_view p
     const std::string suffix(os::executable_suffix);
     const auto adb = tools.sdk / "platform-tools" / ("adb" + suffix),
                java = tools.runtime.jdk / "bin" / ("java" + suffix),
-               stage = root / ".local/build/tmp" / ("vehicle-survey-transport-" + random_token());
+               stage = root / ".local/work/tmp" / ("vehicle-survey-transport-" + random_token());
     ensure_private_directory(stage);
 
     if (sha256_file(java) != tools.runtime.java_sha256) {

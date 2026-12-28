@@ -961,7 +961,7 @@ struct SessionPersistenceFixture {
     // Windows pauses the persistence of the owned QEMU over QMP on loopback TCP and rejects a
     // foreign QMP peer and a wrong run state.
     static void qmp_pause_run(const std::filesystem::path &executable) {
-        const auto root = std::filesystem::current_path() / ".local/build" /
+        const auto root = std::filesystem::current_path() / ".local/work" /
                           ("qnx-win-pause-" + random_token());
         const auto id = random_token();
         ensure_private_directory(root);
@@ -1028,7 +1028,7 @@ struct SessionPersistenceFixture {
 
     static void uart_ready_run(const std::filesystem::path &executable) {
         for (const bool passion : {true, false}) {
-            const auto root = std::filesystem::current_path() / ".local/build" /
+            const auto root = std::filesystem::current_path() / ".local/work" /
                               ("passion-session-ready-" + random_token());
             ensure_private_directory(root);
             const auto ram = root / "qnx-ram.bin";
@@ -2552,7 +2552,7 @@ struct SessionPersistenceFixture {
 } // namespace voyemu
 
 static void qnx_ready_survives_blocked_android() {
-    const auto root = std::filesystem::current_path() / ".local/build" /
+    const auto root = std::filesystem::current_path() / ".local/work" /
                       ("qnx-ready-" + random_token());
 
     ensure_private_directory(root);
@@ -2688,7 +2688,7 @@ static void qnx_ready_survives_blocked_android() {
 
 static void observer_metadata_after_exchanged_shutdown() {
     // Test fixtures stay inside the project, including when ctest uses its build directory.
-    const auto directory = std::filesystem::current_path() / ".local/build" /
+    const auto directory = std::filesystem::current_path() / ".local/work" /
                            ("voyemu-observer-metadata-" + random_token());
 
     ensure_private_directory(directory);
@@ -5527,7 +5527,7 @@ static void app_launch_guards() {
 }
 
 static void qnx_owned_ram_read_guards() {
-    const auto directory = std::filesystem::current_path() / ".local/build" /
+    const auto directory = std::filesystem::current_path() / ".local/work" /
                            ("voyemu-owned-ram-read-" + random_token());
 
     ensure_private_directory(directory);

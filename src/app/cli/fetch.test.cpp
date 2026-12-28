@@ -2674,7 +2674,7 @@ int main(int argc, char **argv) {
         check(rollback && !std::filesystem::exists(root / ".local/profiles/rejected"),
               "original mismatch rolls back provisional acquisition");
 
-        for (const auto &entry : std::filesystem::directory_iterator(root / ".local/build/tmp")) {
+        for (const auto &entry : std::filesystem::directory_iterator(root / ".local/work/tmp")) {
             check(!entry.path().filename().string().starts_with("owner-fetch-"),
                   "owned provisional staging cleaned");
         }

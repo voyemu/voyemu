@@ -54,7 +54,7 @@ int main(int argc, char **argv) {
         check(argc == 2);
         const auto self = std::filesystem::canonical(argv[0]),
                    launcher = std::filesystem::canonical(argv[1]);
-        const auto root = std::filesystem::current_path() / ".local/build/tmp" /
+        const auto root = std::filesystem::current_path() / ".local/work/tmp" /
                           ("native-launcher-test-" + random_token());
         ensure_private_directory(root);
         const std::string nonce(32, 'a');

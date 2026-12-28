@@ -54,7 +54,7 @@ public final class VehicleSurveyMain {
                 "Pinned native adb required");
         Storage.confined(adb, ".");
         Path local = root.resolve(".local");
-        Storage.directory(local.resolve("build/tmp"));
+        Storage.directory(local.resolve("work/tmp"));
         Storage.directory(local.resolve("profiles"));
         VehicleCaptureMain.space(root, reserve);
 
@@ -103,7 +103,7 @@ public final class VehicleSurveyMain {
             require(
                     result.isAbsolute()
                             && result.startsWith(
-                                    Path.of(Json.str(request, "root")).resolve(".local/build/tmp")),
+                                    Path.of(Json.str(request, "root")).resolve(".local/work/tmp")),
                     "Result must be project-local");
             Storage.confined(result, ".");
             Files.writeString(

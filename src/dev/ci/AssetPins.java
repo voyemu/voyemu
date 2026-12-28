@@ -23,9 +23,9 @@
 // pin of the kind, also differs when a member of that object other than url differs from the pin,
 // and write replaces the members of the pin with those of the object.
 //
-// local pins the files that the recipe of each KIND built into .local/build/<kind>/asset to the
+// local pins the files that the recipe of each KIND built into .local/work/<kind>/asset to the
 // release <kind>-<key8> that CI will publish for them, unless the files match their pins, and
-// lists the files in .local/build/assets/SHA256SUMS, from which the launcher of the source checkout
+// lists the files in .local/work/assets/SHA256SUMS, from which the launcher of the source checkout
 // takes them; without a KIND it removes that list.
 
 import java.io.IOException;
@@ -50,7 +50,7 @@ import java.util.stream.Stream;
 public final class AssetPins {
     static final String KINDS = "src/dev/ci/assets.json";
     static final String TOOLCHAIN = "src/app/toolchain.json";
-    static final String LOCAL = ".local/build/assets/SHA256SUMS";
+    static final String LOCAL = ".local/work/assets/SHA256SUMS";
     static final String RELEASES = "https://github.com/voyemu/voyemu-deps/releases/download/";
 
     private final Path root;
@@ -308,7 +308,7 @@ public final class AssetPins {
         StringBuilder sums = new StringBuilder();
 
         for (String kind : selected) {
-            Path directory = root.resolve(".local/build/" + kind + "/asset");
+            Path directory = root.resolve(".local/work/" + kind + "/asset");
             String tag = kind + "-" + key(kind).substring(0, 8);
 
             if (differing(kind, directory).isEmpty()) {

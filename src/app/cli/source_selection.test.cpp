@@ -130,7 +130,7 @@ int main(int argc, char **argv) try {
     }
 
     using voyemu::cli::select_command_source;
-    const auto root = std::filesystem::absolute(".local/build/tmp") /
+    const auto root = std::filesystem::absolute(".local/work/tmp") /
                       ("source-selection-" + voyemu::random_token());
     voyemu::ensure_private_directory(root);
     struct Cleanup {

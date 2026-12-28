@@ -364,7 +364,7 @@ bool matching_wheel_writer(const std::filesystem::path &root,
     }
 
     const auto pending =
-            read_private_json(root / ".local/build/automation/operations" /
+            read_private_json(root / ".local/work/automation/operations" /
                                       (writer.at("operation_id").get<std::string>() + ".json"),
                               32768);
 
@@ -720,12 +720,12 @@ Json public_snapshot(Json snapshot, const Json &request) {
 
 std::filesystem::path artifacts(const std::filesystem::path &root, const Json &request) {
     auto path = path_from_utf8(text(request, "artifact_dir", 4096));
-    const auto base = root / ".local/build/tmp";
+    const auto base = root / ".local/work/tmp";
 
     if (!path.is_absolute() || path != path.lexically_normal() || path == base ||
         path.lexically_relative(base).empty() ||
         path_utf8(path.lexically_relative(base)).starts_with("..")) {
-        throw VoyemuError("TEST_ARTIFACT_PATH", "use a new directory below root/.local/build/tmp");
+        throw VoyemuError("TEST_ARTIFACT_PATH", "use a new directory below root/.local/work/tmp");
     }
 
     if (std::filesystem::exists(path) || std::filesystem::is_symlink(path)) {
@@ -1623,7 +1623,7 @@ Json Api::call(const Json &supplied) {
         if (recorded(op)) {
             scope = admission_scope(request);
             admission =
-                    std::make_unique<AdmissionStore>(root_ / ".local/build/automation/admissions");
+                    std::make_unique<AdmissionStore>(root_ / ".local/work/automation/admissions");
             auto state = admission->begin(scope, request_id, supplied,
                                           admission_session_sha256(request));
             response["operation_id"] = state.operation_id;
@@ -1642,7 +1642,7 @@ Json Api::call(const Json &supplied) {
                 }
 
                 if (state.status == "pending") {
-                    const auto mirror = root_ / ".local/build/automation/operations" /
+                    const auto mirror = root_ / ".local/work/automation/operations" /
                                         (state.operation_id + ".json");
 
                     if (auto saved = read_terminal_operation_response(mirror, request, scope,
@@ -1705,7 +1705,7 @@ Json Api::call(const Json &supplied) {
                 }
             }
 
-            operation_path = root_ / ".local/build/automation/operations" /
+            operation_path = root_ / ".local/work/automation/operations" /
                              (response.at("operation_id").get<std::string>() + ".json");
 
             if (admitted) {
@@ -1728,7 +1728,7 @@ Json Api::call(const Json &supplied) {
 
             // Admission receipts remain recoverable even when the execution writer is busy.
             if (recorded(op)) {
-                auto execution = root_ / ".local/build/automation";
+                auto execution = root_ / ".local/work/automation";
 
                 if (request.contains("session") && op != "session.start") {
                     const auto record = session_record(request, writer(op));

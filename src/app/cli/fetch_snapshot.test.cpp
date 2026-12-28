@@ -19,10 +19,8 @@ static void check(bool value, const char *why) {
 // without profile-qnx.json through the owner update route of acquisition.format.
 int main(int argc, char **argv) try {
     check(argc == 2 || (argc == 3 && std::string_view(argv[2]) == "--unpacked"),
-          "project root and optional --unpacked required");
-    const auto project = std::filesystem::canonical(argv[1]);
-    ensure_private_directory(project / ".local/build/tmp");
-    const auto root = project / ".local/build/tmp" / ("snapshot-update-" + random_token());
+          "scratch directory and optional --unpacked required");
+    const auto root = std::filesystem::canonical(argv[1]) / ("snapshot-update-" + random_token());
     check(std::filesystem::create_directory(root), "fresh fixture root");
     struct Cleanup {
         std::filesystem::path path;

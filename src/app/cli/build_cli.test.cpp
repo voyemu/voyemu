@@ -202,7 +202,8 @@ int main(int argc, char **argv) {
                                      .parent_path()
                                      .parent_path();
         // The log path deliberately contains "adb" even when no tool was launched.
-        const auto root = project / ".local/build/tmp" / ("public-adb-build-" + random_token());
+        const auto root = std::filesystem::temp_directory_path() /
+                          ("public-adb-build-" + random_token());
         ensure_private_directory(root / ".local/machines");
         struct Cleanup {
             std::filesystem::path root;
@@ -220,9 +221,9 @@ int main(int argc, char **argv) {
             require(std::regex_search(output, match, std::regex(R"(Log: ([^\n]+?\.log))")),
                     "failed command named no log: " + output);
             const std::filesystem::path log = match[1].str();
-            require(log.parent_path() == root / ".local/build/logs" &&
+            require(log.parent_path() == root / ".local/work/logs" &&
                             std::filesystem::is_regular_file(log),
-                    "named log is not a file of .local/build/logs: " + log.string());
+                    "named log is not a file of .local/work/logs: " + log.string());
             std::ifstream stream(log);
 
             return std::string(std::istreambuf_iterator<char>(stream), {});
@@ -793,7 +794,7 @@ int main(int argc, char **argv) {
             bool logged = false;
 
             for (const auto &entry :
-                 std::filesystem::directory_iterator(root / ".local/build/logs")) {
+                 std::filesystem::directory_iterator(root / ".local/work/logs")) {
                 logged |= entry.path().filename().string().starts_with("list-");
             }
 
@@ -844,14 +845,14 @@ int main(int argc, char **argv) {
             }
 
             for (const auto &entry :
-                 std::filesystem::directory_iterator(root / ".local/build/logs")) {
+                 std::filesystem::directory_iterator(root / ".local/work/logs")) {
                 require(!entry.path().filename().string().starts_with("test-"),
                         "test wrote a command log");
             }
         }
 
         // The preparation commands recreate the missing roots of .local as private directories.
-        for (const auto *name : {"profiles", "toolchains", "build", "machines"}) {
+        for (const auto *name : {"profiles", "toolchains", "work", "machines"}) {
             const auto directory = root / ".local" / name;
             require(std::filesystem::is_directory(directory) &&
                             !std::filesystem::is_symlink(directory),

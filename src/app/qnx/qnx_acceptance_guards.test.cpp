@@ -257,10 +257,10 @@ int main() try {
     bad["qemu"]["executable"] = (root / "missing.exe").string();
     assert(!qnx_cluster_seconds_valid(QnxEngine::tcg_file, 10800, bad, true));
     rejects([&] {
-        accept_qnx_images(root, "../foreign", root / "missing.json", root / ".local/build/output");
+        accept_qnx_images(root, "../foreign", root / "missing.json", root / ".local/work/output");
     });
     const auto local = root / ".local";
-    const auto build = local / "build";
+    const auto build = local / "work";
     const auto request = build / "tmp/request.json";
     write_private_json(request, {{"schema", 2}, {"profile", "qinggan09"}});
     const auto request_pin = sha256_file(request);
@@ -285,7 +285,7 @@ int main() try {
     }
 
     assert(local_entries == 3);
-    const auto installed = root / "installed-project", installed_build = installed / ".local/build",
+    const auto installed = root / "installed-project", installed_build = installed / ".local/work",
                installed_request = installed_build / "tmp/request.json";
     ensure_private_directory(installed / "profiles");
     ensure_private_directory(installed / "src");

@@ -170,7 +170,7 @@ int main(int argc, char **argv) {
         // Builder entry refusals (hermetic, no network possible: refusal precedes any archive
         // resolution).
         const auto base = std::filesystem::canonical(".");
-        const auto scratch = base / ".local/build/tmp" /
+        const auto scratch = base / ".local/work/tmp" /
                              ("qnx-host-windows-source-test-" + random_token());
         ensure_private_directory(scratch);
         struct Scratch {
@@ -378,7 +378,7 @@ int main(int argc, char **argv) {
                   "GNU/PAX long-name alias restores by ordinary copy preserving contents");
         }
         // Fixture from the pinned Windows 7-Zip 25.01 run (2026-10-24T00:14:20Z; evidence
-        // .local/build/tmp/wine-7zz-proof/dot.win.slt.txt, independently verified by root): the
+        // .local/work/tmp/wine-7zz-proof/dot.win.slt.txt, independently verified by root): the
         // captured member path and link fields with CRLF line endings, in the -ba body form
         // production obtains from argv `l -slt -ba -sccUTF-8` (an earlier probe had omitted -ba;
         // header blocks are never seen). This is a selected-fields fixture, not the verbatim whole

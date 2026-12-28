@@ -302,7 +302,7 @@ int main(int argc, char **argv) try {
             }
         }
 
-        write_private_json(root / ".local/build/tmp/api-private-start-arguments.json", arguments);
+        write_private_json(root / ".local/work/tmp/api-private-start-arguments.json", arguments);
         const auto seed = explicit_seed.empty() ? root / "machines" / machine
                                                 : inspect_machine_path(explicit_seed).seed;
 
@@ -1098,7 +1098,7 @@ int main(int argc, char **argv) try {
     assert(surfaces.at(0).at("positive_after_sequence_supported") == false &&
            surfaces.at(1).at("positive_after_sequence_supported") == false &&
            surfaces.at(2).at("positive_after_sequence_supported") == true);
-    assert(!std::filesystem::exists(root / ".local/build/automation"));
+    assert(!std::filesystem::exists(root / ".local/work/automation"));
     const auto expected_platform = std::string(os::platform_name);
     const bool expected_windows_runtime = os::host_windows;
     assert(capabilities.at("result").at("platform") == expected_platform &&
@@ -1745,7 +1745,7 @@ int main(int argc, char **argv) try {
         api::Api reopened(root, "unused-cli", transport);
         verify_terminal(reopened, pointer, input, "completed");
         assert(input.at("result").at("visible_effect_verified") == false);
-        const auto receipt = root / ".local/build/automation/operations" /
+        const auto receipt = root / ".local/work/automation/operations" /
                              (input.at("operation_id").get<std::string>() + ".json");
         auto old_mirror = read_private_json(receipt);
         assert(old_mirror.at("outcome") == "completed");
@@ -2780,7 +2780,7 @@ int main(int argc, char **argv) try {
         assert(replaced.at("ok") == false && replaced.at("error").at("code") == "TEST_SESSION" &&
                attempts == 1);
     }
-    const auto unsupported_output = root / ".local/build/tmp/android-sequence-unsupported";
+    const auto unsupported_output = root / ".local/work/tmp/android-sequence-unsupported";
     {
         auto filtered = request("session.screenshot");
         filtered["after_sequence"] = 1;
@@ -2895,7 +2895,7 @@ int main(int argc, char **argv) try {
             short_capture["screen"] = "primary";
             short_capture["timeout_ms"] = 4000;
             short_capture["artifact_dir"] =
-                    (root / ".local/build/tmp/bounded-control-budget").string();
+                    (root / ".local/work/tmp/bounded-control-budget").string();
             const auto response = bounded.call(short_capture);
             assert(response.at("ok") == true && response.at("result").at("accepted") == true &&
                    control_calls == 2 && guest_calls == 3);
@@ -2933,13 +2933,13 @@ int main(int argc, char **argv) try {
         auto roi = request("session.screenshot");
         roi["screen"] = "secondary";
         roi["selector"] = {{"resource_id", "example:id/switch"}};
-        roi["artifact_dir"] = (root / ".local/build/tmp/roi-forwarding").string();
+        roi["artifact_dir"] = (root / ".local/work/tmp/roi-forwarding").string();
         const auto before_capture = captures.load();
         assert(roi_api.call(roi).at("error").at("code") == "TREE_TIMEOUT_UNKNOWN" && reads == 1 &&
                captures == before_capture);
         std::filesystem::remove(directory / "ui-observer.json");
     }
-    const auto output = root / ".local/build/tmp/bundle";
+    const auto output = root / ".local/work/tmp/bundle";
     auto capture = request("session.screenshot");
     capture["artifact_dir"] = output.string();
     capture["max_skew_ms"] = 10000;
@@ -2967,18 +2967,18 @@ int main(int argc, char **argv) try {
         auto selected = request("session.screenshot");
         selected["screen"] = "primary";
         selected["rect"] = {{"x", 10}, {"y", 20}, {"width", 30}, {"height", 40}};
-        selected["artifact_dir"] = (root / ".local/build/tmp/roi").string();
+        selected["artifact_dir"] = (root / ".local/work/tmp/roi").string();
         const auto before_captures = captures.load();
         auto cropped = shots.call(selected);
         assert(cropped.at("ok") == true && captures == before_captures + 1);
         const auto &frame = cropped.at("result").at("frames")[0];
         assert(cropped.at("result").at("frames").size() == 1 && frame.at("screen") == "primary" &&
                frame.at("rect") == selected.at("rect") && frame.at("derived") == true);
-        image_dimensions(root / ".local/build/tmp/roi/primary.png", 30, 40);
-        assert(sha256_file(root / ".local/build/tmp/roi/primary.png") ==
+        image_dimensions(root / ".local/work/tmp/roi/primary.png", 30, 40);
+        assert(sha256_file(root / ".local/work/tmp/roi/primary.png") ==
                frame.at("sha256").get<std::string>());
-        assert(!std::filesystem::exists(root / ".local/build/tmp/roi/secondary.png") &&
-               !std::filesystem::exists(root / ".local/build/tmp/roi/cluster.png"));
+        assert(!std::filesystem::exists(root / ".local/work/tmp/roi/secondary.png") &&
+               !std::filesystem::exists(root / ".local/work/tmp/roi/cluster.png"));
 
         for (const auto &invalid :
              {Json{{"surface", "media_primary"}}, Json{{"screens", {"media_primary"}}},
@@ -2993,22 +2993,22 @@ int main(int argc, char **argv) try {
               Json{{"rect", {{"x", 0}, {"y", 0}, {"width", 1}, {"height", 1}}}}}) {
             auto malformed = request("session.screenshot");
             malformed.update(invalid);
-            malformed["artifact_dir"] = (root / ".local/build/tmp/invalid-roi").string();
+            malformed["artifact_dir"] = (root / ".local/work/tmp/invalid-roi").string();
             const auto old_calls = calls, old_captures = captures.load();
             auto rejected = shots.call(malformed);
             assert(rejected.at("ok") == false &&
                    rejected.at("error").at("code") == "TEST_ARGUMENT" && calls == old_calls &&
                    captures == old_captures &&
-                   !std::filesystem::exists(root / ".local/build/tmp/invalid-roi"));
+                   !std::filesystem::exists(root / ".local/work/tmp/invalid-roi"));
         }
 
         auto unavailable = request("session.screenshot");
         unavailable["screen"] = "cluster";
-        unavailable["artifact_dir"] = (root / ".local/build/tmp/cluster-absent").string();
+        unavailable["artifact_dir"] = (root / ".local/work/tmp/cluster-absent").string();
         const auto old_captures = captures.load();
         assert(shots.call(unavailable).at("error").at("code") == "TEST_UNSUPPORTED" &&
                captures == old_captures &&
-               !std::filesystem::exists(root / ".local/build/tmp/cluster-absent"));
+               !std::filesystem::exists(root / ".local/work/tmp/cluster-absent"));
     }
     const auto repeated_capture_calls = calls, repeated_captures = captures.load();
     assert(shots.call(capture) == pair && calls == repeated_capture_calls &&
@@ -3016,7 +3016,7 @@ int main(int argc, char **argv) try {
     capture["request_id"] = random_token();
     assert(shots.call(capture).at("error").at("code") == "TEST_ARTIFACT_EXISTS");
     capture["request_id"] = random_token();
-    capture["artifact_dir"] = (root / ".local/build/tmp/rejected-pair").string();
+    capture["artifact_dir"] = (root / ".local/work/tmp/rejected-pair").string();
     capture["max_skew_ms"] = 1;
     slow = true;
     auto skewed = shots.call(capture);
@@ -3025,7 +3025,7 @@ int main(int argc, char **argv) try {
     assert(skewed.at("result").at("validation_error").at("code") == "TEST_FRAME_SKEW");
     slow = false;
     capture["request_id"] = random_token();
-    capture["artifact_dir"] = (root / ".local/build/tmp/changed-pair").string();
+    capture["artifact_dir"] = (root / ".local/work/tmp/changed-pair").string();
     capture["max_skew_ms"] = 10000;
     change_epoch = true;
     auto epoch = shots.call(capture);
@@ -3034,7 +3034,7 @@ int main(int argc, char **argv) try {
     changed = false;
     change_epoch = false;
     capture["request_id"] = random_token();
-    capture["artifact_dir"] = (root / ".local/build/tmp/rebooted-pair").string();
+    capture["artifact_dir"] = (root / ".local/work/tmp/rebooted-pair").string();
     change_boot = true;
     auto rebooted = shots.call(capture);
     assert(rebooted.at("result").at("accepted") == false &&
@@ -3093,7 +3093,7 @@ int main(int argc, char **argv) try {
         };
         api::Api simultaneous(root, "unused-cli", concurrent);
         auto all = request("session.screenshot");
-        all["artifact_dir"] = (root / ".local/build/tmp/three-screens").string();
+        all["artifact_dir"] = (root / ".local/work/tmp/three-screens").string();
         all["max_skew_ms"] = 10000;
         all["screens"] = {"primary", "secondary", "cluster"};
         auto result = simultaneous.call(all);
@@ -3193,7 +3193,7 @@ int main(int argc, char **argv) try {
         const auto &reconcile = stale_result.at("error").at("details").at("session");
         assert(reconcile.at("id") == id && reconcile.at("ownership_id").is_string());
         const auto stale_receipt =
-                read_private_json(root / ".local/build/automation/operations" /
+                read_private_json(root / ".local/work/automation/operations" /
                                   (stale_result.at("operation_id").get<std::string>() + ".json"));
         assert(stale_receipt.at("ownership_id") == reconcile.at("ownership_id") &&
                stale_receipt.at("outcome") == "unknown");
@@ -3204,7 +3204,7 @@ int main(int argc, char **argv) try {
         const auto subprocess_result = subprocess_api.call(subprocess_start);
         assert(subprocess_result.at("ok") == true);
         const auto subprocess_arguments =
-                read_private_json(root / ".local/build/tmp/api-private-start-arguments.json");
+                read_private_json(root / ".local/work/tmp/api-private-start-arguments.json");
         assert(subprocess_arguments.at(0) == "_start");
         assert(std::count(subprocess_arguments.begin(), subprocess_arguments.end(),
                           Json("--network=yes")) == 1);
@@ -3216,7 +3216,7 @@ int main(int argc, char **argv) try {
             const auto reply = subprocess_api.call(subprocess_start);
             assert(reply.at("result").at("network") == enabled);
             const auto args =
-                    read_private_json(root / ".local/build/tmp/api-private-start-arguments.json");
+                    read_private_json(root / ".local/work/tmp/api-private-start-arguments.json");
             assert(std::count(args.begin(), args.end(), Json("--resume")) == 1);
             assert(std::count(args.begin(), args.end(), Json("--network=yes")) == int(enabled));
             assert(std::count(args.begin(), args.end(), Json("--network=no")) == int(!enabled));
@@ -3250,7 +3250,7 @@ int main(int argc, char **argv) try {
     {
         // A selected seed is lexically normal, with backslashes on Windows, so the expected paths
         // are normalized too.
-        const auto external = (root / ".local/build/tmp/external-machine").lexically_normal();
+        const auto external = (root / ".local/work/tmp/external-machine").lexically_normal();
         write_private_json(external / "runtime.json",
                            {{"schema", 1}, {"kind", "portable-guest-runtime"}, {"profile", name}});
         api::Api owner_api(root, std::filesystem::canonical(argv[0]));
@@ -3275,7 +3275,7 @@ int main(int argc, char **argv) try {
                    result.at("result").at("machine_manifest_sha256") ==
                            sha256_file(external / "runtime.json"));
             const auto arguments =
-                    read_private_json(root / ".local/build/tmp/api-private-start-arguments.json");
+                    read_private_json(root / ".local/work/tmp/api-private-start-arguments.json");
             assert(arguments.at(0) == "_start" &&
                    std::find(arguments.begin(), arguments.end(), Json(external.string())) !=
                            arguments.end());
@@ -3535,7 +3535,7 @@ int main(int argc, char **argv) try {
     cursor["cursor"]["file_id"] = "rotated";
     assert(api.call(cursor).at("result").at("gap") == true);
     auto run = request("test.run");
-    run["artifact_dir"] = (root / ".local/build/tmp/failed-run").string();
+    run["artifact_dir"] = (root / ".local/work/tmp/failed-run").string();
     run["cases"] = Json::array({{{"id", "preflight-capture"}, {"op", "session.screenshot"}},
                                 {{"id", "input"}, {"op", "input.key.press"}, {"key", "HOME"}}});
     auto failed = api.call(run);
@@ -3551,7 +3551,7 @@ int main(int argc, char **argv) try {
     create_run["request_id"] = random_token();
     create_run["start"] = {{"profile", "not-prepared-json-fixture"}, {"with_cluster", false}};
     create_run["cleanup"] = "stop";
-    create_run["artifact_dir"] = (root / ".local/build/tmp/unprepared-create-run").string();
+    create_run["artifact_dir"] = (root / ".local/work/tmp/unprepared-create-run").string();
     auto create_report = api.call(create_run);
     assert(create_report.at("result").at("cleanup_status") == "not-required" && creates == 0);
     {
@@ -3640,7 +3640,7 @@ int main(int argc, char **argv) try {
         start["request_id"] = random_token();
         start["with_cluster"] = true;
         assert(launcher.call(start).at("ok") == true);
-        const auto recorded_args = root / ".local/build/tmp/api-private-start-arguments.json";
+        const auto recorded_args = root / ".local/work/tmp/api-private-start-arguments.json";
         auto args = read_private_json(recorded_args);
         assert(std::find(args.begin(), args.end(), Json("--with-cluster")) != args.end());
         assert(std::find(args.begin(), args.end(), Json("--seconds")) == args.end());
@@ -3718,7 +3718,7 @@ int main(int argc, char **argv) try {
         scenario["request_id"] = random_token();
         scenario["start"] = {{"profile", name}, {"with_cluster", true}};
         scenario["cleanup"] = "leave_running";
-        scenario["artifact_dir"] = (root / ".local/build/tmp/unbounded-cluster-run").string();
+        scenario["artifact_dir"] = (root / ".local/work/tmp/unbounded-cluster-run").string();
         scenario["cases"] = Json::array({{{"id", "restart-cluster"},
                                           {"op", "cluster.reboot"},
                                           {"expected_generation", 1}}});
@@ -3894,7 +3894,7 @@ int main(int argc, char **argv) try {
         update["values"] = {{"speed", 88}};
         const auto scope = "session:" + id;
         const auto key = sha256_bytes(Json::array({scope, update.at("request_id")}).dump());
-        const auto automation = root / ".local/build/automation";
+        const auto automation = root / ".local/work/automation";
         const auto blocked = automation / "admissions" / (key + ".pending");
         unsigned applied = 0;
         auto interrupted = transport;
@@ -3956,7 +3956,7 @@ int main(int argc, char **argv) try {
         const auto scope = "session:" + id;
         const auto key = sha256_bytes(Json::array({scope, update.at("request_id")}).dump());
         const auto operation_id = key.substr(0, 32);
-        const auto mirror_path = root / ".local/build/automation/operations" /
+        const auto mirror_path = root / ".local/work/automation/operations" /
                                  (operation_id + ".json");
         auto blocked = mirror_path;
         blocked += ".pending";
@@ -4028,7 +4028,7 @@ int main(int argc, char **argv) try {
         const auto scope = session_scoped ? "session:" + id : "profile:" + name;
         const auto key = sha256_bytes(Json::array({scope, update.at("request_id")}).dump());
         const auto operation_id = key.substr(0, 32);
-        const auto mirror = root / ".local/build/automation/operations" / (operation_id + ".json");
+        const auto mirror = root / ".local/work/automation/operations" / (operation_id + ".json");
         auto blocked = mirror;
         blocked += ".pending";
         assert(std::filesystem::create_directory(blocked));
@@ -4079,14 +4079,14 @@ int main(int argc, char **argv) try {
             scenario["start"] = {{"profile", name}, {"with_cluster", false}};
             scenario["cleanup"] = "leave_running";
             scenario["artifact_dir"] =
-                    (root / ".local/build/tmp" /
+                    (root / ".local/work/tmp" /
                      (block_admission ? "run-receipt-admission" : "run-receipt-mirror"))
                             .string();
             scenario["cases"] = Json::array({{{"id", "status"}, {"op", "session.status"}}});
             const auto key = sha256_bytes(
                     Json::array({"profile:" + name, scenario.at("request_id")}).dump());
             const auto operation_id = key.substr(0, 32);
-            const auto automation = root / ".local/build/automation";
+            const auto automation = root / ".local/work/automation";
             const auto mirror = automation / "operations" / (operation_id + ".json");
             const auto blocked = block_admission
                                          ? automation / "admissions" / (key + ".pending")
@@ -4252,7 +4252,7 @@ int main(int argc, char **argv) try {
         }
     }
     run["request_id"] = random_token();
-    run["artifact_dir"] = (root / ".local/build/tmp/pass-run").string();
+    run["artifact_dir"] = (root / ".local/work/tmp/pass-run").string();
     run["cases"] =
             Json::array({{{"id", "ready"},
                           {"op", "session.wait"},
@@ -4267,7 +4267,7 @@ int main(int argc, char **argv) try {
     operation["target"] = {{"request_id", run.at("request_id")}};
     assert(api.call(operation).at("result").at("status") == "terminal");
     run["request_id"] = random_token();
-    run["artifact_dir"] = (root / ".local/build/tmp/quota-run").string();
+    run["artifact_dir"] = (root / ".local/work/tmp/quota-run").string();
     run["artifact_budget_bytes"] = 16 * 1024 * 1024;
     run["cases"] = Json::array(
             {{{"id", "pair-one"}, {"op", "session.screenshot"}, {"max_skew_ms", 10000}},

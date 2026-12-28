@@ -78,7 +78,7 @@ public final class MacSandbox extends AssetProtocol {
 
         Path cache =
                 root.resolve(
-                        ".local/build/" + MAC + "/export/.local/toolchains/downloads/qnx-host");
+                        ".local/work/" + MAC + "/export/.local/toolchains/downloads/qnx-host");
         cloneInput(base, inputs.resolve("downloads/qnx-host"), cache);
         Path jdk = tools.resolve("jdk-25.0.5+8/Contents/Home");
         String path =

@@ -80,7 +80,7 @@ set(voyemu_errorprone_test_units
     src/prepare/test/fixtures/phone-peer
 )
 if(NOT VOYEMU_ERRORPRONE_OUTPUT)
-    set(VOYEMU_ERRORPRONE_OUTPUT "${voyemu_root}/.local/build/errorprone")
+    set(VOYEMU_ERRORPRONE_OUTPUT "${voyemu_root}/.local/work/errorprone")
 endif()
 file(READ "${voyemu_root}/src/app/toolchain.json" voyemu_toolchain_json)
 file(READ "${voyemu_root}/src/prepare/toolchain.json" voyemu_prepare_toolchain_json)

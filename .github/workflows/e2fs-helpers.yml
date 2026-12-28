@@ -30,7 +30,7 @@ jobs:
               if: inputs.key != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/e2fs-helpers/asset
+                  path: .local/work/e2fs-helpers/asset
                   key: asset-e2fs-helpers-${{ inputs.key }}
             # Restores or installs Zig, CMake and the JDK of the linux set; the recipe downloads the pinned e2fsprogs tarball.
             - uses: ./.github/actions/toolchains
@@ -40,7 +40,7 @@ jobs:
             - name: Build every helper twice
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  out=.local/build/e2fs-helpers
+                  out=.local/work/e2fs-helpers
                   # The recipe of src/dev/ci/asset-build.cmake builds each pinned host in its own randomly named
                   # directory.
                   cmake -DKIND=e2fs-helpers "-DOUTPUT=$PWD/$out/asset" -P src/dev/ci/asset-build.cmake
@@ -54,8 +54,8 @@ jobs:
             - name: Run the helper behavior tests with the Linux helpers
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  out="$PWD/.local/build/e2fs-helpers/asset"
-                  work="$PWD/.local/build/e2fs-helpers/tests"
+                  out="$PWD/.local/work/e2fs-helpers/asset"
+                  work="$PWD/.local/work/e2fs-helpers/tests"
                   chmod +x "$out"/*-linux-x64
                   bash src/app/prepare/api30_root_layout_helper.test.sh "$out/api30-root-layout-linux-x64" \
                       /sbin/mke2fs /sbin/debugfs "$work/api30"
@@ -64,16 +64,16 @@ jobs:
             - name: List the built files
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  cd .local/build/e2fs-helpers/asset
+                  cd .local/work/e2fs-helpers/asset
                   rm -f SHA256SUMS
                   find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
             - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/e2fs-helpers/asset
+                  path: .local/work/e2fs-helpers/asset
                   key: asset-e2fs-helpers-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-e2fs-helpers
-                  path: .local/build/e2fs-helpers/asset/
+                  path: .local/work/e2fs-helpers/asset/
                   if-no-files-found: error

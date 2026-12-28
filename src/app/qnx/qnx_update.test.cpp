@@ -68,9 +68,9 @@ int main(int argc, char **argv) {
         rejects([] {
             restore_qnx_zero_base_patch({}, "", 0, "", {});
         });
-        ensure_private_directory(".local/build/tmp");
+        ensure_private_directory(".local/work/tmp");
         const auto directory =
-                std::filesystem::absolute(".local/build/tmp/qnx-update-" + random_token());
+                std::filesystem::absolute(".local/work/tmp/qnx-update-" + random_token());
         check(std::filesystem::create_directory(directory), "fresh fixture directory required");
         struct Cleanup {
             std::filesystem::path path;

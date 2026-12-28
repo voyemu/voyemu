@@ -1076,7 +1076,7 @@ void verify_system_base_resolution() {
     }
 
     const auto root =
-            std::filesystem::absolute(".local/build/tmp/system-base-test-" + random_token());
+            std::filesystem::absolute(".local/work/tmp/system-base-test-" + random_token());
     ensure_private_directory(root);
     const std::string profile = "test-system-base";
     check(!resolve_android_system_base(root, profile, definition));
@@ -1405,7 +1405,7 @@ void verify_candidate_storage() {
     foreign611["platform"] = "qinggan11";
     check(android_candidate_reserve_bytes(foreign611, "test-qinggan11") == 8ULL << 30);
     const auto directory =
-            std::filesystem::absolute(".local/build/tmp/candidate-storage-test-" + random_token());
+            std::filesystem::absolute(".local/work/tmp/candidate-storage-test-" + random_token());
     ensure_private_directory(directory);
     const auto source = directory / "clean";
     ensure_private_directory(source);
@@ -3054,7 +3054,7 @@ static void failure_sync_fixture(const std::filesystem::path &self,
 #endif
 
 static void owned_package_export_fixture() {
-    const auto root = std::filesystem::current_path() / ".local/build/tmp" /
+    const auto root = std::filesystem::current_path() / ".local/work/tmp" /
                       ("owned-package-export-" + random_token());
 
     ensure_private_directory(root);
@@ -3179,7 +3179,7 @@ void verify_candidate_avb_console(const std::filesystem::path &log) {
 }
 
 void verify_retained_candidate_version_marker() {
-    const auto root = std::filesystem::current_path() / ".local/build/tmp" /
+    const auto root = std::filesystem::current_path() / ".local/work/tmp" /
                       ("candidate-retained-marker-" + random_token());
 
     ensure_private_directory(root / "base");

@@ -788,8 +788,8 @@ int main(int argc, char **argv) try {
             require(rejected.exit_code != 0 &&
                             rejected.output.find("SOURCE_KIT") != std::string::npos &&
                             !std::filesystem::exists(retained) &&
-                            (!std::filesystem::exists(root / ".local/build/tmp") ||
-                             std::filesystem::is_empty(root / ".local/build/tmp")) &&
+                            (!std::filesystem::exists(root / ".local/work/tmp") ||
+                             std::filesystem::is_empty(root / ".local/work/tmp")) &&
                             std::filesystem::is_empty(machines),
                     "an unpacked update directory was not rejected as a kit source: " +
                             rejected.output);
@@ -848,8 +848,8 @@ int main(int argc, char **argv) try {
                     "export accepted a directory as its source: " + exported.output);
 
             require(!std::filesystem::exists(retained) &&
-                            (!std::filesystem::exists(root / ".local/build/tmp") ||
-                             std::filesystem::is_empty(root / ".local/build/tmp")) &&
+                            (!std::filesystem::exists(root / ".local/work/tmp") ||
+                             std::filesystem::is_empty(root / ".local/work/tmp")) &&
                             std::filesystem::is_empty(machines),
                     "kit sources copied data or published inputs: " + exported.output);
 
@@ -1768,7 +1768,7 @@ int main(int argc, char **argv) try {
                         "duplicate, missing or unsafe snapshot name was accepted");
                 const auto logged = [&](std::string_view command) {
                     for (const auto &entry :
-                         std::filesystem::directory_iterator(root / ".local/build/logs")) {
+                         std::filesystem::directory_iterator(root / ".local/work/logs")) {
                         const auto name = entry.path().filename().string();
 
                         if (name.starts_with(std::string(command) + "-") &&
@@ -2407,7 +2407,7 @@ int main(int argc, char **argv) try {
                                        {{"primary", "1920 x 720"}, {"secondary", "1920 x 720"}});
                 }
 
-                const auto input = root / ".local/build/canonical-api-start.json";
+                const auto input = root / ".local/work/canonical-api-start.json";
                 write_private_json(input, {{"schema", 1},
                                            {"request_id", random_token()},
                                            {"op", "session.start"},
@@ -2481,7 +2481,7 @@ int main(int argc, char **argv) try {
                 if (!api_first_bind) {
                     const auto operation = [&](const char *op,
                                                const Json &arguments = Json::object()) {
-                        const auto path = root / ".local/build/canonical-api-operation.json";
+                        const auto path = root / ".local/work/canonical-api-operation.json";
                         Json request{{"schema", 1},
                                      {"request_id", random_token()},
                                      {"op", op},
@@ -2514,7 +2514,7 @@ int main(int argc, char **argv) try {
                         require(owner.at("session_id") == sid && adb_port == port + 1,
                                 "stop fixture did not own the selected SDK ports");
                         const auto request_id = random_token();
-                        const auto input = root / ".local/build/stop-port-probe.json";
+                        const auto input = root / ".local/work/stop-port-probe.json";
                         write_private_json(input, {{"schema", 1},
                                                    {"request_id", request_id},
                                                    {"op", "session.stop"},
@@ -2544,7 +2544,7 @@ int main(int argc, char **argv) try {
                                 });
                             }
 
-                            const auto reply = root / ".local/build/stop-port-probe-response.json";
+                            const auto reply = root / ".local/work/stop-port-probe-response.json";
                             ProcessSpec command;
                             command.executable = "/bin/sh";
                             command.arguments = {
@@ -2819,7 +2819,7 @@ int main(int argc, char **argv) try {
                 require_disks();
 
                 if (api_first_bind) {
-                    const auto stop_input = root / ".local/build/fresh-api-stop.json";
+                    const auto stop_input = root / ".local/work/fresh-api-stop.json";
                     write_private_json(stop_input,
                                        {{"schema", 1},
                                         {"request_id", random_token()},
@@ -3938,7 +3938,7 @@ int main(int argc, char **argv) try {
             }
 
             require(diagnostic, "ROOT_RESTART: production DEBUG classifier event missing");
-            write_private_json(root / ".local/build/root-restart-result.json",
+            write_private_json(root / ".local/work/root-restart-result.json",
                                {{"synthetic_fixture", true},
                                 {"real_VM", false},
                                 {"UID0_recovery", !root_unverified},
@@ -4084,7 +4084,7 @@ int main(int argc, char **argv) try {
             input.close();
             require(validated >= 2 && body255 && stale,
                     "CLOCK_OBSERVATION: missing validated delayed-clock scalar events");
-            write_private_json(root / ".local/build/clock-observation-result.json",
+            write_private_json(root / ".local/work/clock-observation-result.json",
                                {{"schema", 1},
                                 {"synthetic_fixture", true},
                                 {"actual_VM", false},
@@ -4211,7 +4211,7 @@ int main(int argc, char **argv) try {
                 input["request_id"] = random_token();
                 input["profile"] = qinggan09_profile();
                 input["session"] = {{"id", first_id}, {"ownership_id", slow_owner}};
-                const auto path = root / ".local/build" / ("slow-api-" + random_token() + ".json");
+                const auto path = root / ".local/work" / ("slow-api-" + random_token() + ".json");
                 ensure_private_directory(path.parent_path());
                 write_private_json(path, input);
                 // Windows keeps the response apart from structured stderr diagnostics through the
@@ -4241,7 +4241,7 @@ int main(int argc, char **argv) try {
                      {"screens", Json::array({"primary", "secondary"})},
                      {"timeout_ms", 10000},
                      {"max_skew_ms", 10000},
-                     {"artifact_dir", (root / ".local/build/slow-sdk-before").string()}});
+                     {"artifact_dir", (root / ".local/work/slow-sdk-before").string()}});
 
             for (const char *screen : {"primary", "secondary"}) {
                 const auto input = public_call(
@@ -4250,12 +4250,12 @@ int main(int argc, char **argv) try {
                         "slow public pointer lacked real fixture SDK ACK");
             }
 
-            const auto after_capture = public_call(
-                    {{"op", "session.screenshot"},
-                     {"screens", Json::array({"primary", "secondary"})},
-                     {"timeout_ms", 10000},
-                     {"max_skew_ms", 10000},
-                     {"artifact_dir", (root / ".local/build/slow-sdk-after").string()}});
+            const auto after_capture =
+                    public_call({{"op", "session.screenshot"},
+                                 {"screens", Json::array({"primary", "secondary"})},
+                                 {"timeout_ms", 10000},
+                                 {"max_skew_ms", 10000},
+                                 {"artifact_dir", (root / ".local/work/slow-sdk-after").string()}});
             require(before_capture.at("accepted") == true && after_capture.at("accepted") == true &&
                             before_capture.at("frames").size() == 2 &&
                             after_capture.at("frames").size() == 2,
@@ -4453,7 +4453,7 @@ int main(int argc, char **argv) try {
             require(launches > 0 && terminals > 0 && timed_out > 0,
                     "delayed worker/cancellation scalar evidence missing");
             log.close();
-            write_private_json(root / ".local/build/slow-startup-result.json",
+            write_private_json(root / ".local/work/slow-startup-result.json",
                                {{"schema", 1},
                                 {"synthetic_fixture", true},
                                 {"actual_OEM_acceptance", false},

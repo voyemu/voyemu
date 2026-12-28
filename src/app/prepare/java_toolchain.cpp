@@ -381,7 +381,7 @@ std::filesystem::path install_java_helper(const std::filesystem::path &root, con
                                              {},
                                              "java_helper"},
                                             offline, reserve, transport);
-    const auto stage = root / ".local/build/tmp" / ("java-toolchain-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("java-toolchain-" + random_token());
     ensure_private_directory(stage);
     const auto token = random_token();
     write_private_json(stage / ".owner.json", {{"token", token}});

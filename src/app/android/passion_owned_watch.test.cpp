@@ -23,7 +23,7 @@ int main(int argc, char **argv) try {
     }
 
     auto base = argc == 2 ? std::filesystem::path(argv[1])
-                          : std::filesystem::current_path() / ".local/build/tmp";
+                          : std::filesystem::current_path() / ".local/work/tmp";
     ensure_private_directory(base);
     auto root = base / ("passion-owned-watch-" + random_token());
     ensure_private_directory(root);

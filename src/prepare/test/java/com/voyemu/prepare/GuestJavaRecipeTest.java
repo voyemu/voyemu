@@ -138,9 +138,9 @@ public final class GuestJavaRecipeTest {
                         localRoot,
                         localRoot.resolve("toolchains"),
                         localRoot.resolve("toolchains/downloads"),
-                        localRoot.resolve("build"),
-                        localRoot.resolve("build/tmp"),
-                        localRoot.resolve("build/logs"));
+                        localRoot.resolve("work"),
+                        localRoot.resolve("work/tmp"),
+                        localRoot.resolve("work/logs"));
         ProfileRegistry selected = new ProfileRegistry(root, localId);
         var profile = selected.get(localId);
         Artifacts artifacts =

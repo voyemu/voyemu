@@ -333,7 +333,7 @@ Json prepare_qnx_images(const std::filesystem::path &root, std::string_view prof
     ordinary(root);
     ordinary(output);
     need(std::filesystem::canonical(root) == root && valid_profile_name(profile) &&
-                 output.parent_path() == root / ".local/build" && !std::filesystem::exists(output),
+                 output.parent_path() == root / ".local/work" && !std::filesystem::exists(output),
          "QNX_PREPARE_FRESH_OUTPUT");
     const auto profile_file = root / "profiles" / std::string(profile) / "profile.json",
                qnx_file = root / "profiles" / std::string(profile) / "profile-qnx.json";
@@ -647,7 +647,7 @@ Json prepare_qnx_qinggan11_images(const std::filesystem::path &root, std::string
     ordinary(root);
     ordinary(output);
     need(std::filesystem::canonical(root) == root && valid_profile_name(profile) &&
-                 output.parent_path() == root / ".local/build" && !std::filesystem::exists(output),
+                 output.parent_path() == root / ".local/work" && !std::filesystem::exists(output),
          "QNX_QINGGAN11_DEVELOPER_OUTPUT");
     const auto config_file = root / "profiles" / std::string(profile) / "profile-qnx.json",
                profile_file = config_file.parent_path() / "profile.json";
@@ -945,7 +945,7 @@ Json prepare_qnx_passion_developer_images(const std::filesystem::path &root,
     ordinary(root);
     ordinary(output);
     need(std::filesystem::canonical(root) == root && valid_profile_name(profile) &&
-                 output.parent_path() == root / ".local/build" && !std::filesystem::exists(output),
+                 output.parent_path() == root / ".local/work" && !std::filesystem::exists(output),
          "QNX_PASSION_DEVELOPER_PATH");
     const auto profile_file = root / "profiles" / std::string(profile) / "profile.json",
                config_file = root / "profiles" / std::string(profile) / "profile-qnx.json";

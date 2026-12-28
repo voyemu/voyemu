@@ -45,7 +45,7 @@ static bool ordered(const std::string &text, const std::vector<std::string> &lin
 namespace {
 // A synthetic segmented owner update: segmented system and resc images, four QNX images and a role
 // without an update source, imported through the shared Free update route.
-int segmented_synthetic_import(const std::filesystem::path &project) {
+int segmented_synthetic_import(const std::filesystem::path &scratch) {
     auto packed = [&](const std::string &bytes) {
         std::string output(bytes.size() + 1024, '\0');
         const auto size = ZSTD_compress(output.data(), output.size(), bytes.data(), bytes.size(),
@@ -56,8 +56,8 @@ int segmented_synthetic_import(const std::filesystem::path &project) {
         return output;
     };
 
-    ensure_private_directory(project / ".local/build/tmp");
-    const auto root = project / ".local/build/tmp" / ("segmented-update-" + random_token());
+    const auto root = scratch / ("segmented-update-" + random_token());
+
     check(std::filesystem::create_directory(root), "fresh fixture root");
     struct Cleanup {
         std::filesystem::path path;

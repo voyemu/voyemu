@@ -29,7 +29,7 @@ ProcessResult fixture_public_cli(const std::filesystem::path &executable,
             }
         }
     };
-    const auto slot = root / ".local/build" / ("split-cli-" + random_token());
+    const auto slot = root / ".local/work" / ("split-cli-" + random_token());
 
     ensure_private_directory(slot);
     SECURITY_ATTRIBUTES security{sizeof(security), nullptr, TRUE};

@@ -70,7 +70,7 @@ void simultaneous_start(const std::filesystem::path &base) {
     auto start = owned.request("session.start");
     start.erase("session");
     start["machine"] = machine;
-    const auto path = owned.root / ".local/build/automation/writer.lock";
+    const auto path = owned.root / ".local/work/automation/writer.lock";
     auto held = std::make_unique<api::FileLock>(path);
     std::thread release([writer = std::move(held)]() mutable {
         std::this_thread::sleep_for(std::chrono::milliseconds(150));
@@ -252,7 +252,7 @@ void frame(const std::filesystem::path &base) {
         auto request = fixture.owned.request("session.screenshot");
         request["screens"] = {"primary"};
         request["artifact_dir"] =
-                (fixture.owned.root / ".local/build/tmp" / random_token()).string();
+                (fixture.owned.root / ".local/work/tmp" / random_token()).string();
 
         return fixture.instance.call(request);
     };
@@ -296,7 +296,7 @@ void native_frame_geometry(const std::filesystem::path &base) {
         auto request = fixture.owned.request("session.screenshot");
         request["screens"] = std::move(targets);
         request["artifact_dir"] =
-                (fixture.owned.root / ".local/build/tmp" / random_token()).string();
+                (fixture.owned.root / ".local/work/tmp" / random_token()).string();
 
         if (!rect.is_null()) {
             request["rect"] = rect;

@@ -123,7 +123,7 @@ int main(int argc, char **argv) {
         isolated();
         require(voyemu::tcp_port_free(port) && voyemu::tcp_port_free(port + 1),
                 "test emulator ports occupied");
-        const auto job = root / ".local/build/jobs" /
+        const auto job = root / ".local/work/tmp" /
                          ("android-direct-adb-proof-" + nonce.substr(0, 12));
         const auto avd = "voyemu-direct-adb-" + nonce.substr(0, 12);
         const auto home = job / "emulator-home";

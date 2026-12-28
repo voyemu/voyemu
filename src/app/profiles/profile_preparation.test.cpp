@@ -477,12 +477,7 @@ int main(int argc, char **argv) {
         }
 
         if (argc == 2 && std::string_view(argv[1]) == "--extraction-cache-only") {
-            const auto scratch = std::filesystem::path(__FILE__)
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path()
-                                         .parent_path() /
-                                 ".local/build/tmp" /
+            const auto scratch = std::filesystem::temp_directory_path() /
                                  ("extraction-cache-regression-" + random_token());
             ensure_private_directory(scratch);
             struct Cleanup {
@@ -749,7 +744,7 @@ int main(int argc, char **argv) {
             throw std::runtime_error("relative root accepted by preparation adapter");
         }
 
-        const auto fixture = root / ".local/build/tmp" /
+        const auto fixture = std::filesystem::temp_directory_path() /
                              ("qinggan11-profile-inputs-" + random_token());
         ensure_private_directory(fixture / "profiles/api30-fixture");
         struct Cleanup {
@@ -790,7 +785,7 @@ int main(int argc, char **argv) {
         };
         const auto &helper = embedded_toolchain_manifest().at("javaHelper");
         const bool supports_legacy_resume = helper.value("legacyActivityResume", Json{}) == true;
-        const auto target_lock = fixture / ".local/build/prepare-api30-fixture.lock";
+        const auto target_lock = fixture / ".local/work/prepare-api30-fixture.lock";
         ensure_private_directory(target_lock.parent_path());
         {
             const os::FileLock running(target_lock, true);
@@ -838,7 +833,7 @@ int main(int argc, char **argv) {
         // The preparation lock belongs to its live process only: a running preparation refuses a
         // second one, while the file of an exited one stays behind without blocking the next
         // preparation, which here stops offline.
-        const auto preparation_lock = fixture / ".local/build/prepare-api30-fixture.lock";
+        const auto preparation_lock = fixture / ".local/work/prepare-api30-fixture.lock";
         const auto prepare_failure = [&] {
             try {
                 prepare_profile_artifacts(fixture, "api30-fixture", true);

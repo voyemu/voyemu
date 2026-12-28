@@ -937,7 +937,7 @@ int main(int argc, char **argv) {
                       os::FileLock(root / ".local/toolchains/native-sdk.lock", true).held(),
               "failed install publishes nothing and releases own lock");
 
-        for (const auto &entry : std::filesystem::directory_iterator(root / ".local/build/tmp")) {
+        for (const auto &entry : std::filesystem::directory_iterator(root / ".local/work/tmp")) {
             check(!entry.path().filename().string().starts_with("native-sdk-"),
                   "failed install cleans owned staging");
         }

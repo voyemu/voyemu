@@ -284,7 +284,7 @@ void relocated_bindings(const std::filesystem::path &scratch) {
 
 void exercise(const std::filesystem::path &launcher) {
     const auto scratch = std::filesystem::canonical(std::filesystem::current_path()) /
-                         ".local/build/tmp" / ("qnx-portability-" + random_token());
+                         ".local/work/tmp" / ("qnx-portability-" + random_token());
     struct Cleanup {
         std::filesystem::path path;
 

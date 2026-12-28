@@ -360,7 +360,7 @@ int main(int argc, char **argv) try {
                                  .parent_path()
                                  .parent_path()
                                  .parent_path();
-    const auto base = argc == 2 ? std::filesystem::path(argv[1]) : project / ".local/build/tmp";
+    const auto base = argc == 2 ? std::filesystem::path(argv[1]) : project / ".local/work/tmp";
     const std::string id = "0123456789abcdef0123456789abcdef";
     // The rear screen region has its own extent.
     const auto pixel_bytes = media::GuestDisplay{2, 1902, 540}.pixel_bytes();

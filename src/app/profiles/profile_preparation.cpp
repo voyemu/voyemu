@@ -439,9 +439,8 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     const auto profile_pin = sha256_bytes(authoring_profile_bytes(root, name, target));
     const auto logical = native_profile_android_inputs(root, name, target);
 
-    ensure_private_directory(root / ".local/build");
-    const auto lock =
-            owner_lock(root / ".local/build" / ("prepare-" + std::string(name) + ".lock"));
+    ensure_private_directory(root / ".local/work");
+    const auto lock = owner_lock(root / ".local/work" / ("prepare-" + std::string(name) + ".lock"));
 
     if (!lock->held()) {
         throw cli::LocalizedError("PROFILE_PREPARATION", "error.preparation_running",
@@ -575,8 +574,8 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
         }
     }
 
-    ensure_private_directory(root / ".local/build/tmp");
-    inputs.patch_data = root / ".local/build/tmp" / ("patch-data-" + random_token() + ".json");
+    ensure_private_directory(root / ".local/work/tmp");
+    inputs.patch_data = root / ".local/work/tmp" / ("patch-data-" + random_token() + ".json");
     write_private_json(inputs.patch_data, profile_patch_metadata(root, name, target));
     inputs.patch_data_sha256 = hash(inputs.patch_data, 4ULL << 20);
     inputs.tool_manifest_sha256 = project_file_sha256(root, "src/app/toolchain.json", 1 << 20);
@@ -623,7 +622,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     }
 
     if (native_files) {
-        const auto directory = root / ".local/build" /
+        const auto directory = root / ".local/work" /
                                ("native-files-" + std::string(name) + "-" + random_token());
         publish_file_patches(native_files->patches, directory);
         auto receipt = read_private_json(directory / "receipt.json", 128 * 1024);
@@ -647,7 +646,7 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
              "bounded Android Runtime APEX pin required");
 
         // The system entries are symlinks into the Runtime APEX. Read its pinned payload directly.
-        const auto temporary = root / ".local/build/tmp" / ("bionic-apex-" + random_token());
+        const auto temporary = root / ".local/work/tmp" / ("bionic-apex-" + random_token());
         need(std::filesystem::create_directory(temporary), "fresh Runtime APEX stage required");
         bionic.directory = temporary;
         ensure_private_directory(bionic.directory);
@@ -729,8 +728,8 @@ ProfilePreparationArtifacts prepare_profile_artifacts(const std::filesystem::pat
     }
 
     const auto token = random_token();
-    output.work = root / ".local/build" / ("artifacts-" + std::string(name) + "-" + token);
-    output.transport = root / ".local/build/tmp" / ("artifact-transport-" + token);
+    output.work = root / ".local/work" / ("artifacts-" + std::string(name) + "-" + token);
+    output.transport = root / ".local/work/tmp" / ("artifact-transport-" + token);
     inputs.work = output.work;
     JavaPreparationRequest request;
     request.profile = name;

@@ -563,8 +563,8 @@ static void artifact_resume_checks(const std::filesystem::path &root, bool equip
 
     const auto original_definition = read_private_json_bytes(definition, 1 << 20);
     const auto base = root / ".local/profiles/common/base",
-               sdk = root / ".local/toolchains/native-sdk", work = root / ".local/build/work",
-               transport = root / ".local/build/tmp/artifact-transport",
+               sdk = root / ".local/toolchains/native-sdk", work = root / ".local/work/work",
+               transport = root / ".local/work/tmp/artifact-transport",
                source = root / "src/prepare/java/com/voyemu/prepare/PreparationMain.java";
 
     for (const auto &directory : {base, sdk, work, transport}) {
@@ -1069,7 +1069,7 @@ static void build_output_release_checks(const std::filesystem::path &stage) {
         leased_artifacts
     };
     const auto run = [&](const std::string &label, Case kind) {
-        const auto root = stage / label, build = root / ".local/build",
+        const auto root = stage / label, build = root / ".local/work",
                    android = build / "candidate-fixture", work = build / "artifacts-fixture",
                    transport = build / "tmp/artifact-transport-fixture",
                    source = build / "qnx-source-fixture", accepted = build / "qnx-accepted-fixture",
@@ -1258,7 +1258,7 @@ static void build_output_release_checks(const std::filesystem::path &stage) {
 // receipt, symlink inside working tree, outside-project candidate path, and re-run idempotence.
 static void gc_working_disks_checks(const std::filesystem::path &stage) {
     const auto root = stage / "gc-root";
-    const auto candidate = root / ".local/build/candidate-gc-fixture";
+    const auto candidate = root / ".local/work/candidate-gc-fixture";
 
     ensure_private_directory(candidate / "machine/base");
     ensure_private_directory(candidate / "android");
@@ -1549,7 +1549,7 @@ static void media_origin_checks(const std::filesystem::path &root) {
     artifact_resume_checks(root);
     const std::string profile = "free-11-chinese-20260731-7.3.1";
     const auto definition = root / "profiles" / profile / "profile.json",
-               transport = root / ".local/build/tmp/artifact-transport",
+               transport = root / ".local/work/tmp/artifact-transport",
                receipt = transport / "profile-artifacts.json",
                result_file = transport / "result.json", candidate = root / ".local/media-candidate",
                apk = transport / "QGMedia.apk";
@@ -1941,7 +1941,7 @@ static void frontend_binding_checks(const std::filesystem::path &stage) {
             {"state",
              (frontend_root / ".local/machines" / qinggan09_profile() / "state/placement.json")
                      .string()},
-            {"discovery_root", (frontend_root / ".local/build/tmp/avd/running").string()},
+            {"discovery_root", (frontend_root / ".local/work/tmp/avd/running").string()},
             {"grpc_port", 45997},
             {"pins", frontend_pins},
             {"capture", false}};
@@ -3174,7 +3174,7 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     const std::string id(qnx_reuse_profile);
     const auto profile = root / "profiles" / id / "profile.json",
                config = profile.parent_path() / "profile-qnx.json",
-               dir = root / ".local/build/accepted", source_file = dir / "source-receipt.json",
+               dir = root / ".local/work/accepted", source_file = dir / "source-receipt.json",
                cold_file = dir / "cold-boot-evidence.json", accepted_file = dir / "acceptance.json";
 
     ensure_private_directory(profile.parent_path());
@@ -3296,7 +3296,7 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
     }
 
     const auto receiving = stage / "reuse-receiving-project";
-    const auto received = receiving / ".local/build/accepted";
+    const auto received = receiving / ".local/work/accepted";
     ensure_private_directory(received);
     std::filesystem::copy(root / "profiles", receiving / "profiles",
                           std::filesystem::copy_options::recursive);
@@ -4974,15 +4974,18 @@ int main(int argc, char **argv) {
                                          .parent_path()
                                          .parent_path();
         const auto parent = full_scratch ? std::filesystem::path(argv[2])
-                                         : source_root / ".local/build/tmp";
+                                         : std::filesystem::temp_directory_path();
 
-        if (!parent.is_absolute() || parent.lexically_normal() != parent ||
-            parent.filename() != "tmp" || parent.parent_path().filename() != "build" ||
-            parent.parent_path().parent_path().filename() != ".local") {
-            throw std::runtime_error("full fixture requires absolute project .local/build/tmp");
+        if (full_scratch) {
+            if (!parent.is_absolute() || parent.lexically_normal() != parent ||
+                parent.filename() != "tmp" || parent.parent_path().filename() != "work" ||
+                parent.parent_path().parent_path().filename() != ".local") {
+                throw std::runtime_error("full fixture requires absolute project .local/work/tmp");
+            }
+
+            ensure_private_directory(parent);
         }
 
-        ensure_private_directory(parent);
         const auto stage = parent / ("pb-" + random_token().substr(0, 16));
         ensure_private_directory(stage);
         struct Cleanup {
@@ -5280,7 +5283,7 @@ int main(int argc, char **argv) {
         std::ofstream(def, std::ios::app) << " \n\n";
         // The local index describes the whole checkout, not this Android candidate.
         ensure_private_directory(isolated / "src/app");
-        const auto local_list = isolated / ".local/build/assets/SHA256SUMS";
+        const auto local_list = isolated / ".local/work/assets/SHA256SUMS";
         ensure_private_directory(local_list.parent_path());
         const auto unused = embedded_toolchain_manifest().at("javaHelper").at("sha256");
         std::ofstream(local_list) << unused.get<std::string>() << "  unused.zip\n";

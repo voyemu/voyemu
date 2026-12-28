@@ -50,7 +50,7 @@
 
 Распакованный каталог — корень установки: `deps`, `build` и `export` создают в нём `.local/`, а `build` — `machines/`, см. [корни `.local`](../how/local-roots.ru.md). Лаунчер выбирает корень по собственному расположению, поэтому командам не нужен параметр корня. Он берёт первый подходящий вариант:
 
-1. Каталог самого лаунчера, если в нём есть `profiles/` или хотя бы один из каталогов `.local/machines/`, `.local/toolchains/` и `.local/build/`.
+1. Каталог самого лаунчера, если в нём есть `profiles/` или хотя бы один из каталогов `.local/machines/`, `.local/toolchains/` и `.local/work/`.
 2. Ближайший каталог выше лаунчера, в котором есть `profiles/` и `src/app/`, — рабочая копия исходников.
 3. Рабочий каталог, если в нём есть один из трёх перечисленных каталогов внутри `.local/`.
 4. На macOS — существующая установка с `voyemu` и `profiles/` в `~/Library/Application Support/Voyemu`.
@@ -68,8 +68,8 @@
 В Linux задать в `VERSION` версию лаунчера, собранного из `HEAD`.
 
 ```sh
-cmake --install .local/build/native --component Runtime --prefix "$PWD/.local/build/stage"
-src/dev/release/archive.sh "${VERSION:?}" linux-x64 .local/build/stage .local/build/release
+cmake --install .local/work/example/build --component Runtime --prefix "$PWD/.local/work/example/stage"
+src/dev/release/archive.sh "${VERSION:?}" linux-x64 .local/work/example/stage .local/work/example/release
 ```
 
 Компонент установки CMake `Runtime` содержит лаунчер, `notices/` и графику окна из `profiles/common/`. `archive.sh VERSION HOST STAGE OUTPUT` берёт из него лаунчер и `notices/`, добавляет отслеживаемые файлы `profiles/` и тексты корня и записывает архив хоста `HOST` с файлом `.sha256` в `OUTPUT`. Записи отсортированы, у каталогов режим 755, у файлов 644, у лаунчера 755, владелец и группа 0, а время каждой записи — 00:00 UTC даты `VOYEMU_RELEASE_DATE` из коммита HEAD или `SOURCE_DATE_EPOCH`, если он задан, поэтому повторный запуск даёт те же байты. Скрипт работает на Linux с git, GNU tar и xz; zip под Windows упаковывает [упаковщик ZIP](ci.ru.md#упаковка-архивов-zip) с CMake из `CMAKE`, по умолчанию `cmake`, и закреплённым 7-Zip, поэтому записи zip идут по компонентам пути, а время округляется до двухсекундного шага времени DOS. Тест CTest `release_archive` дважды собирает архивы Linux и Windows, сравнивает их, проверяет состав и запускает распакованный лаунчер Linux без `src/`.

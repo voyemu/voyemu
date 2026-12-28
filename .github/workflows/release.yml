@@ -117,36 +117,36 @@ jobs:
         runs-on: ${{ matrix.host == 'macos-arm64' && 'macos-15' || 'ubuntu-24.04' }}
         timeout-minutes: 60
         env:
-            TMPDIR: ${{ github.workspace }}/.local/build/tmp/release
+            TMPDIR: ${{ github.workspace }}/.local/work/release-${{ matrix.host }}/tmp
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   ref: ${{ needs.prepare.outputs.sha }}
                   persist-credentials: false
-            - run: mkdir -p .local/build/tmp/release
+            - run: mkdir -p .local/work/release-${{ matrix.host }}/tmp
             - uses: ./.github/actions/toolchains
               with:
                   set: ${{ matrix.host == 'macos-arm64' && 'macos' || matrix.host == 'windows-x64' && 'windows-cross' || 'linux' }}
             - if: runner.os == 'macOS'
               run: sudo xcode-select --switch /Library/Developer/CommandLineTools && xcrun --sdk macosx --show-sdk-path
-            - run: cmake -S src/app -B .local/build/release -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-${{ matrix.host }}.cmake" -DBUILD_TESTING=OFF
-            - run: cmake --build .local/build/release --target voyemu --parallel 4
+            - run: cmake -S src/app -B .local/work/release -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-${{ matrix.host }}.cmake" -DBUILD_TESTING=OFF
+            - run: cmake --build .local/work/release --target voyemu --parallel 4
             # The Windows launcher cannot run on the Linux runner; the other two must report the version.
             - if: matrix.host != 'windows-x64'
               env:
                   VERSION: ${{ inputs.version }}
-              run: test "$(./.local/build/release/voyemu --version)" = "Voyemu $VERSION"
+              run: test "$(./.local/work/release/voyemu --version)" = "Voyemu $VERSION"
             - if: runner.os == 'macOS'
-              run: codesign --verify --strict ./.local/build/release/voyemu
+              run: codesign --verify --strict ./.local/work/release/voyemu
             - if: matrix.host == 'windows-x64'
-              run: test -z "$(find .local/build/release -name '*.pdb' -print -quit)"
-            - run: cmake --install .local/build/release --component Runtime --prefix "$PWD/.local/build/stage"
+              run: test -z "$(find .local/work/release -name '*.pdb' -print -quit)"
+            - run: cmake --install .local/work/release --component Runtime --prefix "$PWD/.local/work/stage"
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: stage-${{ matrix.host }}
                   path: |
-                      .local/build/stage/${{ matrix.host == 'windows-x64' && 'voyemu.exe' || 'voyemu' }}
-                      .local/build/stage/notices/
+                      .local/work/stage/${{ matrix.host == 'windows-x64' && 'voyemu.exe' || 'voyemu' }}
+                      .local/work/stage/notices/
                   if-no-files-found: error
 
     package:
@@ -168,30 +168,30 @@ jobs:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   pattern: stage-*
-                  path: .local/build/stages
+                  path: .local/work/stages
             - name: Build the archives
               run: |
-                  chmod +x .local/build/stages/stage-linux-x64/voyemu
-                  test "$(.local/build/stages/stage-linux-x64/voyemu --version)" = "Voyemu $VERSION"
+                  chmod +x .local/work/stages/stage-linux-x64/voyemu
+                  test "$(.local/work/stages/stage-linux-x64/voyemu --version)" = "Voyemu $VERSION"
                   for host in macos-arm64 linux-x64 windows-x64; do
-                      bash src/dev/release/archive.sh "$VERSION" "$host" ".local/build/stages/stage-$host" .local/build/release
+                      bash src/dev/release/archive.sh "$VERSION" "$host" ".local/work/stages/stage-$host" .local/work/release
                   done
-                  cd .local/build/release
+                  cd .local/work/release
                   cat ./*.sha256 > SHA256SUMS
                   rm ./*.sha256
                   sha256sum -c SHA256SUMS
                   cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
             - name: Write the Homebrew formula
-              run: bash src/dev/release/homebrew.sh "$VERSION" "$GITHUB_REPOSITORY" .local/build/release/SHA256SUMS .local/build/voyemu.rb
+              run: bash src/dev/release/homebrew.sh "$VERSION" "$GITHUB_REPOSITORY" .local/work/release/SHA256SUMS .local/work/voyemu.rb
             - name: Write the release notes
-              run: bash src/dev/release/notes.sh "$VERSION" CHANGELOG.md .local/build/notes.md
+              run: bash src/dev/release/notes.sh "$VERSION" CHANGELOG.md .local/work/notes.md
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: release
                   path: |
-                      .local/build/release/
-                      .local/build/voyemu.rb
-                      .local/build/notes.md
+                      .local/work/release/
+                      .local/work/voyemu.rb
+                      .local/work/notes.md
                   if-no-files-found: error
 
     windows-archive:

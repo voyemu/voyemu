@@ -141,13 +141,13 @@ Json run(const std::filesystem::path &root, const std::string &profile,
     need(source.at("guest_build").at("modules_digest") == qnx_guest_modules_digest(layout.adapter),
          "guest modules differ from their pins");
 
-    need(output.parent_path() == root / ".local/build" && !output.filename().empty() &&
+    need(output.parent_path() == root / ".local/work" && !output.filename().empty() &&
                  !std::filesystem::exists(output) && !std::filesystem::is_symlink(output),
          "fresh own build output required");
     // The QMP Unix socket of POSIX hosts needs a short owned directory.
     need(os::host_windows || std::filesystem::canonical(std::filesystem::temp_directory_path()) ==
-                                     root / ".local/build/tmp",
-         "TMPDIR must be project .local/build/tmp for short owned sockets");
+                                     root / ".local/work/tmp",
+         "TMPDIR must be project .local/work/tmp for short owned sockets");
     need(request.at("images").is_object() && request.at("images").size() == layout.images.size(),
          "exact QNX image roles required");
 

@@ -169,7 +169,7 @@ int main() try {
     {
         // The pinned gateway contract of a cluster launch; none without the field.
         assert(!qnx_someip_gateway(passion()));
-        const auto directory = std::filesystem::current_path() / ".local/build/tmp" /
+        const auto directory = std::filesystem::current_path() / ".local/work/tmp" /
                                ("someip-gateway-" + std::to_string(::getpid()));
         std::filesystem::create_directories(directory);
         std::filesystem::permissions(directory, std::filesystem::perms::owner_all);

@@ -188,7 +188,7 @@ int main(int argc, char **argv) {
                 throw std::runtime_error("QNX_CAPTURE_PATH: fresh ordinary journal required");
             }
 
-            const auto local_wrapper = wrapper.lexically_relative(root / ".local/build");
+            const auto local_wrapper = wrapper.lexically_relative(root / ".local/work");
 
             if (!wrapper.is_absolute() || wrapper.lexically_normal() != wrapper ||
                 local_wrapper.empty() || *local_wrapper.begin() == "..") {

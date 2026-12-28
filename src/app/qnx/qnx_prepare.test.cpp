@@ -61,7 +61,7 @@ void rc131_persistence(const std::filesystem::path &descriptor) {
     const std::string profile = "test-rc131-persistence";
     const ScratchDirectory scratch(profile);
     const auto &root = scratch.path();
-    const auto directory = root / "profiles" / profile, output = root / ".local/build/output";
+    const auto directory = root / "profiles" / profile, output = root / ".local/work/output";
     ensure_private_directory(directory);
     ensure_private_directory(output.parent_path());
     write_private_json(directory / "profile.json", {{"id", profile}});
@@ -196,7 +196,7 @@ void rc1_persistence(const std::filesystem::path &descriptor) {
     const std::string profile = "test-rc1-persistence";
     const ScratchDirectory scratch(profile);
     const auto &root = scratch.path();
-    const auto directory = root / "profiles" / profile, destination = root / ".local/build/output";
+    const auto directory = root / "profiles" / profile, destination = root / ".local/work/output";
     ensure_private_directory(directory);
     ensure_private_directory(destination.parent_path());
     write_private_json(directory / "profile.json", {{"id", profile}});
@@ -317,7 +317,7 @@ int main(int argc, char **argv) {
                 return 77;
             }
 
-            const auto output = root / ".local/build" / ("qnx-source-layout-" + random_token());
+            const auto output = root / ".local/work" / ("qnx-source-layout-" + random_token());
             Json receipt;
 
             try {
@@ -395,12 +395,12 @@ int main(int argc, char **argv) {
             ScratchDirectory scratch("qnx-prepare-adapter");
             const auto &root = scratch.path();
             std::filesystem::create_directories(root / "profiles" / passion);
-            std::filesystem::create_directories(root / ".local/build");
+            std::filesystem::create_directories(root / ".local/work");
             write_private_json(root / "profiles" / passion / "profile.json", Json::object());
             write_private_json(root / "profiles" / passion / "profile-qnx.json", incomplete);
             std::string error;
             try {
-                prepare_qnx_images(root, passion, root / ".local/build/output", true);
+                prepare_qnx_images(root, passion, root / ".local/work/output", true);
             } catch (const std::exception &failure) {
                 error = failure.what();
             }
@@ -725,9 +725,7 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                     source_text(source_root / "src/guest/qnx/qnx-runtime.sh"), owner_stage, true);
             // The supervisor stage of each prepared script runs against a stand-in guest module,
             // which requires the Kanzi Gauge switch exactly when the profile observes Gauge.
-            ensure_private_directory(source_root / ".local/build");
-            const ScratchDirectory scripts_owner("qnx-prepare-supervisor",
-                                                 source_root / ".local/build");
+            const ScratchDirectory scripts_owner("qnx-prepare-supervisor");
             const auto &scripts = scripts_owner.path();
 
             for (const auto &[name, script, observer] :
@@ -822,21 +820,14 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
         }
 
         {
-            const auto test_source_root = std::filesystem::path(__FILE__)
-                                                  .parent_path()
-                                                  .parent_path()
-                                                  .parent_path()
-                                                  .parent_path();
-            ensure_private_directory(test_source_root / ".local/build");
-            const ScratchDirectory fixture_owner("qnx-qinggan11-alias-test",
-                                                 test_source_root / ".local/build");
+            const ScratchDirectory fixture_owner("qnx-qinggan11-alias-test");
             const auto &fixture_root = fixture_owner.path();
             const std::string base = "test-qinggan11", alias = "qinggan11-test-copy",
                               other = "test-qinggan09";
             ensure_private_directory(fixture_root / "profiles" / base);
             ensure_private_directory(fixture_root / "profiles" / alias);
             ensure_private_directory(fixture_root / "profiles" / other);
-            ensure_private_directory(fixture_root / ".local/build");
+            ensure_private_directory(fixture_root / ".local/work");
             Json originals = Json::object();
 
             for (const auto &pin : qnx_qinggan11_adapter_originals(
@@ -862,7 +853,7 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
             write_private_json(fixture_root / "profiles" / alias / "profile-qnx.json", config);
             const Json alias_definition = {
                     {"id", alias}, {"capture", {{"profile", alias}, {"referenceProfile", base}}}};
-            const auto destination = fixture_root / ".local/build/output";
+            const auto destination = fixture_root / ".local/work/output";
             auto refused = [&](const Json &definition, const std::string &expected) {
                 write_private_json(fixture_root / "profiles" / alias / "profile.json", definition);
                 bool matched = false;

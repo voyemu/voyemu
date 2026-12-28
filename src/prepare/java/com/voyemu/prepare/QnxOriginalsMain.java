@@ -143,7 +143,7 @@ public final class QnxOriginalsMain {
         require(archiveSha.equals(Json.str(request, "update_sha256")), "Owner update.zip changed");
         Path output = Storage.confined(root, ".local/profiles/" + profile + "/qnx");
         Storage.directory(output);
-        Path stage = Storage.confined(root, ".local/build/tmp/qnx-originals-" + UUID.randomUUID());
+        Path stage = Storage.confined(root, ".local/work/tmp/qnx-originals-" + UUID.randomUUID());
         Files.createDirectory(stage);
         Map<String, Object> records = new LinkedHashMap<>();
         boolean success = false;
@@ -228,7 +228,7 @@ public final class QnxOriginalsMain {
             require(
                     result.isAbsolute()
                             && result.startsWith(
-                                    Path.of(Json.str(request, "root")).resolve(".local/build/tmp")),
+                                    Path.of(Json.str(request, "root")).resolve(".local/work/tmp")),
                     "Result must be project-local");
             Storage.confined(result, ".");
             Files.writeString(

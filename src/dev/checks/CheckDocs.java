@@ -52,7 +52,9 @@ public final class CheckDocs {
     private static final Map<Pattern, String> MARKERS = new LinkedHashMap<>();
 
     static {
-        MARKERS.put(Pattern.compile("\\.local/build/jobs"), "private job path .local/build/jobs");
+        // The API documents the artifact root, not any particular run below it.
+        MARKERS.put(
+                Pattern.compile("\\.local/work/tmp/[^`\\s]"), "private job path .local/work/tmp");
         MARKERS.put(
                 Pattern.compile("(?<![A-Za-z0-9])KLG(?![A-Za-z0-9])"), "internal host name KLG");
         MARKERS.put(Pattern.compile("(?<![\\w.-])plans/"), "internal plans/ reference");

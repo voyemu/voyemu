@@ -17,9 +17,9 @@ Voyemu builds with the pinned Zig toolchain of its host, as described in [build]
 After [setting up the tools](docs/dev/build.md#tools), run these commands from the project root on Linux:
 
 ```sh
-cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
-cmake --build .local/build/linux --parallel 2
-ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
+cmake -S src/app -B .local/work/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+cmake --build .local/work/linux --parallel 2
+ctest --test-dir .local/work/linux --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
 ## Checks before commit
@@ -35,7 +35,7 @@ git config --local core.hooksPath src/dev/git-hooks
 Run `lint-fix` before every commit: it applies the automatic fixes of clang-format, google-java-format and clang-tidy, then runs `lint`, the same checks as CI. Fix every remaining finding; suppress a finding only with a comment that gives the reason. Run it in a worktree containing only your changes because it formats the whole tree. Each check needs its pinned tools from `developerTools` in `src/app/toolchain.json`; see [checks](docs/dev/checks.md).
 
 ```sh
-cmake --build .local/build/linux --target lint-fix
+cmake --build .local/work/linux --target lint-fix
 ```
 
 ## Tests

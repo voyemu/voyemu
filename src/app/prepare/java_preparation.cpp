@@ -568,8 +568,7 @@ static Json request_document(const std::filesystem::path &root,
                      (recipe_api == 28 || recipe_api == 30) && b.native_components.contains(id),
              "declared API28/API30 native component receipt required");
         const auto &item = b.native_components.at(id);
-        need(inside(item.receipt, root / ".local/build"),
-             "owned native component receipt required");
+        need(inside(item.receipt, root / ".local/work"), "owned native component receipt required");
         pinned(item.receipt, item.receipt_sha256);
         const auto proof = read_private_json(item.receipt, 1 << 20);
         const auto abi = native_component_abi(definition,

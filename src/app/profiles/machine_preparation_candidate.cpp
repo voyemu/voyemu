@@ -1080,7 +1080,7 @@ InstallFootprint install_footprint(const std::filesystem::path &root, const Json
         }
     }
 
-    const auto work = root / ".local/build/tmp" / ("apk-manifest-" + random_token());
+    const auto work = root / ".local/work/tmp" / ("apk-manifest-" + random_token());
     ensure_private_directory(work);
     struct Cleanup {
         std::filesystem::path path;

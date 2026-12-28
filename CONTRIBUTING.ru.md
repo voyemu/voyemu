@@ -17,9 +17,9 @@ Voyemu собирается закреплённым набором инстру
 После [установки инструментов](docs/dev/build.ru.md#инструменты) выполнить из корня проекта на Linux:
 
 ```sh
-cmake -S src/app -B .local/build/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
-cmake --build .local/build/linux --parallel 2
-ctest --test-dir .local/build/linux --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
+cmake -S src/app -B .local/work/linux -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+cmake --build .local/work/linux --parallel 2
+ctest --test-dir .local/work/linux --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
 ## Проверки перед коммитом
@@ -35,7 +35,7 @@ git config --local core.hooksPath src/dev/git-hooks
 Перед каждым коммитом запускать `lint-fix`: он применяет автоматические исправления clang-format, google-java-format и clang-tidy, затем запускает `lint` — те же проверки, что и CI. Каждое оставшееся замечание нужно исправить; подавить замечание можно только комментарием с причиной. Запускать `lint-fix` в рабочем дереве только со своими изменениями, поскольку он форматирует все исходники. Каждой проверке нужны её закреплённые инструменты из `developerTools` в `src/app/toolchain.json`; см. [проверки](docs/dev/checks.ru.md).
 
 ```sh
-cmake --build .local/build/linux --target lint-fix
+cmake --build .local/work/linux --target lint-fix
 ```
 
 ## Тесты

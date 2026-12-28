@@ -1064,7 +1064,7 @@ void ensure_private_directory(const std::filesystem::path &path) {
 }
 
 void ensure_local_roots(const std::filesystem::path &root) {
-    for (const auto *name : {"profiles", "toolchains", "build", "machines"}) {
+    for (const auto *name : {"profiles", "toolchains", "work", "machines"}) {
         ensure_private_directory(root / ".local" / name);
     }
 }

@@ -210,11 +210,11 @@ int main(int argc, char **argv) {
             if (local_recipe) {
                 const auto adapter = qnx_adapter(argv[4]).adapter;
                 const auto initial = Json::parse(argv[5]);
-                const auto build = root / ".local/build";
+                const auto build = root / ".local/work";
                 const auto relative = output.lexically_relative(build);
                 check(output.lexically_normal() == output && !relative.empty() && relative != "." &&
                               *relative.begin() != "..",
-                      "local recipe output must be below the project's .local/build");
+                      "local recipe output must be below the project's .local/work");
                 ensure_private_directory(output);
                 emit_recipe(root, output, adapter, initial, true);
             } else {
@@ -564,7 +564,7 @@ int main(int argc, char **argv) {
         // The recipe reproduces the pinned Free A9 set without OEM input or NDK.
         // The recipe only accepts outputs under the source checkout’s work root.
         const auto tmp = std::filesystem::canonical(std::filesystem::temp_directory_path());
-        const auto allowed = project / ".local/build";
+        const auto allowed = project / ".local/work";
         const auto relative = tmp.lexically_relative(allowed);
         const auto base = relative.empty() || *relative.begin() == ".." ? allowed : tmp;
         const auto work = base / ("qnx-guest-recipe-test-" + random_token());

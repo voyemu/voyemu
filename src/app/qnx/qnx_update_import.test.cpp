@@ -181,9 +181,9 @@ int main(int argc, char **argv) {
         rejects([] {
             import_qnx_update({}, "", Json::object(), {}, 0);
         });
-        ensure_private_directory(".local/build/tmp");
+        ensure_private_directory(".local/work/tmp");
         const auto root =
-                std::filesystem::absolute(".local/build/tmp/qnx-update-import-" + random_token());
+                std::filesystem::absolute(".local/work/tmp/qnx-update-import-" + random_token());
         check(std::filesystem::create_directory(root), "fresh fixture root");
         struct Cleanup {
             std::filesystem::path path;

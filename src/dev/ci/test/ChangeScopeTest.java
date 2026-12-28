@@ -79,7 +79,7 @@ public final class ChangeScopeTest {
     }
 
     private static void tidy() throws Exception {
-        Path build = work.resolve(".local/build/tree");
+        Path build = work.resolve(".local/work/tree");
         Files.createDirectories(build.resolve("tidy"));
         Files.writeString(
                 build.resolve("tidy/files.txt"),
@@ -128,7 +128,7 @@ public final class ChangeScopeTest {
     }
 
     private static String tidyRun(List<String> changes) throws Exception {
-        return run("tidy", changes, ".local/build/tree", ".local/build/tree/deps.txt");
+        return run("tidy", changes, ".local/work/tree", ".local/work/tree/deps.txt");
     }
 
     private static String run(String mode, List<String> changes, String... rest) throws Exception {

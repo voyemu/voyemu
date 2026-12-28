@@ -351,7 +351,7 @@ void fetch_vehicle_system_base(const std::filesystem::path &root, std::string_vi
     }
 
     const auto program = adb();
-    const auto stage = root / ".local/build/tmp" / ("system-base-" + random_token());
+    const auto stage = root / ".local/work/tmp" / ("system-base-" + random_token());
     ensure_private_directory(stage);
     struct Cleanup {
         std::filesystem::path path;

@@ -15,7 +15,7 @@ struct Fixture {
     std::filesystem::path dir, ram;
 
     Fixture() {
-        dir = std::filesystem::path(".local/build/tmp") /
+        dir = std::filesystem::path(".local/work/tmp") /
               ("qnx-ready-fixture-" + std::to_string(::getpid()) + "-" +
                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
         std::filesystem::create_directories(dir.parent_path());

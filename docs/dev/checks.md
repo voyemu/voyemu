@@ -6,9 +6,9 @@ The `pre-commit` and `pre-push` hooks create a unique temporary directory for ea
 
 | Check | Command | Tool and configuration |
 | --- | --- | --- |
-| Formatting and Checkstyle | `cmake --build .local/build/native --target format-check` | clang-format 23.1.3 with `config/config-clang-format.yaml`, Uncrustify 0.83.0 with `config/config-uncrustify.cfg`, `src/dev/format/JavaBlankLines.java`, google-java-format 2.0.0 in AOSP style, Checkstyle 12.3.1 with `config/config-checkstyle.xml` |
-| clang-tidy | `cmake --build .local/build/native --target tidy-check` | clang-tidy 23.1.3 with `config/config-clang-tidy.yaml` |
-| Error Prone | `cmake --build .local/build/native --target errorprone-check` | Error Prone 2.52.0 on the pinned JDK |
+| Formatting and Checkstyle | `cmake --build .local/work/example/build --target format-check` | clang-format 23.1.3 with `config/config-clang-format.yaml`, Uncrustify 0.83.0 with `config/config-uncrustify.cfg`, `src/dev/format/JavaBlankLines.java`, google-java-format 2.0.0 in AOSP style, Checkstyle 12.3.1 with `config/config-checkstyle.xml` |
+| clang-tidy | `cmake --build .local/work/example/build --target tidy-check` | clang-tidy 23.1.3 with `config/config-clang-tidy.yaml` |
+| Error Prone | `cmake --build .local/work/example/build --target errorprone-check` | Error Prone 2.52.0 on the pinned JDK |
 | EditorConfig | `java src/dev/checks/EditorConfigCheck.java .` | Line endings, final newline, trailing whitespace and indentation by `config/config-editor` |
 | Documentation | `java src/dev/checks/CheckDocs.java .` | Page pairs, links, glossary terms and decision records |
 | Platform macros | `java src/dev/checks/CheckPlatformMacros.java .` | Host and architecture conditions and per-host file names outside `src/app/os/`, with the remaining files in `config/config-platform-macros.txt` and `config/config-platform-files.txt` |
@@ -23,8 +23,8 @@ The `pre-commit` and `pre-push` hooks create a unique temporary directory for ea
 `lint` runs every check of the table without changing files; `src/dev/checks/checks.cmake` runs the Java checks of `src/dev/checks` and reports every check with findings. [CI](ci.md#the-ci-workflow) runs the same checks in its own jobs. `lint-fix` is the local command before a commit: it applies every automatic fix, then runs `lint`, which fails on the findings that remain. Fix those by hand.
 
 ```sh
-cmake --build .local/build/native --target lint-fix
-cmake --build .local/build/native --target lint
+cmake --build .local/work/example/build --target lint-fix
+cmake --build .local/work/example/build --target lint
 ```
 
 `lint-fix` first runs `tidy-fix`, which applies the clang-tidy fix-its of the checks that only restate the same code: braces around statements, `else` after `return`, redundant control flow, `nullptr` and `override`. Fix-its of the `bugprone` checks change behavior, so they stay manual. Then `lint-fix` runs the `format` target, which also formats the clang-tidy fixes. `lint-fix` invokes `cmake --build` for its steps; `CMAKE_BUILD_PARALLEL_LEVEL` bounds their parallel jobs.

@@ -19,26 +19,26 @@ From the project root, run the configure command for your host. To reuse pinned 
 macOS (arm64):
 
 ```sh
-cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
+cmake -S src/app -B .local/work/example/build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
 ```
 
 Linux (x86-64):
 
 ```sh
-cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+cmake -S src/app -B .local/work/example/build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
 ```
 
 Windows (x64, PowerShell):
 
 ```powershell
-cmake -S src/app -B .local/build/native -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+cmake -S src/app -B .local/work/example/build -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
 ```
 
 Then build and run the [host tests](tests.md):
 
 ```sh
-cmake --build .local/build/native
-ctest --test-dir .local/build/native --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
+cmake --build .local/work/example/build
+ctest --test-dir .local/work/example/build --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
 `-DBUILD_TESTING=OFF` disables test builds. Every configuration passes `-G Ninja` and a Zig toolchain file; CMake rejects another generator, so a tree configured with another generator needs a fresh build directory, and the build type is forced to Release. Each concurrent build needs its own `-B` directory, including builds from separate Git worktrees. The launcher and test scratch (`tmp/`) stay there by default. To keep scratch beside the graph, pass `-B "$WORK/build" -DVOYEMU_WORK_DIR="$WORK"` with an absolute private directory. To place the launcher in the checkout, pass `-DVOYEMU_EXECUTABLE_OUTPUT_DIRECTORY="$PWD"` to one build only.
@@ -87,4 +87,4 @@ The QNX engine, the e2fsprogs image helpers, the QNX guest binaries and the nati
 
 ## Windows cross-build
 
-`zig-windows-x64.cmake` cross-builds `voyemu.exe` on Linux with the same commands and the tools of `developerTools.linuxBuild`, for example into `.local/build/windows`. CI runs selected tests of this build on Linux under Wine and also runs tests in a native Windows job; Wine does not replace native Windows acceptance, see [CI](ci.md).
+`zig-windows-x64.cmake` cross-builds `voyemu.exe` on Linux with the same commands and the tools of `developerTools.linuxBuild`, for example into `.local/work/windows`. CI runs selected tests of this build on Linux under Wine and also runs tests in a native Windows job; Wine does not replace native Windows acceptance, see [CI](ci.md).

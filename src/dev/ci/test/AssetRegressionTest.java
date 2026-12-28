@@ -207,7 +207,7 @@ final class AssetRegressionTest extends AssetProtocol {
                 root.resolve(AssetPins.TOOLCHAIN),
                 AssetPins.compact(Map.of("developerTools", Map.of("windowsBuild", pins))));
         run(root, "cmake", "-P", "src/dev/ci/windows-tools.cmake");
-        Files.move(root.resolve(".local/build"), root.resolve("checked"));
+        Files.move(root.resolve(".local/work"), root.resolve("checked"));
         Files.writeString(root.resolve(".local/toolchains/zig-0.15.2/zig.exe"), "changed");
         TrustedAssetsTest.reject(() -> run(root, "cmake", "-P", "src/dev/ci/windows-tools.cmake"));
     }

@@ -91,7 +91,7 @@ int main() try {
     });
     assert(!failed_save);
 
-    auto temporary = std::filesystem::current_path() / ".local/build";
+    auto temporary = std::filesystem::current_path() / ".local/work";
     ensure_private_directory(temporary);
     auto root = temporary / ("voyemu-quickboot-test-" + random_token());
     ensure_private_directory(root);

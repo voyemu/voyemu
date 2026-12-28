@@ -44,19 +44,19 @@ jobs:
               if: inputs.android-java != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/android-java/asset
+                  path: .local/work/android-java/asset
                   key: asset-android-java-${{ inputs.android-java }}
             - id: java-helper
               if: inputs.java-helper != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/java-helper/asset
+                  path: .local/work/java-helper/asset
                   key: asset-java-helper-${{ inputs.java-helper }}
             - id: java-runtime
               if: inputs.java-runtime != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/java-runtime/asset
+                  path: .local/work/java-runtime/asset
                   key: asset-java-runtime-${{ inputs.java-runtime }}
             # Restores or installs Zig, CMake, Ninja, the JDK and the 7-Zip of the ZIP packer of the linux set and, as
             # source-fixture inputs, the pinned Maven libraries, build tools and platform JAR; the recipes download the
@@ -70,7 +70,7 @@ jobs:
             - name: Build the guest Java twice
               if: steps.android-java.outputs.cache-hit != 'true'
               run: |
-                  out="$PWD/.local/build/android-java"
+                  out="$PWD/.local/work/android-java"
                   mkdir -p "$out"
                   # Each retry reuses the recipe's SHA256-verified download cache on this runner.
                   for copy in asset repeat; do
@@ -93,7 +93,7 @@ jobs:
             - name: Build the helper twice
               if: steps.java-helper.outputs.cache-hit != 'true'
               run: |
-                  out="$PWD/.local/build/java-helper"
+                  out="$PWD/.local/work/java-helper"
                   for copy in asset repeat; do
                       cmake -DKIND=java-helper "-DOUTPUT=$out/$copy" -P src/dev/ci/asset-build.cmake
                   done
@@ -101,7 +101,7 @@ jobs:
             - name: Build every runtime twice
               if: steps.java-runtime.outputs.cache-hit != 'true'
               run: |
-                  out="$PWD/.local/build/java-runtime"
+                  out="$PWD/.local/work/java-runtime"
                   for copy in asset repeat; do
                       cmake -DKIND=java-runtime "-DOUTPUT=$out/$copy" -P src/dev/ci/asset-build.cmake
                   done
@@ -112,7 +112,7 @@ jobs:
               run: |
                   for kind in $BUILT; do
                       (
-                          cd ".local/build/$kind/asset"
+                          cd ".local/work/$kind/asset"
                           rm -f SHA256SUMS
                           find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
                       )
@@ -120,30 +120,30 @@ jobs:
             - if: inputs.android-java != '' && steps.android-java.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/android-java/asset
+                  path: .local/work/android-java/asset
                   key: asset-android-java-${{ inputs.android-java }}
             - if: inputs.java-helper != '' && steps.java-helper.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/java-helper/asset
+                  path: .local/work/java-helper/asset
                   key: asset-java-helper-${{ inputs.java-helper }}
             - if: inputs.java-runtime != '' && steps.java-runtime.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/java-runtime/asset
+                  path: .local/work/java-runtime/asset
                   key: asset-java-runtime-${{ inputs.java-runtime }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-android-java
-                  path: .local/build/android-java/asset/
+                  path: .local/work/android-java/asset/
                   if-no-files-found: error
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-java-helper
-                  path: .local/build/java-helper/asset/
+                  path: .local/work/java-helper/asset/
                   if-no-files-found: error
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-java-runtime
-                  path: .local/build/java-runtime/asset/
+                  path: .local/work/java-runtime/asset/
                   if-no-files-found: error

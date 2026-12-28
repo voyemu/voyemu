@@ -3,6 +3,7 @@
 #include "os/android_offscreen.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
+#include "process.hpp"
 #include <algorithm>
 #include <cassert>
 #include <iostream>
@@ -405,14 +406,9 @@ int main() {
         // PE SDK only when that directory exists, and otherwise keeps the native SDK; macOS never
         // selects it.
         {
-            const auto base = std::filesystem::path(__FILE__)
-                                      .parent_path()
-                                      .parent_path()
-                                      .parent_path()
-                                      .parent_path() /
-                              ".local/build/tmp" / "android-engine-sdk-root";
+            const auto base = std::filesystem::temp_directory_path() /
+                              ("android-engine-sdk-root-" + random_token());
             std::error_code cleanup_error;
-            std::filesystem::remove_all(base, cleanup_error);
             const auto root = base / "root";
             std::filesystem::create_directories(root / ".local/toolchains/windows-sdk");
             const std::filesystem::path binding("explicit-binding-sdk");

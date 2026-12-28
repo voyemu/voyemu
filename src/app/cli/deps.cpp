@@ -779,7 +779,7 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
     }
 
     const auto token = random_token();
-    const auto staging = root / ".local/build/tmp" / ("native-sdk-" + token);
+    const auto staging = root / ".local/work/tmp" / ("native-sdk-" + token);
     ensure_private_directory(staging);
     struct Stage {
         std::filesystem::path path;

@@ -70,11 +70,9 @@ int main() try {
                                        {"passed", true}});
     }
 
-    // The output scratch lives in the runner's private TMPDIR, never in the checkout;
-    // the test runs from the project root as its working directory.
-    const auto root = std::filesystem::current_path();
-    const auto work = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
+    const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                       ("passion-mcu-output-" + random_token());
+    const auto work = root / ".local/work";
     ensure_private_directory(work);
     struct Cleanup {
         std::filesystem::path path;
@@ -83,7 +81,7 @@ int main() try {
             std::error_code error;
             std::filesystem::remove_all(path, error);
         }
-    } cleanup{work};
+    } cleanup{root};
     const auto archive = work / "Monza.apk";
     const std::string hex =
             "504b03041400000000000000000079841f6219000000190000000d000000"

@@ -217,7 +217,7 @@ public final class AssetPinsTest {
                                 .contains("names f-linux, which the build did not produce")
                         && Files.readString(work.resolve("src/app/toolchain.json"))
                                 .equals(original));
-        write(".local/build/second/asset/s.zip", "local zip");
+        write(".local/work/second/asset/s.zip", "local zip");
         String key = keysOf().get("second");
         check("local pins a local build", run("local", "second").code() == 0);
         String local = Files.readString(work.resolve("src/app/toolchain.json"));
@@ -227,8 +227,8 @@ public final class AssetPinsTest {
                         && local.contains(sha("local zip")));
         check(
                 "the local list names the local file",
-                Files.readString(work.resolve(".local/build/assets/SHA256SUMS"))
-                        .equals(sha("local zip") + "  .local/build/second/asset/s.zip\n"));
+                Files.readString(work.resolve(".local/work/assets/SHA256SUMS"))
+                        .equals(sha("local zip") + "  .local/work/second/asset/s.zip\n"));
         String repinned = Files.readString(work.resolve("src/app/toolchain.json"));
         check(
                 "local keeps the pins that a local build matches",
@@ -238,7 +238,7 @@ public final class AssetPinsTest {
         check(
                 "local without a kind removes the list",
                 run("local").code() == 0
-                        && !Files.exists(work.resolve(".local/build/assets/SHA256SUMS")));
+                        && !Files.exists(work.resolve(".local/work/assets/SHA256SUMS")));
 
         underscoreTags(original);
 
@@ -299,7 +299,7 @@ public final class AssetPinsTest {
                         && Files.readString(work.resolve("src/app/toolchain.json")).equals(pinned));
 
         write("src/app/toolchain.json", original);
-        write(".local/build/x86_64/asset/u-linux", "u kernel");
+        write(".local/work/x86_64/asset/u-linux", "u kernel");
         String x86Key = keysOf().get("x86_64");
         Result listed = run("local", "x86_64");
         check("local pins a kind whose tag carries an underscore", listed.code() == 0);
@@ -312,8 +312,8 @@ public final class AssetPinsTest {
                                         RELEASES + "x86_64-" + x86Key.substring(0, 8) + "/u-linux")
                         && Files.readString(work.resolve("src/app/toolchain.json"))
                                 .contains(sha("u kernel"))
-                        && Files.readString(work.resolve(".local/build/assets/SHA256SUMS"))
-                                .equals(sha("u kernel") + "  .local/build/x86_64/asset/u-linux\n"));
+                        && Files.readString(work.resolve(".local/work/assets/SHA256SUMS"))
+                                .equals(sha("u kernel") + "  .local/work/x86_64/asset/u-linux\n"));
         run("local");
     }
 

@@ -50,7 +50,7 @@ jobs:
               if: inputs.key != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  path: .local/work/qnx-host-${{ inputs.host }}/asset
                   key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
                   lookup-only: true
             # The set of the runner: Zig, CMake, Ninja and the JDK; the recipe runs that Ninja.
@@ -66,8 +66,8 @@ jobs:
                   TOOLCHAIN: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].toolchain }}
                   TEST: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].test }}
               run: |
-                  cmake -S src/app -B .local/build/qnx-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/$TOOLCHAIN.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
-                  cmake --build .local/build/qnx-host --target "$TEST" --parallel 3
+                  cmake -S src/app -B .local/work/qnx-host -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/$TOOLCHAIN.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
+                  cmake --build .local/work/qnx-host --target "$TEST" --parallel 3
             # Each copy builds in its own project root outside the workspace, so the toolchain cache never
             # takes in the build, and the two roots differ in path and depth.
             # macOS and Linux build with the CMake recipe, and qnx_host_test checks its payload and
@@ -91,27 +91,27 @@ jobs:
                   if [[ "$RUNNER_OS" == Windows ]]; then
                       root=${root%/voyemu}
                   fi
-                  mkdir -p "$root" .local/build/qnx-host/out
+                  mkdir -p "$root" .local/work/qnx-host/out
                   if [[ "$RUNNER_OS" == Windows ]]; then
                       printf 'QNX_BUILD_ROOT=%s\n' "$(cygpath -m "$root")" >> "$GITHUB_ENV"
                   fi
                   git archive HEAD | tar -x -C "$root"
                   if [[ "$RUNNER_OS" != Windows ]]; then
                       root=$(cd "$root" && pwd -P)
-                      cmake "-DHOST=$HOST" "-DOUTPUT=$root/.local/build/qnx-host-payload" "-DNINJA=$(command -v ninja)" -P "$root/src/dev/qnx/qnx-host-build.cmake"
-                      .local/build/qnx-host/qnx_host_test --package "$HOST" "$root/.local/build/qnx-host-payload" "$PWD/.local/build/qnx-host/tree"
+                      cmake "-DHOST=$HOST" "-DOUTPUT=$root/.local/work/qnx-host-payload" "-DNINJA=$(command -v ninja)" -P "$root/src/dev/qnx/qnx-host-build.cmake"
+                      .local/work/qnx-host/qnx_host_test --package "$HOST" "$root/.local/work/qnx-host-payload" "$PWD/.local/work/qnx-host/tree"
                   else
-                      tree=$(cygpath -w "$PWD/.local/build/qnx-host/tree")
-                      .local/build/qnx-host/qnx_host_windows_test.exe --source-root "$(cygpath -w "$root")" "$tree"
+                      tree=$(cygpath -w "$PWD/.local/work/qnx-host/tree")
+                      .local/work/qnx-host/qnx_host_windows_test.exe --source-root "$(cygpath -w "$root")" "$tree"
                   fi
                   # The tar keeps the modes of the tree for the pack job; macOS adds no AppleDouble files.
-                  COPYFILE_DISABLE=1 tar -C .local/build/qnx-host -cf .local/build/qnx-host/out/tree.tar tree
+                  COPYFILE_DISABLE=1 tar -C .local/work/qnx-host -cf .local/work/qnx-host/out/tree.tar tree
             - name: Retain Windows source diagnostics
               if: failure() && runner.os == 'Windows' && env.QNX_BUILD_ROOT != ''
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: qnx-host-windows-x64-${{ matrix.copy }}-diagnostics
-                  path: ${{ env.QNX_BUILD_ROOT }}/.local/build/qnx-windows-source-*/*
+                  path: ${{ env.QNX_BUILD_ROOT }}/.local/work/qnx-windows-source-*/*
                   if-no-files-found: ignore
                   retention-days: 7
             # The macOS recipe uses the compiler and Python of the runner, the Linux recipe its Python and make;
@@ -128,13 +128,13 @@ jobs:
                       tools=
                   fi
                   printf '"runner": "%s %s", "tools": [%s]\n' "$ImageOS" "$ImageVersion" "$tools" \
-                      > .local/build/qnx-host/out/runner.txt
-                  cat .local/build/qnx-host/out/runner.txt
+                      > .local/work/qnx-host/out/runner.txt
+                  cat .local/work/qnx-host/out/runner.txt
             - if: steps.cache.outputs.cache-hit != 'true'
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}-tree
-                  path: .local/build/qnx-host/out/
+                  path: .local/work/qnx-host/out/
                   if-no-files-found: error
 
     # Every published ZIP is packed on Linux by src/dev/package/zip.cmake with the pinned 7-Zip. The
@@ -158,12 +158,12 @@ jobs:
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}-tree
-                  path: .local/build/qnx-host/built
+                  path: .local/work/qnx-host/built
             - name: Pack the engine archive
               env:
                   ASSET: qnx-host-${{ inputs.host }}.zip
               run: |
-                  work=.local/build/qnx-host
+                  work=.local/work/qnx-host
                   mkdir -p "$work/out"
                   tar -C "$work" -xf "$work/built/tree.tar"
                   cmake "-DINPUT=$PWD/$work/tree" "-DOUTPUT=$PWD/$work/out/$ASSET" -P src/dev/package/zip.cmake
@@ -182,13 +182,13 @@ jobs:
                   ASSET: qnx-host-${{ inputs.host }}.zip
                   HOST: ${{ inputs.host }}
               run: |
-                  cmake -S src/app -B .local/build/qnx-check -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
-                  cmake --build .local/build/qnx-check --target qnx_host_test --parallel 3
-                  .local/build/qnx-check/qnx_host_test --check-asset "$HOST" "$PWD/.local/build/qnx-host/out/$ASSET"
+                  cmake -S src/app -B .local/work/qnx-check -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON -DVOYEMU_BUILD_GRAPHICS=OFF
+                  cmake --build .local/work/qnx-check --target qnx_host_test --parallel 3
+                  .local/work/qnx-check/qnx_host_test --check-asset "$HOST" "$PWD/.local/work/qnx-host/out/$ASSET"
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}
-                  path: .local/build/qnx-host/out/
+                  path: .local/work/qnx-host/out/
                   if-no-files-found: error
 
     sources:
@@ -207,11 +207,11 @@ jobs:
               env:
                   QNX_SOURCE_DOWNLOAD: "1"
                   HOST: ${{ inputs.host }}
-              run: bash src/dev/ci/qnx-host-sources.sh "$HOST" "$GITHUB_SHA" .local/build/qnx-host/sources
+              run: bash src/dev/ci/qnx-host-sources.sh "$HOST" "$GITHUB_SHA" .local/work/qnx-host/sources
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-sources
-                  path: .local/build/qnx-host/sources/
+                  path: .local/work/qnx-host/sources/
                   if-no-files-found: error
 
     asset:
@@ -230,23 +230,23 @@ jobs:
               if: inputs.key != ''
               uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  path: .local/work/qnx-host-${{ inputs.host }}/asset
                   key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
             - if: steps.cache.outputs.cache-hit != 'true'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-asset
-                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  path: .local/work/qnx-host-${{ inputs.host }}/asset
             - if: steps.cache.outputs.cache-hit != 'true'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-repeat
-                  path: .local/build/qnx-host-${{ inputs.host }}/repeat
+                  path: .local/work/qnx-host-${{ inputs.host }}/repeat
             - if: steps.cache.outputs.cache-hit != 'true'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-sources
-                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  path: .local/work/qnx-host-${{ inputs.host }}/asset
             # The Windows engine inside the archive must be the executable that qnx-host.json pins.
             - name: Compare both engines and list the files
               if: steps.cache.outputs.cache-hit != 'true'
@@ -254,7 +254,7 @@ jobs:
                   HOST: ${{ inputs.host }}
               run: |
                   ASSET="qnx-host-$HOST.zip"
-                  cd ".local/build/qnx-host-$HOST"
+                  cd ".local/work/qnx-host-$HOST"
                   cmp "asset/$ASSET" "repeat/$ASSET" || { echo "The two builds differ" >&2; exit 1; }
                   cd asset
                   sha256sum -c "qnx-host-$HOST-sources.tar.sha256"
@@ -275,10 +275,10 @@ jobs:
             - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
-                  path: .local/build/qnx-host-${{ inputs.host }}/asset
+                  path: .local/work/qnx-host-${{ inputs.host }}/asset
                   key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
             - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: asset-qnx-host-${{ inputs.host }}
-                  path: .local/build/qnx-host-${{ inputs.host }}/asset/
+                  path: .local/work/qnx-host-${{ inputs.host }}/asset/
                   if-no-files-found: error

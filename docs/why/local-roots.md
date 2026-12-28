@@ -2,7 +2,7 @@
 
 ## Decision
 
-Local state lives in exactly four roots under `.local/`: `profiles` for OEM inputs and shared immutable preparation inputs, `toolchains` for installed tools and downloads, `build` for reproducible outputs and temporary jobs, and `machines` for per-machine state: the runtime of one machine that Voyemu recreates when absent and the `.snapshots/<name>/` directory of its saved disk snapshots, which nothing can rebuild. Persistent guest disks and installed data stay in `machines/<name>/` outside `.local/`.
+Local state lives in exactly four roots under `.local/`: `profiles` for OEM inputs and shared immutable preparation inputs, `toolchains` for installed tools and downloads, `work` for reproducible outputs and temporary jobs, and `machines` for per-machine state: the runtime of one machine that Voyemu recreates when absent and the `.snapshots/<name>/` directory of its saved disk snapshots, which nothing can rebuild. Persistent guest disks and installed data stay in `machines/<name>/` outside `.local/`.
 
 ## Context
 
@@ -16,7 +16,7 @@ Voyemu handles data with different lifetimes and owners: firmware that the user 
 
 ## Argument
 
-Each root has one rule. Only remove reproducible outputs from `build` after checking that no job or machine still needs them. `toolchains` holds one canonical copy of each pinned tool, shared by every machine. `profiles` holds inputs that do not change after import. The session state of a machine in `.local/machines/<name>` is recreated when absent, so a machine copy does not carry stale session state; its `.snapshots/<name>/` directory holds user data that nothing rebuilds and does not share the deletion rule of the session state or of `build`. Snapshot data stays outside `machines/<name>/`, so a copy of a machine does not carry every saved set of its disks.
+Each root has one rule. Only remove reproducible outputs from `work` after checking that no job or machine still needs them. `toolchains` holds one canonical copy of each pinned tool, shared by every machine. `profiles` holds inputs that do not change after import. The session state of a machine in `.local/machines/<name>` is recreated when absent, so a machine copy does not carry stale session state; its `.snapshots/<name>/` directory holds user data that nothing rebuilds and does not share the deletion rule of the session state or of `work`. Snapshot data stays outside `machines/<name>/`, so a copy of a machine does not carry every saved set of its disks.
 
 ## Consequences
 

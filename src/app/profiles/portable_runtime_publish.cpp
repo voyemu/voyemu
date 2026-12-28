@@ -284,9 +284,8 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     }
 
     ensure_private_directory(embedded.parent_path());
-    ensure_private_directory(root / ".local/build/tmp");
-    auto stage =
-            owned_directory(root / ".local/build/tmp" / ("observer-upgrade-" + random_token()));
+    ensure_private_directory(root / ".local/work/tmp");
+    auto stage = owned_directory(root / ".local/work/tmp" / ("observer-upgrade-" + random_token()));
     const std::array<HostRefreshRecord, 3> records{
             {{manifest_file, manifest_bytes, next_manifest},
              {activation_file, activation_bytes, next_activation.dump() + "\n"},
@@ -1025,7 +1024,7 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
     ordinary(source);
     inside(root / ".local", source);
     const char *const refusal = "system upgrade requires stopped profile";
-    const auto seed_locks = root / ".local/build/qnx-upgrades";
+    const auto seed_locks = root / ".local/work/qnx-upgrades";
     ensure_private_directory(seed_locks);
     StoppedProfileLock seed_lock(seed_locks / (sha256_bytes(seed.generic_string()) + ".lock"),
                                  refusal);
@@ -1135,7 +1134,7 @@ static Json publish_machine_qnx_impl(const std::filesystem::path &root, std::str
     verify();
     // Fixed portable QNX paths are swapped only under both runtime locks. The old
     // nonpersistent images stay available for rollback until the manifest commits.
-    const auto temporary = root / ".local/build/tmp";
+    const auto temporary = root / ".local/work/tmp";
     ensure_private_directory(temporary);
     auto stage = owned_directory(temporary / ("qnx-upgrade-" + random_token()));
     ensure_private_directory(stage.path / "new");

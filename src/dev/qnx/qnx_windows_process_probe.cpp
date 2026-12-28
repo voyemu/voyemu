@@ -833,7 +833,7 @@ int main(int argc, char **argv) {
         const auto root = std::filesystem::canonical(argv[1]),
                    launch = std::filesystem::canonical(argv[3]);
         const auto result_file = std::filesystem::absolute(argv[4]).lexically_normal();
-        const auto relative = launch.lexically_relative(root / ".local/build/tmp");
+        const auto relative = launch.lexically_relative(root / ".local/work/tmp");
 
         if (relative.empty() || relative.is_absolute()) {
             throw std::runtime_error("project probe launch required");

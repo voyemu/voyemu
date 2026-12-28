@@ -194,7 +194,7 @@ void wheel_release_admission_tests(const std::filesystem::path &base) {
         std::filesystem::rename(saved, path);
     }
 
-    const auto pending = root / ".local/build/automation/operations" /
+    const auto pending = root / ".local/work/automation/operations" /
                          (valid_marker.at("operation_id").get<std::string>() + ".json");
     const auto original_pending = read_private_json(pending);
     auto terminal = original_pending;

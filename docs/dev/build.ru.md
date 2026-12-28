@@ -19,26 +19,26 @@ Voyemu собирается CMake и Ninja из `src/app/`, всегда в Rele
 macOS (arm64):
 
 ```sh
-cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
+cmake -S src/app -B .local/work/example/build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-macos-arm64.cmake" -DBUILD_TESTING=ON
 ```
 
 Linux (x86-64):
 
 ```sh
-cmake -S src/app -B .local/build/native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
+cmake -S src/app -B .local/work/example/build -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-linux-x64.cmake" -DBUILD_TESTING=ON
 ```
 
 Windows (x64, PowerShell):
 
 ```powershell
-cmake -S src/app -B .local/build/native -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
+cmake -S src/app -B .local/work/example/build -G Ninja "-DCMAKE_TOOLCHAIN_FILE=$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON
 ```
 
 Затем собрать проект и запустить [тесты хоста](tests.ru.md):
 
 ```sh
-cmake --build .local/build/native
-ctest --test-dir .local/build/native --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
+cmake --build .local/work/example/build
+ctest --test-dir .local/work/example/build --label-exclude 'oem|deps' --output-on-failure --no-tests=error --parallel 1
 ```
 
 `-DBUILD_TESTING=OFF` отключает сборку тестов. Каждая настройка передаёт `-G Ninja` и файл набора инструментов Zig. Другой генератор CMake отклоняет, поэтому дереву, настроенному другим генератором, нужен новый каталог сборки. Тип сборки всегда Release. Для каждой параллельной сборки укажите отдельный каталог `-B`, в том числе в разных рабочих деревьях Git. По умолчанию в нём остаются лаунчер и временные файлы тестов (`tmp/`). Чтобы разместить временные файлы рядом с деревом сборки, передайте `-B "$WORK/build" -DVOYEMU_WORK_DIR="$WORK"`, где `WORK` — абсолютный путь к отдельному каталогу. Чтобы поместить лаунчер в корень проекта, передайте `-DVOYEMU_EXECUTABLE_OUTPUT_DIRECTORY="$PWD"` только одной сборке.
@@ -87,4 +87,4 @@ C++ и Objective-C++ компилируются без RTTI (`-fno-rtti`), вк�
 
 ## Сборка для Windows на Linux
 
-`zig-windows-x64.cmake` собирает `voyemu.exe` на Linux теми же командами с инструментами `developerTools.linuxBuild`, например в `.local/build/windows`. CI запускает выбранные тесты этой сборки на Linux под Wine, а также тесты в отдельном задании на Windows; Wine не заменяет нативную приёмку Windows, см. [CI](ci.ru.md).
+`zig-windows-x64.cmake` собирает `voyemu.exe` на Linux теми же командами с инструментами `developerTools.linuxBuild`, например в `.local/work/windows`. CI запускает выбранные тесты этой сборки на Linux под Wine, а также тесты в отдельном задании на Windows; Wine не заменяет нативную приёмку Windows, см. [CI](ci.ru.md).

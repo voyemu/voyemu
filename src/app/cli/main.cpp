@@ -99,7 +99,7 @@ int voyemu::cli::dispatch(int argc, char **argv) {
              args.command == "start" || args.command == "restart" || args.command == "stop" ||
              args.command == "patch" || args.command == "snapshot" || args.command == "restore")) {
             command_log = true;
-            log_file = voyemu::logging::open_file(args.root / ".local/build/logs", args.command);
+            log_file = voyemu::logging::open_file(args.root / ".local/work/logs", args.command);
             voyemu::logging::write(voyemu::logging::Level::info, "cli", "command.started",
                                    {{"operation", args.command}});
         }
@@ -116,7 +116,7 @@ int voyemu::cli::dispatch(int argc, char **argv) {
             throw voyemu::cli::LocalizedError("PROJECT_ROOT", "error.project_root");
         }
 
-        // A deleted .local root, such as .local/build, comes back on the next command that writes.
+        // A deleted .local root, such as .local/work, comes back on the next command that writes.
         if (args.command == "deps" || args.command == "build" || args.command == "export" ||
             args.command == "start" || args.command == "restart") {
             voyemu::ensure_local_roots(args.root);

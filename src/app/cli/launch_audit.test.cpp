@@ -10,7 +10,7 @@ using namespace voyemu;
 
 int main(int argc, char **argv) try {
     assert(argc == 2);
-    const auto root = std::filesystem::canonical(argv[1]) / ".local/build/tmp" /
+    const auto root = std::filesystem::canonical(argv[1]) /
                       path_from_utf8("launch-audit Путь 中文 🚗 " + random_token());
     ensure_private_directory(root);
     const auto sdk = root / "sdk", asset = root / "icon.svg", program = root / "voyemu";

@@ -6,7 +6,7 @@ The installation keeps local state in four directories under `.local/`, separate
 | --- | --- | --- |
 | `.local/profiles/` | OEM inputs per profile and shared immutable inputs | Keep originals, kits and receipts; another import may be impossible |
 | `.local/toolchains/` | Downloads, installed tools, the Android SDK, the QNX engine and `installed.json` | Check that pinned assets are available before relying on `deps` to restore tools |
-| `.local/build/` | Build trees, temporary jobs and automation receipts | Keep signing keys, patches, logs and receipts. Reclaim only reproducible outputs with no consumers |
+| `.local/work/` | Build trees, temporary jobs and automation receipts | Keep signing keys, patches, logs and receipts. Reclaim only reproducible outputs with no consumers |
 | `.local/machines/<name>/` | Session state of one machine | Preserve logs and the checkpoint. Without the checkpoint Android cold-boots |
 | `.local/machines/.snapshots/<name>/` | Saved disk snapshots of one machine | Snapshot data cannot be rebuilt from the current machine disks |
 
@@ -20,13 +20,13 @@ A profile with `android.system_base` keeps the image of the vehicle system parti
 
 `deps` downloads pinned archives into `.local/toolchains/downloads/` and installs each tool into its own directory, for example `.local/toolchains/native-sdk/` for the Android SDK. There is one canonical copy of each pinned tool, shared by every machine. `installed.json` binds QEMU and ANGLE to this host. When the QNX engine is available, `deps` creates the binding on first installation and leaves existing bindings in place.
 
-## .local/build
+## .local/work
 
-Builds of Voyemu itself, preparation stages and temporary files go to `.local/build/`. Choose a private [build directory](../dev/build.md) for each concurrent build. Automation keeps registered operations and their receipts in `.local/build/automation/`, so `operation.get` works only while they exist. [Command logs](logs.md#command-log) go to `.local/build/logs/` and rotate when a command starts.
+Builds of Voyemu itself, preparation stages and temporary files go to `.local/work/`. Choose a private [build directory](../dev/build.md) for each concurrent build. Automation keeps registered operations and their receipts in `.local/work/automation/`, so `operation.get` works only while they exist. [Command logs](logs.md#command-log) go to `.local/work/logs/` and rotate when a command starts.
 
 A successful `build` releases the outputs of its own preparation once the machine is published: the candidate Android disks, the artifacts it prepared and the QNX images it built and accepted. Receipts, logs, frames, signing keys and source patches of that preparation stay, as do shared inputs, outputs of a failed preparation and QNX inputs passed with `--reuse-qnx`. A file that no longer matches its receipt and a directory another preparation reads stay too; `build_outputs.retained` in the internal build result lists their paths and reasons. The error log records retention without the paths.
 
-For a profile that supports `--reuse-qnx`, a retained acceptance can move between installations that use the same path format, such as macOS and Linux. To do this, copy the original `acceptance.json`, `source-receipt.json` and `cold-boot-evidence.json` into one directory under the receiving installation's `.local/build/`. Pass the receipt and its original SHA-256 with `--reuse-qnx` and `--reuse-qnx-sha256`. Pass the directory holding the matching `qnx/` images with `--reuse-qnx-source`. Voyemu verifies each proof and image against its recorded SHA-256. The cold-boot evidence refers to the source host. Verify the run of the cluster separately on the receiving host.
+For a profile that supports `--reuse-qnx`, a retained acceptance can move between installations that use the same path format, such as macOS and Linux. To do this, copy the original `acceptance.json`, `source-receipt.json` and `cold-boot-evidence.json` into one directory under the receiving installation's `.local/work/`. Pass the receipt and its original SHA-256 with `--reuse-qnx` and `--reuse-qnx-sha256`. Pass the directory holding the matching `qnx/` images with `--reuse-qnx-source`. Voyemu verifies each proof and image against its recorded SHA-256. The cold-boot evidence refers to the source host. Verify the run of the cluster separately on the receiving host.
 
 ## .local/machines
 

@@ -278,14 +278,14 @@ public final class VehicleCaptureMain {
                 "Pinned native adb required");
         Storage.confined(adb, ".");
         Path local = root.resolve(".local");
-        Storage.directory(local.resolve("build/tmp"));
+        Storage.directory(local.resolve("work/tmp"));
         Storage.directory(local.resolve("profiles"));
         space(root, reserve);
         String token = UUID.randomUUID().toString();
         Path lock = local.resolve("profiles/" + profile + ".capture.lock");
         Files.createDirectory(lock);
         fresh(lock.resolve("owner.json"), Map.of("token", token));
-        Path stage = local.resolve("build/tmp/vehicle-capture-" + token);
+        Path stage = local.resolve("work/tmp/vehicle-capture-" + token);
         Files.createDirectory(stage);
         Map<String, Object> receipt = new LinkedHashMap<>();
         receipt.put("schema", 1);
@@ -628,7 +628,7 @@ public final class VehicleCaptureMain {
             require(input.isAbsolute() && Files.size(input) <= 131072, "Bounded request required");
             Map<String, Object> request = Json.object(Json.parse(Files.readString(input)));
             Path result = Path.of(args[1]);
-            Path local = Path.of(Json.str(request, "root")).resolve(".local/build/tmp");
+            Path local = Path.of(Json.str(request, "root")).resolve(".local/work/tmp");
             require(
                     result.isAbsolute() && result.startsWith(local),
                     "Result must be project-local");

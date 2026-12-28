@@ -35,7 +35,7 @@ Json build_native_component_recipe(const std::filesystem::path &root,
                                    const std::string &compiler_sha256,
                                    const std::filesystem::path &output, bool offline);
 // Installs the CI-built asset from androidNativeComponents into
-// .local/toolchains/android-native/<sha256>/ and returns a fresh handoff receipt in .local/build.
+// .local/toolchains/android-native/<sha256>/ and returns a fresh handoff receipt in .local/work.
 // When provided, target selects the effective component recipe.
 std::filesystem::path
 install_native_component(const std::filesystem::path &root, const std::string &profile,

@@ -13,7 +13,7 @@ int main(int argc, char **argv) try {
     const ScratchDirectory root_owner("owned-capture-fixture");
     const auto &root = root_owner.path();
     auto session = root / ".local/machines/test-profile/sessions/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    auto output = root / ".local/build/tmp/result";
+    auto output = root / ".local/work/tmp/result";
     assert(qnx_capture_project(session, output) == root);
     auto rejects = [](const std::function<void()> &action) {
         bool failed = false;
@@ -29,7 +29,7 @@ int main(int argc, char **argv) try {
         qnx_capture_project(session, root / "outside");
     });
     rejects([&] {
-        qnx_capture_project(session, root / ".local/build/tmp");
+        qnx_capture_project(session, root / ".local/work/tmp");
     });
     rejects([&] {
         qnx_capture_project(session.parent_path() / "../foreign", output);

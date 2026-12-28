@@ -19,7 +19,7 @@ static std::ofstream descriptor_output(const std::filesystem::path &path) {
 }
 
 static void warm_sdk_descriptor_binding() {
-    const auto root = std::filesystem::current_path() / ".local/build/tmp" /
+    const auto root = std::filesystem::current_path() / ".local/work/tmp" /
                       ("voyemu-sdk-warm-" + random_token());
 
     ensure_private_directory(root);
