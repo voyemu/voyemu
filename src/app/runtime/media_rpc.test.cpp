@@ -22,6 +22,306 @@ template <class Function> void rejects(Function f) {
     assert(rejected);
 }
 
+static void navigation() {
+    using namespace media;
+    using namespace std::chrono_literals;
+    const Bytes inventory{10, 4, 8, 4, 16, 2, 10, 6, 8, 8, 16, 3, 40, 7};
+    assert((decode_displays(inventory) == std::vector<GuestDisplay>{{0, 4, 2}, {7, 8, 3}}));
+
+    for (std::size_t n = 1; n < inventory.size(); ++n) {
+        const auto prefix = std::span(inventory).first(n);
+
+        if (n == 6) {
+            // This is a complete one-display inventory, not a broken entry.
+            assert((decode_displays(prefix) == std::vector<GuestDisplay>{{0, 4, 2}}));
+        } else {
+            rejects([&] {
+                decode_displays(prefix);
+            });
+        }
+    }
+
+    rejects([] {
+        decode_displays(Bytes{10, 4, 8, 4, 16, 2, 10, 4, 8, 4, 16, 2});
+    });
+    rejects([] {
+        decode_displays(Bytes{10, 6, 8, 4, 16, 2});
+    });
+    rejects([] {
+        decode_displays(Bytes{10, 4, 8, 4, 8, 2});
+    });
+    const std::string windows =
+            "Window #3 Window{aa u0 " + std::string(instrument_activity) +
+            "}:\n mDisplayId=7 rootTaskId=4 mSession=Session{bb 17:u0a18}\n mOwnerUid=18\n"
+            " mHasSurface=true isReadyForDisplay()=true mWindowRemovalAllowed=false\n"
+            " mSurface=Surface(name=" +
+            std::string(instrument_activity) +
+            ")/@0xabc\n mDrawState=HAS_DRAWN mLastHidden=false\n";
+    const std::string layer = std::string(instrument_activity) + "#0\n";
+    assert(!navigation_candidate(windows + windows, layer));
+    assert(!navigation_candidate(windows, layer + layer));
+    assert(!navigation_candidate(windows, "com.baidu.naviauto/NaviAutoActivity#0\n"));
+    assert(!navigation_candidate(windows.substr(0, windows.find("mHasSurface")), layer));
+    auto candidate_window = navigation_candidate(windows, layer);
+    assert(candidate_window && candidate_window->owner_pid == 17 &&
+           candidate_window->owner_uid == 18 && candidate_window->logical_display == 7 &&
+           !candidate_window->identified());
+    auto surface = *candidate_window;
+    surface.owner_start = 99;
+    surface.channel = "private";
+    const GuestDisplay screens[]{{0, 4, 2}, {3, 4, 2}, {6, 4, 2}};
+    NavigationProbe probe{surface, {6, 4, 2}, screens};
+    assert(!probe.isolated());
+    auto refused = [&](int timeout, const char *code) {
+        try {
+            probe_navigation({}, probe, timeout);
+            assert(false);
+        } catch (const VoyemuError &error) {
+            assert(error.code() == code);
+        }
+    };
+    refused(100, "MEDIA_DISPLAY");
+    probe.sdk.id = 8;
+    assert(probe.isolated());
+    refused(0, "MEDIA_TIMEOUT");
+    probe.surface.activity = "com.baidu.naviauto/com.baidu.naviauto.NaviAutoActivity";
+    assert(!probe.isolated());
+
+    const auto now = ReadClock::now();
+    NavigationKey key{"session", "android", "qnx", 1, 2,       3, 4,  255,    NavigationView::full,
+                      5,         6,         7,     8, surface, 9, 10, "nonce"};
+    NavigationGeometry geometry{4, 2, 20, 90, PixelLayout::rgba8888};
+    NavigationBinding binding{key,        geometry,    {0, 0, 2, 4, ScreenAlpha::premultiplied},
+                              "producer", 100,         now,
+                              10ms,       {key, 1, 1}, {key, 1, 10, 1, true},
+                              true,       true,        true,
+                              true};
+    NavigationFrame frame{key, geometry, 1, 101, "producer", now, Bytes(40, 1)};
+    struct Transport {
+        struct Reply {
+            int exit_code{};
+            bool timed_out{};
+            std::string output;
+        } reply;
+        bool live = true;
+
+        bool current(int lease) const {
+            return live && lease == 8;
+        }
+
+        Reply read_frame(int, std::size_t limit, int) {
+            assert(limit == maximum_message);
+
+            return reply;
+        }
+    } channel;
+    auto proof = binding;
+    proof.key.surface.channel = "Cluster-Navi-Display/ImageReader";
+    proof.attachment.key = proof.receipt.key = proof.key;
+    proof.geometry = {4, 2, 16, 0, PixelLayout::rgba8888};
+    proof.region = {0, 0, 4, 2, ScreenAlpha::straight};
+    proof.producer_clock = "android.nanoTime";
+    proof.max_age = 1s;
+    auto snapshot = [&] {
+        return std::optional{proof};
+    };
+    const std::string pixels(32, '\x82');
+    const auto packet = "3 4 255 4 5 6 8 1 1 10 7 4 2 100 2 101 102\n" + pixels;
+    auto attempt = [&](std::string data, bool expected) {
+        NavigationSource sink;
+        NavigationPull pull(sink);
+        channel.reply.output = data;
+        assert(pull.update(channel, 8, snapshot, 100) == expected);
+        auto latest = sink.latest(proof.key, 103, ReadClock::now());
+        assert(latest.has_value() == expected);
+
+        if (expected) {
+            assert(latest->pixels == Bytes(32, 130) && latest->producer_ns == 101);
+            channel.reply.output.clear();
+            assert(!pull.update(channel, 8, snapshot, 100));
+            // Empty means hold, not a publication. Replaying the frame retires the show.
+            assert(sink.latest(proof.key, 103, ReadClock::now()));
+            channel.reply.output = packet;
+            assert(!pull.update(channel, 8, snapshot, 100));
+            assert(!sink.latest(proof.key, 103, ReadClock::now()));
+        }
+
+        assert(!sink.bound() && !pull.active() && !sink.receiver_sample());
+    };
+    attempt(packet, true);
+
+    for (std::size_t n = 1; n < packet.size(); ++n) {
+        attempt(packet.substr(0, n), false);
+    }
+
+    attempt(packet + "\n", false);
+    attempt("4" + packet.substr(1), false);
+    attempt("3 3" + packet.substr(3), false);
+    attempt("3 4 255 4 5 6 8 1 1 10 7 4 2 100 2 101 2000000000\n" + pixels, false);
+    channel.live = false;
+    attempt(packet, false);
+    channel.live = true;
+    proof.ivicast = false;
+    attempt(packet, false);
+    proof.ivicast = true;
+    NavigationSource regressed;
+    assert(regressed.bind(proof));
+    NavigationFrame fresh{proof.key, proof.geometry, 1, 101, proof.producer_clock, now, Bytes(32)};
+    assert(regressed.offer(fresh, 102, now));
+    assert(regressed.latest(proof.key, 500000101, now));
+    assert(!regressed.latest(proof.key, 50000101, now));
+    assert(!regressed.latest(proof.key, 500000101, now));
+    assert(!regressed.bind(proof));
+    NavigationSource changed;
+    NavigationPull upload(changed);
+    int reads = 0;
+    const auto updated = upload.update(
+            channel, 8,
+            [&] {
+                auto current = snapshot();
+
+                if (++reads == 2) {
+                    current->key.show++;
+                }
+
+                return current;
+            },
+            100);
+    assert(!updated);
+    assert(reads == 2 && !changed.bound() && !upload.active());
+    assert(!changed.latest(proof.key, 103, ReadClock::now()));
+    NavigationSource source;
+
+    assert(!source.offer(frame, 105, now));
+    auto unproven = binding;
+    unproven.attachment = {};
+    assert(!source.bind(unproven));
+    unproven = binding;
+    unproven.receipt.submitted = false;
+    assert(!source.bind(unproven));
+
+    for (auto missing : {&NavigationBinding::nav, &NavigationBinding::ivicast}) {
+        auto candidate = binding;
+        candidate.*missing = false;
+        assert(!source.bind(candidate));
+    }
+
+    unproven = binding;
+    unproven.receipt.surface_event = 0;
+    assert(!source.bind(unproven));
+    assert(source.bind(binding));
+    assert(!source.offer(frame, 100, now));
+    assert(!source.offer(frame, 20000000, now));
+    assert(source.offer(frame, 105, now));
+    assert(!source.offer(frame, 106, now));
+    auto foreign = [&](auto change) {
+        auto next = frame;
+        next.number++;
+        next.producer_ns++;
+        change(next.key);
+        assert(!source.offer(next, 107, now));
+        assert(!source.latest(next.key, 107, now));
+    };
+    foreign([](auto &k) {
+        k.android_generation++;
+    });
+    foreign([](auto &k) {
+        k.qnx_generation++;
+    });
+    foreign([](auto &k) {
+        k.show++;
+    });
+    foreign([](auto &k) {
+        k.ivc++;
+    });
+    foreign([](auto &k) {
+        k.registration++;
+    });
+    foreign([](auto &k) {
+        k.surface.channel = "other";
+    });
+    foreign([](auto &k) {
+        k.surface.owner_start++;
+    });
+    foreign([](auto &k) {
+        k.screen_nonce = "other";
+    });
+    foreign([](auto &k) {
+        k.screen_incarnation++;
+    });
+    assert(source.latest(key, 108, now).value().number == 1);
+    frame.number++;
+    assert(!source.offer(frame, 109, now));
+    frame.producer_ns++;
+    assert(source.offer(frame, 110, now)); // Same pixels, new producer buffer.
+    assert(source.latest(key, 111, now).value().number == 2);
+    assert(!source.latest(key, 112, now + 11ms));
+    assert(!source.latest(key, 112, now));
+    assert(!source.bind(binding)); // Expiry retires A.
+    const auto first = binding;
+    const auto first_frame = frame;
+    auto reopen = [&] {
+        ++key.show;
+        ++key.seq8;
+        binding.key = frame.key = key;
+        binding.attachment = {key, key.show, key.show};
+        binding.receipt = {key, key.show, 10 + key.show, key.show, true};
+        binding.producer_floor_ns = frame.producer_ns++;
+        ++frame.number;
+    };
+    reopen(); // Same PID, view, registration and Surface; only the show changed.
+    auto late = binding;
+    late.attachment = first.attachment;
+    assert(!source.bind(late));
+    late = binding;
+    late.receipt.observation = first.receipt.observation;
+    assert(!source.bind(late));
+    // Matching records from a retired observation are still stale.
+    late.attachment.observation = late.receipt.observation;
+    assert(!source.bind(late));
+    late = binding;
+    late.receipt.publication = first.receipt.publication;
+    assert(!source.bind(late));
+    late = binding;
+    late.receipt.surface_event = 0;
+    assert(!source.bind(late));
+    assert(!source.offer(frame, 110, now));
+    assert(!source.latest(key, 110, now));
+    assert(source.bind(binding));
+    assert(!source.offer(first_frame, 110, now));
+    assert(source.offer(frame, 110, now));
+    auto partial = frame;
+    partial.pixels.pop_back();
+    assert(!source.offer(partial, 110, now));
+    assert(!source.latest(key, 110, now));
+    reopen();
+    assert(source.bind(binding));
+    frame.geometry.rotation_degrees = 180;
+    assert(!source.offer(frame, 110, now));
+    key.view = NavigationView::small;
+    reopen();
+    binding.geometry.stride_bytes = UINT32_MAX;
+    assert(!source.bind(binding));
+    binding.geometry = frame.geometry;
+    // The measured region follows the rotated geometry the provider supplied.
+    const bool swap = binding.geometry.rotation_degrees == 90 ||
+                      binding.geometry.rotation_degrees == 270;
+    binding.region = {0, 0, swap ? binding.geometry.height : binding.geometry.width,
+                      swap ? binding.geometry.width : binding.geometry.height,
+                      binding.region.alpha};
+    assert(source.bind(binding));
+    assert(source.offer(frame, 111, now));
+    source.clear();
+    assert(!source.latest(frame.key, 111, now));
+    assert(!source.offer(frame, 111, now));
+    assert(!source.bind(binding));
+    ++key.ivc;
+    reopen();
+    assert(source.bind(binding));
+    assert(source.offer(frame, 111, now));
+    assert(source.latest(key, 111, now));
+}
+
 int main(int argc, char **argv) try {
     if (argc == 4 && std::string_view(argv[1]) == "--rpc-failure") {
         const auto port = static_cast<unsigned>(std::stoul(argv[2]));
@@ -54,6 +354,7 @@ int main(int argc, char **argv) try {
         return 0;
     }
 
+    navigation();
     const auto project = std::filesystem::absolute(__FILE__)
                                  .parent_path()
                                  .parent_path()
