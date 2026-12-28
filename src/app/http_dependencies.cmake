@@ -92,6 +92,14 @@ function(voyemu_http_dependencies)
     voyemu_http_option(TF_PSA_CRYPTO_TARGET_PREFIX voyemu_)
     voyemu_http_option(TF_PSA_CRYPTO_USER_CONFIG_FILE "${crypto_config}")
     add_subdirectory("${voyemu_http_mbedtls_SOURCE_DIR}" "${voyemu_http_mbedtls_BINARY_DIR}" EXCLUDE_FROM_ALL)
+    # The absolute paths of the fetched sources must not stay in the __FILE__ literals of a release
+    # build; the same normalization as the embedded ADB in adb.cmake.
+    foreach(target voyemu_mbedtls voyemu_mbedx509 voyemu_tfpsacrypto)
+        if(TARGET ${target})
+            target_compile_options(${target} PRIVATE
+                "-ffile-prefix-map=${voyemu_http_mbedtls_SOURCE_DIR}=")
+        endif()
+    endforeach()
 
     voyemu_http_option(BUILD_CURL_EXE OFF)
     voyemu_http_option(BUILD_STATIC_CURL OFF)
