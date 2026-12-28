@@ -11,14 +11,39 @@
 #define dlopen qgfx_test_dlopen
 #define dlsym qgfx_test_dlsym
 #define getenv qgfx_test_getenv
+/* The QNX aliases of hab_socket_qnx.c exist only on the guest; like hab_socket_qnx.test.c the
+ * host adapter routes them to the tested libc replacements above (never into the real system
+ * calls the frontend is denied to make) so the guest ABI and every source check stay untouched.
+ * qhb_poll and qhb_errno get explicit test bodies below the include: QhbPoll converts to the
+ * host pollfd and the guest errno stays the adapter's isolated cell. */
+#define QHB_TEST 1
+#define qhb_env getenv
+#define qhb_dlopen dlopen
+#define qhb_dlsym dlsym
+#define qhb_close close
+#define qhb_read read
+#define qhb_write write
+#define qhb_sleep usleep
+#define qhb_errno __get_errno_ptr
 #include "passion_front_entry.c"
+#undef qhb_close
+#undef qhb_read
+#undef qhb_write
 #undef getenv
 #ifdef NDEBUG
 #undef NDEBUG
 #endif
 #include <assert.h>
+#include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* QhbPoll and the host pollfd share the pinned 8-byte layout; the wait path of the guest
+ * socket backend still goes through the explicit conversion of the checked template. */
+int qhb_poll(QhbPoll *p, unsigned n, int timeout) {
+    return poll((struct pollfd *)p, n, timeout);
+}
+
 static u64 expected_selector, remote_result;
 static unsigned calls, last_op, last_count;
 static u64 last_args[4];

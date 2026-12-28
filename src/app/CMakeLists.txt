@@ -348,8 +348,14 @@ if(BUILD_TESTING)
     set_target_properties(factory_display_client_test PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
     voyemu_add_test(qnx_factory_display_client LABELS host TIMEOUT 10 COMMAND factory_display_client_test)
     if(NOT WIN32)
-        # passion_ram64.c asserts the LP64 QNX AArch64 ABI, which LLP64 Windows lacks.
-        add_executable(passion_ram64_test "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/passion_ram64.test.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/passion_ram64.c")
+        # passion_ram64.c asserts the LP64 QNX AArch64 ABI, which LLP64 Windows lacks. Its
+        # QNX-aliased externs (getenv/mmap/__get_errno_ptr) exist only on the guest, so the
+        # guest unit is compiled as a standalone object for the ABI/compile check but is not
+        # linked into the host test, whose coverage needs only the inline qpr64_bind.
+        add_library(passion_ram64_guest OBJECT "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/passion_ram64.c")
+        set_target_properties(passion_ram64_guest PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+        add_executable(passion_ram64_test "${CMAKE_CURRENT_SOURCE_DIR}/../guest/qnx/passion_ram64.test.cpp")
+        add_dependencies(passion_ram64_test passion_ram64_guest)
         voyemu_add_test(qnx_passion_ram64 LABELS host TIMEOUT 10 COMMAND passion_ram64_test)
     endif()
     if(UNIX)
