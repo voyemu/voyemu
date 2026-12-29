@@ -83,10 +83,11 @@ public final class OwnAudioComponentsProducerTest {
             check(legacyPins.keySet().stream().noneMatch(k -> k.startsWith("components/canbus/")));
             check(combinedPins.entrySet().containsAll(legacyPins.entrySet()));
             check(combinedPins.keySet().stream().anyMatch(k -> k.startsWith("components/canbus/")));
-            negatives += checkInputPins(root, stage);
+            negatives += checkInputPins(stage);
             Files.delete(frozen);
         } finally {
-            Files.deleteIfExists(stage.resolve("input"));
+            Files.deleteIfExists(stage.resolve(".local/input"));
+            Files.deleteIfExists(stage.resolve(".local"));
             Files.deleteIfExists(stage.resolve("freeze.json"));
             Files.delete(stage);
         }
@@ -257,17 +258,17 @@ public final class OwnAudioComponentsProducerTest {
         return negatives;
     }
 
-    private static int checkInputPins(Path root, Path stage) throws Exception {
+    private static int checkInputPins(Path stage) throws Exception {
         int negatives = 0;
-        Path input = stage.resolve("input");
+        Path input = Files.createDirectory(stage.resolve(".local")).resolve("input");
 
         Files.writeString(input, "exact production input");
         Map<Path, String> tracked = new HashMap<>();
-        OwnAudioComponentsProducer.pin(root, input, FilesSupport.hash(input), tracked);
+        OwnAudioComponentsProducer.pin(stage, input, FilesSupport.hash(input), tracked);
         check(tracked.size() == 1);
 
         try {
-            OwnAudioComponentsProducer.pin(root, input, "0".repeat(64), tracked);
+            OwnAudioComponentsProducer.pin(stage, input, "0".repeat(64), tracked);
             throw new AssertionError();
         } catch (IllegalArgumentException required) {
             check("INPUT_SHA_MISMATCH".equals(required.getMessage()));

@@ -106,14 +106,14 @@ public final class BluetoothComponentProducerTest {
                 negatives++;
             }
 
-            Path input = stage.resolve("input");
+            Path input = Files.createDirectory(stage.resolve(".local")).resolve("input");
             Files.writeString(input, "exact production input");
             Map<Path, String> tracked = new HashMap<>();
-            BluetoothComponentProducer.pin(root, input, FilesSupport.hash(input), tracked);
+            BluetoothComponentProducer.pin(stage, input, FilesSupport.hash(input), tracked);
             check(tracked.size() == 1);
 
             try {
-                BluetoothComponentProducer.pin(root, input, "0".repeat(64), tracked);
+                BluetoothComponentProducer.pin(stage, input, "0".repeat(64), tracked);
                 throw new AssertionError();
             } catch (IllegalArgumentException required) {
                 check("INPUT_SHA_MISMATCH".equals(required.getMessage()));
@@ -123,7 +123,8 @@ public final class BluetoothComponentProducerTest {
             Files.delete(input);
             Files.delete(frozen);
         } finally {
-            Files.deleteIfExists(stage.resolve("input"));
+            Files.deleteIfExists(stage.resolve(".local/input"));
+            Files.deleteIfExists(stage.resolve(".local"));
             Files.deleteIfExists(stage.resolve("freeze.json"));
             Files.delete(stage);
         }
