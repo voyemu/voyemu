@@ -256,7 +256,8 @@ class Run {
                         "NxpPhoneComponentTest",
                         "NxpPhoneConnectAnrTest",
                         "PhoneManifestProvidersTest",
-                        "TestProfiles")) {
+                        "TestProfiles",
+                        "TestWorkspace")) {
             helper.add(source("src/prepare/test/java/com/voyemu/prepare/" + test + ".java"));
         }
 
