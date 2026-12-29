@@ -1,4 +1,22 @@
 {
-    "input_blockers": [[1, 25, 30, 35, 50]],
-    "source": "api30_viewserver_dump_wm_text_v1"
+    "stable": {
+        "input_blockers": [[1, 25, 30, 35, 50]],
+        "source": "api30_viewserver_dump_wm_text_v1"
+    },
+    "transparent": {
+        "input_blockers": [[2, 25, 30, 35, 50]],
+        "source": "api30_viewserver_dump_wm_text_v1",
+        "display_id": 0,
+        "width": 1920,
+        "height": 720,
+        "input_order_after": {"2": 1, "1": 2}
+    },
+    "visible": {
+        "input_blockers": [],
+        "source": "api30_viewserver_dump_wm_text_v1",
+        "display_id": 0,
+        "width": 1920,
+        "height": 720,
+        "input_order_after": {"2": 1, "1": 2}
+    }
 }

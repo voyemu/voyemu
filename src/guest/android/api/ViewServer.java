@@ -409,11 +409,17 @@ final class ViewServer implements AutoCloseable {
         }
     }
 
-    // Dropping trailing empty lines is intended.
-    @SuppressWarnings("StringSplitter")
     Map<String, Window> list(long deadline) throws Exception {
         GuestPhase.mark(GuestPhase.Phase.LIST_BEGIN, android.os.SystemClock.uptimeMillis(), -1);
-        String text = command("LIST", deadline, false).text;
+        Map<String, Window> result = parseList(command("LIST", deadline, false).text);
+        GuestPhase.mark(GuestPhase.Phase.LIST_END, android.os.SystemClock.uptimeMillis(), -1);
+
+        return result;
+    }
+
+    // Dropping trailing empty lines is intended.
+    @SuppressWarnings("StringSplitter")
+    static Map<String, Window> parseList(String text) {
         Map<String, Window> result = new LinkedHashMap<>();
         String[] lines = text.split("\\r?\\n");
         boolean done = false;
@@ -445,8 +451,6 @@ final class ViewServer implements AutoCloseable {
         if (!done) {
             throw new IllegalStateException("window_list_incomplete");
         }
-
-        GuestPhase.mark(GuestPhase.Phase.LIST_END, android.os.SystemClock.uptimeMillis(), -1);
 
         return result;
     }

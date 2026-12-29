@@ -455,21 +455,28 @@ int main(int argc, char **argv) try {
         primary["windows"][0]["layer"] = 0;
         primary["source"] = "api30_viewserver_dump_wm_text_v1";
         primary["input_blockers"] = Json::array();
-        const auto initial = api.call(read).at("result").at("multimedia")[0];
-        assert(initial.at("input_blockers").empty() && initial.at("windows").size() == 1);
-        auto &expected = tap["expected"];
+        const auto observe = [&] {
+            const auto initial = api.call(read).at("result").at("multimedia")[0];
+            assert(initial.at("status") == "ok" && initial.at("complete") == true &&
+                   initial.at("input_blockers") == primary.at("input_blockers") &&
+                   initial.at("windows").size() == primary.at("windows").size());
+            auto expected = tap.at("expected");
 
-        for (const char *key : {"boot_id", "source_instance", "revision"}) {
-            expected[key] = initial.at(key);
-        }
+            for (const char *key : {"boot_id", "source_instance", "revision"}) {
+                expected[key] = initial.at(key);
+            }
 
-        for (auto &[key, value] : expected["window"].items()) {
-            value = initial.at("windows")[0].at(key);
-        }
+            for (auto &[key, value] : expected["window"].items()) {
+                value = initial.at("windows")[0].at(key);
+            }
 
-        for (auto &[key, value] : expected["target"].items()) {
-            value = initial.at("nodes")[0].at(key);
-        }
+            for (auto &[key, value] : expected["target"].items()) {
+                value = initial.at("nodes")[0].at(key);
+            }
+
+            return expected;
+        };
+        tap["expected"] = observe();
 
         const auto check = [&](Json action, bool allowed) {
             const auto sent = dispatches, reads = ui_reads;
@@ -496,7 +503,8 @@ int main(int argc, char **argv) try {
                      {"duration_ms", 64}});
         std::ifstream wire(std::filesystem::path(__FILE__).parent_path() /
                            "input_blockers.fixture.json");
-        primary.update(Json::parse(wire));
+        const auto samples = Json::parse(wire);
+        primary.update(samples.at("stable"));
         check(tap, false);
         check(gesture, false);
         check(drag, false);
@@ -526,6 +534,60 @@ int main(int argc, char **argv) try {
         primary["nodes"][0]["clickable"] = false;
         primary["nodes"][0]["actionable_candidate"] = false;
         check(gesture, true);
+
+        // These windows never overlap, but MOVE and UP can leave the target. The first
+        // inventory puts the other window underneath, the second puts it on top.
+        primary["nodes"][0] = field;
+        primary["nodes"][0].update(
+                {{"bounds", {10, 20, 20, 60}}, {"clipped_bounds", {10, 20, 20, 60}}});
+        gesture["points"] = Json::array(
+                {{{"x", 15}, {"y", 40}, {"at_ms", 0}}, {{"x", 30}, {"y", 40}, {"at_ms", 20}}});
+        drag["from"]["x"] = 15;
+        drag["to"]["x"] = 30;
+
+        for (const bool visible : {false, true}) {
+            auto first = attached_window("4ebc658", 1, 1);
+            first.update({{"frame", {0, 0, 20, 720}},
+                          {"bounds", {0, 0, 20, 720}},
+                          {"layer", visible ? 1 : 0}});
+            primary["windows"] = Json::array({first});
+
+            if (visible) {
+                auto second = attached_window("cd", 2002, 2);
+                second.update(
+                        {{"frame", {25, 30, 35, 50}}, {"bounds", {25, 30, 35, 50}}, {"layer", 0}});
+                primary["windows"].push_back(second);
+            }
+
+            primary.update(samples.at(visible ? "visible" : "transparent"));
+            gesture["expected"] = drag["expected"] = observe();
+            check(gesture, false);
+            check(drag, false);
+            auto miss = gesture;
+            miss["points"][1]["x"] = 35;
+            check(miss, true);
+            primary["input_order_after"] = {{"1", 7}};
+            check(gesture, false);
+            primary["input_order_after"]["2"] = 7;
+            check(drag, false);
+            primary["input_order_after"]["2"] = 8;
+            check(gesture, true);
+            check(drag, true);
+            // Reversing the two samples must not turn an initially higher window into a pass.
+            primary["input_order_after"] = {{"1", 2}, {"2", 1}};
+            primary["windows"][0].update({{"wm_order", 2}, {"layer", 0}});
+
+            if (visible) {
+                primary["windows"][1].update({{"wm_order", 1}, {"layer", 1}});
+            } else {
+                primary["input_blockers"][0][0] = 1;
+            }
+
+            gesture["expected"] = drag["expected"] = observe();
+            check(gesture, false);
+            check(drag, false);
+        }
+
         primary = saved;
     }
     {

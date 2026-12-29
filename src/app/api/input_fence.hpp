@@ -548,6 +548,29 @@ inline Json fenced_point(const Json &request, const Json &observation,
                     }));
         };
 
+        // Layers and blocker frames describe the opening inventory. A later point can
+        // reach a disjoint window whose relative position changed during this read.
+        const auto still_below = [&](const Json &order) {
+            if (!screen->contains("input_order_after")) {
+                return true;
+            }
+
+            const auto &positions = screen->at("input_order_after");
+            const auto first = matched_window->value("wm_order", Json());
+
+            if (!positions.is_object() || positions.size() > 1024 ||
+                !fence_integer(first, 0, INT32_MAX) || !fence_integer(order, 0, INT32_MAX) ||
+                order <= first) {
+                return false;
+            }
+
+            const auto target_after = positions.value(std::to_string(first.get<int>()), Json());
+            const auto other_after = positions.value(std::to_string(order.get<int>()), Json());
+
+            return fence_integer(target_after, 0, INT32_MAX) &&
+                   fence_integer(other_after, 0, INT32_MAX) && other_after > target_after;
+        };
+
         // The observer keeps transparent touch interceptors out of the visible layers.
         // Their WMS positions and clipped frames belong to this display only.
         if (screen->value("source", Json()) == "api30_viewserver_dump_wm_text_v1" ||
@@ -572,7 +595,7 @@ inline Json fenced_point(const Json &request, const Json &observation,
                      matched_window->value("display_id", Json()) != screen->at("display_id") ||
                      matched_window->value("wm_order_verified", Json()) != true ||
                      !fence_integer(matched_window->value("wm_order", Json()), 0, INT32_MAX) ||
-                     region[0] <= matched_window->at("wm_order"))) {
+                     region[0] <= matched_window->at("wm_order") || !still_below(region[0]))) {
                     blocked();
                 }
             }
@@ -603,7 +626,8 @@ inline Json fenced_point(const Json &request, const Json &observation,
                 continue;
             }
 
-            if (!known_below(other, *matched_window)) {
+            if (!known_below(other, *matched_window) ||
+                !still_below(other.value("wm_order", Json()))) {
                 blocked();
             }
         }

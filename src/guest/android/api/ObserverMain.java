@@ -341,7 +341,7 @@ public final class ObserverMain {
         java.util.Map<String, ViewServer.Window> after = VIEW_SERVER.list(DEADLINES.get());
         ViewServer.assignDisplays(after, ViewServer.metadata(DEADLINES.get()));
         check(source.unchanged(before, windows, after, displays, scope.sizes), "window_changed");
-        dropUnverifiedBindings(surfaces, after, processOwners());
+        finishWindows(surfaces, windows, after, processOwners());
         phase(GuestPhase.Phase.IDENTITY_END);
 
         // A second provider can claim the same role without changing the selected display.
@@ -527,13 +527,20 @@ public final class ObserverMain {
         return surfaces;
     }
 
-    private static void dropUnverifiedBindings(
+    private static void finishWindows(
             JSONArray surfaces,
-            java.util.Map<String, ViewServer.Window> after,
+            Map<String, ViewServer.Window> before,
+            Map<String, ViewServer.Window> after,
             java.util.List<OwnedWindowProof.ProcessOwner> processesAfter)
             throws Exception {
         for (int i = 0; i < surfaces.length(); ++i) {
-            JSONArray outputWindows = surfaces.getJSONObject(i).getJSONArray("windows");
+            JSONObject surface = surfaces.getJSONObject(i);
+
+            if (source.strictDisplay() && surface.has("input_blockers")) {
+                AttachedJson.inputOrder(surface, source, before, after);
+            }
+
+            JSONArray outputWindows = surface.getJSONArray("windows");
 
             for (int j = 0; j < outputWindows.length(); ++j) {
                 JSONObject window = outputWindows.getJSONObject(j);

@@ -13,37 +13,75 @@ import java.util.Map;
 public final class InputBlockersTest {
     private static final String SURFACE = "      Surface: shown=true layer=0 alpha=0.0\n";
 
-    private static Map<String, Window> inventory(String surface, String flags) {
-        Window target = new Window("ab", "target");
-        Window overlay = new Window("cd", "overlay");
-        Map<String, Window> windows = new java.util.LinkedHashMap<>();
+    private static final String STATE =
+            """
+                mDisplayId=0
+                mViewVisibility=0x0 mObscured=false
+                mHasSurface=true
+                mDrawState=HAS_DRAWN
+                isVisible=true
+            """;
 
-        windows.put(target.hash, target);
-        windows.put(overlay.hash, overlay);
-        String state =
-                """
-                    mDisplayId=0
-                    mViewVisibility=0x0 mObscured=false
-                    mHasSurface=true
-                    mDrawState=HAS_DRAWN
-                    isVisible=true
-                """;
+    private static Map<String, Window> inventory(String surface, String flags) {
+        Map<String, Window> windows = ViewServer.parseList("ab target\ncd overlay\nDONE.\n");
+
         WindowMetadata.assignDisplays(
                 windows,
                 "  Window #1 Window{cd u0 overlay}:\n"
-                        + state
+                        + STATE
                         + "    fl="
                         + flags
                         + "}\n    mFrame=[25,30][35,50]\n"
                         + surface
                         + "  Window #2 Window{ab u0 target}:\n"
-                        + state
+                        + STATE
                         + "    mFrame=[0,0][1920,720]\n");
 
         return windows;
     }
 
-    private static void inputOnly(ObserverSource source, String wire) throws Exception {
+    private static Map<String, Window> disjoint(boolean visible, boolean reversed) {
+        Map<String, Window> windows =
+                ViewServer.parseList("cd overlay\r\n4ebc658 Navigation\r\nDONE.\r\n");
+        String target = " Window{4ebc658 u0 Navigation}:\n" + STATE + "    mFrame=[0,0][20,720]\n";
+        String overlay =
+                " Window{cd u0 overlay}:\n"
+                        + STATE
+                        + "    fl=NOT_FOCUSABLE}\n    mFrame=[25,30][35,50]\n"
+                        + (visible ? SURFACE.replace("alpha=0.0", "alpha=1.0") : SURFACE);
+
+        WindowMetadata.assignDisplays(
+                windows,
+                "  Window #1"
+                        + (reversed ? overlay : target)
+                        + "  Window #2"
+                        + (reversed ? target : overlay));
+
+        return windows;
+    }
+
+    private static JSONObject reordered(ObserverSource source, boolean visible) throws Exception {
+        Map<Integer, int[]> sizes = Collections.singletonMap(0, new int[] {1920, 720});
+        Map<String, Window> before = disjoint(visible, false);
+        Map<String, Window> after = disjoint(visible, true);
+        String snapshot = WindowMetadata.identities(before, sizes.keySet());
+        JSONObject surface =
+                AttachedJson.surface(30, source.inputBlockers(before.values(), 0, 1920, 720))
+                        .put("display_id", 0)
+                        .put("width", 1920)
+                        .put("height", 720);
+
+        if (source.window(before.get("cd"), 1920, 720) != visible
+                || !source.unchanged(snapshot, before, after, sizes.keySet(), sizes)) {
+            throw new AssertionError("disjoint windows invalidated the tree");
+        }
+
+        AttachedJson.inputOrder(surface, source, before, after);
+
+        return surface;
+    }
+
+    private static JSONObject inputOnly(ObserverSource source) throws Exception {
         Map<Integer, int[]> sizes = Collections.singletonMap(0, new int[] {1920, 720});
         Map<String, Window> before = inventory(SURFACE, "NOT_FOCUSABLE");
         Map<String, Window> after = inventory(SURFACE, "NOT_FOCUSABLE");
@@ -55,10 +93,10 @@ public final class InputBlockersTest {
 
         Window overlay = before.get("cd");
 
-        if (source.window(overlay, 1920, 720)
-                || !AttachedJson.surface(30, source.inputBlockers(before.values(), 0, 1920, 720))
-                        .toString()
-                        .equals(wire)) {
+        JSONObject surface =
+                AttachedJson.surface(30, source.inputBlockers(before.values(), 0, 1920, 720));
+
+        if (source.window(overlay, 1920, 720)) {
             throw new AssertionError("partial blocker not separated from visible windows");
         }
 
@@ -69,6 +107,8 @@ public final class InputBlockersTest {
         }
 
         inactive(source, before);
+
+        return surface;
     }
 
     private static void inactive(ObserverSource source, Map<String, Window> before) {
@@ -121,7 +161,18 @@ public final class InputBlockersTest {
         Path file = Path.of(args[0], "src/app/api/input_blockers.fixture.json");
         String wire = new JSONObject(Files.readString(file)).toString();
 
-        inputOnly(ObserverSource.FRAMEWORK, wire);
-        inputOnly(ObserverSource.STOCK, wire);
+        for (ObserverSource source :
+                java.util.List.of(ObserverSource.FRAMEWORK, ObserverSource.STOCK)) {
+            JSONObject actual =
+                    new JSONObject()
+                            .put("stable", inputOnly(source))
+                            .put("transparent", reordered(source, false))
+                            .put("visible", reordered(source, true));
+
+            if (!wire.equals(actual.toString())) {
+                throw new AssertionError(
+                        source + ": input order differs from host fixture: " + actual);
+            }
+        }
     }
 }

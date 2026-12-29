@@ -22,6 +22,35 @@ final class AttachedJson {
                 "source", ObserverPlatform.provenance(api, "", "viewserver_dump_wm_text_v1"));
     }
 
+    // Disjoint windows can change places without invalidating the tree. Keep the closing
+    // positions keyed by the opening WMS numbers, including windows with no visible layer.
+    static void inputOrder(
+            JSONObject surface,
+            ObserverSource source,
+            java.util.Map<String, ViewServer.Window> before,
+            java.util.Map<String, ViewServer.Window> after)
+            throws Exception {
+        int display = surface.optInt("display_id");
+        int width = surface.optInt("width");
+        int height = surface.optInt("height");
+        JSONObject positions = new JSONObject();
+        boolean changed = false;
+
+        for (ViewServer.Window window : before.values()) {
+            if (window.display != null
+                    && window.display == display
+                    && source.participation(window, width, height).stacked()) {
+                Integer next = after.get(window.hash).order;
+                positions.put(window.order.toString(), next);
+                changed |= !window.order.equals(next);
+            }
+        }
+
+        if (changed) {
+            surface.put("input_order_after", positions);
+        }
+    }
+
     private static Object nullable(Object value) {
         return value == null ? JSONObject.NULL : value;
     }

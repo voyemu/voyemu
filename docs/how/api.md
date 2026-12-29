@@ -265,6 +265,8 @@ A window reports `layer`, its position among the shown windows of its display co
 
 In strict mode on Android 11 the observer compares WindowManager dumps before and after reading the tree, even if the ViewServer `LIST` is unchanged. A repeated window heading, an ambiguous stacking order or a reversal of overlapping windows on the same display invalidates the read. Renumbering alone does not invalidate an unchanged list. A different interleaving of displays is accepted only with the same list on each display and unchanged, verified WindowManager positions.
 
+Disjoint windows can change places without invalidating the tree. When positions change, `input_order_after` maps the initial `wm_order` (a decimal key) to the final position for every visible window and input blocker on that display. For `expected` input, any other window containing a point sent must lie below the target in both dumps, even if the point lies outside the target.
+
 Android 11 reports `input_blockers` separately from visible windows. In strict mode each entry is `[wm_order, left, top, right, bottom]` on this display, clipped to its edges, with the right and bottom edges excluded. A shown surface with zero alpha can intercept touches unless marked `NOT_TOUCHABLE`. It adds no visible window, layer or nodes. If its display or geometry cannot be established, `input_blockers` is `null` and the screen is incomplete.
 
 ### Visible windows and nodes
