@@ -111,11 +111,7 @@ jobs:
                   BUILT: ${{ steps.android-java.outputs.cache-hit != 'true' && 'android-java ' || '' }}${{ steps.java-helper.outputs.cache-hit != 'true' && 'java-helper ' || '' }}${{ steps.java-runtime.outputs.cache-hit != 'true' && 'java-runtime' || '' }}
               run: |
                   for kind in $BUILT; do
-                      (
-                          cd ".local/work/$kind/asset"
-                          rm -f SHA256SUMS
-                          find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
-                      )
+                      bash src/dev/ci/asset-sums.sh "$kind" ".local/work/$kind/asset"
                   done
             - if: inputs.android-java != '' && steps.android-java.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

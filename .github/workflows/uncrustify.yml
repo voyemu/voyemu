@@ -50,9 +50,7 @@ jobs:
             - name: List the built files
               if: steps.cache.outputs.cache-hit != 'true'
               run: |
-                  cd .local/work/uncrustify/asset
-                  rm -f SHA256SUMS
-                  find . -maxdepth 1 -type f -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS
+                  bash src/dev/ci/asset-sums.sh uncrustify .local/work/uncrustify/asset
             - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
