@@ -9,14 +9,12 @@ import org.json.JSONObject;
 final class AttachedJson {
     private AttachedJson() {}
 
-    static JSONObject surface(int api, java.util.List<java.util.List<Integer>> blockers)
-            throws Exception {
-        JSONObject surface =
-                api == 30
-                        ? new JSONObject(
-                                java.util.Collections.singletonMap(
-                                        "input_blockers", nullable(blockers)))
-                        : new JSONObject();
+    static JSONObject surface(int api) throws Exception {
+        JSONObject surface = new JSONObject();
+
+        if (api == 30) {
+            surface.put("input_blockers", new JSONArray());
+        }
 
         return surface.put(
                 "source", ObserverPlatform.provenance(api, "", "viewserver_dump_wm_text_v1"));
@@ -24,15 +22,32 @@ final class AttachedJson {
 
     // Disjoint windows can change places without invalidating the tree. Keep the closing
     // positions keyed by the opening WMS numbers, including windows with no visible layer.
-    static void inputOrder(
+    static void finishInput(
             JSONObject surface,
             ObserverSource source,
             java.util.Map<String, ViewServer.Window> before,
-            java.util.Map<String, ViewServer.Window> after)
+            java.util.Map<String, ViewServer.Window> after,
+            java.util.Set<String> reported)
             throws Exception {
         int display = surface.optInt("display_id");
         int width = surface.optInt("width");
         int height = surface.optInt("height");
+        java.util.List<java.util.List<Integer>> blockers =
+                source.inputBlockers(before.values(), after, reported, display, width, height);
+
+        if (blockers == null) {
+            surface.put("input_blockers", JSONObject.NULL)
+                    .put("complete", false)
+                    .put("status", "partial");
+            JSONArray nodes = surface.getJSONArray("nodes");
+
+            for (int i = 0; i < nodes.length(); ++i) {
+                nodes.getJSONObject(i).put("actionable_candidate", false);
+            }
+        } else {
+            surface.put("input_blockers", new JSONArray(blockers));
+        }
+
         JSONObject positions = new JSONObject();
         boolean changed = false;
 
@@ -55,58 +70,45 @@ final class AttachedJson {
         return value == null ? JSONObject.NULL : value;
     }
 
-    /**
-     * The JSON of a window with its layer on its display, or null, and the window above that covers
-     * the whole display and takes touch, or null.
-     */
-    static JSONObject window(ViewServer.Window window, Integer layer, ViewServer.Window cover)
-            throws Exception {
-        JSONObject result =
-                new JSONObject()
-                        .put("id", window.hash)
-                        .put("title", window.title)
-                        .put("display_id", window.display)
-                        .put(
-                                "identity_basis",
-                                ObserverPlatform.provenance(
-                                        Build.VERSION.SDK_INT, "", "windowstate_identity_hash"))
-                        .put("source", "viewserver_legacy_dump")
-                        .put("package", nullable(window.ownerPackage))
-                        .put(
-                                "frame",
-                                window.frame == null
-                                        ? JSONObject.NULL
-                                        : new JSONArray(window.frame))
-                        .put("layer", nullable(layer))
-                        .put(
-                                "bounds",
-                                window.frame == null
-                                        ? JSONObject.NULL
-                                        : new JSONArray(window.frame))
-                        .put("type", nullable(window.type))
-                        .put("type_name", nullable(WindowTypeMetadata.name(window.type)))
-                        .put("wm_order", nullable(window.order))
-                        .put("wm_order_verified", window.order != null)
-                        .put("touchable", nullable(window.touchable))
-                        .put("obscured", nullable(window.obscured))
-                        .put("current_focus", nullable(window.currentFocus))
-                        .put("read_complete", false)
-                        .put("owner_uid", nullable(window.ownerUid))
-                        .put("owner_package", nullable(window.ownerPackage))
-                        .put(
-                                "owner_provenance",
-                                ObserverPlatform.provenance(
-                                        Build.VERSION.SDK_INT,
-                                        "",
-                                        "wm_windowstate_dump_not_shared_uid_inference"))
-                        .put("occlusion", "unknown")
-                        .put("unknown_fields", unknownFields(layer));
+    // The visible stack is not known until all the roots on this display have been read.
+    static JSONObject window(ViewServer.Window window) throws Exception {
+        return new JSONObject()
+                .put("id", window.hash)
+                .put("title", window.title)
+                .put("display_id", window.display)
+                .put(
+                        "identity_basis",
+                        ObserverPlatform.provenance(
+                                Build.VERSION.SDK_INT, "", "windowstate_identity_hash"))
+                .put("source", "viewserver_legacy_dump")
+                .put("package", nullable(window.ownerPackage))
+                .put("frame", window.frame == null ? JSONObject.NULL : new JSONArray(window.frame))
+                .put("bounds", window.frame == null ? JSONObject.NULL : new JSONArray(window.frame))
+                .put("type", nullable(window.type))
+                .put("type_name", nullable(WindowTypeMetadata.name(window.type)))
+                .put("wm_order", nullable(window.order))
+                .put("wm_order_verified", window.order != null)
+                .put("touchable", nullable(window.touchable))
+                .put("obscured", nullable(window.obscured))
+                .put("current_focus", nullable(window.currentFocus))
+                .put("read_complete", false)
+                .put("owner_uid", nullable(window.ownerUid))
+                .put("owner_package", nullable(window.ownerPackage))
+                .put(
+                        "owner_provenance",
+                        ObserverPlatform.provenance(
+                                Build.VERSION.SDK_INT,
+                                "",
+                                "wm_windowstate_dump_not_shared_uid_inference"))
+                .put("occlusion", "unknown");
+    }
+
+    static void stack(JSONObject result, Integer layer, ViewServer.Window cover) throws Exception {
+        result.put("layer", nullable(layer)).put("unknown_fields", unknownFields(layer));
 
         if (cover != null) {
             result.put("occlusion", "covered_by_window").put("covered_by", cover.hash);
         }
-
-        return result;
     }
 
     // The window fields that the WindowManager text dump does not prove.

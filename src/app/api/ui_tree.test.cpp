@@ -8,9 +8,9 @@
 #include <iostream>
 using namespace voyemu;
 
-// Usage: ui_tree_test <scratch directory>
+// Usage: ui_tree_test <scratch directory> [attached observer surfaces]
 int main(int argc, char **argv) try {
-    assert(argc == 2);
+    assert(argc == 2 || argc == 3);
     const auto root = std::filesystem::path(argv[1]) / ("voyemu-ui-tree-" + random_token());
     const auto id = random_token();
     const std::string profile =
@@ -172,6 +172,96 @@ int main(int argc, char **argv) try {
                         {"profile", profile},
                         {"session", {{"id", id}}},
                         {"screens", Json::array({"primary", "secondary"})}};
+    const auto expected_input = [](const Json &slot) {
+        Json expected;
+
+        for (const char *key : {"boot_id", "source_instance", "revision"}) {
+            expected[key] = slot.at(key);
+        }
+
+        for (const char *key : {"id", "type", "layer", "bounds", "title", "package"}) {
+            expected["window"][key] = slot.at("windows")[0].at(key);
+        }
+
+        for (const char *key :
+             {"window_id", "resource_id", "package", "class", "bounds", "clipped_bounds"}) {
+            expected["target"][key] = slot.at("nodes")[0].at(key);
+        }
+
+        return expected;
+    };
+    const auto check = [&](Json action, bool allowed) {
+        const auto sent = dispatches, reads = ui_reads;
+        action["request_id"] = random_token();
+        const auto outcome = api.call(action);
+        assert(ui_reads == reads + 1 && dispatches == sent + (allowed ? 1 : 0));
+        assert(outcome.at("ok") == allowed);
+
+        if (!allowed) {
+            assert(outcome.at("error").at("code") == "TEST_INPUT_BLOCKED");
+        }
+    };
+
+    if (argc == 3) {
+        // RootFilterTest passed these surfaces through both inventories and the real DUMP path.
+        std::ifstream wire(argv[2]);
+        const auto surfaces = Json::parse(wire);
+        request["screens"] = {"primary"};
+        const auto observe = [&](const char *sample) {
+            primary = surfaces.at(sample);
+            const auto slot = api.call(request).at("result").at("multimedia")[0];
+            assert(slot.at("complete") == true && slot.at("windows").size() == 1 &&
+                   slot.at("nodes").size() == 1 && slot.at("windows")[0].at("id") == "ab" &&
+                   slot.at("windows")[0].at("layer") == 0);
+
+            return expected_input(slot);
+        };
+        const auto ownership = random_token();
+        write_private_json(directory / "automation-owner.json",
+                           {{"schema", 1}, {"session_id", id}, {"ownership_id", ownership}});
+        auto action = request;
+        action.erase("screens");
+        action["session"]["ownership_id"] = ownership;
+        action["screen"] = "primary";
+        auto gesture = action, drag = action;
+        gesture.update({{"op", "input.gesture"},
+                        {"points", Json::array({{{"x", 15}, {"y", 40}, {"at_ms", 0}},
+                                                {{"x", 30}, {"y", 40}, {"at_ms", 20}}})}});
+        drag.update({{"op", "input.drag"},
+                     {"from", {{"x", 15}, {"y", 40}}},
+                     {"to", {{"x", 30}, {"y", 40}}},
+                     {"duration_ms", 64}});
+        // Keep the original expected window and node, even when the neighbor appears later.
+        const auto original = observe("hidden");
+        gesture["expected"] = drag["expected"] = original;
+
+        for (const char *name : {"rises", "falls", "above"}) {
+            assert(observe(name) == original);
+            check(gesture, false);
+            check(drag, false);
+        }
+
+        primary = surfaces.at("cut");
+        assert(primary.at("complete") == false && primary.at("partial_reason") == "dump_limit");
+        check(gesture, false);
+        check(drag, false);
+        primary = surfaces.at("rises");
+        auto miss = gesture;
+        miss["points"][1]["x"] = 35;
+        check(miss, true);
+
+        for (const char *name : {"below", "untouchable", "hidden", "other"}) {
+            assert(observe(name) == original);
+            check(gesture, true);
+            check(drag, true);
+        }
+
+        std::filesystem::remove_all(root);
+        std::cout << "Attached observer input: filtered roots and both WMS orders passed\n";
+
+        return 0;
+    }
+
     const auto media_error = [](const Json &response, int index = 0) {
         return response.at("result").at("multimedia")[index].at("error");
     };
@@ -422,22 +512,7 @@ int main(int argc, char **argv) try {
         tap["screen"] = "primary";
         tap["x"] = 30;
         tap["y"] = 40;
-        Json window, target;
-
-        for (const char *key : {"id", "type", "layer", "bounds", "title", "package"}) {
-            window[key] = slot.at("windows")[0].at(key);
-        }
-
-        for (const char *key :
-             {"window_id", "resource_id", "package", "class", "bounds", "clipped_bounds"}) {
-            target[key] = editor.at(key);
-        }
-
-        tap["expected"] = {{"boot_id", boot},
-                           {"source_instance", "observer"},
-                           {"revision", slot.at("revision")},
-                           {"window", window},
-                           {"target", target}};
+        tap["expected"] = expected_input(slot);
         const auto before = dispatches;
         const auto accepted = api.call(tap);
         assert(accepted.at("ok") == true && dispatches == before + 1 &&
@@ -460,35 +535,10 @@ int main(int argc, char **argv) try {
             assert(initial.at("status") == "ok" && initial.at("complete") == true &&
                    initial.at("input_blockers") == primary.at("input_blockers") &&
                    initial.at("windows").size() == primary.at("windows").size());
-            auto expected = tap.at("expected");
 
-            for (const char *key : {"boot_id", "source_instance", "revision"}) {
-                expected[key] = initial.at(key);
-            }
-
-            for (auto &[key, value] : expected["window"].items()) {
-                value = initial.at("windows")[0].at(key);
-            }
-
-            for (auto &[key, value] : expected["target"].items()) {
-                value = initial.at("nodes")[0].at(key);
-            }
-
-            return expected;
+            return expected_input(initial);
         };
         tap["expected"] = observe();
-
-        const auto check = [&](Json action, bool allowed) {
-            const auto sent = dispatches, reads = ui_reads;
-            action["request_id"] = random_token();
-            const auto outcome = api.call(action);
-            assert(ui_reads == reads + 1 && dispatches == sent + (allowed ? 1 : 0));
-            assert(outcome.at("ok") == allowed);
-
-            if (!allowed) {
-                assert(outcome.at("error").at("code") == "TEST_INPUT_BLOCKED");
-            }
-        };
         auto gesture = tap;
         gesture.erase("x");
         gesture.erase("y");

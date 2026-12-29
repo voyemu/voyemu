@@ -71,10 +71,15 @@ enum ObserverSource {
         return window.surfaceTransparent ? Participation.INPUT_ONLY : Participation.VISIBLE;
     }
 
-    // Per display, keep the WMS position and a half-open clipped frame, not the identity of
-    // a transparent window. A missing display or unreliable frame cannot prove a clear path.
+    // Account for every stacked window not in the reported tree, whether WMS or the DUMP
+    // root filter excluded it. Only an explicit flag in both samples rules out touch.
     List<List<Integer>> inputBlockers(
-            java.util.Collection<ViewServer.Window> windows, int display, int width, int height) {
+            java.util.Collection<ViewServer.Window> windows,
+            java.util.Map<String, ViewServer.Window> after,
+            java.util.Set<String> reported,
+            int display,
+            int width,
+            int height) {
         List<List<Integer>> blockers = new java.util.ArrayList<>();
 
         if (!strictDisplay()) {
@@ -92,7 +97,17 @@ enum ObserverSource {
                 return null;
             }
 
-            if (role != Participation.INPUT_ONLY) {
+            if (!role.stacked() || reported.contains(window.hash)) {
+                continue;
+            }
+
+            ViewServer.Window next = after.get(window.hash);
+
+            if (next == null) {
+                return null;
+            }
+
+            if (Boolean.FALSE.equals(window.touchable) && Boolean.FALSE.equals(next.touchable)) {
                 continue;
             }
 

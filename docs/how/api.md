@@ -267,7 +267,7 @@ In strict mode on Android 11 the observer compares WindowManager dumps before an
 
 Disjoint windows can change places without invalidating the tree. When positions change, `input_order_after` maps the initial `wm_order` (a decimal key) to the final position for every visible window and input blocker on that display. For `expected` input, any other window containing a point sent must lie below the target in both dumps, even if the point lies outside the target.
 
-Android 11 reports `input_blockers` separately from visible windows. In strict mode each entry is `[wm_order, left, top, right, bottom]` on this display, clipped to its edges, with the right and bottom edges excluded. A shown surface with zero alpha can intercept touches unless marked `NOT_TOUCHABLE`. It adds no visible window, layer or nodes. If its display or geometry cannot be established, `input_blockers` is `null` and the screen is incomplete.
+Android 11 reports `input_blockers` separately from visible windows. In strict mode each entry is `[wm_order, left, top, right, bottom]` on this display, clipped to its edges, with the right and bottom edges excluded. A shown surface can still intercept touches when its alpha is zero or the root of its view dump fails the visibility filter. Unless both WindowManager dumps mark it `NOT_TOUCHABLE`, its frame remains an input blocker without adding a visible window, layer, cover ID or nodes. If the display or geometry cannot be established, `input_blockers` is `null` and the screen is incomplete. A truncated dump still makes the screen `partial` with `dump_limit` even if the filter discards every parsed node.
 
 ### Visible windows and nodes
 

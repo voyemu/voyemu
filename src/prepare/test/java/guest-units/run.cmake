@@ -69,6 +69,9 @@ if(UNIT STREQUAL "android-api")
     set(SHUTDOWN_CLASSPATH "${SHUTDOWN_WORK}${SEPARATOR}${CLASSPATH}")
     execute_process(COMMAND "${JAVAC}" -J-Xmx512m --release 25 -encoding UTF-8 -proc:none -cp "${CLASSPATH}" -d "${SHUTDOWN_WORK}"
         ${SHUTDOWN_SOURCES}
+        "${CMAKE_CURRENT_LIST_DIR}/../display-routing/fixtures/common/android/graphics/Point.java"
+        "${CMAKE_CURRENT_LIST_DIR}/../display-routing/fixtures/common/android/util/DisplayMetrics.java"
+        "${CMAKE_CURRENT_LIST_DIR}/../display-routing/fixtures/common/android/view/Display.java"
         "${ROOT}/src/prepare/test/fixtures/canbus-component/android/os/Handler.java"
         "${ROOT}/src/prepare/test/fixtures/canbus-component/android/os/Looper.java"
         "${ROOT}/src/prepare/test/canbus-observation/com/voyemu/prepare/PhonePeerJsonBridge.java"
@@ -89,7 +92,11 @@ foreach(TEST IN LISTS TESTS)
     if("${TEST}" IN_LIST SHUTDOWN_TESTS)
         set(TEST_CLASSPATH "${SHUTDOWN_CLASSPATH}")
     endif()
-    execute_process(COMMAND "${JAVA}" -ea -Xmx256m -cp "${TEST_CLASSPATH}" "${PACKAGE}.${NAME}" "${ROOT}"
+    set(EXTRA_ARGS)
+    if(NAME STREQUAL "RootFilterTest")
+        set(EXTRA_ARGS "${WORK}/surfaces.json")
+    endif()
+    execute_process(COMMAND "${JAVA}" -ea -Xmx256m -cp "${TEST_CLASSPATH}" "${PACKAGE}.${NAME}" "${ROOT}" ${EXTRA_ARGS}
         TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
     if(RESULT EQUAL 0)
         message(STATUS "${NAME}: ${OUTPUT}")
@@ -100,5 +107,14 @@ foreach(TEST IN LISTS TESTS)
 endforeach()
 if(FAILED)
     message(FATAL_ERROR "Guest ${UNIT} failures: ${FAILED}; diagnostics: ${WORK}")
+endif()
+if(UNIT STREQUAL "android-api" AND DEFINED INPUT_CONSUMER)
+    # Consume the observer's actual output in a fresh host session; no hand-built window list.
+    execute_process(COMMAND "${INPUT_CONSUMER}" "${WORK}" "${WORK}/surfaces.json"
+        TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
+    if(NOT RESULT EQUAL 0)
+        message(FATAL_ERROR "UI input consumer: ${RESULT}\n${OUTPUT}\n${ERROR}; diagnostics: ${WORK}")
+    endif()
+    message(STATUS "${OUTPUT}")
 endif()
 file(REMOVE_RECURSE "${WORK}")

@@ -536,20 +536,22 @@ public final class ObserverMain {
         for (int i = 0; i < surfaces.length(); ++i) {
             JSONObject surface = surfaces.getJSONObject(i);
 
-            if (source.strictDisplay() && surface.has("input_blockers")) {
-                AttachedJson.inputOrder(surface, source, before, after);
-            }
-
             JSONArray outputWindows = surface.getJSONArray("windows");
+            java.util.Set<String> reported = new java.util.HashSet<>();
 
             for (int j = 0; j < outputWindows.length(); ++j) {
                 JSONObject window = outputWindows.getJSONObject(j);
+                reported.add(window.getString("id"));
 
                 if (window.has("verified_binding")
                         && !OwnedWindowProof.process(
                                 after.get(window.getString("id")), processesAfter)) {
                     window.remove("verified_binding");
                 }
+            }
+
+            if (source.strictDisplay() && surface.has("input_blockers")) {
+                AttachedJson.finishInput(surface, source, before, after, reported);
             }
         }
     }
@@ -614,14 +616,11 @@ public final class ObserverMain {
         final android.view.Display display;
         final android.graphics.Point size;
         final JSONArray elements = new JSONArray();
-        List<List<Integer>> inputBlockers;
         boolean metadataComplete = true;
         boolean selectionComplete = true;
         int matchedCount;
         String dump;
         String partialReason;
-        // The node occlusion that the window being read implies, or null when it is unknown.
-        String occlusion;
         boolean touchBlocked;
 
         SurfaceRead(int slot, android.view.Display display, android.graphics.Point size) {
@@ -698,10 +697,8 @@ public final class ObserverMain {
         int display = read.display.getDisplayId();
 
         scope.sizes.put(display, new int[] {read.size.x, read.size.y});
-        read.inputBlockers =
-                source.inputBlockers(scope.windows.values(), display, read.size.x, read.size.y);
         java.util.List<ViewServer.Window> own = new java.util.ArrayList<>();
-        java.util.List<ViewServer.Window> hidden = new java.util.ArrayList<>();
+        java.util.List<ViewServer.Window> stack = new java.util.ArrayList<>();
 
         for (ViewServer.Window window : scope.windows.values()) {
             if (window.display == null) {
@@ -715,15 +712,16 @@ public final class ObserverMain {
 
                 if (participation == ObserverSource.Participation.VISIBLE) {
                     own.add(window);
-                } else if (participation == ObserverSource.Participation.INPUT_ONLY) {
-                    hidden.add(window);
+                }
+
+                if (participation.stacked()) {
+                    stack.add(window);
                 }
             }
         }
 
         // Only the windows of this display count, and the topmost ones are read.
         java.util.Set<String> kept = WindowStack.topmost(own, MAX_WINDOWS);
-        java.util.Map<String, Integer> layers = WindowStack.layers(own);
 
         for (ViewServer.Window window : scope.windows.values()) {
             check(true, "deadline");
@@ -739,14 +737,9 @@ public final class ObserverMain {
                 continue;
             }
 
-            ViewServer.Window cover = WindowStack.cover(window, own, read.size.x, read.size.y);
-            JSONObject w = AttachedJson.window(window, layers.get(window.hash), cover);
-            read.occlusion = cover == null ? null : "covered_by_window";
-            // A hidden surface may still take input. Do not expose its ID as a visible cover.
-            read.touchBlocked =
-                    read.inputBlockers == null
-                            || cover != null
-                            || WindowStack.cover(window, hidden, read.size.x, read.size.y) != null;
+            JSONObject w = AttachedJson.window(window);
+            // Touch coverage includes windows whose root DUMP has not been read yet.
+            read.touchBlocked = WindowStack.cover(window, stack, read.size.x, read.size.y) != null;
 
             if (read.elements.length() >= MAX_NODES) {
                 w.put("read_complete", false)
@@ -772,6 +765,8 @@ public final class ObserverMain {
             try {
                 if (readAttachedWindow(scope, read, window, w, ordinal)) {
                     outputWindows.put(w);
+                } else {
+                    own.remove(window);
                 }
             } catch (Exception error) {
                 // checkstyle-allow IllegalCatch: any failed window read becomes a recorded failure
@@ -781,6 +776,41 @@ public final class ObserverMain {
                 outputWindows.put(w);
                 unavailable.put(window.hash);
                 failures.put(windowReadFailure(error, window, windowReadStarted, read.dump));
+            }
+        }
+
+        finishStack(scope, read, own, outputWindows);
+    }
+
+    // A filtered root can occur before or after its target in LIST. Do not give it a
+    // layer or reveal its ID as the cover of an earlier window.
+    private static void finishStack(
+            AttachedScope scope,
+            SurfaceRead read,
+            List<ViewServer.Window> own,
+            JSONArray outputWindows)
+            throws Exception {
+        Map<String, Integer> layers = WindowStack.layers(own);
+        java.util.Set<String> covered = new java.util.HashSet<>();
+
+        for (int i = 0; i < outputWindows.length(); ++i) {
+            JSONObject result = outputWindows.getJSONObject(i);
+            ViewServer.Window window = scope.windows.get(result.getString("id"));
+            ViewServer.Window cover = WindowStack.cover(window, own, read.size.x, read.size.y);
+            AttachedJson.stack(result, layers.get(window.hash), cover);
+
+            if (cover != null) {
+                covered.add(window.hash);
+            }
+        }
+
+        for (int i = 0; i < read.elements.length(); ++i) {
+            JSONObject node = read.elements.getJSONObject(i);
+
+            if (covered.contains(node.getString("window_id"))) {
+                node.put("occlusion", "covered_by_window");
+            } else {
+                node.getJSONArray("unknown_fields").put("occlusion");
             }
         }
     }
@@ -794,11 +824,10 @@ public final class ObserverMain {
             throws Exception {
         boolean complete =
                 unavailable == 0
-                        && read.inputBlockers != null
                         && read.metadataComplete
                         && read.selectionComplete
                         && read.partialReason == null;
-        JSONObject surface = AttachedJson.surface(Build.VERSION.SDK_INT, read.inputBlockers);
+        JSONObject surface = AttachedJson.surface(Build.VERSION.SDK_INT);
 
         if (read.partialReason != null) {
             surface.put("partial_reason", read.partialReason);
@@ -859,7 +888,14 @@ public final class ObserverMain {
         // A window over the dump limit keeps the nodes before the cut.
         java.util.List<ViewDump.Node> parsed = source.parse(read.dump, reply.truncated);
         check(true, "deadline");
-        check(!parsed.isEmpty() || !reply.truncated, "dump_limit");
+
+        if (reply.truncated) {
+            // An empty prefix is a failed read. A usable prefix is still a cut even if
+            // the visibility filter below drops the entire tree.
+            check(!parsed.isEmpty(), "dump_limit");
+            read.partial("dump_limit");
+        }
+
         java.util.Map<String, int[]> screenBounds =
                 window.transformed
                         ? java.util.Collections.emptyMap()
@@ -1022,7 +1058,7 @@ public final class ObserverMain {
             n.put("geometry_basis", "unknown_transform_or_missing_required_property");
         }
 
-        JSONArray unknown = occlusion(n, read).put("animation_matrix");
+        JSONArray unknown = new JSONArray().put("touchability").put("animation_matrix");
 
         if (screen == null) {
             unknown.put("screen_bounds");
@@ -1091,19 +1127,6 @@ public final class ObserverMain {
                         && Boolean.TRUE.equals(enabled)
                         && Boolean.TRUE.equals(clickable)
                         && Geometry.actionable(true, true, true, clip));
-    }
-
-    // Puts the occlusion that the window implies and returns the unknown fields it leaves.
-    private static JSONArray occlusion(JSONObject n, SurfaceRead read) throws Exception {
-        JSONArray unknown = new JSONArray().put("touchability");
-
-        if (read.occlusion == null) {
-            return unknown.put("occlusion");
-        }
-
-        n.put("occlusion", read.occlusion);
-
-        return unknown;
     }
 
     private static JSONObject snapshot(JSONObject request) throws Exception {

@@ -66,17 +66,19 @@ public final class InputBlockersTest {
         Map<String, Window> after = disjoint(visible, true);
         String snapshot = WindowMetadata.identities(before, sizes.keySet());
         JSONObject surface =
-                AttachedJson.surface(30, source.inputBlockers(before.values(), 0, 1920, 720))
-                        .put("display_id", 0)
-                        .put("width", 1920)
-                        .put("height", 720);
+                AttachedJson.surface(30).put("display_id", 0).put("width", 1920).put("height", 720);
 
         if (source.window(before.get("cd"), 1920, 720) != visible
                 || !source.unchanged(snapshot, before, after, sizes.keySet(), sizes)) {
             throw new AssertionError("disjoint windows invalidated the tree");
         }
 
-        AttachedJson.inputOrder(surface, source, before, after);
+        AttachedJson.finishInput(
+                surface,
+                source,
+                before,
+                after,
+                visible ? java.util.Set.of("4ebc658", "cd") : java.util.Set.of("4ebc658"));
 
         return surface;
     }
@@ -94,7 +96,8 @@ public final class InputBlockersTest {
         Window overlay = before.get("cd");
 
         JSONObject surface =
-                AttachedJson.surface(30, source.inputBlockers(before.values(), 0, 1920, 720));
+                AttachedJson.surface(30).put("display_id", 0).put("width", 1920).put("height", 720);
+        AttachedJson.finishInput(surface, source, before, after, java.util.Set.of("ab"));
 
         if (source.window(overlay, 1920, 720)) {
             throw new AssertionError("partial blocker not separated from visible windows");
@@ -111,48 +114,51 @@ public final class InputBlockersTest {
         return surface;
     }
 
+    private static java.util.List<java.util.List<Integer>> blockers(
+            ObserverSource source, Map<String, Window> windows, int display) {
+        return source.inputBlockers(
+                windows.values(), windows, java.util.Set.of("ab"), display, 1920, 720);
+    }
+
     private static void inactive(ObserverSource source, Map<String, Window> before) {
         Window overlay = before.get("cd");
 
-        if (!source.inputBlockers(inventory(SURFACE, "NOT_TOUCHABLE").values(), 0, 1920, 720)
-                        .isEmpty()
-                || !source.inputBlockers(before.values(), 1, 1920, 720).isEmpty()
-                || !source.inputBlockers(
+        if (!blockers(source, inventory(SURFACE, "NOT_TOUCHABLE"), 0).isEmpty()
+                || !blockers(source, before, 1).isEmpty()
+                || !blockers(
+                                source,
                                 inventory(
-                                                SURFACE.replace("shown=true", "shown=false"),
-                                                "NOT_FOCUSABLE")
-                                        .values(),
-                                0,
-                                1920,
-                                720)
+                                        SURFACE.replace("shown=true", "shown=false"),
+                                        "NOT_FOCUSABLE"),
+                                0)
                         .isEmpty()) {
             throw new AssertionError("inactive overlay blocked input");
         }
 
         overlay.visible = false;
 
-        if (!source.inputBlockers(before.values(), 0, 1920, 720).isEmpty()) {
+        if (!blockers(source, before, 0).isEmpty()) {
             throw new AssertionError("hidden window blocked input");
         }
 
         overlay.visible = true;
         overlay.display = null;
 
-        if (source.inputBlockers(before.values(), 0, 1920, 720) != null) {
+        if (blockers(source, before, 0) != null) {
             throw new AssertionError("unknown display admitted");
         }
 
         overlay.display = 0;
         overlay.transformed = true;
 
-        if (source.inputBlockers(before.values(), 0, 1920, 720) != null) {
+        if (blockers(source, before, 0) != null) {
             throw new AssertionError("transformed blocker admitted");
         }
 
         overlay.transformed = false;
         overlay.frame = null;
 
-        if (source.inputBlockers(before.values(), 0, 1920, 720) != null) {
+        if (blockers(source, before, 0) != null) {
             throw new AssertionError("unknown geometry admitted");
         }
     }
