@@ -88,8 +88,7 @@ inline bool local_state(const std::filesystem::path &root) {
     return std::filesystem::is_directory(std::filesystem::symlink_status(local)) &&
            (std::filesystem::is_directory(std::filesystem::symlink_status(local / "machines")) ||
             std::filesystem::is_directory(std::filesystem::symlink_status(local / "toolchains")) ||
-            std::filesystem::is_directory(std::filesystem::symlink_status(local / "work")) ||
-            std::filesystem::is_directory(std::filesystem::symlink_status(local / "build")));
+            std::filesystem::is_directory(std::filesystem::symlink_status(local / "work")));
 }
 
 inline std::filesystem::path macos_installation_root() {

@@ -131,13 +131,19 @@ int main(int argc, char **argv) try {
     // Parsing never reads profiles/, so a synthetic identifier stands for any profile.
     const std::string profile = "synthetic-profile";
 
-    for (const auto *marker : {"work", "build"}) {
-        const auto installation = root / marker;
+    // An obsolete build directory must not mask the enclosing source checkout.
+    const auto checkout = root / "checkout";
+    ensure_private_directory(checkout / "profiles");
+    ensure_private_directory(checkout / "src/app");
+
+    for (const auto *marker : {"work", "machines", "toolchains", "build"}) {
+        const auto installation = checkout / marker;
         ensure_private_directory(installation / ".local" / marker);
         const auto launcher = installation / "voyemu";
         std::vector<std::string> words{launcher.string(), "list"};
         char *arguments[] = {words[0].data(), words[1].data()};
-        assert(cli::parse(2, arguments, launcher).root == installation);
+        const auto selected = cli::parse(2, arguments, launcher).root;
+        assert(selected == (std::string_view(marker) == "build" ? checkout : installation));
     }
 
     ensure_private_directory(root / ".local/machines");
