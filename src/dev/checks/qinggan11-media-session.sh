@@ -62,7 +62,8 @@ cleanup() {
     trap - EXIT
     if [[ $session != null ]]; then
         if (( status != 0 )); then
-            api session.screenshot "$(media_json screenshot-fields "$artifacts/failure-screen")" \
+            # Screenshot output must be inside the installation, even with external scratch.
+            api session.screenshot "$(media_json screenshot-fields "$(pwd -P)/.local/work/tmp/${artifacts##*/}/failure-screen")" \
                 "$artifacts/failure-screenshot.json" || true
         fi
         if ! api session.stop '{"timeout_ms":60000}' "$artifacts/stop.json" ||

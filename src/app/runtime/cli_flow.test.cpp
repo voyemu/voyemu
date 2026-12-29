@@ -4241,7 +4241,7 @@ int main(int argc, char **argv) try {
                      {"screens", Json::array({"primary", "secondary"})},
                      {"timeout_ms", 10000},
                      {"max_skew_ms", 10000},
-                     {"artifact_dir", (root / ".local/work/slow-sdk-before").string()}});
+                     {"artifact_dir", (root / ".local/work/tmp/slow-sdk-before").string()}});
 
             for (const char *screen : {"primary", "secondary"}) {
                 const auto input = public_call(
@@ -4250,12 +4250,12 @@ int main(int argc, char **argv) try {
                         "slow public pointer lacked real fixture SDK ACK");
             }
 
-            const auto after_capture =
-                    public_call({{"op", "session.screenshot"},
-                                 {"screens", Json::array({"primary", "secondary"})},
-                                 {"timeout_ms", 10000},
-                                 {"max_skew_ms", 10000},
-                                 {"artifact_dir", (root / ".local/work/slow-sdk-after").string()}});
+            const auto after_capture = public_call(
+                    {{"op", "session.screenshot"},
+                     {"screens", Json::array({"primary", "secondary"})},
+                     {"timeout_ms", 10000},
+                     {"max_skew_ms", 10000},
+                     {"artifact_dir", (root / ".local/work/tmp/slow-sdk-after").string()}});
             require(before_capture.at("accepted") == true && after_capture.at("accepted") == true &&
                             before_capture.at("frames").size() == 2 &&
                             after_capture.at("frames").size() == 2,

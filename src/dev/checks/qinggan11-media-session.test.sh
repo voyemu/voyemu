@@ -100,7 +100,10 @@ case "$request" in
             dvr) ui com.qinggan.dvr "$(node d1 null com.qinggan.dvr android.view.TextureView "" 0 0 1920 720)" ;;
         esac
         ;;
-    *'"op":"session.screenshot"'*) printf '{"ok":true}\n' ;;
+    *'"op":"session.screenshot"'*)
+        [[ "$request" == *'"artifact_dir":"'"$PWD/.local/work/tmp/qinggan11-media."*'/failure-screen"'* ]] || exit 96
+        printf '{"ok":true}\n'
+        ;;
     *'"op":"session.stop"'*) printf '{"ok":true,"result":{"cleanup":{"verified":true}}}\n' ;;
     *) exit 99 ;;
 esac
@@ -125,6 +128,8 @@ for mode in rejected warm stalled; do
     fi
     grep -q '"op":"session.stop"' "$REPLAY/requests"
 done
+evidence=$(sed -n 's/^Evidence: //p' "$REPLAY/out")
+test -s "$evidence/failure-screenshot.json"
 grep -q 'TREE_REJECTED' "$work/replay-rejected/err"
 grep -q 'did not start Android cold' "$work/replay-warm/err"
 echo "Media session replay passed"

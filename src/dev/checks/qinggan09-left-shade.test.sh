@@ -88,7 +88,7 @@ case "$request" in
 JSON
         ;;
     *'"op":"session.screenshot"'*)
-        [[ "$request" == *'"artifact_dir":"'*'/failure-screen","timeout_ms":10000}' ]] || exit 96
+        [[ "$request" == *'"artifact_dir":"'"$PWD/.local/work/tmp/qinggan09-left-shade-"*'/failure-screen","timeout_ms":10000}' ]] || exit 96
         printf '{"ok":true}\n'
         ;;
     *'"op":"session.stop"'*)

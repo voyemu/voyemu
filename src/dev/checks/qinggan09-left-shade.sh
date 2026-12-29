@@ -89,7 +89,8 @@ cleanup() {
     if [[ $session != null ]]; then
         if (( status != 0 )); then
             collect_guest_diagnostic log > "$artifacts/oem-drawer.log" 2> "$artifacts/oem-drawer-adb.log" || true
-            if screenshot_fields=$(shade_json screenshot-fields "$artifacts/failure-screen"); then
+            # Screenshot output must be inside the installation, even with external scratch.
+            if screenshot_fields=$(shade_json screenshot-fields "$(pwd -P)/.local/work/tmp/${artifacts##*/}/failure-screen"); then
                 api session.screenshot "$screenshot_fields" "$artifacts/failure-screenshot.json" || true
             fi
             api session.ui '{"screen":"primary","timeout_ms":10000}' \
