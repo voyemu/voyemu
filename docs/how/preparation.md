@@ -75,6 +75,8 @@ The `fetch` command is removed: whatever its arguments, it only names its replac
 
 `export PROFILE --source=SOURCE --output=ROOT` creates `ROOT/PROFILE` from a firmware archive or vehicle, not from a machine or kit. `ROOT` must already exist and `ROOT/PROFILE` must not. The kit contains the Android originals and, if `profile-qnx.json` exists, all its QNX originals, even for an incomplete cluster. Missing files stop the export.
 
+For a segmented update (`pinned-zip-zero-base-zstd-segments`) with an authoring profile, `fetch.json` also records `recipe_sha256` for the JSON values of `profile.json` and `profile-qnx.json` together. Export rechecks both before publishing the kit. The digest records provenance; import checks the pinned files, not this field.
+
 ```
 ROOT/PROFILE/fetch.json
 ROOT/PROFILE/payload/originals/...

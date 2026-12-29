@@ -137,6 +137,24 @@ Json write_exported_kit(const std::filesystem::path &root, std::string_view prof
                                     ? authoring_profile(root, profile)
                                     : embedded_profile(profile).at("definition");
     const auto inputs = original_input_plan(definition);
+    const auto qnx_definition = file.parent_path() / "profile-qnx.json";
+    // Hash the pair as authored, before host-specific kernel and target resolution.
+    const bool segmented =
+            std::filesystem::is_regular_file(file) &&
+            definition.value("acquisition", Json::object()).value("format", std::string{}) ==
+                    "pinned-zip-zero-base-zstd-segments";
+    Json recipe;
+
+    if (segmented) {
+        recipe = {{"profile", read_private_json(file, 1 << 20)},
+                  {"qnx", read_private_json(qnx_definition, 128 * 1024)}};
+
+        if (recipe.at("profile").at("original") != definition.at("original") ||
+            recipe.at("profile").at("acquisition") != definition.at("acquisition")) {
+            throw VoyemuError("EXPORT_PROFILE", "recipe changed during export");
+        }
+    }
+
     const auto originals = profile_originals_directory(root, profile);
     Json files = Json::array();
 
@@ -171,11 +189,10 @@ Json write_exported_kit(const std::filesystem::path &root, std::string_view prof
                          {"role", "android-original"}});
     }
 
-    const auto qnx_definition = root / "profiles" / std::string(profile) / "profile-qnx.json";
-
-    if (std::filesystem::is_regular_file(qnx_definition)) {
+    if (segmented || std::filesystem::is_regular_file(qnx_definition)) {
         const auto qnx = qnx_originals_directory(root, profile);
-        const auto config = read_private_json(qnx_definition, 128 * 1024);
+        const auto config = segmented ? recipe.at("qnx")
+                                      : read_private_json(qnx_definition, 128 * 1024);
 
         for (auto it = config.at("originals").begin(); it != config.at("originals").end(); ++it) {
             if (it.value().at("file") != it.key()) {
@@ -212,12 +229,23 @@ Json write_exported_kit(const std::filesystem::path &root, std::string_view prof
         }
     }
 
-    write_private_json(stage / "fetch.json", {{"schema", 1},
-                                              {"profile", std::string(profile)},
-                                              {"format", "voyemu-prepared-profile"},
-                                              {"files", files}});
+    Json manifest = {{"schema", 1},
+                     {"profile", std::string(profile)},
+                     {"format", "voyemu-prepared-profile"},
+                     {"files", files}};
+
+    if (segmented) {
+        manifest["recipe_sha256"] = sha256_bytes(recipe.dump());
+    }
+
+    write_private_json(stage / "fetch.json", manifest);
     progress::block();
     progress::report("export_publish", {{"files", std::to_string(files.size())}});
+
+    if (segmented && (read_private_json(file, 1 << 20) != recipe.at("profile") ||
+                      read_private_json(qnx_definition, 128 * 1024) != recipe.at("qnx"))) {
+        throw VoyemuError("EXPORT_PROFILE", "recipe changed during export");
+    }
 
     // One exclusive rename publishes the whole kit; nothing else created the destination.
     if (!os::rename_exclusive(stage, destination)) {

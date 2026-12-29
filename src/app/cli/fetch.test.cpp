@@ -1,6 +1,7 @@
 #include "fetch.hpp"
 #include "archive_fixture.hpp"
 #include "deps.hpp"
+#include "export_kit.hpp"
 #include "fetch_internal.hpp"
 #include "fetch_segmented.hpp"
 #include "import_scope.hpp"
@@ -409,6 +410,70 @@ static void companion_inputs(const std::filesystem::path &root) {
     check(!std::filesystem::exists(cache), "a cache file that fails its pin is rebuilt");
 }
 
+static void export_recipe_checks(const std::filesystem::path &root, const Json &definition,
+                                 const Json &qnx) {
+    const auto profile = root / "profiles/flat-owner/profile.json";
+    const auto cluster = profile.parent_path() / "profile-qnx.json";
+    const auto ordinary = root / "ordinary-kit", segmented = root / "segmented-kit";
+
+    write_exported_kit(root, "flat-owner", ordinary, 0);
+    const auto manifest = read_private_json(ordinary / "fetch.json");
+    check(!manifest.contains("recipe_sha256"), "unexpected ordinary recipe digest");
+    auto authored = definition;
+    authored["acquisition"]["format"] = "pinned-zip-zero-base-zstd-segments";
+    write_private_json(profile, authored);
+    write_exported_kit(root, "flat-owner", segmented, 0);
+    const auto exported = read_private_json(segmented / "fetch.json");
+    const Json pair = {{"profile", authored}, {"qnx", qnx}};
+    check(exported.at("recipe_sha256") == sha256_bytes(pair.dump()) &&
+                  exported.at("files") == manifest.at("files") &&
+                  contents(segmented / "payload/qnx/role.img") == "raw",
+          "segmented export must bind both authored documents without changing the payload");
+
+    // The first progress line is synchronous and follows selection of the original inputs.
+    struct ChangeOnProgress : std::stringbuf {
+        std::filesystem::path file;
+        bool changed = false;
+
+        int sync() override {
+            if (!changed) {
+                std::ofstream output(file);
+                output << "{}";
+                output.close();
+                changed = bool(output);
+            }
+
+            return std::stringbuf::sync();
+        }
+    };
+
+    for (const auto &file : {profile, cluster}) {
+        const auto stale = root / "stale-kit";
+        ChangeOnProgress progress_output;
+        progress_output.file = file;
+        bool rejected = false;
+        {
+            struct Restore {
+                std::streambuf *prior;
+
+                ~Restore() {
+                    std::cerr.rdbuf(prior);
+                }
+            } restore{std::cerr.rdbuf(&progress_output)};
+            try {
+                write_exported_kit(root, "flat-owner", stale, 0);
+            } catch (const VoyemuError &error) {
+                rejected = std::string_view(error.what()).starts_with("EXPORT_PROFILE:");
+            }
+        }
+        check(progress_output.changed && rejected && !std::filesystem::exists(stale),
+              "export published a kit after its recipe changed");
+        write_private_json(file, file == profile ? authored : qnx);
+    }
+
+    write_private_json(profile, definition);
+}
+
 static void flat_owner_payload(const std::filesystem::path &project) {
     const auto root = std::filesystem::temp_directory_path() /
                       ("voyemu-flat-ota-" + random_token());
@@ -535,6 +600,7 @@ static void flat_owner_payload(const std::filesystem::path &project) {
                   contents(flat_destination / "originals/LY_Multimedia.apk") == "music" &&
                   contents(flat_destination / "qnx/role.img") == "raw",
           "flat owner payload verifies and publishes the same originals as the archive");
+    export_recipe_checks(root, definition, qnx);
     check(import_owner_profile_inputs(root, "flat-owner", flat, 0).at("cached") == true,
           "flat import reuses its verified receipt");
     const auto owner_pin = sha256_file(flat_destination / "owner-inputs.json");
