@@ -53,7 +53,7 @@ final class ViewServer implements AutoCloseable {
         Boolean currentFocus, obscured;
         String ownerPackage;
         int[] frame;
-        boolean transformed, surfaceHidden;
+        boolean transformed, surfaceHidden, surfaceTransparent;
         Boolean touchable, visible, hasSurface, focusable, drawn, viewVisible;
 
         Window(String hash, String title) {

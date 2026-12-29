@@ -607,6 +607,7 @@ public final class ObserverMain {
         final android.view.Display display;
         final android.graphics.Point size;
         final JSONArray elements = new JSONArray();
+        List<List<Integer>> inputBlockers;
         boolean metadataComplete = true;
         boolean selectionComplete = true;
         int matchedCount;
@@ -662,10 +663,6 @@ public final class ObserverMain {
                         .put("unavailable_windows", unavailable)
                         .put("atomic_ui_state", false)
                         .put(
-                                "source",
-                                ObserverPlatform.provenance(
-                                        Build.VERSION.SDK_INT, "", "viewserver_dump_wm_text_v1"))
-                        .put(
                                 "selection_coverage",
                                 read.selectionComplete
                                         ? "known_full_resource_identity"
@@ -694,6 +691,8 @@ public final class ObserverMain {
         int display = read.display.getDisplayId();
 
         scope.sizes.put(display, new int[] {read.size.x, read.size.y});
+        read.inputBlockers =
+                source.inputBlockers(scope.windows.values(), display, read.size.x, read.size.y);
         java.util.List<ViewServer.Window> own = new java.util.ArrayList<>();
         java.util.List<ViewServer.Window> hidden = new java.util.ArrayList<>();
 
@@ -738,7 +737,8 @@ public final class ObserverMain {
             read.occlusion = cover == null ? null : "covered_by_window";
             // A hidden surface may still take input. Do not expose its ID as a visible cover.
             read.touchBlocked =
-                    cover != null
+                    read.inputBlockers == null
+                            || cover != null
                             || WindowStack.cover(window, hidden, read.size.x, read.size.y) != null;
 
             if (read.elements.length() >= MAX_NODES) {
@@ -787,10 +787,11 @@ public final class ObserverMain {
             throws Exception {
         boolean complete =
                 unavailable == 0
+                        && read.inputBlockers != null
                         && read.metadataComplete
                         && read.selectionComplete
                         && read.partialReason == null;
-        JSONObject surface = new JSONObject();
+        JSONObject surface = AttachedJson.surface(Build.VERSION.SDK_INT, read.inputBlockers);
 
         if (read.partialReason != null) {
             surface.put("partial_reason", read.partialReason);

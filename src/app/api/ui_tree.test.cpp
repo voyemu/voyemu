@@ -4,6 +4,7 @@
 #include "session.hpp"
 #include <cassert>
 #include <exception>
+#include <fstream>
 #include <iostream>
 using namespace voyemu;
 
@@ -72,15 +73,18 @@ int main(int argc, char **argv) try {
     guest->owner = [&](const Json &, bool, int) {
         ++controls;
 
-        return Json{{"ok", true},
-                    {"session_id", id},
-                    {"android_pid", 123},
-                    {"connection",
-                     {{"port", 23456u},
-                      {"auth", auth},
-                      {"boot_id", boot},
-                      {"observer_pid", 777},
-                      {"api_level", 28}}}};
+        return Json{
+                {"ok", true},
+                {"session_id", id},
+                {"android_pid", 123},
+                {"connection",
+                 {{"port", 23456u},
+                  {"auth", auth},
+                  {"boot_id", boot},
+                  {"observer_pid", 777},
+                  {"api_level",
+                   primary.value("source", Json()) == "api30_viewserver_dump_wm_text_v1" ? 30
+                                                                                         : 28}}}};
     };
     transports.control = [&](const auto &, const Json &operation, int) {
         ++controls;
@@ -445,6 +449,83 @@ int main(int argc, char **argv) try {
         primary["windows"].push_back(attached_window("aa11bb2", 2002, 0));
         tap["request_id"] = random_token();
         assert(api.call(tap).at("ok") == false && dispatches == before + 1);
+        // API 30: the transparent window appears only after session.ui. Its WMS frame
+        // persists across both inventories of every fresh read, not in the visible stack.
+        primary["windows"] = Json::array({attached_window("4ebc658", 1, 2)});
+        primary["windows"][0]["layer"] = 0;
+        primary["source"] = "api30_viewserver_dump_wm_text_v1";
+        primary["input_blockers"] = Json::array();
+        const auto initial = api.call(read).at("result").at("multimedia")[0];
+        assert(initial.at("input_blockers").empty() && initial.at("windows").size() == 1);
+        auto &expected = tap["expected"];
+
+        for (const char *key : {"boot_id", "source_instance", "revision"}) {
+            expected[key] = initial.at(key);
+        }
+
+        for (auto &[key, value] : expected["window"].items()) {
+            value = initial.at("windows")[0].at(key);
+        }
+
+        for (auto &[key, value] : expected["target"].items()) {
+            value = initial.at("nodes")[0].at(key);
+        }
+
+        const auto check = [&](Json action, bool allowed) {
+            const auto sent = dispatches, reads = ui_reads;
+            action["request_id"] = random_token();
+            const auto outcome = api.call(action);
+            assert(ui_reads == reads + 1 && dispatches == sent + (allowed ? 1 : 0));
+            assert(outcome.at("ok") == allowed);
+
+            if (!allowed) {
+                assert(outcome.at("error").at("code") == "TEST_INPUT_BLOCKED");
+            }
+        };
+        auto gesture = tap;
+        gesture.erase("x");
+        gesture.erase("y");
+        auto drag = gesture;
+        gesture["op"] = "input.gesture";
+        gesture["points"] = Json::array({{{"x", 15}, {"y", 40}, {"at_ms", 0}},
+                                         {{"x", 30}, {"y", 40}, {"at_ms", 20}},
+                                         {{"x", 45}, {"y", 40}, {"at_ms", 40}}});
+        drag.update({{"op", "input.drag"},
+                     {"from", {{"x", 15}, {"y", 40}}},
+                     {"to", {{"x", 45}, {"y", 40}}},
+                     {"duration_ms", 64}});
+        std::ifstream wire(std::filesystem::path(__FILE__).parent_path() /
+                           "input_blockers.fixture.json");
+        primary.update(Json::parse(wire));
+        check(tap, false);
+        check(gesture, false);
+        check(drag, false);
+        drag["from"]["x"] = 30;
+        gesture["points"][0]["x"] = 30;
+        check(drag, false);
+        check(gesture, false);
+        tap["x"] = 35;
+        check(tap, true);
+        // The final point may leave the target. Gestures do not send interpolated moves.
+        auto outside = gesture;
+        outside["points"] = Json::array(
+                {{{"x", 15}, {"y", 40}, {"at_ms", 0}}, {{"x", 55}, {"y", 40}, {"at_ms", 20}}});
+        check(outside, true);
+        primary["input_blockers"] = nullptr;
+        check(tap, false);
+        primary["input_blockers"] = Json::array({{1, 25, 30, 25, 50}});
+        check(tap, false);
+        primary.erase("input_blockers");
+        check(tap, false);
+        tap["x"] = 30;
+        primary["input_blockers"] = Json::array({{3, 25, 30, 35, 50}});
+        check(tap, true);
+        primary["input_blockers"] = Json::array();
+        check(tap, true);
+        check(drag, true);
+        primary["nodes"][0]["clickable"] = false;
+        primary["nodes"][0]["actionable_candidate"] = false;
+        check(gesture, true);
         primary = saved;
     }
     {

@@ -33,6 +33,7 @@ enum ObserverSource {
     enum Participation {
         VISIBLE,
         INPUT_ONLY,
+        UNKNOWN_INPUT,
         HIDDEN,
         NONE;
 
@@ -48,17 +49,68 @@ enum ObserverSource {
                     : Participation.NONE;
         }
 
-        if (!Visibility.stockWindow(window, width, height)) {
+        if (Boolean.TRUE.equals(window.obscured) || !Visibility.drawn(window)) {
             return Participation.NONE;
         }
 
-        if (!window.surfaceHidden) {
-            return Participation.VISIBLE;
+        if (window.surfaceHidden
+                || (window.surfaceTransparent && Boolean.FALSE.equals(window.touchable))) {
+            return Participation.HIDDEN;
         }
 
-        return Boolean.TRUE.equals(window.touchable)
-                ? Participation.INPUT_ONLY
-                : Participation.HIDDEN;
+        int[] frame = window.frame;
+
+        if (frame == null || frame[2] < frame[0] || frame[3] < frame[1]) {
+            return Participation.UNKNOWN_INPUT;
+        }
+
+        if (!Visibility.overlap(frame, new int[] {0, 0, width, height})) {
+            return Participation.NONE;
+        }
+
+        return window.surfaceTransparent ? Participation.INPUT_ONLY : Participation.VISIBLE;
+    }
+
+    // Per display, keep the WMS position and a half-open clipped frame, not the identity of
+    // a transparent window. A missing display or unreliable frame cannot prove a clear path.
+    List<List<Integer>> inputBlockers(
+            java.util.Collection<ViewServer.Window> windows, int display, int width, int height) {
+        List<List<Integer>> blockers = new java.util.ArrayList<>();
+
+        if (!strictDisplay()) {
+            return blockers;
+        }
+
+        for (ViewServer.Window window : windows) {
+            if (window.display != null && window.display != display) {
+                continue;
+            }
+
+            Participation role = participation(window, width, height);
+
+            if (role == Participation.UNKNOWN_INPUT) {
+                return null;
+            }
+
+            if (role != Participation.INPUT_ONLY) {
+                continue;
+            }
+
+            if (window.display == null || window.order == null || window.transformed) {
+                return null;
+            }
+
+            int[] frame = window.frame;
+            blockers.add(
+                    java.util.Arrays.asList(
+                            window.order,
+                            Math.max(0, frame[0]),
+                            Math.max(0, frame[1]),
+                            Math.min(width, frame[2]),
+                            Math.min(height, frame[3])));
+        }
+
+        return blockers;
     }
 
     boolean window(ViewServer.Window window, int width, int height) {
@@ -179,7 +231,7 @@ enum ObserverSource {
             Participation prior = participation(previous, sizes);
             Participation current = participation(next, sizes);
 
-            if (prior == Participation.VISIBLE && current == prior && touchChanged) {
+            if (prior.stacked() && current == prior && touchChanged) {
                 return "window_participation_changed";
             }
 

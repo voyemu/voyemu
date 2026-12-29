@@ -233,13 +233,14 @@ Json Api::dispatch_input(const std::string &op, const Json &request, Clock::time
                         throw VoyemuError("TEST_ARGUMENT", "unsupported gesture intent");
                     }
 
+                    validate_media_input(input);
                     const auto &first = input.at("points").at(0);
                     fence["x"] = first.at("x");
                     fence["y"] = first.at("y");
                     const auto intent = op == "input.gesture" && !fence.contains("intent")
                                                 ? InputIntent::Gesture
                                                 : InputIntent::Target;
-                    (void)fenced_point(fence, observation, intent);
+                    (void)fenced_point(fence, observation, intent, &input.at("points"));
                 } else {
                     input["points"] = Json::array({fenced_point(fence, observation)});
                 }

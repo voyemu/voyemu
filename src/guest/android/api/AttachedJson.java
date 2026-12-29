@@ -9,6 +9,19 @@ import org.json.JSONObject;
 final class AttachedJson {
     private AttachedJson() {}
 
+    static JSONObject surface(int api, java.util.List<java.util.List<Integer>> blockers)
+            throws Exception {
+        JSONObject surface =
+                api == 30
+                        ? new JSONObject(
+                                java.util.Collections.singletonMap(
+                                        "input_blockers", nullable(blockers)))
+                        : new JSONObject();
+
+        return surface.put(
+                "source", ObserverPlatform.provenance(api, "", "viewserver_dump_wm_text_v1"));
+    }
+
     private static Object nullable(Object value) {
         return value == null ? JSONObject.NULL : value;
     }

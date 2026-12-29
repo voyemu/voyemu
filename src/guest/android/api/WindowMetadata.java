@@ -11,8 +11,9 @@ final class WindowMetadata {
     // Only the animator's Surface line describes the applied alpha. Do not round a positive
     // fraction down to zero or treat a missing Surface line as proof of hiding.
     private static final Pattern HIDDEN_SURFACE =
-            Pattern.compile(
-                    "^\\s+Surface: shown=(?:false|true layer=-?\\d+ alpha=-?0(?:\\.0+)?)(?:\\s|$)");
+            Pattern.compile("^\\s+Surface: shown=false(?:\\s|$)");
+    private static final Pattern TRANSPARENT_SURFACE =
+            Pattern.compile("^\\s+Surface: shown=true layer=-?\\d+ alpha=-?0(?:\\.0+)?(?:\\s|$)");
 
     // Dropping trailing empty lines is intended.
     @SuppressWarnings("StringSplitter")
@@ -162,6 +163,7 @@ final class WindowMetadata {
         }
 
         current.surfaceHidden |= HIDDEN_SURFACE.matcher(line).find();
+        current.surfaceTransparent |= TRANSPARENT_SURFACE.matcher(line).find();
 
         Matcher draw = Pattern.compile("\\bmDrawState=([A-Z_]+)\\b").matcher(line);
 

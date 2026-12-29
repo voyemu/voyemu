@@ -1,0 +1,4 @@
+{
+    "input_blockers": [[1, 25, 30, 35, 50]],
+    "source": "api30_viewserver_dump_wm_text_v1"
+}

@@ -37,17 +37,16 @@ final class Visibility {
      * view is VISIBLE and its frame has an area inside the display of the given size.
      */
     static boolean window(Window window, int width, int height) {
+        return drawn(window)
+                && window.frame != null
+                && overlap(window.frame, new int[] {0, 0, width, height});
+    }
+
+    static boolean drawn(Window window) {
         return Boolean.TRUE.equals(window.visible)
                 && Boolean.TRUE.equals(window.hasSurface)
                 && Boolean.TRUE.equals(window.drawn)
-                && Boolean.TRUE.equals(window.viewVisible)
-                && window.frame != null
-                && area(intersect(window.frame, new int[] {0, 0, width, height}));
-    }
-
-    // WMS marks windows below a fully obscuring window. A touch blocker alone may be translucent.
-    static boolean stockWindow(Window window, int width, int height) {
-        return !Boolean.TRUE.equals(window.obscured) && window(window, width, height);
+                && Boolean.TRUE.equals(window.viewVisible);
     }
 
     /** Whether a clip has an area: the node shows a part of itself on the screen. */
