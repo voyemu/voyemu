@@ -8,7 +8,7 @@ endif()
 set(root "${base}/checkout")
 set(workspace "${base}/separate tree")
 file(MAKE_DIRECTORY "${root}" "${workspace}/tmp")
-set(clean "${CMAKE_COMMAND}" -E env --unset=TMPDIR --unset=TEMP --unset=TMP)
+set(clean "${CMAKE_COMMAND}" -E env --unset=TMPDIR --unset=TEMP --unset=TMP --unset=CDPATH)
 set(probe "${CMAKE_COMMAND}" "-DROOT=${root}" -P "${CMAKE_CURRENT_LIST_DIR}/workspace.cmake")
 function(reject selected)
     execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${selected}" ${probe}
@@ -74,9 +74,19 @@ if(EXISTS "${root}/.local" OR EXISTS "${root}/escape" OR EXISTS "${workspace}/ou
     message(FATAL_ERROR "Work escaped the selected scratch directory")
 endif()
 if(UNIX)
-    execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${workspace}" bash
+    # A relative cd must not select a namesake outside the synthetic checkout.
+    set(neighbor "${base}/neighbor")
+    file(MAKE_DIRECTORY "${neighbor}/subdir")
+    execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${workspace}" "CDPATH=${neighbor}" bash
         "${CMAKE_CURRENT_LIST_DIR}/workspace.test.sh" "${workspace}" "${root}"
-        COMMAND_ERROR_IS_FATAL ANY)
+        RESULT_VARIABLE result)
+    file(GLOB_RECURSE outside LIST_DIRECTORIES true RELATIVE "${neighbor}" "${neighbor}/*")
+    if(NOT outside STREQUAL "subdir" OR NOT IS_DIRECTORY "${neighbor}/subdir")
+        message(FATAL_ERROR "Shell fixture wrote into its CDPATH neighbor: ${outside}")
+    endif()
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "Shell workspace fixture failed: ${result}")
+    endif()
 endif()
 # Public invocation without a workspace still gets the fixture's own default tree.
 execute_process(COMMAND ${clean} --unset=VOYEMU_WORK_DIR ${probe} COMMAND_ERROR_IS_FATAL ANY)

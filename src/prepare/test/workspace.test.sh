@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stop each real entry point at its first mktemp, before any installation, Git update or guest.
 set -euo pipefail
+unset CDPATH
 src=$(cd "$(dirname "$0")/../.." && pwd -P)
 workspace=$1
 cd "$2"
@@ -36,20 +37,25 @@ ln -s "$src/dev/scratch.sh" src/dev/scratch.sh
 ln -s "$src/prepare/kernel/kernel-tool.sh" src/prepare/kernel/kernel-tool.sh
 (
     cd subdir
-    for invalid in relative "$workspace/../bad" "$FIXTURE_ROOT" "$FIXTURE_ROOT/.local/work" "${workspace%/*}/bad"; do
-        if VOYEMU_WORK_DIR=$invalid bash -c 'source ../src/dev/scratch.sh'; then
-            echo "Accepted invalid workspace: $invalid" >&2
+    # A missing script also makes source return 1. Check the real target before any rejection.
+    [[ $PWD == "$FIXTURE_ROOT/subdir" && -r ../src/dev/scratch.sh &&
+       ../src/dev/scratch.sh -ef "$src/dev/scratch.sh" ]]
+    reject() {
+        local status=0
+        VOYEMU_WORK_DIR=$1 bash -c 'source ../src/dev/scratch.sh' || status=$?
+        if [[ $status != 1 ]]; then
+            echo "Unexpected scratch status $status for $1" >&2
             exit 1
         fi
+    }
+    for invalid in relative "$workspace/../bad" "$FIXTURE_ROOT" "$FIXTURE_ROOT/.local/work" "${workspace%/*}/bad"; do
+        reject "$invalid"
     done
     [[ ! -e ../tmp && ! -e ../.local ]]
     mkdir ../.local
     # Reject a missing explicit workspace before mkdir can create the common work root.
     for missing in "$FIXTURE_ROOT/.local/WORK" "$workspace/missing"; do
-        if VOYEMU_WORK_DIR=$missing bash -c 'source ../src/dev/scratch.sh'; then
-            echo "Created missing workspace: $missing" >&2
-            exit 1
-        fi
+        reject "$missing"
         status=0
         VOYEMU_WORK_DIR=$missing bash ../src/prepare/kernel/kernel-tool.sh || status=$?
         [[ $status == 1 && ! -e $missing && ! -e ../.local/work ]] || exit 1
@@ -58,10 +64,7 @@ ln -s "$src/prepare/kernel/kernel-tool.sh" src/prepare/kernel/kernel-tool.sh
     # On case-insensitive volumes neither spelling may allocate a common tmp/.
     for alias in "${FIXTURE_ROOT%/*}/CHECKOUT" "$FIXTURE_ROOT/.local/WORK"; do
         if [[ $alias -ef .. || $alias -ef ../.local/work ]]; then
-            if VOYEMU_WORK_DIR=$alias bash -c 'source ../src/dev/scratch.sh'; then
-                echo "Accepted workspace alias: $alias" >&2
-                exit 1
-            fi
+            reject "$alias"
             status=0
             VOYEMU_WORK_DIR=$alias bash ../src/prepare/kernel/kernel-tool.sh || status=$?
             if [[ $status != 1 || -e $alias/tmp ]]; then
@@ -72,11 +75,10 @@ ln -s "$src/prepare/kernel/kernel-tool.sh" src/prepare/kernel/kernel-tool.sh
     done
     (
         # A relative public call with an exported CDPATH must still resolve one physical
-        # root: cd would otherwise print its resolution next to pwd -P there. Neutralize a
-        # CDPATH inherited from the parent here, but export a real one for the tested script.
+        # root: cd would otherwise print its resolution next to pwd -P there.
         cd ..
         mkdir "cdpath private work"
-        private=$(CDPATH= cd -P -- "cdpath private work" && pwd -P)
+        private=$(cd -P -- "cdpath private work" && pwd -P)
         export CDPATH=.
         for invalid in "$FIXTURE_ROOT" "$FIXTURE_ROOT/.local/work"; do
             status=0
