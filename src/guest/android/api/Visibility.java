@@ -126,6 +126,10 @@ final class Visibility {
                 && bottom > top;
     }
 
+    static boolean overlap(int[] a, int[] b) {
+        return area(intersect(a, b));
+    }
+
     private static int[] intersect(int[] a, int[] b) {
         return new int[] {
             Math.max(a[0], b[0]), Math.max(a[1], b[1]), Math.min(a[2], b[2]), Math.min(a[3], b[3])

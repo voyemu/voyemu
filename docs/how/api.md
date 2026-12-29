@@ -261,6 +261,8 @@ Each screen reads at most the 64 topmost visible windows of its own display and 
 
 A window reports `layer`, its position among the shown windows of its display counted from the bottom with 0 for the lowest window, and the WindowManager state `obscured`, or `null` when the WindowManager dump does not state it. A window below a visible touchable window whose frame covers the whole display, other than the input method, has `occlusion: "covered_by_window"` and `covered_by` with the ID of the covering window; otherwise `occlusion` stays `unknown`, because partial overlap is not computed. The nodes of a covered window have `occlusion: "covered_by_window"` and are not an `actionable_candidate`.
 
+In strict mode on Android 11 the observer compares WindowManager dumps before and after reading the tree, even if the ViewServer `LIST` is unchanged. A repeated window heading, an ambiguous stacking order or a reversal of overlapping windows on the same display invalidates the read. Renumbering alone does not invalidate an unchanged list. A different interleaving of displays is accepted only with the same list on each display and unchanged, verified WindowManager positions.
+
 ### Visible windows and nodes
 
 The guest observer reports only the windows that the screen shows and the nodes that they draw, and leaves out the rest with its whole subtree; a left-out window is not listed in `unavailable_windows` either. A state that the guest does not state counts as not shown.

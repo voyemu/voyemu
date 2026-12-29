@@ -34,7 +34,11 @@ enum ObserverSource {
         VISIBLE,
         INPUT_ONLY,
         HIDDEN,
-        NONE
+        NONE;
+
+        boolean stacked() {
+            return this == VISIBLE || this == INPUT_ONLY;
+        }
     }
 
     Participation participation(ViewServer.Window window, int width, int height) {
@@ -93,12 +97,50 @@ enum ObserverSource {
                         ? visibilityChange(before, after, sizes)
                         : WindowMetadata.rejectionDetail(before, after, displays);
 
+        if (stable && detail == null) {
+            detail = stackChange(before, after, displays, sizes);
+        }
+
         if (detail != null) {
             // Record the first mismatch before the host can retry. Never log either inventory.
             System.err.println("VOYEMU_UI_REJECTION " + detail);
         }
 
         return stable && detail == null;
+    }
+
+    // LIST does not prove the WMS stack. Compare relative order, not global heading numbers:
+    // an unrelated display or a hidden window may renumber every participating window.
+    private String stackChange(
+            java.util.Map<String, ViewServer.Window> before,
+            java.util.Map<String, ViewServer.Window> after,
+            java.util.Set<Integer> displays,
+            java.util.Map<Integer, int[]> sizes) {
+        List<ViewServer.Window> stack = new java.util.ArrayList<>();
+
+        for (ViewServer.Window window : before.values()) {
+            if (!WindowMetadata.inScope(window, displays)) {
+                continue;
+            }
+
+            ViewServer.Window next = after.get(window.hash);
+
+            if (next == null || window.repeatedWmsHeading || next.repeatedWmsHeading) {
+                return "window_identity_changed";
+            }
+
+            if (window.display == null || !participation(window, sizes).stacked()) {
+                continue;
+            }
+
+            if (!WindowStack.stableOrder(window, stack, after)) {
+                return "window_list_reordered";
+            }
+
+            stack.add(window);
+        }
+
+        return null;
     }
 
     // Mirror readWindows: an unassigned visible window affects completeness, not just nodes.

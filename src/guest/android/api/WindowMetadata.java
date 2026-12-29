@@ -197,7 +197,7 @@ final class WindowMetadata {
         }
     }
 
-    private static boolean inScope(Window window, java.util.Set<Integer> displays) {
+    static boolean inScope(Window window, java.util.Set<Integer> displays) {
         return (window.display == null || displays.contains(window.display))
                 && !Boolean.FALSE.equals(window.hasSurface);
     }

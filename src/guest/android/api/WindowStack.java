@@ -81,6 +81,32 @@ final class WindowStack {
         return nearest;
     }
 
+    // Compare with the already checked part of the stack, including transparent input windows.
+    static boolean stableOrder(Window window, List<Window> stack, Map<String, Window> after) {
+        Window next = after.get(window.hash);
+
+        if (window.order == null || next.order == null) {
+            return false;
+        }
+
+        for (Window other : stack) {
+            if (!window.display.equals(other.display)) {
+                continue;
+            }
+
+            int prior = window.order.compareTo(other.order);
+            int current = next.order.compareTo(after.get(other.hash).order);
+
+            if (prior == 0
+                    || current == 0
+                    || (prior != current && Visibility.overlap(window.frame, other.frame))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     /** The IDs of at most max windows, the topmost first; windows without an order come last. */
     static Set<String> topmost(List<Window> windows, int max) {
         List<Window> sorted = new ArrayList<>(windows);

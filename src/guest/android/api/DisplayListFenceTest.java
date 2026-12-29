@@ -111,6 +111,50 @@ public final class DisplayListFenceTest {
         check(clean, repeated, true, "ambiguous heading leaked into the next WMS sample");
     }
 
+    private static void unchangedList() {
+        Map<String, Window> clean = inventory("b", "a", "c");
+        Map<String, Window> sample = inventory("b", "a", "c");
+        String first = metadata(9, "a", 0);
+        String rest = metadata(10, "b", 0) + metadata(12, "c", 1);
+
+        for (ObserverSource source :
+                Arrays.asList(ObserverSource.STOCK, ObserverSource.FRAMEWORK)) {
+            WindowMetadata.assignDisplays(sample, first + rest);
+            expect(source, clean, sample, true, "stable LIST");
+            WindowMetadata.assignDisplays(sample, metadata(8, "a", 0) + first + rest);
+            expect(source, clean, sample, false, "repeated heading after stable LIST");
+            expect(source, sample, clean, false, "repeated heading before stable LIST");
+            WindowMetadata.assignDisplays(
+                    sample, metadata(9, "b", 0) + metadata(10, "a", 0) + metadata(12, "c", 1));
+            expect(source, clean, sample, false, "overlap reversed under stable LIST");
+            sample.get("b").order = 10;
+            expect(source, clean, sample, false, "ambiguous WMS position");
+            sample.get("b").order = null;
+            expect(source, clean, sample, false, "missing WMS position");
+            WindowMetadata.assignDisplays(
+                    sample, metadata(1, "c", 1) + metadata(2, "a", 0) + metadata(3, "b", 0));
+            expect(source, clean, sample, true, "independent display and renumbering");
+            Map<String, Window> separate = inventory("b", "a", "c");
+            sample.get("a").order = 4;
+            separate.get("a").frame[2] = sample.get("a").frame[2] = 960;
+            separate.get("b").frame[0] = sample.get("b").frame[0] = 960;
+            expect(source, separate, sample, true, "disjoint windows reordered");
+        }
+    }
+
+    private static void expect(
+            ObserverSource source,
+            Map<String, Window> before,
+            Map<String, Window> after,
+            boolean valid,
+            String message) {
+        String snapshot = WindowMetadata.identities(before, SIZES.keySet());
+
+        if (source.unchanged(snapshot, before, after, SIZES.keySet(), SIZES) != valid) {
+            throw new AssertionError(source + ": " + message);
+        }
+    }
+
     private static void ambiguous() {
         Map<String, Window> before = inventory("b", "a", "c"), after = swapped();
         String snapshot = WindowMetadata.identities(before, SIZES.keySet());
@@ -135,6 +179,7 @@ public final class DisplayListFenceTest {
         check(swapped(), true, "independent displays rejected");
         ambiguous();
         repeatedHeading();
+        unchangedList();
         touchFence();
         check(inventory("c", "a", "b"), false, "same-display LIST changed");
         check(inventory("c", "b"), false, "missing window");
