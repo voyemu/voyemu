@@ -492,9 +492,8 @@ int main(int argc, char **argv) {
             check(used.contains(name), "published module set of no adapter");
         }
 
-        const auto scratch = std::filesystem::temp_directory_path() /
-                             ("qnx-guest-test-" + random_token());
-        ensure_private_directory(scratch);
+        ScratchDirectory installation("qnx-guest-test");
+        const auto &scratch = installation.path();
         const auto modules =
                 qnx_guest_module_files(qnx_adapter("free-09-chinese-20260106-6.0.3").adapter);
         Json fixture = {{"initialNativeState", Json::object()}, {"files", Json::object()}};
@@ -551,7 +550,7 @@ int main(int argc, char **argv) {
                                             fixture, true);
               }).starts_with("QNX_GUEST_MODULES:"),
               "changed installed module rejected");
-        std::filesystem::remove_all(scratch);
+        installation.cleanup();
         const auto zig = pinned_zig(project);
 
         if (!std::filesystem::is_regular_file(zig)) {
@@ -562,15 +561,36 @@ int main(int argc, char **argv) {
         }
 
         // The recipe reproduces the pinned Free A9 set without OEM input or NDK.
-        // The recipe only accepts outputs under the source checkout’s work root.
-        const auto tmp = std::filesystem::canonical(std::filesystem::temp_directory_path());
-        const auto allowed = project / ".local/work";
-        const auto relative = tmp.lexically_relative(allowed);
-        const auto base = relative.empty() || *relative.begin() == ".." ? allowed : tmp;
-        const auto work = base / ("qnx-guest-recipe-test-" + random_token());
+        // Give the recipe its own checkout so its required work root stays inside scratch.
+        ScratchDirectory recipe("qnx-guest-recipe-test");
+        const auto source = recipe.path() / "src/guest/qnx";
+        const auto cache = recipe.path() / ".local/toolchains/downloads/sources";
+        const auto work = recipe.path() / ".local/work";
+        ensure_private_directory(source);
+        ensure_private_directory(cache);
         ensure_private_directory(work);
+        const auto stage = [&](const std::filesystem::path &directory, const std::string &name) {
+            const std::filesystem::path file(name);
+            check(file.has_filename() && file == file.filename() && file != "." && file != "..",
+                  "recipe input name");
+            const auto input = project / directory.lexically_relative(recipe.path()) / file;
+            check(std::filesystem::is_regular_file(std::filesystem::symlink_status(input)),
+                  "ordinary recipe input required");
+            std::filesystem::copy_file(input, directory / file);
+        };
+        stage(source, "component.json");
+        const auto definition = read_private_json(source / "component.json", 128 * 1024);
+
+        for (const auto &name : definition.at("sources")) {
+            stage(source, name.get<std::string>());
+        }
+
+        for (const auto &header : definition.at("headers")) {
+            stage(cache, header.at("sha256").get<std::string>() + ".blob");
+        }
+
         const auto receipt = build_qnx_guest_recipe(
-                project, zig, work / "modules", true,
+                recipe.path(), zig, work / "modules", true,
                 qnx_adapter("free-09-chinese-20260106-6.0.3").adapter, Json::object());
         check(!receipt.contains("source_inputs"),
               "guest recipe receipt must not pin repository sources");
@@ -684,7 +704,7 @@ int main(int argc, char **argv) {
                           qnx_qinggan09_front_oem_data(observer, baseline, original);
                       }) == "QNX_GUEST_OEM_SECTION",
               "module without the OEM section accepted");
-        std::filesystem::remove_all(work);
+        recipe.cleanup();
         std::cout << "QNX guest source build preflight guards passed\n";
 
         return 0;
