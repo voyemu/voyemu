@@ -7,6 +7,7 @@ work=$(mktemp -d "$scratch/left-shade-replay.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 export VOYEMU_WORK_DIR="$work/replay-workspace"
+mkdir "$VOYEMU_WORK_DIR"
 machine='test machine "8155"'
 mkdir -p "$machine" src/dev/checks src/prepare/java/com/voyemu/prepare .local/toolchains/native-sdk/platform-tools
 for file in src/dev/scratch.sh src/dev/checks/qinggan09-left-shade.sh src/dev/checks/Qinggan09LeftShadeJson.java \

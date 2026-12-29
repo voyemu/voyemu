@@ -7,6 +7,7 @@ work=$(mktemp -d "$scratch/media-session-replay.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
 export VOYEMU_WORK_DIR="$work/replay-workspace"
+mkdir "$VOYEMU_WORK_DIR"
 machine='test machine "8155"'
 mkdir -p "$machine" src/dev/checks src/prepare/java/com/voyemu/prepare
 for file in src/dev/scratch.sh src/dev/checks/qinggan11-media-session.sh src/dev/checks/Qinggan11MediaJson.java \

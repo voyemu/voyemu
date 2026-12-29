@@ -3,7 +3,7 @@
 if [[ -n ${VOYEMU_WORK_DIR:-} ]]; then
     # Hooks and standalone callers can start in a subdirectory or outside the checkout.
     scratch_project=$(CDPATH= cd -P -- "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P) || exit 1
-    [[ $VOYEMU_WORK_DIR == /* && $VOYEMU_WORK_DIR != / && $VOYEMU_WORK_DIR != *//* &&
+    [[ -d $VOYEMU_WORK_DIR && $VOYEMU_WORK_DIR == /* && $VOYEMU_WORK_DIR != / && $VOYEMU_WORK_DIR != *//* &&
        $VOYEMU_WORK_DIR != "$scratch_project" && $VOYEMU_WORK_DIR != "$scratch_project/.local/work" ]] || exit 1
     # Existing directories can also be named with different case on the same volume.
     [[ ! $VOYEMU_WORK_DIR -ef $scratch_project && ! $VOYEMU_WORK_DIR -ef $scratch_project/.local/work ]] || exit 1

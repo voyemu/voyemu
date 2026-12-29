@@ -42,7 +42,16 @@ ln -s "$src/dev/scratch.sh" src/dev/scratch.sh
         fi
     done
     [[ ! -e ../tmp && ! -e ../.local ]]
-    mkdir -p ../.local/work
+    mkdir ../.local
+    # Reject a missing explicit workspace before mkdir can create the common work root.
+    for missing in "$FIXTURE_ROOT/.local/WORK" "$workspace/missing"; do
+        if VOYEMU_WORK_DIR=$missing bash -c 'source ../src/dev/scratch.sh'; then
+            echo "Created missing workspace: $missing" >&2
+            exit 1
+        fi
+        [[ ! -e $missing && ! -e ../.local/work ]]
+    done
+    mkdir ../.local/work
     # On case-insensitive volumes neither spelling may allocate a common tmp/.
     for alias in "${FIXTURE_ROOT%/*}/CHECKOUT" "$FIXTURE_ROOT/.local/WORK"; do
         if [[ $alias -ef .. || $alias -ef ../.local/work ]]; then
