@@ -64,6 +64,8 @@ set(voyemu_errorprone_test_units
     "src/prepare/test/java/com/voyemu/oem/TBoxStubTest.java|src/prepare/test/fixtures/carsignal|profiles/common/components/tbox/src"
     "src/prepare/test/java/com/qinggan/audiopolicy/AudioPolicyStubServiceTest.java|src/prepare/test/fixtures/audiopolicy-stub|profiles/common-qinggan-09/components/audiopolicy/src/compile-only|profiles/common-qinggan-09/components/audiopolicy/src/com/qinggan/audiopolicy/AudioPolicyStubService.java"
     "src/prepare/test/java/com/voyemu/oem/PowerManagerStubTest.java|src/prepare/test/fixtures/oem-power|profiles/common/components/oem-power/src|profiles/common-qinggan-09/components/oem-services/src/com/voyemu/oem/PowerManagerStub.java|profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/power/IPowerManagerListener.java|profiles/common-qinggan-09/components/oem-services/src/compile-only/com/qinggan/system/IPowerManagerService.java"
+    "src/prepare/test/java/guest-units/observer-shutdown/android|src/prepare/test/java/guest-units/observer-shutdown/com|src/prepare/test/fixtures/canbus-component/android/os/Handler.java|src/prepare/test/fixtures/canbus-component/android/os/Looper.java|src/guest/android/api"
+    "src/prepare/test/java/guest-units/observer-shutdown/org|src/prepare/test/canbus-observation/com/voyemu/prepare/PhonePeerJsonBridge.java|src/prepare/java/com/voyemu/prepare/Json.java"
     "profiles/common/components/view-observation/host-tests|profiles/common/components/view-observation/src"
     "profiles/free-09-chinese-20260106-6.0.3/patches/camera-capabilities/test|profiles/free-09-chinese-20260106-6.0.3/patches/camera-capabilities/src"
     src/prepare/test/phone-producer

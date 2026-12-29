@@ -59,13 +59,37 @@ else()
 endif()
 list(PREPEND CLASSPATH "${WORK}")
 list(JOIN CLASSPATH "${SEPARATOR}" CLASSPATH)
+# Compile the runtime doubles after compiling the guest bytecode against Android.
+if(UNIT STREQUAL "android-api")
+    set(SHUTDOWN "${CMAKE_CURRENT_LIST_DIR}/observer-shutdown")
+    file(GLOB_RECURSE SHUTDOWN_SOURCES "${SHUTDOWN}/*.java")
+    file(GLOB_RECURSE SHUTDOWN_TESTS "${SHUTDOWN}/*Test.java")
+    set(SHUTDOWN_WORK "${WORK}/observer-shutdown")
+    file(MAKE_DIRECTORY "${SHUTDOWN_WORK}")
+    set(SHUTDOWN_CLASSPATH "${SHUTDOWN_WORK}${SEPARATOR}${CLASSPATH}")
+    execute_process(COMMAND "${JAVAC}" -J-Xmx512m --release 25 -encoding UTF-8 -proc:none -cp "${CLASSPATH}" -d "${SHUTDOWN_WORK}"
+        ${SHUTDOWN_SOURCES}
+        "${ROOT}/src/prepare/test/fixtures/canbus-component/android/os/Handler.java"
+        "${ROOT}/src/prepare/test/fixtures/canbus-component/android/os/Looper.java"
+        "${ROOT}/src/prepare/test/canbus-observation/com/voyemu/prepare/PhonePeerJsonBridge.java"
+        "${ROOT}/src/prepare/java/com/voyemu/prepare/Json.java"
+        TIMEOUT 120 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
+    if(NOT RESULT EQUAL 0)
+        message(FATAL_ERROR "Observer shutdown fixture compilation: ${RESULT}\n${OUTPUT}\n${ERROR}")
+    endif()
+    list(APPEND TESTS ${SHUTDOWN_TESTS})
+endif()
 set(FAILED)
 foreach(TEST IN LISTS TESTS)
     file(STRINGS "${TEST}" PACKAGE REGEX "^package [a-z.]+" LIMIT_COUNT 1)
     string(REGEX MATCH "^package ([a-z.]+)" PACKAGE "${PACKAGE}")
     set(PACKAGE "${CMAKE_MATCH_1}")
     get_filename_component(NAME "${TEST}" NAME_WE)
-    execute_process(COMMAND "${JAVA}" -ea -Xmx256m -cp "${CLASSPATH}" "${PACKAGE}.${NAME}" "${ROOT}"
+    set(TEST_CLASSPATH "${CLASSPATH}")
+    if("${TEST}" IN_LIST SHUTDOWN_TESTS)
+        set(TEST_CLASSPATH "${SHUTDOWN_CLASSPATH}")
+    endif()
+    execute_process(COMMAND "${JAVA}" -ea -Xmx256m -cp "${TEST_CLASSPATH}" "${PACKAGE}.${NAME}" "${ROOT}"
         TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
     if(RESULT EQUAL 0)
         message(STATUS "${NAME}: ${OUTPUT}")

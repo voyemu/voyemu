@@ -1230,7 +1230,7 @@ public final class ObserverMain {
         System.err.println("VOYEMU_UI_SHUTDOWN " + phase);
     }
 
-    private static void wakeListener(String socketName) throws Exception {
+    private static void wakeListener(String socketName) throws java.io.IOException {
         // close() on another thread need not wake a blocking Linux accept().
         // This connects only to our private listener; no request is dispatched.
         try (LocalSocket wake = new LocalSocket()) {
@@ -1241,6 +1241,8 @@ public final class ObserverMain {
     }
 
     private static void serve(LocalSocket socket, String auth, String socketName) {
+        boolean closeRequested = false;
+
         try (LocalSocket owned = socket) {
             owned.setSoTimeout(2000);
             DEADLINES.set(SystemClock.uptimeMillis() + 35000);
@@ -1285,8 +1287,7 @@ public final class ObserverMain {
                 } else if ("close".equals(op)) {
                     response =
                             new JSONObject().put("schema", 1).put("ok", true).put("closed", true);
-                    running = false;
-                    JOURNAL.close();
+                    closeRequested = true;
                 } else {
                     throw new IllegalArgumentException("unsupported_operation");
                 }
@@ -1320,14 +1321,25 @@ public final class ObserverMain {
             owned.getOutputStream().flush();
             phase(GuestPhase.Phase.RESPONSE_WRITE_END);
 
-            if (!running) {
+            if (closeRequested) {
                 shutdownPhase("close_ack");
-                wakeListener(socketName);
             }
         } catch (Exception ignored) {
             // checkstyle-allow IllegalCatch: a connection worker ends with EOF to its owner;
             // never log raw requests or source data.
         } finally {
+            if (closeRequested) {
+                // Keep accept from starting cleanup until the close response has been attempted.
+                running = false;
+                JOURNAL.close();
+
+                try {
+                    wakeListener(socketName);
+                } catch (java.io.IOException ignored) {
+                    // Another connection may already have woken the listener.
+                }
+            }
+
             GuestPhase.end();
             DEADLINES.remove();
         }
