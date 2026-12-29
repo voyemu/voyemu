@@ -6,6 +6,7 @@
 #include "graphics_ram.hpp"
 #include "logging.hpp"
 #include "model.hpp"
+#include "navigation_transport.hpp"
 #include "os/fs.hpp"
 #include "os/library.hpp"
 #include "os/platform.hpp"
@@ -17,6 +18,7 @@
 #include "screen_mask.hpp"
 #include "screen_navigation.hpp"
 #include "screen_receipt.hpp"
+#include "shared_display.hpp"
 #include "toolchain_manifest.hpp"
 #include <algorithm>
 #include <atomic>
@@ -292,6 +294,42 @@ struct Backend::Impl {
     Json offered_owners;
     std::filesystem::path producer;
     std::unique_ptr<frames::Writer> frame_writer;
+    SharedDisplay display;
+    std::unique_ptr<navi::Reader> display_reader;
+    navi::DisplayUpdate update;
+    navi::DisplayLease displayed{};
+    std::uint64_t display_deadline{};
+
+    bool display_current(const navi::DisplayLease &expected) const {
+        const auto lease = display_reader->display();
+        const auto now = now_ns();
+
+        return expected.show && lease.show == expected.show &&
+               lease.screen_nonce == options.worker_nonce &&
+               lease.android_generation == expected.android_generation &&
+               lease.android_pid == expected.android_pid && lease.opened_ns == expected.opened_ns &&
+               lease.opened_ns && lease.opened_ns <= now && now < lease.expires_ns &&
+               lease.expires_ns - now <= 250000000 &&
+               frame_writer->current(options.session / "frame.bgra");
+    }
+
+    void retire_display() {
+        display.revoke();
+
+        if (displayed.show) {
+            frame_writer->withdraw();
+            displayed = {};
+        }
+    }
+
+    bool displaying() {
+        if (displayed.show && (now_ns() >= display_deadline || !display_current(displayed))) {
+            retire_display();
+        }
+
+        return displayed.show != 0;
+    }
+
     ScreenNavigation navigation;
     // Navigation receipt probe: the previous native capture and producer frame
     // backing the measured show. Reset with the show; never used as a verdict.
@@ -4474,7 +4512,7 @@ struct Backend::Impl {
                                                 std::span<const std::byte>(b->bytes).subspan(54));
 
             // A later window post must not replace a sequenced Screen frame.
-            if (!mixed && (a[2] || !live_screen)) {
+            if (!mixed && (a[2] || !live_screen) && !displaying()) {
                 frame_writer->publish(pixels, ++exported, now_ns());
             }
 
@@ -5003,9 +5041,77 @@ void write_invalidated_channel_disposition(const Options &options) {
 
 Backend::Backend(Options o) : impl_(std::make_unique<Impl>(std::move(o))) {}
 
-Backend::~Backend() = default;
+Backend::~Backend() {
+    impl_->retire_display();
+}
+
+void Backend::poll_display() {
+    auto &p = *impl_;
+    const auto &o = p.options;
+
+    if (o.display_feed.empty() || !p.live_screen || !p.frame_writer || p.replaying || p.done ||
+        !o.navigation.empty() || p.navigation.source || !o.frame.empty() || !o.worker_nonce ||
+        o.session_id.empty() || !o.guest_pid || !o.producer_incarnation) {
+        return;
+    }
+
+    if (!p.display_reader) {
+        p.display_reader = std::make_unique<navi::Reader>(o.display_feed, true);
+    }
+
+    const auto lease = p.display_reader->display();
+
+    if (!lease.show || lease.screen_nonce != o.worker_nonce ||
+        !p.display_reader->read_display(lease, p.update)) {
+        return;
+    }
+
+    const auto &binding = p.update.binding;
+    const auto planes = std::span(p.update.planes).first(p.update.count);
+    const auto ns = [](auto time) {
+        return static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch())
+                        .count());
+    };
+    auto owned = [&] {
+        auto page = p.ram.extent(o.address, 4096);
+        const auto *owner = reinterpret_cast<const std::uint64_t *>(page.data() + 240);
+        auto *header = reinterpret_cast<U *>(page.data());
+
+        return header[0] == rpc_magic && header[1] == rpc_version &&
+               std::atomic_ref(header[2]).load(std::memory_order_acquire) != 3 &&
+               owner[0] == o.guest_pid && owner[1] == o.producer_incarnation &&
+               p.display_reader->current(p.update.revision) && p.display_current(lease);
+    };
+    bool published = false;
+    auto flip = [&](auto pixels, auto until) {
+        const auto deadline = std::min(ns(until), lease.expires_ns);
+        published = p.frame_writer->publish(pixels, ++p.exported, now_ns(),
+                                            frames::FrameKind::shared_display, deadline, owned);
+
+        if (published) {
+            p.displayed = lease;
+            p.display_deadline = deadline;
+        }
+    };
+
+    if (binding.show != lease.show || binding.android.generation != lease.android_generation ||
+        binding.android.pid != lease.android_pid || binding.cluster.generation != o.generation ||
+        std::any_of(planes.begin(), planes.end(),
+                    [&](const auto &plane) {
+                        return ns(plane.sampled) < lease.opened_ns;
+                    }) ||
+        !p.display.present(binding, planes, owned, flip) || !published) {
+        // Supersession is not STOP. Consume the newer complete set on the next
+        // poll instead of permanently retiring a still owned show.
+        if (!p.display_current(lease) || p.display_reader->current(p.update.revision)) {
+            p.retire_display();
+        }
+    }
+}
 
 void Backend::set_screen_navigation(ScreenNavigation navigation) {
+    impl_->retire_display();
     impl_->pull = {};
     impl_->invited_blob = 0;
     impl_->nav_post = {};
@@ -5073,6 +5179,7 @@ RpcProfileSnapshot Backend::rpc_profile() const {
 }
 
 bool Backend::service() {
+    impl_->displaying();
     auto &p = *impl_;
 
     ++p.service_stats.polls;
@@ -5154,6 +5261,10 @@ bool Backend::service() {
         p.done = true;
 
         return false;
+    }
+
+    if (!p.options.display_feed.empty()) {
+        poll_display();
     }
 
     p.idle_poll.observe(state == 1, now);

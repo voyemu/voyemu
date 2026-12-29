@@ -93,6 +93,8 @@ int voyemu::graphics_main(int argc, char **argv) {
                 options.angle = path_from_utf8(value);
             } else if (arg == "--frame") {
                 options.frame = path_from_utf8(value);
+            } else if (arg == "--display-feed") {
+                options.display_feed = path_from_utf8(value);
             } else if (arg == "--navigation") {
                 options.navigation = path_from_utf8(value);
             } else if (arg == "--seconds") {
@@ -104,7 +106,11 @@ int voyemu::graphics_main(int argc, char **argv) {
         }
 
         if (options.ram.empty() || options.session.empty() || options.angle.empty() ||
-            !options.address || (bounded && (seconds < 1 || seconds > 86400))) {
+            !options.address || (bounded && (seconds < 1 || seconds > 86400)) ||
+            (!options.display_feed.empty() &&
+             (!options.navigation.empty() || stdio || !options.frame.empty() ||
+              !options.generation || !options.worker_nonce || options.session_id.empty() ||
+              !options.guest_pid || !options.producer_incarnation))) {
             throw voyemu::VoyemuError(
                     "GRAPHICS",
                     "Usage: voyemu-graphics --ram PATH --address HEX --session PATH --angle DIRECTORY [--seconds 1..86400] [--frame PATH] [--no-controls] [--ram-bytes BYTES]");
@@ -190,7 +196,11 @@ int voyemu::graphics_main(int argc, char **argv) {
         // default worker never looks at the transport at all.
         std::optional<voyemu::graphics::ScreenNavigationFeed> navigation;
 
-        if (options.navigation.empty()) {
+        if (!options.display_feed.empty()) {
+            voyemu::logging::write(voyemu::logging::Level::info, "graphics",
+                                   "navigation.feed_opened",
+                                   {{"shared_display", true}, {"generation", options.generation}});
+        } else if (options.navigation.empty()) {
             voyemu::logging::write(voyemu::logging::Level::info, "graphics",
                                    "navigation.feed_closed", {{"reason", "not_admitted"}});
         } else {

@@ -40,6 +40,7 @@ struct Options {
     std::string mcu_adapter;
     // Called after the private report is closed, before its name is published.
     std::function<void(const std::filesystem::path &)> owner_receipt_staged;
+    std::filesystem::path display_feed;
 };
 inline constexpr int rpc_channel_invalidated_exit_code = 70;
 inline constexpr std::uint32_t owner_liveness_request_opcode = 367,
@@ -124,6 +125,7 @@ public:
     RpcProfileSnapshot rpc_profile() const;
 
 private:
+    void poll_display();
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };

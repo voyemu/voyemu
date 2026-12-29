@@ -3,6 +3,8 @@
 #include "os/fs.hpp"
 #include "process.hpp"
 #include "program_modes.hpp"
+#include "runtime/ivicast_fixture.hpp"
+#include "runtime/navigation_live.hpp"
 #include <algorithm>
 #include <bit>
 #include <chrono>
@@ -76,6 +78,7 @@ struct Worker {
     std::filesystem::path ram, log;
     ChildProcess child;
     std::uint32_t sequence = 0;
+    bool owned{};
 
     Worker(const std::filesystem::path &executable, const std::filesystem::path &angle,
            const std::filesystem::path &root, const std::filesystem::path &memory, std::string mode,
@@ -91,8 +94,20 @@ struct Worker {
         spec.arguments = {
                 "--ram",         ram.string(),     "--address", std::to_string(ram_base + 4096),
                 "--session",     session.string(), "--angle",   angle.string(),
-                "--no-controls", "--seconds",      "25",        "--checkpoint-" + mode,
-                journal.string()};
+                "--no-controls", "--seconds",      "25"};
+        owned = mode == "display";
+
+        if (owned) {
+            write_at(ram, 4096 + 240, encoded<std::uint64_t>({41, 91}));
+            spec.arguments.insert(spec.arguments.end(),
+                                  {"--session-id", "display-test", "--generation", "19",
+                                   "--guest-pid", "41", "--worker-nonce", "73",
+                                   "--producer-incarnation", "91", "--display-feed",
+                                   journal.string()});
+        } else {
+            spec.arguments.insert(spec.arguments.end(), {"--checkpoint-" + mode, journal.string()});
+        }
+
         spec.directory = root;
         spec.output = log;
         spec.environment["TMPDIR"] = root.string();
@@ -109,6 +124,12 @@ struct Worker {
                                              0,          0};
         std::memcpy(packet.data(), h.data(), 32);
         std::memcpy(packet.data() + 32, args.data(), 128);
+
+        if (owned) {
+            patch<std::uint64_t>(packet, 240, 41);
+            patch<std::uint64_t>(packet, 248, 91);
+        }
+
         std::copy(data.begin(), data.end(), packet.begin() + 256);
         write_at(ram, 4096, packet);
         write_at(ram, 4104, encoded<std::uint32_t>({1}));
@@ -149,6 +170,214 @@ struct Worker {
         need((child.exit_code() == 0) == success, "unexpected worker exit");
     }
 };
+
+// Real _graphics, RPC pages, ANGLE rendering, transport and frame consumer.
+// Only the route, pins, IVC observations and latches are fixture hardware:
+// neither a GL surface nor a window is itself proof of a WFD binding.
+void display_cycle(const std::filesystem::path &executable, const std::filesystem::path &angle,
+                   const std::filesystem::path &root, const std::filesystem::path &ram) {
+    LiveNavigation live(root / "display.bin", "display-test", 19, true);
+    Worker w(executable, angle, root, ram, "display", live.backing());
+    const auto d = w.call(1).result;
+
+    need(w.call(2, {d}).result, "display EGL initialize");
+    const auto config = value<std::uint64_t>(
+            w.call(6, {d, 1}, encoded<std::uint32_t>({0x3033, 1, 0x3040, 0x40, 0x3021, 8, 0x3038}))
+                    .payload,
+            4);
+    const auto context =
+            w.call(7, {d, config, 0}, encoded<std::uint32_t>({0x3098, 3, 0x3038})).result;
+    auto run = [&](std::uint64_t offset, std::uint64_t size, unsigned direction) {
+        const auto blob = w.call(40, {size, direction}).result;
+        need(w.call(41, {blob, 1}, encoded<std::uint64_t>({ram_base + offset, size})).result,
+             "display run");
+
+        return blob;
+    };
+    auto render = [&](float red, float blue, float alpha) {
+        const auto surface = w.call(8, {d, config},
+                                    encoded<std::uint32_t>({0x3057, frames::width, 0x3056,
+                                                            frames::height, 0x3038}))
+                                     .result;
+        need(w.call(9, {d, surface, surface, context}).result, "display current");
+        w.call(22, {std::bit_cast<unsigned>(red), 0, std::bit_cast<unsigned>(blue),
+                    std::bit_cast<unsigned>(alpha)});
+        w.call(23, {0x4000});
+        need(w.call(69, {d, surface}).result, "display swap");
+        const auto blob = run(8 << 20, frames::pixel_bytes, 1);
+        w.call(24, {0, 0, frames::width, frames::height, 0x1908, 0x1401, blob});
+        w.call(42, {blob});
+
+        return std::make_shared<Bytes>(read_at(ram, 8 << 20, frames::pixel_bytes));
+    };
+    auto u = render(1, 0, 1), q = render(0, 1, 0.5f), changed = render(0, 0, 1);
+    need((*q)[3] == std::byte{128} && (*u)[0] == std::byte{255}, "ANGLE RGBA source");
+    // Establish the normal sequenced Screen destination, never an input plane.
+    Bytes bmp(54 + frames::pixel_bytes);
+    bmp[0] = std::byte{'B'};
+    bmp[1] = std::byte{'M'};
+    patch<std::uint32_t>(bmp, 10, 54);
+    patch<std::uint32_t>(bmp, 14, 40);
+    patch<std::int32_t>(bmp, 18, frames::width);
+    patch<std::int32_t>(bmp, 22, -std::int32_t(frames::height));
+    patch<std::uint16_t>(bmp, 26, 1);
+    patch<std::uint16_t>(bmp, 28, 32);
+    write_at(ram, 1 << 20, bmp);
+    const auto screen = run(1 << 20, bmp.size(), 0);
+    need(w.call(354, {screen, bmp.size(), 1}).result, "display destination");
+    frames::Reader panel(w.log.parent_path() / "frame.bgra");
+    auto original = panel.read_latest();
+
+    if (!original || original->kind != frames::FrameKind::original) {
+        throw std::runtime_error("stock Screen before lease");
+    }
+
+    CastFixture relay;
+    relay.monitor.select(CastPeer::dedicated);
+    relay.remote = CastPeer::dedicated;
+    relay.connect();
+    auto open = [&](unsigned event) {
+        relay.open();
+        relay.ready();
+        auto show = relay.event(event);
+        live.observe(show);
+        need(live.lease_display(show, 2, 202, 73), "display lease");
+    };
+    auto sampled = Clock::now() - std::chrono::milliseconds(1);
+    auto until = sampled + std::chrono::milliseconds(245);
+    open(9);
+    std::uint64_t commit = 1;
+    navi::DisplayInputs inputs;
+    inputs.android = [&](auto) {
+        return navi::Scanout{u,
+                             {{la_output,
+                               {2, 202, 12},
+                               commit,
+                               commit,
+                               frames::width,
+                               frames::height,
+                               frames::stride,
+                               PlaneFormat::rgba,
+                               PlaneAlpha::opaque,
+                               sampled,
+                               until,
+                               *u}},
+                             [] {
+                                 return true;
+                             }};
+    };
+    unsigned checks{};
+    inputs.cluster = [&](auto) {
+        return navi::Scanout{q,
+                             {{cluster_base,
+                               {19, 66, 100},
+                               7,
+                               4,
+                               frames::width,
+                               frames::height,
+                               frames::stride,
+                               PlaneFormat::rgba,
+                               PlaneAlpha::straight,
+                               sampled,
+                               until,
+                               *q}},
+                             [&] {
+                                 ++checks;
+
+                                 return true;
+                             }};
+    };
+    auto next = [&](std::uint64_t after, unsigned red) {
+        need(live.import_display(inputs) == navi::Import::committed, "scanout transfer");
+        need(u.use_count() == 1 && q.use_count() == 1, "hardware pin not released");
+
+        while (Clock::now() < until && w.child.alive()) {
+            if (auto frame = panel.read_latest(after)) {
+                need(frame->kind == frames::FrameKind::shared_display &&
+                             frame->bgra[0] == std::byte{128} && frame->bgra[2] == std::byte(red),
+                     "composed output");
+
+                return frame->sequence;
+            }
+
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+
+        throw std::runtime_error("no live worker flip");
+    };
+    need(live.import_display(inputs) == navi::Import::waiting && live.snapshot().request &&
+                 !panel.read_latest(original->sequence) && u.use_count() == 1 && q.use_count() == 1,
+         "pre-show scanout was presented or retired a new show");
+    sampled = Clock::now();
+    until = sampled + std::chrono::milliseconds(245);
+    auto first = next(original->sequence, 127);
+    need(live.import_display(inputs) == navi::Import::unchanged, "duplicate latch");
+    u = std::move(changed);
+    ++commit;
+    const auto last = next(first, 0);
+    live.observe(relay.event(19));
+    // No Screen request is needed for STOP.
+    const auto stop = Clock::now() + std::chrono::milliseconds(100);
+
+    while (Clock::now() < stop && !panel.invalidated()) {
+        need(!panel.read_latest(last), "frame after STOP");
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+
+    need(panel.invalidated() && Clock::now() < until && checks >= 4, "late withdrawal");
+    need(w.call(354, {screen, bmp.size(), 2}).result, "display recovery");
+    auto restored = panel.read_latest(last);
+
+    if (!restored || restored->kind != frames::FrameKind::original) {
+        throw std::runtime_error("stock Screen not restored");
+    }
+
+    open(25);
+    sampled = Clock::now();
+    until = sampled + std::chrono::milliseconds(245);
+    // STOP after the last row copy, before publication. Both pins must be
+    // returned even when the asynchronous relay retires the show here.
+    auto cluster = inputs.cluster;
+    unsigned guards{};
+    inputs.cluster = [&](auto lease) {
+        auto acquired = cluster(lease);
+
+        acquired.current = [&] {
+            if (++guards == 2) {
+                live.observe(relay.event(35));
+            }
+
+            return true;
+        };
+
+        return acquired;
+    };
+    need(live.import_display(inputs) == navi::Import::lost && guards == 2 && u.use_count() == 1 &&
+                 q.use_count() == 1 && !panel.read_latest(restored->sequence),
+         "STOP during transfer");
+    open(41);
+    sampled = Clock::now();
+    until = sampled + std::chrono::milliseconds(245);
+    auto android = inputs.android;
+    inputs.android = [&](auto lease) {
+        auto pinned = android(lease);
+
+        live.observe(relay.event(51));
+
+        return pinned;
+    };
+    guards = 0;
+    need(live.import_display(inputs) == navi::Import::lost && !guards && u.use_count() == 1 &&
+                 q.use_count() == 1 && !panel.read_latest(restored->sequence),
+         "STOP at Android acquire");
+    open(57);
+    need(live.import_display({}) == navi::Import::missing && !live.snapshot().request,
+         "missing providers");
+    w.finish();
+    live.close();
+    std::cout
+            << "_graphics display: two ANGLE latches, pin release, idle STOP and stock recovery passed (fixture routing)\n";
+}
 } // namespace
 
 int main(int argc, char **argv) {
@@ -381,6 +610,7 @@ int main(int argc, char **argv) {
 
         need(changed, "GL result fixture missing");
         rejects("wrong-result", bad);
+        display_cycle(executable, angle, root, ram);
         write_private_json(root / "result.json", {{"passed", true},
                                                   {"fresh_process_pixels_and_live_input", true},
                                                   {"historical_output_writes_suppressed", true},
