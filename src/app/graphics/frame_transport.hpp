@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -12,7 +13,8 @@ inline constexpr std::uint32_t width = 1920, height = 720, stride = width * 4, s
 inline constexpr std::size_t pixel_bytes = std::size_t(stride) * height;
 enum class FrameKind : std::uint32_t {
     original,
-    guest_composed
+    guest_composed,
+    shared_display
 };
 struct Frame {
     std::uint64_t sequence = 0, timestamp_ns = 0;
@@ -28,8 +30,10 @@ public:
     Writer(const Writer &) = delete;
     Writer &operator=(const Writer &) = delete;
     bool current(const std::filesystem::path &) const;
-    void publish(std::span<const std::byte> bgra, std::uint64_t sequence,
-                 std::uint64_t timestamp_ns, FrameKind kind = FrameKind::original);
+    bool publish(std::span<const std::byte> bgra, std::uint64_t sequence,
+                 std::uint64_t timestamp_ns, FrameKind kind = FrameKind::original,
+                 std::uint64_t expires_ns = 0, const std::function<bool()> &current = {});
+    void withdraw();
 
 private:
     struct Impl;

@@ -312,6 +312,28 @@ int main() try {
         assert(restarted && restarted->sequence == 1 && restarted->timestamp_ns == 1500 &&
                restarted->bgra == a && !cached.invalidated());
         assert(!cached.read_latest(1) && !cached.invalidated());
+        assert(!successor.publish(b, 2, 1501, FrameKind::shared_display, 1502));
+        assert(!cached.read_latest(2) && cached.invalidated() && !cached.read_latest());
+        const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now().time_since_epoch())
+                                .count();
+        successor.publish(b, 3, ns, FrameKind::shared_display, ns + 200000000);
+        auto composed = cached.read_latest();
+        assert(composed && composed->kind == FrameKind::shared_display);
+        // Simulate a stalled worker whose last deadline is now in the past.
+        // The unchanged cursor must not keep the old composite visible.
+        std::fstream stale(path, std::ios::binary | std::ios::in | std::ios::out);
+        const std::uint64_t elapsed = 1;
+        stale.seekp(128 + (3 % slots) * (64 + pixel_bytes) + 40);
+        stale.write(reinterpret_cast<const char *>(&elapsed), sizeof(elapsed));
+        stale.flush();
+        assert(stale && !cached.read_latest(3) && cached.invalidated());
+        stale.close();
+        successor.withdraw();
+        assert(!cached.read_latest() && cached.invalidated());
+        successor.publish(a, 4, ns);
+        auto restored = cached.read_latest(3);
+        assert(restored && restored->kind == FrameKind::original);
     }
     std::string abandoned_bytes;
     {

@@ -7,6 +7,7 @@
 #include <array>
 #include <atomic>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <limits>
 #include <random>
@@ -26,7 +27,17 @@ struct alignas(64) Slot {
     std::uint64_t stamp, sequence, timestamp_ns;
     std::uint32_t width, height, stride;
     FrameKind kind;
+    std::uint64_t expires_ns;
 };
+
+bool expired(std::uint64_t deadline) {
+    const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                             std::chrono::steady_clock::now().time_since_epoch())
+                             .count();
+
+    return deadline <= static_cast<std::uint64_t>(now);
+}
+
 static_assert(sizeof(Header) == 128 && sizeof(Slot) == 64);
 constexpr std::size_t slot_bytes = sizeof(Slot) + pixel_bytes;
 constexpr std::size_t file_bytes = sizeof(Header) + slots * slot_bytes;
@@ -197,9 +208,11 @@ bool Writer::current(const std::filesystem::path &path) const {
     return impl_->map.current(path);
 }
 
-void Writer::publish(std::span<const std::byte> bytes, std::uint64_t sequence,
-                     std::uint64_t timestamp_ns, FrameKind kind) {
-    if (bytes.size() != pixel_bytes || !sequence || sequence <= impl_->last ||
+bool Writer::publish(std::span<const std::byte> bytes, std::uint64_t sequence,
+                     std::uint64_t timestamp_ns, FrameKind kind, std::uint64_t expires_ns,
+                     const std::function<bool()> &current) {
+    if ((kind == FrameKind::shared_display ? !expires_ns : expires_ns != 0) ||
+        bytes.size() != pixel_bytes || !sequence || sequence <= impl_->last ||
         sequence > std::numeric_limits<std::uint64_t>::max() / 2) {
         throw VoyemuError("FRAME_TRANSPORT", "Frame publish sequence/extent");
     }
@@ -214,10 +227,25 @@ void Writer::publish(std::span<const std::byte> bytes, std::uint64_t sequence,
     slot.height = height;
     slot.stride = stride;
     slot.kind = kind;
+    slot.expires_ns = expires_ns;
     std::memcpy(impl_->map.pixels(sequence), bytes.data(), bytes.size());
+    impl_->last = sequence;
+
+    if ((current && !current()) ||
+        (expires_ns && (expires_ns <= timestamp_ns || expired(expires_ns)))) {
+        withdraw();
+
+        return false;
+    }
+
     release(slot.stamp, sequence * 2);
     release(impl_->map.header().published, sequence);
-    impl_->last = sequence;
+
+    return true;
+}
+
+void Writer::withdraw() {
+    release(impl_->map.header().published, 0);
 }
 
 void invalidate(const std::filesystem::path &path) {
@@ -290,8 +318,7 @@ bool Reader::read_latest(Frame &destination, std::uint64_t after) {
             return false;
         }
 
-        if (seq <= (impl_->restarted ? 0 : after) ||
-            seq > std::numeric_limits<std::uint64_t>::max() / 2) {
+        if (seq > std::numeric_limits<std::uint64_t>::max() / 2) {
             return false;
         }
 
@@ -311,13 +338,35 @@ bool Reader::read_latest(Frame &destination, std::uint64_t after) {
 
         if (frame.sequence != seq || frame.width != width || frame.height != height ||
             frame.stride != stride ||
-            (frame.kind != FrameKind::original && frame.kind != FrameKind::guest_composed)) {
+            (frame.kind != FrameKind::original && frame.kind != FrameKind::guest_composed &&
+             frame.kind != FrameKind::shared_display)) {
             // A writer may have reused this slot after the first stamp read.
             if (acquire(s.stamp) != seq * 2 || acquire(impl_->map.header().published) != seq) {
                 continue;
             }
 
             throw VoyemuError("FRAME_TRANSPORT", "Frame slot geometry");
+        }
+
+        // Even an unchanged cursor must observe expiry when a worker stalls.
+        const auto deadline = frame.kind == FrameKind::shared_display ? s.expires_ns : 0;
+
+        if (frame.kind == FrameKind::shared_display && expired(deadline)) {
+            if (acquire(s.stamp) != seq * 2 || acquire(impl_->map.header().published) != seq) {
+                continue;
+            }
+
+            if (impl_->available) {
+                ++impl_->revision;
+            }
+
+            impl_->available = false;
+
+            return false;
+        }
+
+        if (seq <= (impl_->restarted ? 0 : after)) {
+            return false;
         }
 
         impl_->scratch.resize(pixel_bytes);
@@ -347,6 +396,16 @@ bool Reader::read_latest(Frame &destination, std::uint64_t after) {
         }
 
         if (completed_stamp == seq * 2 && published == seq) {
+            if (deadline && expired(deadline)) {
+                if (impl_->available) {
+                    ++impl_->revision;
+                }
+
+                impl_->available = false;
+
+                return false;
+            }
+
             destination.bgra.swap(impl_->scratch);
             destination.sequence = frame.sequence;
             destination.timestamp_ns = frame.timestamp_ns;
