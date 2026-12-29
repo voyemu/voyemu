@@ -11,8 +11,9 @@ source_dir="$project/src/prepare/java"
 # Keep the kernel recipe self-contained within its declared source inputs.
 scratch=${TMPDIR:-/tmp}
 if [[ -n ${VOYEMU_WORK_DIR:-} ]]; then
-  [[ $VOYEMU_WORK_DIR == /* && $VOYEMU_WORK_DIR != / && $VOYEMU_WORK_DIR != "$project" &&
-     $VOYEMU_WORK_DIR != "$project/.local/work" && ! -L $VOYEMU_WORK_DIR/tmp ]] || exit 1
+  [[ -d $VOYEMU_WORK_DIR && $VOYEMU_WORK_DIR == /* && $VOYEMU_WORK_DIR != / &&
+     ! $VOYEMU_WORK_DIR -ef $project && ! $VOYEMU_WORK_DIR -ef $project/.local/work &&
+     ! -L $VOYEMU_WORK_DIR/tmp ]] || exit 1
   [[ $(cd -- "$VOYEMU_WORK_DIR" && pwd -P) == "$VOYEMU_WORK_DIR" ]] || exit 1
   scratch=$VOYEMU_WORK_DIR/tmp
 fi

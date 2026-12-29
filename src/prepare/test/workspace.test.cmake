@@ -30,6 +30,43 @@ set(src "${CMAKE_CURRENT_LIST_DIR}/java/com/voyemu/prepare")
 execute_process(COMMAND "${JAVAC}" --release 25 -d "${base}/classes"
     "${src}/HostTestRunner.java" "${src}/TestWorkspace.java" "${src}/TestWorkspaceTest.java"
     COMMAND_ERROR_IS_FATAL ANY)
+# Standalone callers must reject the selection before creating any part of it.
+set(direct "${base}/direct")
+file(MAKE_DIRECTORY "${direct}/.local")
+function(reject_direct selected)
+    execute_process(COMMAND ${clean} --unset=VOYEMU_WORK_DIR "${CMAKE_COMMAND}"
+        "-DROOT=${direct}" "-DVOYEMU_WORK_DIR=${selected}" -P "${CMAKE_CURRENT_LIST_DIR}/workspace.cmake"
+        RESULT_VARIABLE result ERROR_VARIABLE error)
+    if(result EQUAL 0 OR NOT error MATCHES "VOYEMU_WORK_DIR" OR EXISTS "${selected}/tmp")
+        message(FATAL_ERROR "CMake did not reject ${selected} before mkdir: ${error}")
+    endif()
+    execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${selected}" "${JAVA}" "-Djava.io.tmpdir=${workspace}/tmp"
+        -cp "${base}/classes" com.voyemu.prepare.TestWorkspaceTest "${direct}"
+        COMMAND_ERROR_IS_FATAL ANY)
+    if(EXISTS "${selected}/tmp")
+        message(FATAL_ERROR "Java created scratch in ${selected}")
+    endif()
+endfunction()
+reject_direct("${direct}/.local/WORK")
+if(EXISTS "${direct}/.local/WORK")
+    message(FATAL_ERROR "Missing workspace was created")
+endif()
+file(MAKE_DIRECTORY "${direct}/.local/work")
+if(IS_DIRECTORY "${direct}/.local/WORK")
+    reject_direct("${direct}/.local/WORK")
+endif()
+if(IS_DIRECTORY "${base}/DIRECT")
+    reject_direct("${base}/DIRECT")
+endif()
+# Each runner can create tmp under an existing private workspace without help from the other.
+file(MAKE_DIRECTORY "${base}/cmake work" "${base}/java work")
+execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${base}/cmake work" ${probe} COMMAND_ERROR_IS_FATAL ANY)
+if(NOT IS_DIRECTORY "${base}/cmake work/tmp")
+    message(FATAL_ERROR "Missing private CMake scratch")
+endif()
+execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${base}/java work" "${JAVA}" "-Djava.io.tmpdir=${workspace}/tmp"
+    -cp "${base}/classes" com.voyemu.prepare.TestWorkspaceTest "${direct}" "${base}/java work/tmp"
+    COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND ${clean} "VOYEMU_WORK_DIR=${workspace}" "${JAVA}" "-Djava.io.tmpdir=${workspace}/tmp"
     -cp "${base}/classes" com.voyemu.prepare.TestWorkspaceTest "${root}" "${workspace}/tmp"
     COMMAND_ERROR_IS_FATAL ANY)

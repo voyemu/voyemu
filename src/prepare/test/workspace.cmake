@@ -9,10 +9,12 @@ if("${prepare_workspace}" STREQUAL "")
 else()
     file(TO_CMAKE_PATH "${prepare_workspace}" prepare_workspace)
     file(REAL_PATH "${prepare_workspace}" prepare_real)
+    file(REAL_PATH "${ROOT}" prepare_project)
+    file(REAL_PATH "${ROOT}/.local/work" prepare_shared)
     get_filename_component(prepare_parent "${prepare_real}" DIRECTORY)
-    if(NOT IS_ABSOLUTE "${prepare_workspace}" OR NOT prepare_workspace STREQUAL prepare_real
-            OR prepare_parent STREQUAL prepare_real OR prepare_real STREQUAL ROOT
-            OR prepare_real STREQUAL "${ROOT}/.local/work")
+    if(NOT IS_ABSOLUTE "${prepare_workspace}" OR NOT IS_DIRECTORY "${prepare_workspace}"
+            OR NOT prepare_workspace STREQUAL prepare_real OR prepare_parent STREQUAL prepare_real
+            OR prepare_real STREQUAL prepare_project OR prepare_real STREQUAL prepare_shared)
         message(FATAL_ERROR "Expected an absolute private VOYEMU_WORK_DIR")
     endif()
     set(prepare_tmp "${prepare_real}/tmp")

@@ -31,8 +31,9 @@ for script in "$src/dev/"{checks/{qinggan09-left-shade,qinggan11-media-session},
     probe "$script" cmake .
 done
 # Use a synthetic checkout so even a broken guard cannot write into the real checkout.
-mkdir -p src/dev subdir
+mkdir -p src/dev src/prepare/kernel subdir
 ln -s "$src/dev/scratch.sh" src/dev/scratch.sh
+ln -s "$src/prepare/kernel/kernel-tool.sh" src/prepare/kernel/kernel-tool.sh
 (
     cd subdir
     for invalid in relative "$workspace/../bad" "$FIXTURE_ROOT" "$FIXTURE_ROOT/.local/work" "${workspace%/*}/bad"; do
@@ -49,7 +50,9 @@ ln -s "$src/dev/scratch.sh" src/dev/scratch.sh
             echo "Created missing workspace: $missing" >&2
             exit 1
         fi
-        [[ ! -e $missing && ! -e ../.local/work ]]
+        status=0
+        VOYEMU_WORK_DIR=$missing bash ../src/prepare/kernel/kernel-tool.sh || status=$?
+        [[ $status == 1 && ! -e $missing && ! -e ../.local/work ]] || exit 1
     done
     mkdir ../.local/work
     # On case-insensitive volumes neither spelling may allocate a common tmp/.
@@ -59,7 +62,12 @@ ln -s "$src/dev/scratch.sh" src/dev/scratch.sh
                 echo "Accepted workspace alias: $alias" >&2
                 exit 1
             fi
-            [[ ! -e $alias/tmp ]]
+            status=0
+            VOYEMU_WORK_DIR=$alias bash ../src/prepare/kernel/kernel-tool.sh || status=$?
+            if [[ $status != 1 || -e $alias/tmp ]]; then
+                echo "Kernel scratch escaped to $alias (status $status)" >&2
+                exit 1
+            fi
         fi
     done
     source ../src/dev/scratch.sh

@@ -18,6 +18,17 @@ final class TestWorkspaceTest {
 
     public static void main(String[] args) throws IOException {
         Path root = Path.of(args[0]);
+
+        if (args.length == 1) {
+            try {
+                TestWorkspace.scratch(root);
+            } catch (IllegalArgumentException | IOException expected) {
+                return;
+            }
+
+            throw new AssertionError("Accepted invalid workspace");
+        }
+
         Path tmp = Path.of(args[1]);
         Path work = tmp.resolve("nested/job");
 

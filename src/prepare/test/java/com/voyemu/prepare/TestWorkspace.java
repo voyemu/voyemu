@@ -19,8 +19,9 @@ final class TestWorkspace {
             if (!workspace.isAbsolute()
                     || workspace.getParent() == null
                     || workspace.equals(project)
-                    || workspace.equals(base)
-                    || !workspace.equals(workspace.normalize())) {
+                    || !Files.isDirectory(workspace)
+                    || !workspace.equals(workspace.toRealPath())
+                    || (Files.exists(base) && Files.isSameFile(workspace, base))) {
                 throw new IllegalArgumentException("Expected an absolute private VOYEMU_WORK_DIR");
             }
 
