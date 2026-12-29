@@ -137,6 +137,14 @@ enum ObserverSource {
             java.util.Map<String, ViewServer.Window> after,
             java.util.Set<Integer> displays,
             java.util.Map<Integer, int[]> sizes) {
+        if (strictDisplay()
+                && (WindowMetadata.repeatedHeading(before, displays)
+                        || WindowMetadata.repeatedHeading(after, displays))) {
+            System.err.println("VOYEMU_UI_REJECTION window_identity_changed");
+
+            return false;
+        }
+
         boolean stable = identity.equals(WindowMetadata.identities(after, displays));
 
         if (!strictDisplay()) {
@@ -175,9 +183,7 @@ enum ObserverSource {
                 continue;
             }
 
-            ViewServer.Window next = after.get(window.hash);
-
-            if (next == null || window.repeatedWmsHeading || next.repeatedWmsHeading) {
+            if (!after.containsKey(window.hash)) {
                 return "window_identity_changed";
             }
 

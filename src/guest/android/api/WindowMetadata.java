@@ -199,9 +199,24 @@ final class WindowMetadata {
         }
     }
 
+    private static boolean onDisplay(Window window, java.util.Set<Integer> displays) {
+        return window.display == null || displays.contains(window.display);
+    }
+
+    static boolean repeatedHeading(Map<String, Window> windows, java.util.Set<Integer> displays) {
+        for (Window window : windows.values()) {
+            // A second heading can overwrite mHasSurface. Only the display is checked for
+            // conflicts while parsing and can still exclude an unrelated window.
+            if (window.repeatedWmsHeading && onDisplay(window, displays)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     static boolean inScope(Window window, java.util.Set<Integer> displays) {
-        return (window.display == null || displays.contains(window.display))
-                && !Boolean.FALSE.equals(window.hasSurface);
+        return onDisplay(window, displays) && !Boolean.FALSE.equals(window.hasSurface);
     }
 
     /** Explain a rejected fence without exporting window identifiers, titles or coordinates. */
@@ -294,9 +309,7 @@ final class WindowMetadata {
             if (window.display == null
                     || window.order == null
                     || !positions.add(window.order)
-                    || window.repeatedWmsHeading
                     || next == null
-                    || next.repeatedWmsHeading
                     || !window.order.equals(next.order)) {
                 return false;
             }

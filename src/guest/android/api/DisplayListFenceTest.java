@@ -111,6 +111,56 @@ public final class DisplayListFenceTest {
         check(clean, repeated, true, "ambiguous heading leaked into the next WMS sample");
     }
 
+    private static void hiddenDuplicate() {
+        String overlay = metadata(8, "a", 0);
+        String hidden = metadata(9, "a", 0).replace("mHasSurface=true", "mHasSurface=false");
+        String rest = metadata(10, "b", 0) + metadata(12, "c", 1);
+        Map<String, Window> clean = inventory("b", "a", "c");
+        Map<String, Window> repeated = inventory("b", "a", "c");
+
+        WindowMetadata.assignDisplays(clean, hidden + rest);
+        WindowMetadata.assignDisplays(repeated, overlay + hidden + rest);
+
+        for (ObserverSource source :
+                Arrays.asList(ObserverSource.STOCK, ObserverSource.FRAMEWORK)) {
+            Map<Integer, int[]> primary = java.util.Collections.singletonMap(0, SIZES.get(0));
+
+            for (boolean duplicateBefore : new boolean[] {false, true}) {
+                Map<String, Window> before = duplicateBefore ? repeated : clean;
+                String snapshot = WindowMetadata.identities(before, primary.keySet());
+
+                for (boolean duplicateAfter : new boolean[] {false, true}) {
+                    Map<String, Window> after = duplicateAfter ? repeated : clean;
+                    boolean stable =
+                            source.unchanged(snapshot, before, after, primary.keySet(), primary);
+
+                    if (stable == (duplicateBefore || duplicateAfter)) {
+                        throw new AssertionError(source + ": last heading hid an overlay");
+                    }
+                }
+            }
+
+            Map<Integer, int[]> secondary = java.util.Collections.singletonMap(1, SIZES.get(1));
+
+            if (!source.unchanged(
+                    WindowMetadata.identities(clean, secondary.keySet()),
+                    clean,
+                    repeated,
+                    secondary.keySet(),
+                    secondary)) {
+                throw new AssertionError(source + ": duplicate on unrelated display");
+            }
+        }
+
+        Map<String, Window> reordered = swapped();
+        WindowMetadata.assignDisplays(reordered, hidden + rest);
+        check(clean, reordered, true, "single hidden window");
+        check(repeated, reordered, false, "hidden duplicate before interleaved LIST");
+        check(reordered, repeated, false, "hidden duplicate after interleaved LIST");
+        WindowMetadata.assignDisplays(reordered, overlay + hidden + rest);
+        check(repeated, reordered, false, "hidden duplicates on both sides of interleaved LIST");
+    }
+
     private static void unchangedList() {
         Map<String, Window> clean = inventory("b", "a", "c");
         Map<String, Window> sample = inventory("b", "a", "c");
@@ -179,6 +229,7 @@ public final class DisplayListFenceTest {
         check(swapped(), true, "independent displays rejected");
         ambiguous();
         repeatedHeading();
+        hiddenDuplicate();
         unchangedList();
         touchFence();
         check(inventory("c", "a", "b"), false, "same-display LIST changed");
