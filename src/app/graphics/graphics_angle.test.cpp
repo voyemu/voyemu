@@ -1534,7 +1534,24 @@ int main(int argc, char **argv) try {
         };
         invoke(22, {bits(red), bits(green), bits(blue), bits(alpha)});
         invoke(23, {0x4000});
-        auto pixels = invoke(24, {0, 0, 16, 16, 0x1908, 0x1401, 0});
+        auto pixels = [&] {
+            CaptureLogs capture;
+            auto result = invoke(24, {0, 0, 16, 16, 0x1908, 0x1401, 0});
+
+            if (const char *level = std::getenv("VOYEMU_LOG_LEVEL");
+                level &&
+                (std::string_view(level) == "debug" || std::string_view(level) == "DEBUG")) {
+                const auto fields =
+                        log_record(capture.output.str(), "screen.readback_probe").at("fields");
+                assert(fields.at("opaque_pixels") == 256 && fields.at("transparent_pixels") == 0 &&
+                       fields.at("stride_bytes") == 64 && fields.at("gl_format") == 0x1908 &&
+                       fields.at("gl_type") == 0x1401);
+            } else {
+                assert(capture.output.str().find("screen.readback_probe") == std::string::npos);
+            }
+
+            return result;
+        }();
         assert(pixels.payload.size() == 16 * 16 * 4);
         auto byte = [](std::byte value) {
             return std::to_integer<int>(value);

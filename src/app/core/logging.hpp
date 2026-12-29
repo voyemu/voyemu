@@ -18,6 +18,8 @@ void human_console(bool enabled);
 // On a human console, write() also prints info and error records, and debug records with
 // VOYEMU_LOG_LEVEL=debug, as "component: message; key=value".
 void verbose(bool enabled);
+// Gate expensive diagnostics on an explicit debug level.
+bool debug_enabled();
 // Creates a new private command log using the local start time and a suffix when the name is
 // taken. Writes keep all JSON records, including debug. Keeps the newest 20 log files and returns
 // the selected path, or an empty path when the file cannot be created.

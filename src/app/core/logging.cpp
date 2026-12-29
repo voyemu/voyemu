@@ -418,12 +418,17 @@ Json record(Level level, std::string_view component, std::string_view message, J
             {"fields", std::move(fields)}};
 }
 
+bool debug_enabled() {
+    const char *threshold = std::getenv("VOYEMU_LOG_LEVEL");
+
+    return threshold &&
+           (std::string_view(threshold) == "debug" || std::string_view(threshold) == "DEBUG");
+}
+
 namespace {
 void emit(Level level, std::string_view component, std::string_view message, Json fields,
           std::string_view failure = {}) {
-    const char *threshold = std::getenv("VOYEMU_LOG_LEVEL");
-    const bool debug = threshold && (std::string_view(threshold) == "debug" ||
-                                     std::string_view(threshold) == "DEBUG");
+    const bool debug = debug_enabled();
     // An ordinary command shows records only with --verbose; the log file keeps every record.
     const bool human = human_output;
     const bool shown = (level != Level::debug || debug) && (!human || verbose_output);

@@ -4832,13 +4832,18 @@ struct Backend::Impl {
             // count means the guest loses the pixels on its way to the Screen buffer, a zero count
             // means the compositor's own readback is black and the screen framebuffer is the
             // suspect.
-            if (!replaying) {
+            if (!replaying && logging::debug_enabled()) {
                 I draw_fb = 0, read_fb = 0;
                 gl->call<void>("glGetIntegerv", U(0x8ca6), &draw_fb);
                 gl->call<void>("glGetIntegerv", U(0x8caa), &read_fb);
-                std::size_t nonzero_rgb = 0;
+                // Before Screen owns these RGBA bytes. This identifies a GL
+                // readback only, not the plane or visibility of a WFD commit.
+                std::size_t nonzero_rgb = 0, transparent = 0, opaque = 0;
 
                 for (std::size_t i = 0; i + 3 < pixels.size(); i += 4) {
+                    transparent += pixels[i + 3] == std::byte{};
+                    opaque += pixels[i + 3] == std::byte{255};
+
                     if (pixels[i] != std::byte{0} || pixels[i + 1] != std::byte{0} ||
                         pixels[i + 2] != std::byte{0}) {
                         ++nonzero_rgb;
@@ -4861,6 +4866,15 @@ struct Backend::Impl {
                                 {"x", a[0]},
                                 {"y", a[1]},
                                 {"target_blob", a[6]},
+                                {"guest_pid", options.guest_pid},
+                                {"producer_incarnation", options.producer_incarnation},
+                                {"generation", options.generation},
+                                {"host_monotonic_ns", now_ns()},
+                                {"gl_format", a[4]},
+                                {"gl_type", a[5]},
+                                {"stride_bytes", a[2] * 4},
+                                {"transparent_pixels", transparent},
+                                {"opaque_pixels", opaque},
                                 {"draw_fb", draw_fb},
                                 {"read_fb", read_fb},
                                 {"nonzero_rgb", nonzero_rgb},
