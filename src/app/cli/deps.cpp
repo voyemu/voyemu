@@ -3,6 +3,7 @@
 #include "deps_metadata.hpp"
 #include "deps_replace.hpp"
 #include "error.hpp"
+#include "native_ndk_inventory.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "owner_lock.hpp"
@@ -157,18 +158,37 @@ void verify_generated_platform_tools_metadata(const std::filesystem::path &root,
     }
 }
 
-Json tree_manifest(const std::filesystem::path &root, bool sdk_metadata = true) {
+Json tree_manifest(const std::filesystem::path &root, bool sdk_metadata = true,
+                   const std::filesystem::path &separate_ndk = {}) {
     Json files = Json::array();
 
-    for (const auto &item : std::filesystem::recursive_directory_iterator(root)) {
+    for (std::filesystem::recursive_directory_iterator it(root), end; it != end; ++it) {
+        const auto &item = *it;
         const auto status = item.symlink_status();
 
-        if (std::filesystem::is_symlink(status) ||
+        if (std::filesystem::is_symlink(status) || os::reparse_point(item.path()) ||
             (!std::filesystem::is_regular_file(status) && !std::filesystem::is_directory(status))) {
             throw VoyemuError("DEPS_TREE", "ordinary installed payload required");
         }
 
-        if (!item.is_regular_file()) {
+        if (!separate_ndk.empty() && item.path().parent_path() == separate_ndk.parent_path()) {
+            if (item.path() != separate_ndk || !std::filesystem::is_directory(status)) {
+                throw VoyemuError("DEPS_NDK_AUDIT", "unexpected entry in SDK ndk directory");
+            }
+
+            const auto &pin = native_ndk_archive();
+            const auto inventory = inspect_external_ndk_inventory(item.path(), pin.at("sha256"),
+                                                                  pin.at("archive_bytes"));
+
+            if (sha256_bytes(inventory.dump()) != pin.at("inventory_sha256").get<std::string>()) {
+                throw VoyemuError("DEPS_NDK_AUDIT", "NDK differs from pinned upstream inventory");
+            }
+
+            it.disable_recursion_pending();
+            continue;
+        }
+
+        if (!std::filesystem::is_regular_file(status)) {
             continue;
         }
 
@@ -490,10 +510,18 @@ bool native_dependency_receipt_matches(const Json &receipt, std::string_view hos
 }
 
 Json verified_native_sdk_files(const std::filesystem::path &sdk) {
+    for (const auto &at : os::ancestors(sdk)) {
+        if (std::filesystem::is_symlink(std::filesystem::symlink_status(at)) ||
+            os::reparse_point(at)) {
+            throw VoyemuError("DEPS_TREE", "linked SDK path rejected");
+        }
+    }
+
     const auto host = native_dependency_host();
     const auto components = native_dependencies(host);
     const auto receipt = read_private_json(sdk / "native-deps.json", 8 * 1024 * 1024);
     auto installed_components = components;
+    std::filesystem::path separate_ndk;
 
     // An SDK of an earlier launcher also holds the NDK and the CMake that its receipt names;
     // they stay verified with it until the SDK is reinstalled.
@@ -506,18 +534,19 @@ Json verified_native_sdk_files(const std::filesystem::path &sdk) {
                 return c.is_object() && c.value("target", std::string{}) == retired.target;
             })) {
             installed_components.push_back(retired);
+        } else if (retired.target.starts_with("ndk/")) {
+            // A developer NDK is not SDK-owned. Only this read-only check can separate it;
+            // replacement still requires the full tree to belong to the SDK receipt.
+            separate_ndk = sdk / retired.target;
         }
     }
 
-    const bool replace = !std::filesystem::is_symlink(sdk) &&
-                         !native_dependency_receipt_matches(receipt, host, installed_components);
-
-    if (!replace) {
+    if (native_dependency_receipt_matches(receipt, host, installed_components)) {
         for (const auto &component : installed_components) {
             verify_component(sdk / component.target, component, false);
         }
 
-        const auto files = tree_manifest(sdk);
+        const auto files = tree_manifest(sdk, true, separate_ndk);
 
         if (files.size() != receipt.at("files").get<std::size_t>() ||
             sha256_bytes(files.dump()) != receipt.at("tree_sha256").get<std::string>()) {

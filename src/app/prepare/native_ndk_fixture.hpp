@@ -5,6 +5,7 @@
 // inventory of its pinned official archive.
 #include "error.hpp"
 #include "model.hpp"
+#include "native_ndk_inventory.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "process.hpp"
@@ -18,102 +19,6 @@
 #include <string>
 #include <string_view>
 namespace voyemu {
-// The pinned official NDK archive of this host, whose inventory an external NDK must match.
-inline const Json &native_ndk_archive() {
-    if (os::dependency_system.empty()) {
-        throw VoyemuError("DEPS_HOST", "macOS, Windows x64 or Linux x64 required");
-    }
-
-    return embedded_toolchain_manifest()
-            .at("sdk")
-            .at("archives")
-            .at(std::string(os::dependency_system))
-            .at("ndk");
-}
-
-// Reconstructs an upstream-format inventory without accepting it as a trust anchor.
-inline Json inspect_external_ndk_inventory(const std::filesystem::path &ndk,
-                                           const std::string &archive_pin,
-                                           std::uint64_t archive_bytes) {
-    Json files = Json::array();
-    std::uint64_t total = 0;
-
-    for (const auto &entry : std::filesystem::recursive_directory_iterator(ndk)) {
-        const auto relative = entry.path().lexically_relative(ndk);
-        const auto name = relative.generic_string();
-        const auto status = entry.symlink_status();
-
-        if (relative.empty() || relative.is_absolute() || relative != relative.lexically_normal() ||
-            name.size() > 2048) {
-            throw VoyemuError("DEPS_NDK_AUDIT", "unsafe inventory path");
-        }
-
-        for (const auto &part : relative) {
-            if (part == "." || part == "..") {
-                throw VoyemuError("DEPS_NDK_AUDIT", "unsafe inventory path");
-            }
-        }
-
-        if (std::filesystem::is_directory(status)) {
-            continue;
-        }
-
-        if (files.size() >= 100000) {
-            throw VoyemuError("DEPS_NDK_AUDIT", "inventory exceeds bound");
-        }
-
-        if (std::filesystem::is_symlink(status)) {
-            const auto link = std::filesystem::read_symlink(entry.path());
-
-            if (link.empty() || link.is_absolute()) {
-                throw VoyemuError("DEPS_NDK_AUDIT", "relative alias required");
-            }
-
-            const auto target = std::filesystem::canonical(entry.path()).lexically_relative(ndk);
-
-            if (target.empty() || target.is_absolute() || *target.begin() == ".." ||
-                !std::filesystem::is_regular_file(entry.path())) {
-                throw VoyemuError("DEPS_NDK_AUDIT", "alias escapes NDK or is not a file");
-            }
-
-            files.push_back({{"path", name}, {"link", link.generic_string()}});
-        } else {
-            if (!std::filesystem::is_regular_file(status) ||
-                std::filesystem::hard_link_count(entry.path()) != 1) {
-                throw VoyemuError("DEPS_NDK_AUDIT", "ordinary unaliased file required");
-            }
-
-            const auto bytes = entry.file_size();
-
-            if (bytes > (8ULL << 30) - total) {
-                throw VoyemuError("DEPS_NDK_AUDIT", "inventory bytes exceed bound");
-            }
-
-            const auto identity = cache_file_identity(entry.path());
-            const auto hash = sha256_file(entry.path());
-
-            if (cache_file_identity(entry.path()) != identity) {
-                throw VoyemuError("DEPS_NDK_AUDIT", "input changed while hashing");
-            }
-
-            files.push_back({{"path", name}, {"bytes", bytes}, {"sha256", hash}});
-            total += bytes;
-        }
-    }
-
-    std::sort(files.begin(), files.end(), [](const Json &a, const Json &b) {
-        return a.at("path").get<std::string>() < b.at("path").get<std::string>();
-    });
-
-    return {{"schema", 1},
-            {"kind", "audited-full-ndk"},
-            {"archive_sha256", archive_pin},
-            {"archive_bytes", archive_bytes},
-            {"files", files},
-            {"bytes", total},
-            {"copied_bytes", 0}};
-}
-
 // A file of this host's NDK LLVM prebuilt bin directory, relative to the NDK root.
 inline std::string native_ndk_tool(std::string_view name) {
     return "toolchains/llvm/prebuilt/" + std::string(os::ndk_host) + "/bin/" + std::string(name) +

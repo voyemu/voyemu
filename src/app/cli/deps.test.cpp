@@ -258,6 +258,60 @@ static void retired_component_checks(const std::filesystem::path &root) {
           "failed reinstall changed the installed SDK");
 }
 
+static void separate_ndk_checks(const std::filesystem::path &root) {
+    const auto project = root / "separate-ndk", sdk = project / ".local/toolchains/native-sdk";
+    const auto host = native_dependency_host();
+    const auto files = installed_sdk_fixture(project, native_dependencies(host));
+    const auto receipt = sha256_file(sdk / "native-deps.json");
+    const auto recipe = retired_native_dependencies(host).front();
+    const auto ndk = sdk / recipe.target;
+    const auto rejected = [&](const char *message) {
+        bool failed = false;
+        try {
+            install_native_dependencies(project, true, 0);
+        } catch (const VoyemuError &error) {
+            failed = error.code() == "DEPS_NDK_AUDIT" || error.code() == "DEPS_TREE" ||
+                     error.code() == "DEPS_INSTALL";
+        }
+
+        check(failed && sha256_file(sdk / "native-deps.json") == receipt, message);
+    };
+
+    check(verified_native_sdk_files(sdk) == files, "ordinary three-component SDK rejected");
+    ensure_private_directory(ndk);
+    rejected("empty separate NDK accepted");
+    std::ofstream(ndk / "source.properties") << "Pkg.Revision = " << recipe.revision << '\n';
+    rejected("NDK revision without the pinned upstream payload accepted");
+    std::filesystem::remove_all(ndk);
+    const auto other = sdk / "ndk/other";
+    ensure_private_directory(other);
+    rejected("additional NDK version accepted");
+    std::filesystem::remove(other);
+    std::ofstream(sdk / "ndk/extra") << "unlisted";
+    rejected("extra file beside the NDK accepted");
+    std::filesystem::remove(sdk / "ndk/extra");
+
+    if (!os::host_windows) {
+        std::filesystem::create_directory_symlink(sdk / "emulator", ndk);
+        rejected("linked NDK root accepted");
+        std::filesystem::remove(ndk);
+        ensure_private_directory(ndk);
+        std::filesystem::create_directory_symlink(".", ndk / "alias");
+        rejected("alias to the NDK root accepted");
+        std::filesystem::remove(ndk / "alias");
+        std::filesystem::create_symlink("../../native-deps.json", ndk / "alias");
+        rejected("NDK alias leaving the inventory accepted");
+        std::filesystem::remove(ndk / "alias");
+        std::ofstream(ndk / "tool") << "fixture";
+        std::filesystem::create_hard_link(ndk / "tool", ndk / "alias");
+        rejected("hard-linked NDK entry accepted");
+        std::filesystem::remove_all(ndk);
+    }
+
+    std::filesystem::remove(sdk / "ndk");
+    check(verified_native_sdk_files(sdk) == files, "SDK changed by separate NDK audit");
+}
+
 static void installed_metadata_checks(const std::filesystem::path &root) {
     const auto project = root / "metadata-project", sdk = project / ".local/toolchains/native-sdk";
 
@@ -667,6 +721,31 @@ int main(int argc, char **argv) {
             return 1;
         }
 
+        // Optional integration check against an installed official NDK. No downloads, copies,
+        // locks or writes to the installed tree; generated fixtures never override product pins.
+        if (argc == 3 && std::string_view(argv[1]) == "--sdk-with-separate-ndk") {
+            const std::filesystem::path sdk(argv[2]);
+            const auto host = native_dependency_host();
+            const auto receipt = read_private_json(sdk / "native-deps.json", 8 << 20);
+            const auto ndk = sdk / retired_native_dependencies(host).front().target;
+            check(native_dependency_receipt_matches(receipt, host, native_dependencies(host)) &&
+                          std::filesystem::is_directory(ndk),
+                  "expected three SDK components and an installed NDK");
+            const auto files = verified_native_sdk_files(sdk);
+            check(files.is_array() && files.size() == receipt.at("files").get<std::size_t>() &&
+                          sha256_bytes(files.dump()) ==
+                                  receipt.at("tree_sha256").get<std::string>() &&
+                          std::none_of(files.begin(), files.end(),
+                                       [](const Json &item) {
+                                           return item.at("path").get<std::string>().starts_with(
+                                                   "ndk/");
+                                       }),
+                  "separate NDK changed the SDK inventory");
+            std::cout << "verified separate upstream NDK and " << files.size() << " SDK files\n";
+
+            return 0;
+        }
+
         if (argc == 3 && std::string_view(argv[1]) == "--fresh-external-ndk") {
             const auto root = std::filesystem::canonical(argv[2]);
             check(!std::filesystem::exists(root / ".local"),
@@ -844,6 +923,7 @@ int main(int argc, char **argv) {
         runtime_binding_checks(root);
         installed_metadata_checks(root);
         retired_component_checks(root);
+        separate_ndk_checks(root);
 
         // Creating a symbolic link needs a privilege on Windows.
         if (!os::host_windows) {
