@@ -87,16 +87,8 @@ inline std::string navigation_video_input(std::string_view config) {
 
 // The HMI console keeps its OEM redirect. Only the one page announcement
 // goes to the session UART, never a callback or frame.
-inline void navigation_runtime(std::string &runtime, const std::string &input) {
-    constexpr std::string_view start = "qm_export_screen() {\n";
+inline void navigation_observer(std::string &runtime) {
     constexpr std::string_view hmi = "LD_PRELOAD=/proc/boot/bin/qditest /usr/bin/hmimgr";
-    const auto pos = runtime.find(start);
-
-    if (pos == runtime.npos || pos != runtime.rfind(start)) {
-        throw VoyemuError("QNX_NAV_EXPORT_ENTRY", "ambiguous Screen exporter");
-    }
-
-    runtime.insert(pos + start.size(), "    export QGFX_NAV_INPUT=" + input + "\n");
     const auto at = runtime.find(hmi);
 
     if (at == runtime.npos || at != runtime.rfind(hmi)) {
@@ -105,5 +97,19 @@ inline void navigation_runtime(std::string &runtime, const std::string &input) {
 
     runtime.insert(at + hmi.size(), " 3>&2 ");
     runtime.insert(at, "QGFX_IVICAST=1 ");
+}
+
+// Only adapters with a separate Screen input need a guest window. The shared
+// WFD display consumes already bound planes, never a SURFACE_CLUSTER_NAV copy.
+inline void navigation_runtime(std::string &runtime, const std::string &input) {
+    constexpr std::string_view start = "qm_export_screen() {\n";
+    const auto pos = runtime.find(start);
+
+    if (pos == runtime.npos || pos != runtime.rfind(start)) {
+        throw VoyemuError("QNX_NAV_EXPORT_ENTRY", "ambiguous Screen exporter");
+    }
+
+    runtime.insert(pos + start.size(), "    export QGFX_NAV_INPUT=" + input + "\n");
+    navigation_observer(runtime);
 }
 } // namespace voyemu

@@ -564,6 +564,15 @@ esac
             // Preparation replaces the 21210-byte OEM bin/ssplash of both A11 displays in place.
             constexpr std::size_t ssplash_slot = 21210;
 
+            auto shared = installed;
+            navigation_observer(shared);
+
+            if (shared.size() > ssplash_slot || shared.find("QGFX_NAV_INPUT") != shared.npos ||
+                shared.find("QGFX_IVICAST=1 LD_PRELOAD=/proc/boot/bin/qditest "
+                            "/usr/bin/hmimgr 3>&2 ") == shared.npos) {
+                throw std::runtime_error("shared display must observe HMIG without a NAV window");
+            }
+
             auto navigation = installed;
             navigation_runtime(navigation, "1920x720");
 
