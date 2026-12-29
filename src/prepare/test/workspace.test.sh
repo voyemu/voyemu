@@ -70,6 +70,28 @@ ln -s "$src/prepare/kernel/kernel-tool.sh" src/prepare/kernel/kernel-tool.sh
             fi
         fi
     done
+    (
+        # A relative public call with an exported CDPATH must still resolve one physical
+        # root: cd would otherwise print its resolution next to pwd -P there.
+        cd ..
+        mkdir "cdpath private work"
+        private=$(cd -P -- "cdpath private work" && pwd -P)
+        export CDPATH=.
+        for invalid in "$FIXTURE_ROOT" "$FIXTURE_ROOT/.local/work"; do
+            status=0
+            VOYEMU_WORK_DIR=$invalid bash src/prepare/kernel/kernel-tool.sh || status=$?
+            if [[ $status != 1 || -e $invalid/tmp ]]; then
+                echo "Kernel scratch escaped to $invalid with CDPATH (status $status)" >&2
+                exit 1
+            fi
+        done
+        status=0
+        VOYEMU_WORK_DIR=$private bash src/prepare/kernel/kernel-tool.sh || status=$?
+        if [[ $status != 91 || ! -d "cdpath private work/tmp" ]]; then
+            echo "Kernel tool rejected its CDPATH workspace (status $status)" >&2
+            exit 1
+        fi
+    )
     source ../src/dev/scratch.sh
     [[ $scratch == "$workspace/tmp" && $TMPDIR == "$scratch" ]]
 )

@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
-project="$(cd "$(dirname "$0")/../../.." && pwd -P)"
+# An exported CDPATH would make cd print its resolution next to pwd -P.
+project="$(CDPATH= cd -P -- "$(dirname -- "$0")/../../.." && pwd -P)"
 java=java
 javac=javac
 if [[ -n "${JAVA_HOME:-}" ]]; then
