@@ -53,6 +53,12 @@ static void duplicate_fixture() {
         throw std::runtime_error("duplicate ordinary read accepted");
     }
 
+    if (read_qnx_imagefs_variant(image, "lib64/graphics.conf", sha256_bytes("second")) !=
+                "second" ||
+        read_qnx_imagefs_variant(image, "lib64/graphics.conf", sha256_bytes("first")) != "first") {
+        throw std::runtime_error("ImageFS variant depends on directory order");
+    }
+
     const auto fixed = rename_qnx_imagefs_duplicate_file(image, "lib64/graphics.conf",
                                                          "lib64/old.conf", sha256_bytes("first"));
 
@@ -61,10 +67,14 @@ static void duplicate_fixture() {
         throw std::runtime_error("duplicate identity rename changed payload");
     }
 
-    for (unsigned mode = 0; mode < 3; ++mode) {
+    for (unsigned mode = 0; mode < 5; ++mode) {
         rejected = false;
         try {
-            if (mode == 0) {
+            if (mode == 4) {
+                read_qnx_imagefs_variant(image, "lib64/graphics.conf", sha256_bytes("other"));
+            } else if (mode == 3) {
+                read_qnx_imagefs_variant(fixed, "lib64/graphics.conf", sha256_bytes("second"));
+            } else if (mode == 0) {
                 rename_qnx_imagefs_duplicate_file(image, "lib64/graphics.conf", "lib64/old.conf",
                                                   std::string(64, '0'));
             } else if (mode == 1) {

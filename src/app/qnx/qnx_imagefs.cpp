@@ -31,7 +31,8 @@ std::uint32_t word(std::string_view bytes, std::size_t at) {
 }
 } // namespace
 
-std::string read_qnx_imagefs_file(std::string_view image, std::string_view relative) {
+static std::string read_member(std::string_view image, std::string_view relative,
+                               std::string_view variant) {
     need(image.size() >= 96 && image.size() <= 512ULL * 1024 * 1024 &&
                  image.substr(0, 8) == std::string_view("imagefs\x04", 8),
          "QNX_IMAGEFS_HEADER");
@@ -65,7 +66,7 @@ std::string read_qnx_imagefs_file(std::string_view image, std::string_view relat
     need(sum == 0, "QNX_IMAGEFS_CHECKSUM");
     std::string result;
     bool found = false, terminated = false;
-    unsigned entries = 0;
+    unsigned entries = 0, candidates = 0;
 
     for (std::size_t at = start; at + 4 <= end;) {
         const auto size = word(image, at);
@@ -86,20 +87,38 @@ std::string read_qnx_imagefs_file(std::string_view image, std::string_view relat
         need(zero != std::string_view::npos, "QNX_IMAGEFS_NAME_TERMINATOR");
 
         if (name.substr(0, zero) == relative) {
-            need(!found && kind == 0100000, "QNX_IMAGEFS_REGULAR_FILE");
+            need(kind == 0100000 && ++candidates <= (variant.empty() ? 1u : 2u),
+                 "QNX_IMAGEFS_REGULAR_FILE");
             const auto offset = word(image, at + 24), bytes = word(image, at + 28);
             need(offset >= end && offset <= extent && bytes <= extent - offset,
                  "QNX_IMAGEFS_FILE_BOUNDS");
-            result = image.substr(offset, bytes);
-            found = true;
+            const auto member = image.substr(offset, bytes);
+
+            if (variant.empty() || sha256_bytes(member) == variant) {
+                need(!found, "QNX_IMAGEFS_DUPLICATE_IDENTITY");
+                result = member;
+                found = true;
+            }
         }
 
         at += size;
     }
 
     need(terminated && found, "QNX_IMAGEFS_FILE_MISSING");
+    need(variant.empty() || candidates == 2, "QNX_IMAGEFS_DUPLICATE_IDENTITY");
 
     return result;
+}
+
+std::string read_qnx_imagefs_file(std::string_view image, std::string_view relative) {
+    return read_member(image, relative, {});
+}
+
+std::string read_qnx_imagefs_variant(std::string_view image, std::string_view relative,
+                                     std::string_view pin) {
+    need(sha256_text(pin), "QNX_IMAGEFS_DUPLICATE_SHA");
+
+    return read_member(image, relative, pin);
 }
 
 std::string replace_qnx_imagefs_file(std::string_view image, std::string_view relative,

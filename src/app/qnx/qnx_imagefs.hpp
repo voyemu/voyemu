@@ -4,6 +4,9 @@
 namespace voyemu {
 // Extracts a declared regular file from a checksum-verified QNX ImageFS image.
 std::string read_qnx_imagefs_file(std::string_view image, std::string_view relative);
+// Exactly two OEM variants have the same name. Require one and only one matching pin.
+std::string read_qnx_imagefs_variant(std::string_view image, std::string_view relative,
+                                     std::string_view pin);
 // Replaces an existing bounded slot; ELF payloads can be page aligned in that slot.
 std::string replace_qnx_imagefs_file(std::string_view image, std::string_view relative,
                                      std::string_view original_sha256, std::string_view payload,
