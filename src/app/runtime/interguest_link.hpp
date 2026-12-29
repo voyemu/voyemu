@@ -41,7 +41,8 @@ public:
     // Raw catalogue values of a vehicle state for the gateway; returns the changed fields.
     unsigned apply_vehicle_state(const Json &state);
     void bind_android(std::uint64_t pid);
-    void watch_navigation(std::function<void(IviCastEvidence)> notify);
+    void watch_navigation(std::function<void(IviCastEvidence)> notify,
+                          CastPeer peer = CastPeer::tap);
     // Guest sync completion within timeout_ms, at most 30 s scaled by qnx_guest_deadline for the
     // QNX engine of the host; failure leaves the owned guest running.
     void flush(int timeout_ms);

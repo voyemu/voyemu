@@ -65,6 +65,27 @@ static void cast_exchange() {
         assert(!exchange(request, bad).request);
     }
 
+    for (const auto peer : {CastPeer::tap, CastPeer::dedicated}) {
+        const auto other = peer == CastPeer::tap ? CastPeer::dedicated : CastPeer::tap;
+        CastFixture isolated;
+        isolated.monitor.select(peer);
+        isolated.remote = other;
+        isolated.connect();
+        isolated.open();
+        isolated.ready();
+        assert(!isolated.event(9).request);
+        isolated.event(19);
+        isolated.remote = peer;
+        isolated.connect();
+        isolated.open();
+        isolated.ready();
+        assert(isolated.event(25).request);
+        isolated.monitor.select(peer);
+        assert(isolated.event(25).request);
+        isolated.monitor.select(other);
+        assert(!isolated.event(25).request);
+    }
+
     CastFixture foreign;
     foreign.open();
     foreign.ready();
@@ -760,6 +781,37 @@ int main() try {
         evidence["presentation_after"] = journal;
         evidence["candidate"]["logical_display"] = 10;
         assert(!navigation_binding(projection, "service", measured));
+
+        // A lease alone never publishes video. Owner loss or STOP retires the show
+        // without waiting for the next frame, even for an already mapped reader.
+        {
+            const auto path = std::filesystem::current_path() /
+                              ("test-display-" +
+                               std::to_string(media::ReadClock::now().time_since_epoch().count()) +
+                               ".bin");
+            LiveNavigation live_display(path, identity.session_id, 2, true);
+            CastFixture relay;
+            relay.open();
+            relay.ready();
+            auto show = relay.event(9);
+            live_display.observe(show);
+            {
+                navi::Reader reader(path, true);
+                assert(live_display.lease_display(show, 1, 22, 33));
+                assert(reader.display().show == show.request && !reader.latest());
+                assert(!live_display.lease_display(show, 1, 22, 34));
+                assert(!reader.display().show && !live_display.lease_display(show, 1, 22, 33));
+                live_display.observe(relay.event(19));
+                relay.open();
+                relay.ready();
+                show = relay.event(25);
+                live_display.observe(show);
+                assert(live_display.lease_display(show, 1, 22, 34));
+                live_display.observe(relay.event(35));
+                assert(!reader.display().show && !live_display.lease_display(show, 1, 22, 34));
+            }
+            live_display.close();
+        }
 
         // Production Session cycle and IPC receiver, synthetic ADB, TCP and RAM inputs.
         navigation_surface_layers.insert(0, "+ BufferQueueLayer (SurfaceView - " + activity +

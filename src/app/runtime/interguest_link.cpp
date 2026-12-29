@@ -108,6 +108,7 @@ struct InterguestLink::Impl {
         return size && *size == ram_size;
     }
 
+    CastPeer peer = CastPeer::tap;
     IviCastMonitor cast{cast_debug_sink()};
     IviCastEvidence last;
     std::chrono::steady_clock::time_point renewed{};
@@ -134,6 +135,7 @@ struct InterguestLink::Impl {
     void release(bool signal) {
         publish_cast(false);
         cast = IviCastMonitor{cast_debug_sink()};
+        cast.select(peer);
         release_serial();
 
         if (page && signal && same_file() && load(page->magic) == 0x54454e51 &&
@@ -855,10 +857,12 @@ unsigned InterguestLink::apply_vehicle_state(const Json &state) {
     return impl_->gateway->apply(state);
 }
 
-void InterguestLink::watch_navigation(std::function<void(IviCastEvidence)> notify) {
+void InterguestLink::watch_navigation(std::function<void(IviCastEvidence)> notify, CastPeer peer) {
     std::lock_guard lock(impl_->mutex);
 
     impl_->publish_cast(false);
+    impl_->peer = peer;
+    impl_->cast.select(peer);
     impl_->notify = std::move(notify);
 }
 

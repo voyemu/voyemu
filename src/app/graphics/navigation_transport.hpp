@@ -1,8 +1,10 @@
 #pragma once
 #include "runtime/navigation_source.hpp"
+#include "shared_display.hpp"
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -42,9 +44,47 @@ struct alignas(64) Record {
 };
 static_assert(sizeof(Record) == 1280, "Navigation record ABI");
 
+// Live ownership of a shared display. A lease is not a frame or an acknowledgement.
+// It fences two independent importers and is renewed only by the owning Session.
+struct DisplayLease {
+    std::uint64_t show{}, android_generation{}, android_pid{}, screen_nonce{}, opened_ns{},
+            expires_ns{};
+    bool operator==(const DisplayLease &) const = default;
+};
+
+// Host-only boundary. An acquire returns a complete active set for one client,
+// never a pending bind. The pin owns the mappings until the last reference is
+// dropped, including failure paths. No guest address or handle crosses IPC.
+struct Scanout {
+    std::shared_ptr<const void> pin;
+    std::vector<graphics::DisplayPlane> planes;
+    std::function<bool()> current;
+};
+struct DisplayInputs {
+    using Acquire = std::function<Scanout(const DisplayLease &)>;
+    Acquire android, cluster;
+};
+enum class Import {
+    missing,
+    lost,
+    waiting,
+    unchanged,
+    committed
+};
+struct DisplayUpdate {
+    DisplayUpdate() = default;
+    DisplayUpdate(const DisplayUpdate &) = delete;
+    DisplayUpdate &operator=(const DisplayUpdate &) = delete;
+    std::uint64_t revision{};
+    graphics::DisplayBinding binding{};
+    std::array<graphics::DisplayPlane, 3> planes{};
+    std::size_t count{};
+    std::vector<std::byte> storage;
+};
+
 class Writer {
 public:
-    explicit Writer(std::filesystem::path);
+    explicit Writer(std::filesystem::path, bool shared = false);
     ~Writer();
     Writer(const Writer &) = delete;
     Writer &operator=(const Writer &) = delete;
@@ -54,6 +94,9 @@ public:
                  const std::optional<media::NavigationFrame> &frame, std::uint64_t producer_now);
     // Retires the current show for every reader; a later publish starts a new generation.
     void revoke();
+    void display(const DisplayLease &);
+    Import import_display(const DisplayLease &, std::uint64_t qnx_generation,
+                          const DisplayInputs &);
     // Only after the owning generation has stopped all readers.
     void close_backing(const std::filesystem::path &path);
 
@@ -74,12 +117,15 @@ public:
         std::optional<media::NavigationFrame> frame;
         std::uint64_t producer_now = 0;
     };
-    explicit Reader(std::filesystem::path);
+    explicit Reader(std::filesystem::path, bool shared = false);
+    bool read_display(const DisplayLease &, DisplayUpdate &);
+    bool current(std::uint64_t revision) const;
     ~Reader();
     Reader(const Reader &) = delete;
     Reader &operator=(const Reader &) = delete;
     std::optional<Update> latest();
     std::uint64_t producer_sample() const;
+    DisplayLease display() const;
 
 private:
     struct Impl;

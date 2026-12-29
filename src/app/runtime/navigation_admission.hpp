@@ -315,9 +315,15 @@ admission_from_measurement(const AdmissionMeasurements &measure) try {
 // fenced, fresh measurement may populate it. An on-disk report is never input.
 class NavigationGeneration {
 public:
-    NavigationGeneration(std::filesystem::path path, std::string session, std::uint64_t generation)
+    NavigationGeneration(std::filesystem::path path, std::string session, std::uint64_t generation,
+                         bool shared = false)
         : backing(std::move(path)), session_(std::move(session)), generation_(generation),
-          writer_(backing) {}
+          writer_(backing, shared) {}
+
+    navi::Import import_display(const navi::DisplayLease &lease,
+                                const navi::DisplayInputs &inputs) {
+        return writer_.import_display(lease, generation_, inputs);
+    }
 
     const std::filesystem::path backing;
 
@@ -325,7 +331,16 @@ public:
         return binding_;
     }
 
+    void display(const navi::DisplayLease &lease) {
+        writer_.display(lease);
+        leased_ = lease.show != 0;
+    }
+
     void revoke() {
+        if (leased_) {
+            display({});
+        }
+
         binding_.reset();
 
         if (sender_) {
@@ -396,6 +411,7 @@ private:
     const std::string session_;
     const std::uint64_t generation_;
     navi::Writer writer_;
+    bool leased_{};
     std::string instance_;
     std::optional<NavigationTransmitter> sender_;
     std::optional<media::NavigationBinding> binding_;

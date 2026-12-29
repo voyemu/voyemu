@@ -15,6 +15,7 @@ struct CastFixture {
     Clock::time_point now = Clock::now();
     unsigned sequence[2]{400, 300};
     std::uint16_t client_port = 0x1234;
+    CastPeer remote = CastPeer::tap;
     // Set before packet() to emit a QNX segment that acknowledges an exact byte
     // position of the Android stream instead of everything sent so far.
     std::optional<std::uint32_t> forced_ack;
@@ -42,8 +43,8 @@ struct CastFixture {
         frame[14] = 0x45;
         frame[17] = static_cast<std::uint8_t>(40 + bytes.size());
         frame[23] = 6;
-        put(26, qnx ? 0xac106416 : 0xac106415);
-        put(30, qnx ? 0xac106415 : 0xac106416);
+        put(26, qnx ? static_cast<unsigned>(remote) : 0xac106415);
+        put(30, qnx ? 0xac106415 : static_cast<unsigned>(remote));
         put(34, qnx ? 0x00500000u | client_port : (unsigned(client_port) << 16) | 80u);
         put(38, sequence[qnx]);
         put(42, sequence[!qnx]);

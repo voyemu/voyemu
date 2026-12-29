@@ -14,6 +14,7 @@ class LiveNavigation {
     std::string source, owners;
     std::uint64_t request{};
     bool spent{};
+    navi::DisplayLease display_{};
     media::ReadClock::time_point renewed{}, expires{};
     NavigationGeneration feed;
 
@@ -142,7 +143,8 @@ class LiveNavigation {
     }
 
     bool reject() {
-        spent = spent || feed.binding().has_value();
+        spent = spent || feed.binding().has_value() || display_.show;
+        display_ = {};
         feed.revoke();
 
         return false;
@@ -153,8 +155,52 @@ public:
         return feed.backing;
     }
 
-    LiveNavigation(std::filesystem::path path, std::string session, std::uint64_t generation)
-        : feed(std::move(path), std::move(session), generation) {}
+    LiveNavigation(std::filesystem::path path, std::string session, std::uint64_t generation,
+                   bool shared = false)
+        : feed(std::move(path), std::move(session), generation, shared) {}
+
+    navi::Import import_display(const navi::DisplayInputs &inputs) {
+        navi::DisplayLease lease;
+        {
+            std::lock_guard lock(mutex);
+
+            if (spent || expired() || !display_.show) {
+                reject();
+
+                return navi::Import::lost;
+            }
+
+            lease = display_;
+        }
+        // STOP can retire the lease while acquiring or copying either client.
+        navi::Import result = navi::Import::lost;
+
+        try {
+            result = feed.import_display(lease, inputs);
+        } catch (...) {
+            std::lock_guard lock(mutex);
+
+            if (display_ == lease) {
+                reject();
+            }
+
+            throw;
+        }
+
+        std::lock_guard lock(mutex);
+
+        if (display_ != lease) {
+            return navi::Import::lost;
+        }
+
+        if (result == navi::Import::lost || result == navi::Import::missing || expired()) {
+            reject();
+
+            return result == navi::Import::missing ? result : navi::Import::lost;
+        }
+
+        return result;
+    }
 
     void observe(IviCastEvidence next) {
         std::lock_guard lock(mutex);
@@ -212,9 +258,40 @@ public:
         return cast;
     }
 
+    bool lease_display(const IviCastEvidence &before, std::uint64_t generation,
+                       std::uint64_t android_pid, std::uint64_t nonce) {
+        std::lock_guard lock(mutex);
+        const auto ns = [](auto time) {
+            return static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch())
+                            .count());
+        };
+        const auto now = ns(media::ReadClock::now());
+
+        if (spent || expired() || !current.request || !current.same_show(before) || !current.link ||
+            !current.connection || !current.generation || !current.pid ||
+            (current.event & 7) != 1 || (current.view != 1 && current.view != 4) || !generation ||
+            !android_pid || !nonce || feed.binding() ||
+            (display_.show &&
+             (display_.android_pid != android_pid || display_.android_generation != generation ||
+              display_.screen_nonce != nonce || now >= display_.expires_ns))) {
+            return reject();
+        }
+
+        display_ = {current.request,
+                    generation,
+                    android_pid,
+                    nonce,
+                    display_.show ? display_.opened_ns : now,
+                    ns(renewed + admission_max_age)};
+        feed.display(display_);
+
+        return true;
+    }
+
     bool revoke() {
         std::lock_guard lock(mutex);
-        const bool active = feed.binding().has_value();
+        const bool active = feed.binding().has_value() || display_.show;
 
         reject();
 
@@ -225,6 +302,8 @@ public:
         std::lock_guard lock(mutex);
 
         current = {};
+        display_ = {};
+        spent = true;
         feed.close();
     }
 
@@ -241,9 +320,10 @@ public:
                                   : navigation_pair(m.history);
         std::lock_guard lock(mutex);
 
-        if (spent || expired() || !pair || !current.request || !before.same_show(current) ||
-            !current.connection || !current.link || !current.generation || !current.pid ||
-            (current.event & 7) != 1 || !m.history.contains("graphics_incarnations_sha256")) {
+        if (spent || display_.show || expired() || !pair || !current.request ||
+            !before.same_show(current) || !current.connection || !current.link ||
+            !current.generation || !current.pid || (current.event & 7) != 1 ||
+            !m.history.contains("graphics_incarnations_sha256")) {
             return reject();
         }
 

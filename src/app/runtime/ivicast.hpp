@@ -8,6 +8,12 @@
 #include <string_view>
 
 namespace voyemu {
+// Passive filters only. The diagnostic tap address does not identify the dedicated OEM peer.
+enum class CastPeer : unsigned {
+    tap = 0xac106416,      // 172.16.100.22
+    dedicated = 0xac106829 // 172.16.104.41
+};
+
 // Private to the relay and the live reader. Never serialize into IPC or diagnostics.
 struct CastStream {
     unsigned client{}, port{};
@@ -103,6 +109,7 @@ class IviCastMonitor {
     Time pulse{}, reply{}, opened{};
 
     mutable CastTrace trace;
+    CastPeer endpoint = CastPeer::tap;
 
     void cancel(std::string_view reason) {
         if (armed) {
@@ -437,11 +444,18 @@ public:
         disconnect();
     }
 
+    void select(CastPeer peer) {
+        if (endpoint != peer) {
+            disconnect();
+            endpoint = peer;
+        }
+    }
+
     // Observe only the two directions of the stock CanBus -> ivcd TCP flow.
     // Retain only framing state and a bounded retransmission window. No mid-stream resync.
     void ethernet(Bytes b, bool from_qnx, Time now) {
         if (b.size() < 34 || word(b, 12) != 0x0800 || b[23] != 6 ||
-            wide(b, from_qnx ? 26 : 30) != 0xac106416) {
+            wide(b, from_qnx ? 26 : 30) != static_cast<unsigned>(endpoint)) {
             return;
         }
 

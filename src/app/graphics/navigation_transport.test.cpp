@@ -115,7 +115,15 @@ int main(int argc, char **argv) {
             });
             navi::Reader reader(path);
             auto update = reader.latest();
-            assert(!update);
+            assert(!update && !reader.display().show);
+            const navi::DisplayLease lease{1, 2, 3, 4, 5, 6};
+            rejects([&] {
+                writer.display(lease);
+            });
+            rejects([&] {
+                navi::Reader shared(path, true);
+            });
+            assert(!reader.display().show && !reader.latest());
             const auto initial = frame(1, 102);
             writer.publish(first, initial, 105);
             update = reader.latest();
@@ -196,6 +204,136 @@ int main(int argc, char **argv) {
             const auto update = reader.latest();
             assert(update && update->binding && update->frame && update->frame->number == 5 &&
                    *update->binding == renewed);
+        }
+
+        // A shared display is not a legacy navigation channel. The producer
+        // supplies two independent, pinned client commits, not one GL window.
+        {
+            using namespace graphics;
+            auto backing = path.parent_path() / "display";
+            navi::Writer writer(backing, true);
+            navi::Reader reader(backing, true);
+            rejects([&] {
+                navi::Reader legacy(backing);
+            });
+            constexpr std::size_t pitch = frames::stride + 16;
+            auto u = std::make_shared<std::vector<std::byte>>(pitch * frames::height,
+                                                              std::byte{255});
+            auto q = std::make_shared<std::vector<std::byte>>(2 * frames::pixel_bytes);
+            (*u)[pitch] = std::byte{42};
+            (*q)[frames::pixel_bytes] = std::byte{62};
+            const auto t = DisplayClock::now();
+            const auto ns =
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch())
+                            .count();
+            const navi::DisplayLease lease{
+                    1, 2, 3, 4, std::uint64_t(ns), std::uint64_t(ns + 245000000)};
+            writer.display(lease);
+            assert(reader.display() == lease && !reader.latest());
+            assert(writer.import_display(lease, 5, {}) == navi::Import::missing);
+            navi::DisplayUpdate out;
+            assert(!reader.read_display(lease, out));
+            navi::DisplayInputs inputs;
+            DisplayPlane la{la_output, {2, 3, 10},        1,
+                            11,        frames::width,     frames::height,
+                            pitch,     PlaneFormat::rgba, PlaneAlpha::opaque,
+                            t,         t + 240ms,         *u};
+            DisplayPlane base{cluster_base,
+                              {5, 6, 7},
+                              2,
+                              21,
+                              frames::width,
+                              frames::height,
+                              frames::stride,
+                              PlaneFormat::bgra,
+                              PlaneAlpha::straight,
+                              t,
+                              t + 240ms,
+                              std::span(*q).first(frames::pixel_bytes)};
+            auto overlay = base;
+            overlay.route = cluster_overlay;
+            overlay.buffer = 3;
+            overlay.pixels = std::span(*q).subspan(frames::pixel_bytes);
+            inputs.android = [&](auto) {
+                return navi::Scanout{u, {la}, [] {
+                                         return true;
+                                     }};
+            };
+            inputs.cluster = [&](auto) {
+                return navi::Scanout{q, {overlay, base}, [] {
+                                         return true;
+                                     }};
+            };
+            auto send = [&] {
+                return writer.import_display(lease, 5, inputs);
+            };
+            // STOP while the A11 consumer waits for acquire must not start a WFD acquire.
+            auto android = inputs.android;
+            auto cluster = inputs.cluster;
+            unsigned second_acquires = 0;
+            inputs.cluster = [&](auto token) {
+                ++second_acquires;
+
+                return cluster(token);
+            };
+            inputs.android = [&](auto token) {
+                writer.revoke();
+
+                return android(token);
+            };
+            assert(send() == navi::Import::lost && !second_acquires && u.use_count() == 1);
+            inputs.android = android;
+            writer.display(lease);
+            la.route.port = 4;
+            assert(send() == navi::Import::lost && !second_acquires);
+            la.route = la_output;
+            inputs.cluster = cluster;
+            la.sampled = t - 1ms;
+            assert(send() == navi::Import::waiting && !reader.read_display(lease, out));
+            la.sampled = t;
+            base.sampled = t - 1ms;
+            assert(send() == navi::Import::waiting && !reader.read_display(lease, out));
+            assert(u.use_count() == 1 && q.use_count() == 1);
+            base.sampled = t;
+            assert(send() == navi::Import::committed && reader.read_display(lease, out));
+            assert(out.count == 3 && out.planes[0].pixels[frames::stride] == std::byte{42} &&
+                   out.planes[2].pixels[0] == std::byte{62});
+            assert(send() == navi::Import::unchanged && !reader.read_display(lease, out));
+            ++la.commit;
+            la.sampled = t - 1ms;
+            assert(send() == navi::Import::lost);
+            la.sampled = t;
+
+            // A fence lost during the copy must leave the published slot alone,
+            // including after two consecutive failures on a two-slot backing.
+            for (unsigned attempt = 0; attempt != 2; ++attempt) {
+                int checks = 0;
+                inputs.cluster = [&](auto token) {
+                    auto result = cluster(token);
+
+                    result.current = [&] {
+                        return ++checks == 1;
+                    };
+
+                    return result;
+                };
+                assert(send() == navi::Import::lost && checks == 2 && reader.current(out.revision));
+            }
+
+            inputs.cluster = cluster;
+            ++overlay.commit;
+            assert(send() == navi::Import::lost);
+            ++base.commit;
+            la.route.port = 4;
+            assert(send() == navi::Import::lost);
+            la.route = la_output;
+            ++la.owner.incarnation;
+            assert(send() == navi::Import::lost);
+            --la.owner.incarnation;
+            assert(send() == navi::Import::committed && !reader.current(out.revision));
+            writer.revoke();
+            assert(!reader.display().show && !reader.read_display(lease, out) &&
+                   u.use_count() == 1 && q.use_count() == 1);
         }
 
         // A reader of an absent backing stays silent.

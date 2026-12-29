@@ -21,14 +21,46 @@ struct alignas(64) Header {
     std::uint64_t file_bytes, slot_bytes, record_bytes, pixel_bytes_low;
     std::uint32_t reserved;
     alignas(64) std::uint64_t published;
+    std::uint64_t lease_stamp;
+    std::uint64_t lease[6];
 };
 static_assert(sizeof(Header) == 128, "Navigation header ABI");
 static_assert(std::atomic<std::uint64_t>::is_always_lock_free,
               "Shared transport needs lock-free 64-bit atomics");
 
 constexpr std::size_t header_bytes = sizeof(Header);
-constexpr std::size_t slot_bytes = sizeof(Record) + pixel_capacity;
-constexpr std::size_t file_bytes = header_bytes + slots * slot_bytes;
+// Version 2 is selected only for a pinned shared display. Old Screen feeds
+// retain their exact record layout and extent. Plane rows travel without padding.
+struct PlaneInfo {
+    graphics::PlaneRoute route;
+    graphics::PlaneOwner owner;
+    std::uint64_t buffer, commit, sampled, expires;
+    unsigned stride;
+    graphics::PlaneFormat format;
+    graphics::PlaneAlpha alpha;
+    bool operator==(const PlaneInfo &) const = default;
+};
+struct alignas(64) Latch {
+    std::uint64_t stamp, show, opened, count;
+    std::array<PlaneInfo, 3> planes;
+};
+static_assert(std::is_trivially_copyable_v<Latch>);
+
+constexpr std::size_t capacity(bool shared) {
+    return shared ? 3 * frames::pixel_bytes : pixel_capacity;
+}
+
+constexpr std::size_t slot_extent(bool shared) {
+    return (shared ? sizeof(Latch) : sizeof(Record)) + capacity(shared);
+}
+
+constexpr std::size_t extent(bool shared) {
+    return header_bytes + slots * slot_extent(shared);
+}
+
+std::uint64_t ns(graphics::DisplayClock::time_point t) {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count();
+}
 
 std::uint64_t acquire(std::uint64_t &value) {
     return std::atomic_ref(value).load(std::memory_order_acquire);
@@ -51,8 +83,16 @@ struct Mapping {
         return *reinterpret_cast<Header *>(data);
     }
 
+    bool shared{};
+
+    Latch &latch(std::uint64_t generation) {
+        return *reinterpret_cast<Latch *>(data + header_bytes +
+                                          (generation % slots) * slot_extent(true));
+    }
+
     Record &record(std::uint64_t generation) {
-        return *reinterpret_cast<Record *>(data + header_bytes + (generation % slots) * slot_bytes);
+        return *reinterpret_cast<Record *>(data + header_bytes +
+                                           (generation % slots) * slot_extent(false));
     }
 
     std::byte *pixels(std::uint64_t generation) {
@@ -250,26 +290,29 @@ bool same_binding(const Record &a, const Record &b) {
            std::memcmp(a.producer_clock, b.producer_clock, 32) == 0;
 }
 
-void validate_header(Header &header) {
-    if (acquire(header.magic_value) != magic || header.version != 1 ||
+void validate_header(Header &header, bool shared) {
+    if (acquire(header.magic_value) != magic || header.version != (shared ? 2u : 1u) ||
         header.header_bytes != header_bytes || header.slot_count != slots ||
-        header.file_bytes != file_bytes || header.slot_bytes != slot_bytes ||
-        header.record_bytes != sizeof(Record) || header.pixel_bytes_low != pixel_capacity ||
-        header.reserved) {
+        header.file_bytes != extent(shared) || header.slot_bytes != slot_extent(shared) ||
+        header.record_bytes != (shared ? sizeof(Latch) : sizeof(Record)) ||
+        header.pixel_bytes_low != capacity(shared) || header.reserved) {
         throw VoyemuError("NAVIGATION_TRANSPORT", "navigation backing ABI");
     }
 }
 } // namespace
 
 struct Writer::Impl {
-    std::mutex mutex;
+    std::mutex mutex, transfer;
     Mapping map;
     std::uint64_t generation = 0;
+    DisplayLease lease{};
+    Latch previous{};
 
     void publish(const media::NavigationBinding &binding,
                  const std::optional<media::NavigationFrame> &frame, std::uint64_t producer_now,
                  std::uint32_t kind) {
-        if (frame && (frame->pixels.size() > pixel_capacity || !frame->pixels.size())) {
+        if (map.shared ||
+            (frame && (frame->pixels.size() > pixel_capacity || !frame->pixels.size()))) {
             throw VoyemuError("NAVIGATION_TRANSPORT", "frame extent");
         }
 
@@ -309,7 +352,9 @@ struct Writer::Impl {
     }
 };
 
-Writer::Writer(std::filesystem::path path) : impl_(std::make_unique<Impl>()) {
+Writer::Writer(std::filesystem::path path, bool shared) : impl_(std::make_unique<Impl>()) {
+    impl_->map.shared = shared;
+
     if (std::filesystem::exists(path) || std::filesystem::is_symlink(path)) {
         throw VoyemuError("NAVIGATION_TRANSPORT", "navigation producer already exists");
     }
@@ -335,7 +380,7 @@ Writer::Writer(std::filesystem::path path) : impl_(std::make_unique<Impl>()) {
         }
     } cleanup{impl_->map, pending};
 
-    switch (impl_->map.view.open(pending, file_bytes, true, true)) {
+    switch (impl_->map.view.open(pending, extent(shared), true, true)) {
     case os::FileView::Opening::opened:
         impl_->map.data = impl_->map.view.data();
         break;
@@ -346,14 +391,14 @@ Writer::Writer(std::filesystem::path path) : impl_(std::make_unique<Impl>()) {
     auto &header = impl_->map.header();
     std::memset(reinterpret_cast<void *>(&header), 0, header_bytes);
     header.magic_value = magic;
-    header.version = 1;
+    header.version = shared ? 2 : 1;
     header.header_bytes = header_bytes;
     header.slot_count = slots;
-    header.file_bytes = file_bytes;
-    header.slot_bytes = slot_bytes;
-    header.record_bytes = sizeof(Record);
-    header.pixel_bytes_low = pixel_capacity;
-    validate_header(header);
+    header.file_bytes = extent(shared);
+    header.slot_bytes = slot_extent(shared);
+    header.record_bytes = shared ? sizeof(Latch) : sizeof(Record);
+    header.pixel_bytes_low = capacity(shared);
+    validate_header(header, shared);
     release(header.published, 0);
 
     if (impl_->map.view.current(pending) != os::FileView::Identity::same) {
@@ -385,14 +430,202 @@ void Writer::publish(const media::NavigationBinding &binding,
     impl_->publish(binding, frame, producer_now, kind_frame);
 }
 
+void Writer::display(const DisplayLease &lease) {
+    std::lock_guard lock(impl_->mutex);
+
+    if (!impl_->map.shared || !impl_->map.data) {
+        throw VoyemuError("NAVIGATION_TRANSPORT", "display lease requires a shared backing");
+    }
+
+    auto &h = impl_->map.header();
+    auto stamp = std::atomic_ref(h.lease_stamp);
+
+    stamp.fetch_add(1, std::memory_order_acq_rel);
+
+    if (!lease.show || lease.show != impl_->lease.show ||
+        lease.opened_ns != impl_->lease.opened_ns) {
+        release(h.published, 0);
+        impl_->previous = {};
+    }
+
+    impl_->lease = lease;
+    const std::array fields{lease.show,         lease.android_generation, lease.android_pid,
+                            lease.screen_nonce, lease.opened_ns,          lease.expires_ns};
+
+    for (std::size_t i = 0; i < fields.size(); ++i) {
+        release(h.lease[i], fields[i]);
+    }
+
+    stamp.fetch_add(1, std::memory_order_release);
+}
+
+Import Writer::import_display(const DisplayLease &lease, std::uint64_t qnx,
+                              const DisplayInputs &inputs) {
+    using namespace graphics;
+    auto &p = *impl_;
+
+    if (!p.map.shared || !lease.show || !lease.screen_nonce || !lease.opened_ns || !qnx) {
+        return Import::lost;
+    }
+
+    if (!inputs.android || !inputs.cluster) {
+        return Import::missing;
+    }
+
+    // Never hold the relay lock across an acquire fence. STOP can arrive during
+    // either wait; do not request a second buffer on an already retired show.
+    const auto leased = [&] {
+        std::lock_guard lock(p.mutex);
+        const auto now = ns(DisplayClock::now());
+
+        return p.map.data && p.lease == lease && lease.opened_ns <= now && now < lease.expires_ns;
+    };
+
+    if (!leased()) {
+        return Import::lost;
+    }
+
+    const auto u = inputs.android(lease);
+
+    if (!u.pin || !u.current || u.planes.size() != 1 || !u.current() || !leased()) {
+        return Import::lost;
+    }
+
+    const auto &la = u.planes.front();
+
+    if (la.route != la_output || la.owner.pid != lease.android_pid ||
+        la.owner.generation != lease.android_generation ||
+        !valid_plane(la, true, DisplayClock::now())) {
+        return Import::lost;
+    }
+
+    const auto q = inputs.cluster(lease);
+
+    if (!q.pin || !q.current || (q.planes.size() != 1 && q.planes.size() != 2) || !q.current() ||
+        !u.current() || !leased()) {
+        return Import::lost;
+    }
+
+    std::array<const DisplayPlane *, 3> ordered{&la, &q.planes.front(), nullptr};
+
+    if (q.planes.size() == 2) {
+        ordered[2] = &q.planes.back();
+
+        if (ordered[1]->route == cluster_overlay) {
+            std::swap(ordered[1], ordered[2]);
+        }
+    }
+
+    if (ordered[1]->route != cluster_base || ordered[1]->owner.generation != qnx ||
+        (ordered[2] &&
+         (ordered[2]->route != cluster_overlay || ordered[2]->owner != ordered[1]->owner ||
+          ordered[2]->buffer == ordered[1]->buffer || ordered[2]->commit != ordered[1]->commit))) {
+        return Import::lost;
+    }
+
+    Latch next{};
+    next.show = lease.show;
+    next.opened = lease.opened_ns;
+    next.count = 1 + q.planes.size();
+    const auto now = DisplayClock::now();
+    auto deadline = lease.expires_ns;
+    bool predates_show = false;
+
+    for (std::size_t i = 0; i < next.count; ++i) {
+        const auto &s = *ordered[i];
+
+        if (!valid_plane(s, i == 0, now)) {
+            return Import::lost;
+        }
+
+        predates_show |= ns(s.sampled) < lease.opened_ns;
+        deadline = std::min(deadline, ns(s.expires));
+        next.planes[i] = {s.route,       s.owner,  s.buffer, s.commit, ns(s.sampled),
+                          ns(s.expires), s.stride, s.format, s.alpha};
+    }
+
+    std::lock_guard transfer(p.transfer);
+    std::uint64_t revision;
+    {
+        std::lock_guard lock(p.mutex);
+
+        if (!p.map.data || p.lease != lease || ns(DisplayClock::now()) >= deadline) {
+            return Import::lost;
+        }
+
+        // A newly admitted show races the first independent Android and WFD
+        // posts. Never import a pre-show latch, or wait past its own expiry.
+        if (predates_show) {
+            return p.previous.show ? Import::lost : Import::waiting;
+        }
+
+        if (p.previous.show) {
+            for (unsigned i = 0; i < 2; ++i) {
+                const auto &a = p.previous.planes[i], &b = next.planes[i];
+
+                if (a.owner != b.owner || a.commit > b.commit || b.sampled < a.sampled ||
+                    (a.commit == b.commit &&
+                     (a != b || (i && next.planes[2] != p.previous.planes[2])))) {
+                    return Import::lost;
+                }
+            }
+
+            if (next.planes == p.previous.planes) {
+                return Import::unchanged;
+            }
+        }
+
+        revision = p.generation + 1;
+    }
+    auto &slot = p.map.latch(revision);
+    release(slot.stamp, revision * 2 + 1);
+    slot.show = next.show;
+    slot.opened = next.opened;
+    slot.count = next.count;
+    slot.planes = next.planes;
+    auto *dst = reinterpret_cast<std::byte *>(&slot) + sizeof(Latch);
+
+    for (std::size_t i = 0; i < next.count; ++i) {
+        const auto &s = *ordered[i];
+
+        for (unsigned y = 0; y < frames::height; ++y) {
+            std::memcpy(dst, s.pixels.data() + std::size_t(y) * s.stride, frames::stride);
+            dst += frames::stride;
+        }
+    }
+
+    if (!u.current() || !q.current()) {
+        return Import::lost;
+    }
+
+    std::lock_guard lock(p.mutex);
+
+    if (p.lease != lease || ns(DisplayClock::now()) >= deadline) {
+        return Import::lost;
+    }
+
+    p.generation = revision;
+    p.previous = next;
+    release(slot.stamp, revision * 2 + 2);
+    release(p.map.header().published, revision);
+
+    return Import::committed;
+}
+
 void Writer::revoke() {
+    if (impl_->map.shared) {
+        display({});
+
+        return;
+    }
+
     std::lock_guard lock(impl_->mutex);
 
     impl_->publish(media::NavigationBinding{}, {}, 1, kind_revoke);
 }
 
 void Writer::close_backing(const std::filesystem::path &path) {
-    std::lock_guard lock(impl_->mutex);
+    std::scoped_lock lock(impl_->transfer, impl_->mutex);
 
     if (impl_->map.view.current(path) == os::FileView::Identity::same) {
         impl_->map.reset();
@@ -413,10 +646,10 @@ struct Reader::Impl {
     std::uint64_t applied = 0, sample = 0;
 
     bool reopen() {
-        switch (map.view.open(path, file_bytes, false, false)) {
+        switch (map.view.open(path, extent(map.shared), false, false)) {
         case os::FileView::Opening::opened:
             map.data = map.view.data();
-            validate_header(map.header());
+            validate_header(map.header(), map.shared);
 
             return true;
         case os::FileView::Opening::absent:
@@ -429,15 +662,109 @@ struct Reader::Impl {
     }
 };
 
-Reader::Reader(std::filesystem::path path) : impl_(std::make_unique<Impl>()) {
+Reader::Reader(std::filesystem::path path, bool shared) : impl_(std::make_unique<Impl>()) {
+    impl_->map.shared = shared;
     impl_->path = std::move(path);
     impl_->reopen();
 }
 
 Reader::~Reader() = default;
 
+DisplayLease Reader::display() const {
+    auto &map = impl_->map;
+
+    if (!map.shared || !map.data || !acquire(map.header().lease[0]) ||
+        map.view.current(impl_->path) != os::FileView::Identity::same) {
+        return {};
+    }
+
+    auto &h = map.header();
+
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        const auto stamp = acquire(h.lease_stamp);
+
+        if (stamp % 2) {
+            continue;
+        }
+
+        const DisplayLease lease{acquire(h.lease[0]), acquire(h.lease[1]), acquire(h.lease[2]),
+                                 acquire(h.lease[3]), acquire(h.lease[4]), acquire(h.lease[5])};
+
+        if (stamp == acquire(h.lease_stamp)) {
+            return lease;
+        }
+    }
+
+    return {};
+}
+
+bool Reader::current(std::uint64_t revision) const {
+    auto &map = impl_->map;
+
+    return map.shared && map.data && revision && acquire(map.header().published) == revision &&
+           acquire(map.latch(revision).stamp) == revision * 2 + 2;
+}
+
+bool Reader::read_display(const DisplayLease &lease, DisplayUpdate &out) {
+    auto &p = *impl_;
+
+    if (!p.map.shared || !p.map.data || !lease.show) {
+        return false;
+    }
+
+    const auto revision = acquire(p.map.header().published);
+
+    if (revision <= p.applied || !current(revision)) {
+        return false;
+    }
+
+    const auto &slot = p.map.latch(revision);
+    const auto copy = slot;
+
+    if (copy.count < 2 || copy.count > 3 || copy.show != lease.show ||
+        copy.opened != lease.opened_ns) {
+        return false;
+    }
+
+    out.storage.resize(copy.count * frames::pixel_bytes);
+    std::memcpy(out.storage.data(), reinterpret_cast<const std::byte *>(&slot) + sizeof(Latch),
+                out.storage.size());
+
+    if (!current(revision)) {
+        return false;
+    }
+
+    out.revision = p.applied = revision;
+    out.binding = {copy.planes[0].owner, copy.planes[1].owner, copy.show};
+    out.count = copy.count;
+
+    for (std::size_t i = 0; i < copy.count; ++i) {
+        const auto &s = copy.planes[i];
+        out.planes[i] = {
+                s.route,
+                s.owner,
+                s.buffer,
+                s.commit,
+                frames::width,
+                frames::height,
+                frames::stride,
+                s.format,
+                s.alpha,
+                graphics::DisplayClock::time_point(std::chrono::nanoseconds(s.sampled)),
+                graphics::DisplayClock::time_point(std::chrono::nanoseconds(s.expires)),
+                std::span(out.storage).subspan(i * frames::pixel_bytes, frames::pixel_bytes)};
+    }
+
+    return true;
+}
+
 std::optional<Reader::Update> Reader::latest() {
     auto &impl = *impl_;
+
+    if (impl.map.shared) {
+        return {};
+    }
+
     const auto identity = impl.map.data ? impl.map.view.current(impl.path)
                                         : os::FileView::Identity::same;
 
