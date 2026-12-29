@@ -8,6 +8,12 @@ import java.util.regex.Pattern;
 
 /** WMS text metadata joins require the exact ViewServer WindowState identity hash. */
 final class WindowMetadata {
+    // Only the animator's Surface line describes the applied alpha. Do not round a positive
+    // fraction down to zero or treat a missing Surface line as proof of hiding.
+    private static final Pattern HIDDEN_SURFACE =
+            Pattern.compile(
+                    "^\\s+Surface: shown=(?:false|true layer=-?\\d+ alpha=-?0(?:\\.0+)?)(?:\\s|$)");
+
     // Dropping trailing empty lines is intended.
     @SuppressWarnings("StringSplitter")
     static void assignDisplays(Map<String, Window> windows, String metadata) {
@@ -16,6 +22,7 @@ final class WindowMetadata {
         Pattern display = Pattern.compile("\\bmDisplayId=(\\d+)\\b");
 
         assignFocus(windows, metadata);
+        java.util.Set<String> matched = new java.util.HashSet<>();
         Window current = null;
         int currentIndent = -1;
 
@@ -27,6 +34,8 @@ final class WindowMetadata {
                 currentIndent = h.group(1).length();
 
                 if (current != null) {
+                    // The last order can mask fields inherited from an earlier heading.
+                    current.repeatedWmsHeading = !matched.add(current.hash);
                     current.order = Integer.valueOf(h.group(2));
                 }
 
@@ -152,6 +161,8 @@ final class WindowMetadata {
             current.hasSurface = Boolean.valueOf(surface.group(1));
         }
 
+        current.surfaceHidden |= HIDDEN_SURFACE.matcher(line).find();
+
         Matcher draw = Pattern.compile("\\bmDrawState=([A-Z_]+)\\b").matcher(line);
 
         if (draw.find()) {
@@ -255,6 +266,49 @@ final class WindowMetadata {
         }
 
         return result.toString();
+    }
+
+    // readWindows consumes LIST independently on each display. Accept a different interleaving
+    // only with the original snapshot, known, unchanged WMS positions and identical ordered
+    // identities on every display. An unassigned window cannot be partitioned safely.
+    static boolean sameDisplayLists(
+            String snapshot,
+            Map<String, Window> before,
+            Map<String, Window> after,
+            java.util.Set<Integer> displays) {
+        if (displays.size() < 2 || !snapshot.equals(identities(before, displays))) {
+            return false;
+        }
+
+        java.util.Set<Integer> positions = new java.util.HashSet<>();
+
+        for (Window window : before.values()) {
+            if (!inScope(window, displays)) {
+                continue;
+            }
+
+            Window next = after.get(window.hash);
+
+            if (window.display == null
+                    || window.order == null
+                    || !positions.add(window.order)
+                    || window.repeatedWmsHeading
+                    || next == null
+                    || next.repeatedWmsHeading
+                    || !window.order.equals(next.order)) {
+                return false;
+            }
+        }
+
+        for (Integer display : displays) {
+            java.util.Set<Integer> one = java.util.Collections.singleton(display);
+
+            if (!identities(before, one).equals(identities(after, one))) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static String identity(Window window) {

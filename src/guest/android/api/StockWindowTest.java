@@ -225,7 +225,7 @@ public final class StockWindowTest {
         transition(after, before, "window_drawn_changed");
         changed.drawn = true;
         changed.obscured = null;
-        changed.touchable = true;
+        changed.touchable = false;
         changed.currentFocus = true;
         transition(before, after, null);
         changed.obscured = true;

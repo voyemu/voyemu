@@ -28,10 +28,37 @@ enum ObserverSource {
         return this != BRIDGE;
     }
 
+    // Keep the existing fence between a WMS candidate and an absent window, even when
+    // the animator rules out rendering the candidate. A transparent window can take input.
+    enum Participation {
+        VISIBLE,
+        INPUT_ONLY,
+        HIDDEN,
+        NONE
+    }
+
+    Participation participation(ViewServer.Window window, int width, int height) {
+        if (!strictDisplay()) {
+            return Visibility.window(window, width, height)
+                    ? Participation.VISIBLE
+                    : Participation.NONE;
+        }
+
+        if (!Visibility.stockWindow(window, width, height)) {
+            return Participation.NONE;
+        }
+
+        if (!window.surfaceHidden) {
+            return Participation.VISIBLE;
+        }
+
+        return Boolean.TRUE.equals(window.touchable)
+                ? Participation.INPUT_ONLY
+                : Participation.HIDDEN;
+    }
+
     boolean window(ViewServer.Window window, int width, int height) {
-        return strictDisplay()
-                ? Visibility.stockWindow(window, width, height)
-                : Visibility.window(window, width, height);
+        return participation(window, width, height) == Participation.VISIBLE;
     }
 
     List<ViewDump.Node> parse(String dump, boolean truncated) {
@@ -57,9 +84,10 @@ enum ObserverSource {
         boolean stable = identity.equals(WindowMetadata.identities(after, displays));
 
         if (!strictDisplay()) {
-            return stable;
+            return stable && visibilityChange(before, after, sizes) == null;
         }
 
+        stable = stable || WindowMetadata.sameDisplayLists(identity, before, after, displays);
         String detail =
                 stable
                         ? visibilityChange(before, after, sizes)
@@ -74,14 +102,17 @@ enum ObserverSource {
     }
 
     // Mirror readWindows: an unassigned visible window affects completeness, not just nodes.
-    private boolean contributes(ViewServer.Window candidate, java.util.Map<Integer, int[]> sizes) {
+    private Participation participation(
+            ViewServer.Window candidate, java.util.Map<Integer, int[]> sizes) {
         if (candidate.display == null) {
-            return !sizes.isEmpty() && window(candidate, Integer.MAX_VALUE, Integer.MAX_VALUE);
+            return sizes.isEmpty()
+                    ? Participation.NONE
+                    : participation(candidate, Integer.MAX_VALUE, Integer.MAX_VALUE);
         }
 
         int[] size = sizes.get(candidate.display);
 
-        return size != null && window(candidate, size[0], size[1]);
+        return size == null ? Participation.NONE : participation(candidate, size[0], size[1]);
     }
 
     private String visibilityChange(
@@ -91,7 +122,26 @@ enum ObserverSource {
         for (ViewServer.Window previous : before.values()) {
             ViewServer.Window next = after.get(previous.hash);
 
-            if (next == null || contributes(previous, sizes) == contributes(next, sizes)) {
+            if (next == null) {
+                continue;
+            }
+
+            // A visible window can start or stop blocking a lower candidate without moving.
+            boolean touchChanged =
+                    Boolean.TRUE.equals(previous.touchable) != Boolean.TRUE.equals(next.touchable);
+
+            if (!strictDisplay() && !touchChanged) {
+                continue;
+            }
+
+            Participation prior = participation(previous, sizes);
+            Participation current = participation(next, sizes);
+
+            if (prior == Participation.VISIBLE && current == prior && touchChanged) {
+                return "window_participation_changed";
+            }
+
+            if (!strictDisplay() || prior == current) {
                 continue;
             }
 

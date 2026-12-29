@@ -614,6 +614,7 @@ public final class ObserverMain {
         String partialReason;
         // The node occlusion that the window being read implies, or null when it is unknown.
         String occlusion;
+        boolean touchBlocked;
 
         SurfaceRead(int slot, android.view.Display display, android.graphics.Point size) {
             this.slot = slot;
@@ -694,6 +695,7 @@ public final class ObserverMain {
 
         scope.sizes.put(display, new int[] {read.size.x, read.size.y});
         java.util.List<ViewServer.Window> own = new java.util.ArrayList<>();
+        java.util.List<ViewServer.Window> hidden = new java.util.ArrayList<>();
 
         for (ViewServer.Window window : scope.windows.values()) {
             if (window.display == null) {
@@ -701,9 +703,15 @@ public final class ObserverMain {
                 if (source.window(window, Integer.MAX_VALUE, Integer.MAX_VALUE)) {
                     unavailable.put(window.hash);
                 }
-            } else if (window.display == display
-                    && source.window(window, read.size.x, read.size.y)) {
-                own.add(window);
+            } else if (window.display == display) {
+                ObserverSource.Participation participation =
+                        source.participation(window, read.size.x, read.size.y);
+
+                if (participation == ObserverSource.Participation.VISIBLE) {
+                    own.add(window);
+                } else if (participation == ObserverSource.Participation.INPUT_ONLY) {
+                    hidden.add(window);
+                }
             }
         }
 
@@ -728,6 +736,10 @@ public final class ObserverMain {
             ViewServer.Window cover = WindowStack.cover(window, own, read.size.x, read.size.y);
             JSONObject w = AttachedJson.window(window, layers.get(window.hash), cover);
             read.occlusion = cover == null ? null : "covered_by_window";
+            // A hidden surface may still take input. Do not expose its ID as a visible cover.
+            read.touchBlocked =
+                    cover != null
+                            || WindowStack.cover(window, hidden, read.size.x, read.size.y) != null;
 
             if (read.elements.length() >= MAX_NODES) {
                 w.put("read_complete", false)
@@ -1067,7 +1079,7 @@ public final class ObserverMain {
         n.put(
                 "actionable_candidate",
                 clip != null
-                        && read.occlusion == null
+                        && !read.touchBlocked
                         && Boolean.TRUE.equals(enabled)
                         && Boolean.TRUE.equals(clickable)
                         && Geometry.actionable(true, true, true, clip));

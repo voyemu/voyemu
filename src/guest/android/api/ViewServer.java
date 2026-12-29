@@ -48,11 +48,12 @@ final class ViewServer implements AutoCloseable {
         final String hash, title;
         Integer display, ownerUid, type;
         Integer sessionPid, sessionUid, order;
+        boolean repeatedWmsHeading;
         String sessionId, token, client;
         Boolean currentFocus, obscured;
         String ownerPackage;
         int[] frame;
-        boolean transformed;
+        boolean transformed, surfaceHidden;
         Boolean touchable, visible, hasSurface, focusable, drawn, viewVisible;
 
         Window(String hash, String title) {
