@@ -72,10 +72,11 @@ ln -s "$src/prepare/kernel/kernel-tool.sh" src/prepare/kernel/kernel-tool.sh
     done
     (
         # A relative public call with an exported CDPATH must still resolve one physical
-        # root: cd would otherwise print its resolution next to pwd -P there.
+        # root: cd would otherwise print its resolution next to pwd -P there. Neutralize a
+        # CDPATH inherited from the parent here, but export a real one for the tested script.
         cd ..
         mkdir "cdpath private work"
-        private=$(cd -P -- "cdpath private work" && pwd -P)
+        private=$(CDPATH= cd -P -- "cdpath private work" && pwd -P)
         export CDPATH=.
         for invalid in "$FIXTURE_ROOT" "$FIXTURE_ROOT/.local/work"; do
             status=0
