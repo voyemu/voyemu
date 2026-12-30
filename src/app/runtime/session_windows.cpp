@@ -246,9 +246,18 @@ os::FileObject write_handoff_file(const std::filesystem::path &path, const std::
 
     if (!WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &count, nullptr)) {
         error = GetLastError();
-    } else if (count != text.size()) {
+    }
+
+    // A short write truncates the handoff, so no later stage repairs it.
+    if (error == ERROR_SUCCESS && count != text.size()) {
         error = ERROR_WRITE_FAULT;
-    } else if (!FlushFileBuffers(file) || !GetFileInformationByHandle(file, &info)) {
+    }
+
+    if (error == ERROR_SUCCESS && !FlushFileBuffers(file)) {
+        error = GetLastError();
+    }
+
+    if (error == ERROR_SUCCESS && !GetFileInformationByHandle(file, &info)) {
         error = GetLastError();
     }
 
