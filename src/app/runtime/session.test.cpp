@@ -105,10 +105,10 @@ static unsigned reserve_loopback_port() {
 }
 
 namespace voyemu {
-// Short fixture root names: on the CI Windows checkout create_directory failed one character
-// above the 247-character limit of directories when the reboot scenario re-executed this test
-// with the cluster-language root nested under host-tmp (ci-b2b97c06). windows_path_budget() below
-// pins the chain that these names produce.
+static std::string vehicle_receiver_root_name() {
+    return "voyemu-vehicle-receiver-" + random_token();
+}
+
 static std::string cluster_language_root_name() {
     return "lang-" + random_token().substr(0, 12);
 }
@@ -117,21 +117,23 @@ static std::string qnx_reboot_root_name() {
     return "qnx-auto-" + random_token().substr(0, 12);
 }
 
-// Regression check of the Windows path budget, runnable on every host: it recomputes the longest
-// chain the fixture generates inside the CI checkout (C:\Users\runneradmin\voyemu-native-test, 39
-// characters) and fails when the generated names grow so that a directory would cross the Windows
-// limit of 247 characters for create_directory again. The 20-character reserve keeps the chain
-// below the published-file path too: the write_private_json staging drops its .pending suffix.
+// These are independent parent fixtures. A fake QEMU must never run either one in its
+// session's host-tmp: both the retiring control claim and the staging name would overflow.
 static void windows_path_budget() {
-    const std::string chain =
-            "C:\\Users\\runneradmin\\voyemu-native-test\\tmp\\" + qnx_reboot_root_name() +
-            "\\cleanup-failure\\.local\\machines\\test-profile\\sessions\\" + random_token() +
-            "\\host-tmp\\" + cluster_language_root_name() + "\\language-command.json.pending";
+    const std::string base = R"(C:\Users\runneradmin\voyemu-native-test-12345678901-1\tmp\)";
+    const auto history = base + vehicle_receiver_root_name() + R"(\producer-history\2\11)";
+    const auto session = base + qnx_reboot_root_name() +
+                         R"(\cleanup-failure\.local\machines\test-profile\sessions\)" +
+                         random_token();
 
-    if (chain.size() + 20 > 247) {
-        throw std::runtime_error("windows path budget regression: the fixture chain reached " +
-                                 std::to_string(chain.size()) +
-                                 " characters of the 247-character Windows directory limit");
+    for (const auto &path :
+         {history + "\\control-owner.json", history + "\\retirement.json.pending",
+          base + cluster_language_root_name() + "\\language-command.json.pending",
+          session + "\\session-owner.json.pending", session + "\\host-tmp"}) {
+        if (path.size() >= 260 || path.rfind('\\') > 247) {
+            throw std::runtime_error("Windows fixture path budget exceeded: " +
+                                     std::to_string(path.size()));
+        }
     }
 }
 
@@ -685,7 +687,7 @@ struct SessionPersistenceFixture {
     // successor owes a receipt of its own and no receipt of the dead receiver is accepted.
     static void vehicle_receiver_lifecycle() {
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
-                          ("voyemu-vehicle-receiver-" + random_token());
+                          vehicle_receiver_root_name();
         ensure_private_directory(root);
         {
             Session session(root, random_token());
@@ -734,6 +736,11 @@ struct SessionPersistenceFixture {
             const auto acknowledged = session.body_.state().at("sequence");
             assert(session.deliveries_["qnx"]["vehicle"]["status"] == "guest_acknowledged");
             session.retire_graphics_worker(0, true, "guest_pid_esrch", false);
+            const auto history = root / "producer-history/2/11";
+            assert(read_private_json(history / "control-owner.json").at("producer_address") ==
+                           dead &&
+                   read_private_json(history / "retirement.json").at("nonce") == first.nonce &&
+                   !std::filesystem::exists(history / "retirement.json.pending"));
             const auto &lost = session.deliveries_["qnx"]["vehicle"];
             assert(lost["status"] == "unavailable" && lost["reason"] == "receiver_retired" &&
                    lost["receiver"]["producer_address"] == dead &&
@@ -2246,9 +2253,8 @@ struct SessionPersistenceFixture {
     }
 
     static void reboot_run(const std::filesystem::path &executable) {
-        // The long macOS TMPDIR leaves no room for the Unix socket paths of the fixture.
-        const auto temp = os::platform_name == "macOS" ? std::filesystem::path("/tmp")
-                                                       : std::filesystem::temp_directory_path();
+        // The QMP and event sockets use native_socket_root(), not the fixture workspace.
+        const auto temp = std::filesystem::temp_directory_path();
         const auto root = std::filesystem::canonical(temp) / qnx_reboot_root_name();
         ensure_private_directory(root);
         const auto executable_sha = sha256_file(executable);
@@ -2358,7 +2364,7 @@ struct SessionPersistenceFixture {
 
                 session.attach_cluster(spec, 30);
                 const auto original_deadline = session.qnx_deadline_;
-                const auto until = [&](const auto &predicate) {
+                const auto until = [&](unsigned generation, const auto &predicate) {
                     const auto deadline = std::chrono::steady_clock::now() + event_wait;
                     std::string first, last;
 
@@ -2380,13 +2386,15 @@ struct SessionPersistenceFixture {
 
                     if (!predicate()) {
                         throw std::runtime_error(
-                                "automatic reboot fixture " + test + ": " + last +
-                                "; first poll error: " + first + "; QEMU exit " +
-                                std::to_string(session.qnx_.exit_code()) +
+                                "automatic reboot fixture " + test +
+                                ": waiting for QMP/UTC generation " + std::to_string(generation) +
+                                "; current " + std::to_string(session.cluster_generation_) +
+                                "; last poll error: " + last + "; first poll error: " + first +
+                                "; QEMU exit " + std::to_string(session.qnx_.exit_code()) +
                                 "; console: " + read(directory / "qnx-console.log"));
                     }
                 };
-                until([&] {
+                until(1, [&] {
                     return session.qmp_cont_ && session.interguest_link_->status().utc_complete;
                 });
                 const auto first_port = session.interguest_link_->status().port;
@@ -2481,7 +2489,7 @@ struct SessionPersistenceFixture {
                                 });
                     }
 
-                    until([&] {
+                    until(2, [&] {
                         return session.cluster_generation_ == 2 && session.qmp_cont_ &&
                                session.interguest_link_->status().utc_complete;
                     });
@@ -2510,7 +2518,7 @@ struct SessionPersistenceFixture {
                             std::ofstream release(state / "release-2");
                             release << "release";
                         }
-                        until([&] {
+                        until(3, [&] {
                             return session.cluster_generation_ == 3 && session.qmp_cont_ &&
                                    session.interguest_link_->status().utc_complete;
                         });
@@ -5719,6 +5727,12 @@ int main(int argc, char **argv) try {
         return std::string_view(get("VOYEMU_FIXTURE_SDK")) == "1" ? 1 : 0;
     }
 
+    const bool reboot_fixture = os::platform_name != "Linux";
+
+    if (reboot_fixture && argc >= 8 && std::string_view(argv[1]) == "--qnx-shutdown-fixture") {
+        return shutdown_fixture::run(argc, argv);
+    }
+
     windows_path_budget();
     const bool terminal_only = argc == 2 &&
                                std::string_view(argv[1]) == "--terminal-operations-only";
@@ -5832,19 +5846,10 @@ int main(int argc, char **argv) try {
         return 0;
     }
 
-    // The automatic reboot fixture covers the QNX engines of macOS and Windows.
-    const bool reboot_fixture = os::platform_name != "Linux";
+    if (reboot_fixture && argc == 2 && std::string_view(argv[1]) == "--qnx-reboot-only") {
+        SessionPersistenceFixture::reboot_run(std::filesystem::canonical(argv[0]));
 
-    if (reboot_fixture) {
-        if (argc >= 8 && std::string_view(argv[1]) == "--qnx-shutdown-fixture") {
-            return shutdown_fixture::run(argc, argv);
-        }
-
-        if (argc == 2 && std::string_view(argv[1]) == "--qnx-reboot-only") {
-            SessionPersistenceFixture::reboot_run(std::filesystem::canonical(argv[0]));
-
-            return 0;
-        }
+        return 0;
     }
 
     // QMP over loopback TCP pauses the persistence of Windows; the POSIX fixtures drive Unix
