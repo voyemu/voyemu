@@ -4825,7 +4825,22 @@ int main(int argc, char **argv) {
                                        external / "profile.json",
                                        std::filesystem::copy_options::overwrite_existing);
             const auto launch = read_private_json(first / "android-launch.json");
+            // Fix the complete state of the stopped machine before any re-bind touches it: the
+            // launch record plus inode, the activation provenance and the identity of the four
+            // writable overlays. original_ids above stamps the raw originals; these qcow2 layers
+            // are private guest data, so only these stamps watch them.
             const auto launch_identity = cache_file_identity(first / "android-launch.json");
+            const auto activation_record = read_private_json(first / "activation.json");
+            std::map<std::string, Json> overlay_ids;
+
+            for (const auto *name : {"system.img.qcow2", "vendor.img.qcow2",
+                                     "userdata-qemu.img.qcow2", "encryptionkey.img.qcow2"}) {
+                overlay_ids[name] = cache_file_identity(external / "android" / name);
+            }
+
+            // Real reuse, distinct from the legitimate busy-port refresh below: nothing changed
+            // between the first configuration and these immediate re-binds, so every byte, inode,
+            // provenance record and overlay of the stopped launch must survive all of them.
             const auto check_no_sd_cache = [&] {
                 check(bind_machine_configuration(app, profile, external_machine, external, program,
                                                  true, false) == first,
@@ -4835,10 +4850,24 @@ int main(int argc, char **argv) {
                       "exact API28 no-SD configuration changed console port");
                 check(cache_file_identity(first / "android-launch.json") == launch_identity,
                       "exact API28 no-SD configuration was rewritten");
+                check(read_private_json(first / "activation.json") == activation_record,
+                      "exact API28 no-SD configuration changed activation provenance");
+
+                for (const auto &[name, identity] : overlay_ids) {
+                    check(cache_file_identity(external / "android" / name) == identity,
+                          "exact API28 no-SD configuration replaced a writable overlay");
+                }
+
+                for (const auto &[name, identity] : original_ids) {
+                    check(cache_file_identity(external / "android" / name) == identity,
+                          "exact API28 no-SD configuration changed an original image");
+                }
             };
 
-            // A stopped machine does not reserve its ports. Check reuse immediately, before
-            // unrelated binding scenarios give another process time to claim the tuple.
+            // A stopped machine does not reserve its ports. Check the full reuse immediately,
+            // before unrelated binding scenarios give another process time to claim the tuple,
+            // and repeat it to prove the reuse itself is idempotent.
+            check_no_sd_cache();
             check_no_sd_cache();
             check(launch.at("machine") == (external / "android").string() &&
                           launch.at("frontend").at("executable") == program.string() &&
@@ -4956,6 +4985,69 @@ int main(int argc, char **argv) {
                                       .at("previous_machine") ==
                               (arbitrary_seed / "android").string(),
                       "relocation back retained the wrong previous disk scope");
+            }
+
+            // Negative probe on its own machine: substituting a writable overlay inside the early
+            // reuse window, exactly where the checks above watch the external machine, is caught
+            // by these identity stamps instead of being laundered through the reused launch.
+            // Overlays are private guest data, so byte reuse keeps whatever a foreign writer left
+            // behind and only the stamps reveal the substitution; a broken substitution must not
+            // silently become a writable layer again.
+            {
+                const std::string probe_name = "overlay-substitution-probe";
+                const auto probe_machine = machine_identity(profile, probe_name);
+                const auto probe_seed = fixture / "overlay-probe/machines" / probe_name;
+                ensure_private_directory(probe_seed / "android");
+
+                for (const auto *name :
+                     {"system.img", "vendor.img", "userdata-qemu.img", "encryptionkey.img"}) {
+                    put(probe_seed / "android" / name, std::string("probe disk ") + name);
+                }
+
+                for (const auto &[name, pin] : portable_clean_boot_pins(android_base(28))) {
+                    put(probe_seed / "android" / name,
+                        std::string("installed boot dependency ") + name);
+                }
+
+                cache(probe_seed / "android/cache.img");
+                std::filesystem::copy_file(external / "profile.json", probe_seed / "profile.json");
+                auto probe_portable = portable;
+                probe_portable["resources"] = resource_fixture(probe_seed);
+                write_private_json(probe_seed / "runtime.json", probe_portable);
+                const auto probe_scope = bind_machine_configuration(
+                        app, profile, probe_machine, probe_seed, program, true, false);
+                const auto probe_launch_file = probe_scope / "android-launch.json";
+                const auto probe_identity = cache_file_identity(probe_launch_file);
+                const auto probe_overlay = probe_seed / "android/userdata-qemu.img.qcow2";
+                const auto substituted = cache_file_identity(probe_overlay);
+                const auto substituted_sha = sha256_file(probe_overlay);
+                check(bind_machine_configuration(app, profile, probe_machine, probe_seed, program,
+                                                 true, false) == probe_scope,
+                      "probe machine did not reuse its first launch immediately");
+                // Substitute the overlay with foreign bytes right before the early reuse.
+                put(probe_overlay, "substituted writable overlay");
+                check(bind_machine_configuration(app, profile, probe_machine, probe_seed, program,
+                                                 true, false) == probe_scope &&
+                              cache_file_identity(probe_launch_file) == probe_identity,
+                      "overlay substitution forced an early-reuse rebuild");
+                check(cache_file_identity(probe_overlay) != substituted &&
+                              sha256_file(probe_overlay) != substituted_sha &&
+                              read_private_json(probe_launch_file).at("machine") ==
+                                      (probe_seed / "android").string(),
+                      "overlay substituted before early reuse kept its original identity");
+                // A substituted overlay emptied out must be refused, never reused as a layer.
+                put(probe_seed / "android/vendor.img.qcow2", "");
+                bool broken_refused = false;
+                try {
+                    bind_machine_configuration(app, profile, probe_machine, probe_seed, program,
+                                               true, false);
+                } catch (const std::exception &error) {
+                    broken_refused = std::string(error.what()).find("writable layer") !=
+                                     std::string::npos;
+                }
+
+                check(broken_refused && cache_file_identity(probe_launch_file) == probe_identity,
+                      "emptied substituted overlay was accepted at reuse");
             }
 
             for (unsigned fault = 0; fault < 5; ++fault) {
@@ -5574,14 +5666,11 @@ int main(int argc, char **argv) {
             std::filesystem::remove(active_legacy_file);
 
             // Refresh only the obsolete implicit-SD template, never while its profile is active.
+            // launch_before and activation_before re-fix the state here; the launch, provenance
+            // and overlay stamps fixed before the first stopped re-bind still guard this whole
+            // refresh below, so any scenario that rewrote them in between fails loudly.
             const auto launch_before = read_private_json(first / "android-launch.json"),
                        activation_before = read_private_json(first / "activation.json");
-            std::map<std::string, Json> overlay_ids;
-
-            for (const auto *name : {"system.img.qcow2", "vendor.img.qcow2",
-                                     "userdata-qemu.img.qcow2", "encryptionkey.img.qcow2"}) {
-                overlay_ids[name] = cache_file_identity(external / "android" / name);
-            }
 
             const std::filesystem::path config_path =
                     launch_before.at("config_template").get<std::string>();
@@ -5628,11 +5717,71 @@ int main(int argc, char **argv) {
             check(current_text.find("hw.sdCard=no\n") != std::string::npos &&
                           read_private_json(first / "activation.json") == activation_before,
                   "API28 refresh lost no-SD contract or activation provenance");
+            // A refresh may legitimately move a stopped machine off a busy console tuple; it must
+            // never leave an invalid or incoherent one behind. The busy-tuple case is driven
+            // separately below, away from the byte-identical reuse checked above.
+            check(valid_machine_console_port(refreshed28.at("port").get<unsigned>()) &&
+                          refreshed28.at("sdk_control").at("grpc_port") ==
+                                  refreshed28.at("port").get<unsigned>() + 30000,
+                  "API28 refresh selected an incoherent console tuple");
             std::filesystem::remove(active_file);
 
             for (const auto &[name, identity] : overlay_ids) {
                 check(cache_file_identity(external / "android" / name) == identity,
                       "API28 configuration refresh replaced a writable overlay");
+            }
+
+            for (const auto &[name, identity] : original_ids) {
+                check(cache_file_identity(external / "android" / name) == identity,
+                      "API28 configuration refresh changed an original image");
+            }
+
+            // Legitimate busy-port change of a stopped machine: a competing process holds the
+            // refreshed console lease and the legal refresh moves the launch to another free
+            // tuple. This is the separated counterpart of the byte-identical reuse above: same
+            // scope and provenance, different valid port.
+            {
+                const auto held_console = refreshed28.at("port").get<unsigned>();
+                const AndroidPortLease competitor(held_console);
+                check(competitor.held(), "held console lease fixture");
+                check(bind_machine_configuration(app, profile, external_machine, external, program,
+                                                 true, false) == first,
+                      "console competition moved the stopped machine to another scope");
+                const auto competed = read_private_json(first / "android-launch.json");
+                const auto competed_identity = cache_file_identity(first / "android-launch.json");
+                check(competed.at("port").get<unsigned>() != held_console &&
+                              valid_machine_console_port(competed.at("port").get<unsigned>()) &&
+                              competed.at("sdk_control").at("grpc_port") ==
+                                      competed.at("port").get<unsigned>() + 30000,
+                      "busy console port was kept or moved to an incoherent tuple");
+                check(read_private_json(first / "activation.json") == activation_record,
+                      "console competition changed activation provenance");
+                check(bind_machine_configuration(app, profile, external_machine, external, program,
+                                                 true, false) == first &&
+                              cache_file_identity(first / "android-launch.json") ==
+                                      competed_identity,
+                      "console competition did not settle on one refreshed launch");
+
+                for (const auto &[name, identity] : overlay_ids) {
+                    check(cache_file_identity(external / "android" / name) == identity,
+                          "console competition replaced a writable overlay");
+                }
+            }
+
+            // The released competition leaves the machine stopped on its new tuple; plain reuse
+            // must hold there exactly as it did on the original one.
+            {
+                const auto relaxed = read_private_json(first / "android-launch.json");
+                const auto relaxed_identity = cache_file_identity(first / "android-launch.json");
+                check(bind_machine_configuration(app, profile, external_machine, external, program,
+                                                 true, false) == first &&
+                              cache_file_identity(first / "android-launch.json") ==
+                                      relaxed_identity &&
+                              read_private_json(first / "android-launch.json").at("port") ==
+                                      relaxed.at("port"),
+                      "stopped machine did not reuse the launch refreshed under competition");
+                check(read_private_json(first / "activation.json") == activation_record,
+                      "post-competition reuse changed activation provenance");
             }
 
 #ifdef _WIN32
