@@ -28,6 +28,7 @@
 #include "qnx_runtime_layout.hpp"
 #include "quickboot.hpp"
 #include "upgrade_fixture.hpp"
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <fstream>
@@ -455,6 +456,174 @@ void put(const std::filesystem::path &path, const std::string &text) {
     out.close();
     check(bool(out), "fixture write");
 }
+
+// A failed probe is not necessarily contention. Record the lease or the specific TCP endpoint
+// that refused the tuple, not a socket setup error or a timeout.
+std::optional<std::pair<unsigned, int>> console_conflict(unsigned console) {
+    check(valid_machine_console_port(console), "invalid cached Android console");
+    TcpPortProbe probe;
+    const auto available = [&](unsigned port) {
+        return tcp_port_free(port, &probe);
+    };
+
+    if (machine_android_ports_available(console, available, android_port_leasable)) {
+        return std::nullopt;
+    }
+
+    // The shared lease probe runs first. A conflicting exclusive holder skips all TCP probes.
+    const std::string_view stage = probe.stage;
+    check(!probe.port || ((stage == "connect" || stage == "listener") && !probe.error) ||
+                  ((stage == "bind" || stage == "listen") && probe.error == EADDRINUSE),
+          "Android port probe failed without evidence of competition");
+
+    return std::pair{probe.port, probe.family};
+}
+
+// Replace an owned fixture entry, never truncate through an alias.
+void substitute_fixture(const std::filesystem::path &file, const std::string &bytes) {
+    portable_detail::ordinary(file);
+    const auto pending = file.parent_path() / random_token();
+    os::ExclusiveFile out(pending);
+    check(out.open() && (bytes.empty() || out.write(bytes.data(), bytes.size())) && out.close(),
+          "cannot stage fixture substitution");
+    std::filesystem::rename(pending, file);
+}
+
+struct Api28Cache {
+    const std::filesystem::path scope, launch_file, activation_file;
+    const std::string provenance, config;
+    std::string expected_config = config;
+    Json launch, launch_id, activation_id;
+    using Disk = std::pair<Json, std::string>;
+    std::map<std::filesystem::path, Disk> disks;
+
+    static Disk disk(const std::filesystem::path &path) {
+        return {cache_file_identity(path), portable_detail::bounded_text(path)};
+    }
+
+    Api28Cache(const std::filesystem::path &directory, const std::filesystem::path &seed,
+               const std::map<std::string, Json> &originals)
+        : scope(directory), launch_file(scope / "android-launch.json"),
+          activation_file(scope / "activation.json"),
+          provenance(read_private_json_bytes(activation_file)),
+          config(portable_detail::bounded_text(scope / "config-template.ini")),
+          launch(read_private_json(launch_file)), launch_id(cache_file_identity(launch_file)),
+          activation_id(cache_file_identity(activation_file)) {
+        const auto record = Json::parse(provenance);
+        check(record.at("machine") == scope.filename().string() &&
+                      record.at("seed") == path_utf8(seed) &&
+                      record.at("manifest_sha256") == sha256_file(seed / "runtime.json"),
+              "initial API28 activation provenance differs");
+        check(launch.at("machine") == path_utf8(seed / "android") &&
+                      launch.at("config_template") == path_utf8(scope / "config-template.ini") &&
+                      config.find("hw.sdCard=no\n") != std::string::npos,
+              "initial API28 no-SD configuration differs");
+        check(originals.size() == 4, "incomplete API28 disk fixture");
+
+        for (const auto &[name, identity] : originals) {
+            const auto raw = seed / "android" / name;
+            const auto overlay = seed / "android" / (name + ".qcow2");
+            disks[raw] = disk(raw);
+            check(disks.at(raw).first == identity, "initial bind changed an original image");
+            disks[overlay] = disk(overlay);
+        }
+
+        checked_console(launch);
+    }
+
+    static unsigned checked_console(const Json &spec) {
+        const auto console = spec.at("port").get<unsigned>();
+        const auto &args = spec.at("args");
+        const auto grpc = std::find(args.begin(), args.end(), "-grpc");
+        check(valid_machine_console_port(console) && spec.at("port") == console &&
+                      spec.at("sdk_control").at("grpc_port") == console + 30000 &&
+                      spec.at("frontend").at("grpc_port") == console + 30000 &&
+                      std::count(args.begin(), args.end(), "-grpc") == 1 &&
+                      std::next(grpc) != args.end() &&
+                      *std::next(grpc) == std::to_string(console + 30000),
+              "incoherent API28 console or gRPC bindings");
+
+        return console;
+    }
+
+    void check_exact() const {
+        check(cache_file_identity(launch_file) == launch_id &&
+                      read_private_json_bytes(launch_file) == launch.dump() + "\n",
+              "API28 launch changed without a refresh");
+        check(cache_file_identity(activation_file) == activation_id &&
+                      read_private_json_bytes(activation_file) == provenance,
+              "API28 activation provenance changed");
+        check(portable_detail::bounded_text(path_from_utf8(
+                      launch.at("config_template").get<std::string>())) == expected_config,
+              "API28 template changed unexpectedly");
+
+        for (const auto &[path, expected] : disks) {
+            check(disk(path) == expected, "API28 disk bytes or identity changed");
+        }
+    }
+
+    // An early refresh may have selected a content-addressed template. Stage the obsolete
+    // launch against its original mutable template; never corrupt the immutable one.
+    void remove_no_sd_line() {
+        check_exact();
+        const auto file = scope / "config-template.ini";
+        expected_config.erase(config.find("hw.sdCard=no\n"),
+                              std::string_view("hw.sdCard=no\n").size());
+        substitute_fixture(file, expected_config);
+
+        if (launch.at("config_template") != path_utf8(file)) {
+            launch.at("config_template") = path_utf8(file);
+            write_private_json(launch_file, launch);
+            launch_id = cache_file_identity(launch_file);
+        }
+
+        check_exact();
+    }
+
+    void substitute(const std::filesystem::path &path, const std::string &bytes) {
+        check_exact();
+        auto &expected = disks.at(path);
+        substitute_fixture(path, bytes);
+        const auto replacement = disk(path);
+        check(replacement.first != expected.first && replacement.second != expected.second &&
+                      replacement.second == bytes,
+              "overlay substitution did not take effect");
+        expected = replacement;
+    }
+
+    void stopped_bind(const std::function<std::filesystem::path()> &bind) {
+        check_exact();
+        const auto console = launch.at("port").get<unsigned>();
+        // A stopped machine reserves nothing. Require the same conflict on both sides of
+        // this bind; a port found busy only afterwards cannot explain a rewrite.
+        const auto before = console_conflict(console);
+        check(bind() == scope, "stopped API28 bind changed scope");
+        const auto after = console_conflict(console);
+        const auto next = checked_console(read_private_json(launch_file));
+        const bool moved = next != console;
+        check(moved == (before && before == after),
+              "API28 console change disagrees with persistent contention");
+
+        if (moved || expected_config != config) {
+            // Only the port tuple and the immutable name of the same template may change.
+            launch.at("port") = next;
+            launch.at("sdk_control").at("grpc_port") = next + 30000;
+            launch.at("frontend").at("grpc_port") = next + 30000;
+            auto &args = launch.at("args");
+            *std::next(std::find(args.begin(), args.end(), "-grpc")) = std::to_string(next + 30000);
+            launch.at("config_template") =
+                    path_utf8(scope / ("config-template-api28-" + sha256_bytes(config) + ".ini"));
+            expected_config = config;
+            launch_id = cache_file_identity(launch_file);
+            activation_id = cache_file_identity(activation_file);
+            check_exact();
+            check(!console_conflict(next) && bind() == scope,
+                  "API28 refresh did not settle on a free tuple");
+        }
+
+        check_exact();
+    }
+};
 
 Json resource_fixture(const std::filesystem::path &seed) {
     Json resources = Json::object();
@@ -4807,6 +4976,11 @@ int main(int argc, char **argv) {
                 return bind_machine_configuration(app, profile, external_machine, external, program,
                                                   true, false);
             }();
+            Api28Cache external_cache(first, external, original_ids);
+            const auto bind_external = [&] {
+                return bind_machine_configuration(app, profile, external_machine, external, program,
+                                                  true, false);
+            };
             write_private_json(external / "profile.json", {{"tampered", true}});
 
             for (const bool multimedia : {true, false}) {
@@ -4819,56 +4993,15 @@ int main(int argc, char **argv) {
                 }
 
                 check(denied, "cached or cluster-only binding accepted tampered snapshot");
+                external_cache.check_exact();
             }
 
-            std::filesystem::copy_file(app / "profiles" / profile / "profile.json",
-                                       external / "profile.json",
-                                       std::filesystem::copy_options::overwrite_existing);
-            const auto launch = read_private_json(first / "android-launch.json");
-            // Fix the complete state of the stopped machine before any re-bind touches it: the
-            // launch record plus inode, the activation provenance and the identity of the four
-            // writable overlays. original_ids above stamps the raw originals; these qcow2 layers
-            // are private guest data, so only these stamps watch them.
-            const auto launch_identity = cache_file_identity(first / "android-launch.json");
-            const auto activation_record = read_private_json(first / "activation.json");
-            std::map<std::string, Json> overlay_ids;
-
-            for (const auto *name : {"system.img.qcow2", "vendor.img.qcow2",
-                                     "userdata-qemu.img.qcow2", "encryptionkey.img.qcow2"}) {
-                overlay_ids[name] = cache_file_identity(external / "android" / name);
-            }
-
-            // Real reuse, distinct from the legitimate busy-port refresh below: nothing changed
-            // between the first configuration and these immediate re-binds, so every byte, inode,
-            // provenance record and overlay of the stopped launch must survive all of them.
-            const auto check_no_sd_cache = [&] {
-                check(bind_machine_configuration(app, profile, external_machine, external, program,
-                                                 true, false) == first,
-                      "exact API28 no-SD configuration changed cache directory");
-                check(read_private_json(first / "android-launch.json").at("port") ==
-                              launch.at("port"),
-                      "exact API28 no-SD configuration changed console port");
-                check(cache_file_identity(first / "android-launch.json") == launch_identity,
-                      "exact API28 no-SD configuration was rewritten");
-                check(read_private_json(first / "activation.json") == activation_record,
-                      "exact API28 no-SD configuration changed activation provenance");
-
-                for (const auto &[name, identity] : overlay_ids) {
-                    check(cache_file_identity(external / "android" / name) == identity,
-                          "exact API28 no-SD configuration replaced a writable overlay");
-                }
-
-                for (const auto &[name, identity] : original_ids) {
-                    check(cache_file_identity(external / "android" / name) == identity,
-                          "exact API28 no-SD configuration changed an original image");
-                }
-            };
-
-            // A stopped machine does not reserve its ports. Check the full reuse immediately,
-            // before unrelated binding scenarios give another process time to claim the tuple,
-            // and repeat it to prove the reuse itself is idempotent.
-            check_no_sd_cache();
-            check_no_sd_cache();
+            substitute_fixture(
+                    external / "profile.json",
+                    read_private_json_bytes(app / "profiles" / profile / "profile.json"));
+            external_cache.stopped_bind(bind_external);
+            external_cache.stopped_bind(bind_external);
+            const auto &launch = external_cache.launch;
             check(launch.at("machine") == (external / "android").string() &&
                           launch.at("frontend").at("executable") == program.string() &&
                           launch.at("frontend").at("backend") == "voyemu",
@@ -4998,10 +5131,13 @@ int main(int argc, char **argv) {
                 const auto probe_machine = machine_identity(profile, probe_name);
                 const auto probe_seed = fixture / "overlay-probe/machines" / probe_name;
                 ensure_private_directory(probe_seed / "android");
+                std::map<std::string, Json> probe_originals;
 
                 for (const auto *name :
                      {"system.img", "vendor.img", "userdata-qemu.img", "encryptionkey.img"}) {
-                    put(probe_seed / "android" / name, std::string("probe disk ") + name);
+                    const auto file = probe_seed / "android" / name;
+                    put(file, std::string("probe disk ") + name);
+                    probe_originals[name] = cache_file_identity(file);
                 }
 
                 for (const auto &[name, pin] : portable_clean_boot_pins(android_base(28))) {
@@ -5014,40 +5150,34 @@ int main(int argc, char **argv) {
                 auto probe_portable = portable;
                 probe_portable["resources"] = resource_fixture(probe_seed);
                 write_private_json(probe_seed / "runtime.json", probe_portable);
-                const auto probe_scope = bind_machine_configuration(
-                        app, profile, probe_machine, probe_seed, program, true, false);
-                const auto probe_launch_file = probe_scope / "android-launch.json";
-                const auto probe_identity = cache_file_identity(probe_launch_file);
-                const auto probe_overlay = probe_seed / "android/userdata-qemu.img.qcow2";
-                const auto substituted = cache_file_identity(probe_overlay);
-                const auto substituted_sha = sha256_file(probe_overlay);
-                check(bind_machine_configuration(app, profile, probe_machine, probe_seed, program,
-                                                 true, false) == probe_scope,
-                      "probe machine did not reuse its first launch immediately");
-                // Substitute the overlay with foreign bytes right before the early reuse.
-                put(probe_overlay, "substituted writable overlay");
-                check(bind_machine_configuration(app, profile, probe_machine, probe_seed, program,
-                                                 true, false) == probe_scope &&
-                              cache_file_identity(probe_launch_file) == probe_identity,
-                      "overlay substitution forced an early-reuse rebuild");
-                check(cache_file_identity(probe_overlay) != substituted &&
-                              sha256_file(probe_overlay) != substituted_sha &&
-                              read_private_json(probe_launch_file).at("machine") ==
-                                      (probe_seed / "android").string(),
-                      "overlay substituted before early reuse kept its original identity");
-                // A substituted overlay emptied out must be refused, never reused as a layer.
-                put(probe_seed / "android/vendor.img.qcow2", "");
+                const auto bind_probe = [&] {
+                    return bind_machine_configuration(app, profile, probe_machine, probe_seed,
+                                                      program, true, false);
+                };
+                Api28Cache probe(bind_probe(), probe_seed, probe_originals);
+                probe.stopped_bind(bind_probe);
+                // The next bind must preserve the exact replacement, not just differ from the
+                // original.
+                probe.substitute(probe_seed / "android/userdata-qemu.img.qcow2",
+                                 "substituted writable overlay");
+                probe.stopped_bind(bind_probe);
+                // Exercise the refresh path with the replacement still installed, too.
+                {
+                    const AndroidPortLease competitor(probe.launch.at("port").get<unsigned>());
+                    check(competitor.held(), "held probe console lease fixture");
+                    probe.stopped_bind(bind_probe);
+                }
+                probe.substitute(probe_seed / "android/vendor.img.qcow2", "");
                 bool broken_refused = false;
                 try {
-                    bind_machine_configuration(app, profile, probe_machine, probe_seed, program,
-                                               true, false);
+                    bind_probe();
                 } catch (const std::exception &error) {
                     broken_refused = std::string(error.what()).find("writable layer") !=
                                      std::string::npos;
                 }
 
-                check(broken_refused && cache_file_identity(probe_launch_file) == probe_identity,
-                      "emptied substituted overlay was accepted at reuse");
+                check(broken_refused, "emptied substituted overlay was accepted at reuse");
+                probe.check_exact();
             }
 
             for (unsigned fault = 0; fault < 5; ++fault) {
@@ -5080,10 +5210,6 @@ int main(int argc, char **argv) {
                       "binding changed an original image identity");
             }
 
-            check(valid_machine_console_port(launch.at("port").get<unsigned>()) &&
-                          launch.at("sdk_control").at("grpc_port") ==
-                                  launch.at("port").get<unsigned>() + 30000,
-                  "first binding retained reserved or incoherent host ports");
             check(synthetic_phone_supported(launch),
                   "external renamed A9 lost retained phone provider capability");
             check(!read_private_json(external / "profile.json").contains("id"),
@@ -5666,19 +5792,7 @@ int main(int argc, char **argv) {
             std::filesystem::remove(active_legacy_file);
 
             // Refresh only the obsolete implicit-SD template, never while its profile is active.
-            // launch_before and activation_before re-fix the state here; the launch, provenance
-            // and overlay stamps fixed before the first stopped re-bind still guard this whole
-            // refresh below, so any scenario that rewrote them in between fails loudly.
-            const auto launch_before = read_private_json(first / "android-launch.json"),
-                       activation_before = read_private_json(first / "activation.json");
-
-            const std::filesystem::path config_path =
-                    launch_before.at("config_template").get<std::string>();
-            std::ifstream config_input(config_path);
-            std::string old_config{std::istreambuf_iterator<char>(config_input), {}};
-            config_input.close();
-            const auto sd_line = old_config.find("hw.sdCard=no\n");
-            check(sd_line != std::string::npos, "API28 no-SD template missing");
+            external_cache.check_exact();
             const auto active_dir = native_session_directory(app, profile, external_machine,
                                                              "0123456789abcdef0123456789abcdef");
             ensure_private_directory(active_dir);
@@ -5690,99 +5804,35 @@ int main(int argc, char **argv) {
                                      (profile + ".json");
             write_private_json(active_file, {{"session_id", active_dir.filename().string()},
                                              {"directory", active_dir.string()}});
-            // A live machine must keep the original launch even if its ports are now busy.
-            check_no_sd_cache();
-            old_config.erase(sd_line, std::string("hw.sdCard=no\n").size());
-            put(config_path, old_config);
+            // A live machine must keep the exact settled launch even with a busy tuple.
+            check(bind_external() == first, "live API28 binding changed scope");
+            external_cache.check_exact();
+            external_cache.remove_no_sd_line();
             bool active_refused = false;
             try {
-                bind_machine_configuration(app, profile, external_machine, external, program, true,
-                                           false);
+                bind_external();
             } catch (const std::exception &error) {
                 active_refused = std::string(error.what()).find("stop selected profile") !=
                                  std::string::npos;
             }
 
-            check(active_refused &&
-                          read_private_json(first / "android-launch.json") == launch_before,
-                  "live profile allowed API28 configuration refresh");
+            check(active_refused, "live profile allowed API28 configuration refresh");
+            external_cache.check_exact();
             write_private_json(active_dir / "runtime.json",
                                {{"session_id", active_dir.filename().string()}, {"stopped", true}});
-            check(bind_machine_configuration(app, profile, external_machine, external, program,
-                                             true, false) == first,
-                  "stopped API28 no-SD template refresh failed");
-            const auto refreshed28 = read_private_json(first / "android-launch.json");
-            std::ifstream current_config(refreshed28.at("config_template").get<std::string>());
-            const std::string current_text{std::istreambuf_iterator<char>(current_config), {}};
-            check(current_text.find("hw.sdCard=no\n") != std::string::npos &&
-                          read_private_json(first / "activation.json") == activation_before,
-                  "API28 refresh lost no-SD contract or activation provenance");
-            // A refresh may legitimately move a stopped machine off a busy console tuple; it must
-            // never leave an invalid or incoherent one behind. The busy-tuple case is driven
-            // separately below, away from the byte-identical reuse checked above.
-            check(valid_machine_console_port(refreshed28.at("port").get<unsigned>()) &&
-                          refreshed28.at("sdk_control").at("grpc_port") ==
-                                  refreshed28.at("port").get<unsigned>() + 30000,
-                  "API28 refresh selected an incoherent console tuple");
+            external_cache.stopped_bind(bind_external);
             std::filesystem::remove(active_file);
 
-            for (const auto &[name, identity] : overlay_ids) {
-                check(cache_file_identity(external / "android" / name) == identity,
-                      "API28 configuration refresh replaced a writable overlay");
-            }
-
-            for (const auto &[name, identity] : original_ids) {
-                check(cache_file_identity(external / "android" / name) == identity,
-                      "API28 configuration refresh changed an original image");
-            }
-
-            // Legitimate busy-port change of a stopped machine: a competing process holds the
-            // refreshed console lease and the legal refresh moves the launch to another free
-            // tuple. This is the separated counterpart of the byte-identical reuse above: same
-            // scope and provenance, different valid port.
+            // Force a transfer and exact reuse under a held lease, then reuse after release.
             {
-                const auto held_console = refreshed28.at("port").get<unsigned>();
+                const auto held_console = launch.at("port").get<unsigned>();
                 const AndroidPortLease competitor(held_console);
                 check(competitor.held(), "held console lease fixture");
-                check(bind_machine_configuration(app, profile, external_machine, external, program,
-                                                 true, false) == first,
-                      "console competition moved the stopped machine to another scope");
-                const auto competed = read_private_json(first / "android-launch.json");
-                const auto competed_identity = cache_file_identity(first / "android-launch.json");
-                check(competed.at("port").get<unsigned>() != held_console &&
-                              valid_machine_console_port(competed.at("port").get<unsigned>()) &&
-                              competed.at("sdk_control").at("grpc_port") ==
-                                      competed.at("port").get<unsigned>() + 30000,
-                      "busy console port was kept or moved to an incoherent tuple");
-                check(read_private_json(first / "activation.json") == activation_record,
-                      "console competition changed activation provenance");
-                check(bind_machine_configuration(app, profile, external_machine, external, program,
-                                                 true, false) == first &&
-                              cache_file_identity(first / "android-launch.json") ==
-                                      competed_identity,
-                      "console competition did not settle on one refreshed launch");
-
-                for (const auto &[name, identity] : overlay_ids) {
-                    check(cache_file_identity(external / "android" / name) == identity,
-                          "console competition replaced a writable overlay");
-                }
+                external_cache.stopped_bind(bind_external);
+                check(launch.at("port") != held_console, "busy console port was kept");
             }
-
-            // The released competition leaves the machine stopped on its new tuple; plain reuse
-            // must hold there exactly as it did on the original one.
-            {
-                const auto relaxed = read_private_json(first / "android-launch.json");
-                const auto relaxed_identity = cache_file_identity(first / "android-launch.json");
-                check(bind_machine_configuration(app, profile, external_machine, external, program,
-                                                 true, false) == first &&
-                              cache_file_identity(first / "android-launch.json") ==
-                                      relaxed_identity &&
-                              read_private_json(first / "android-launch.json").at("port") ==
-                                      relaxed.at("port"),
-                      "stopped machine did not reuse the launch refreshed under competition");
-                check(read_private_json(first / "activation.json") == activation_record,
-                      "post-competition reuse changed activation provenance");
-            }
+            check(bind_external() == first, "post-competition binding changed scope");
+            external_cache.check_exact();
 
 #ifdef _WIN32
             // Windows separator/case spelling may differ while the exact ordinary directory is
