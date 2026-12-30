@@ -4,7 +4,7 @@ Voyemu builds with CMake and Ninja from `src/app/`, always in Release and always
 
 ## Tools
 
-`src/app/toolchain.json` pins Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 and JDK 25.0.5+8 by build host under `developerTools.macosBuild`, `developerTools.windowsBuild` and `developerTools.linuxBuild`. The wrappers in `src/dev/toolchains/` run the pinned Zig instead of a system compiler. The Zig cache defaults to `<build>/zig-cache/` unless `ZIG_GLOBAL_CACHE_DIR` is set.
+`src/app/toolchain.json` pins Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 and JDK 25.0.5+8 by build host under `developerTools.macosBuild`, `developerTools.windowsBuild` and `developerTools.linuxBuild`. The wrappers in `src/dev/toolchains/` run the pinned Zig instead of a system compiler. By default, CMake compiler probes, Ninja and the nested HTTP dependency test share `<build>/zig-cache/` within each build tree. To override it, export an absolute `ZIG_GLOBAL_CACHE_DIR` before configuring, building and testing. `ZIG_LOCAL_CACHE_DIR` defaults to the same path.
 
 From the project root, run `cmake -P src/dev/toolchains/install.cmake` with CMake 3.19 or newer. The script checks downloaded archives against their SHA-256 pins and installs tools under `.local/toolchains/`. By default it also installs the tools for [checks](checks.md) and, on Linux, KornShell for [tests](tests.md) and 7-Zip for [ZIP packaging](ci.md#packing-zip-archives). For APK work, run `cmake -DTOOLS=profile -P src/dev/toolchains/install.cmake` separately to install apktool, smali and baksmali.
 

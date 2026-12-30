@@ -4,7 +4,7 @@ Voyemu собирается CMake и Ninja из `src/app/`, всегда в Rele
 
 ## Инструменты
 
-Версии Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 и JDK 25.0.5+8 закреплены в `src/app/toolchain.json` по хостам сборки: `developerTools.macosBuild`, `developerTools.windowsBuild` и `developerTools.linuxBuild`. Обёртки из `src/dev/toolchains/` запускают закреплённый Zig вместо системного компилятора. Кеш Zig хранится в `<build>/zig-cache/`, если не задана переменная `ZIG_GLOBAL_CACHE_DIR`.
+Версии Zig 0.15.2, CMake 3.31.10, Ninja 1.13.1 и JDK 25.0.5+8 закреплены в `src/app/toolchain.json` по хостам сборки: `developerTools.macosBuild`, `developerTools.windowsBuild` и `developerTools.linuxBuild`. Обёртки из `src/dev/toolchains/` запускают закреплённый Zig вместо системного компилятора. По умолчанию проверки компилятора в CMake, Ninja и вложенный тест зависимостей HTTP используют один кеш `<build>/zig-cache/` в каждом дереве сборки. Чтобы сменить каталог, задать абсолютный путь в `ZIG_GLOBAL_CACHE_DIR` перед настройкой, сборкой и тестами. По умолчанию `ZIG_LOCAL_CACHE_DIR` указывает туда же.
 
 Из корня проекта запустить `cmake -P src/dev/toolchains/install.cmake` с CMake 3.19 или новее. Скрипт проверяет SHA-256 скачанных архивов и устанавливает инструменты в `.local/toolchains/`. По умолчанию он также устанавливает инструменты для [проверок](checks.ru.md), а на Linux — KornShell для [тестов](tests.ru.md) и 7-Zip для [упаковки ZIP](ci.ru.md#упаковка-архивов-zip). Для работы с APK отдельно запустить `cmake -DTOOLS=profile -P src/dev/toolchains/install.cmake` (apktool, smali и baksmali).
 

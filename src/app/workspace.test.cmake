@@ -1,4 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
+# Each pipeline stage captures its own configure output. A faster neighbour
+# can then exit without closing the pipe under a still-running configure.
+if(DEFINED probe)
+    execute_process(COMMAND ${probe} OUTPUT_VARIABLE output RESULT_VARIABLE result)
+    if(NOT result STREQUAL "0")
+        message(FATAL_ERROR "Configure ${probe} failed (${result}): ${output}")
+    endif()
+    return()
+endif()
 string(RANDOM LENGTH 16 token)
 set(base "${CMAKE_CURRENT_BINARY_DIR}/workspace-${token}")
 if(EXISTS "${base}" OR IS_SYMLINK "${base}")
@@ -11,14 +20,23 @@ project(probe NONE)
 set(BUILD_TESTING ON)
 set(voyemu_project_root "${CMAKE_SOURCE_DIR}")
 include("${MODULE}")
+foreach(cache ZIG_GLOBAL_CACHE_DIR ZIG_LOCAL_CACHE_DIR)
+    if(NOT "$ENV{${cache}}" STREQUAL "${CMAKE_BINARY_DIR}/zig-cache")
+        message(FATAL_ERROR "${cache} is not anchored to the build graph")
+    endif()
+endforeach()
 file(WRITE "${voyemu_test_tmp}/marker" "${CMAKE_BINARY_DIR}")
 ]=])
 set(configure "${CMAKE_COMMAND}" -G Ninja -S "${base}/source"
     "-DMODULE=${CMAKE_CURRENT_LIST_DIR}/workspace.cmake" "-DCMAKE_MAKE_PROGRAM=${NINJA}")
-# execute_process starts the commands in one pipeline concurrently.
-execute_process(COMMAND ${configure} -B "${base}/a/build" "-DVOYEMU_WORK_DIR=${base}/a"
-                COMMAND ${configure} -B "${base}/b/build" "-DVOYEMU_WORK_DIR=${base}/b"
-                COMMAND ${configure} -B "${base}/manual"
+unset(ENV{ZIG_GLOBAL_CACHE_DIR})
+unset(ENV{ZIG_LOCAL_CACHE_DIR})
+set(a ${configure} -B "${base}/a/build" "-DVOYEMU_WORK_DIR=${base}/a")
+set(b ${configure} -B "${base}/b/build" "-DVOYEMU_WORK_DIR=${base}/b")
+set(manual ${configure} -B "${base}/manual")
+execute_process(COMMAND "${CMAKE_COMMAND}" "-Dprobe=${a}" -P "${CMAKE_CURRENT_LIST_FILE}"
+                COMMAND "${CMAKE_COMMAND}" "-Dprobe=${b}" -P "${CMAKE_CURRENT_LIST_FILE}"
+                COMMAND "${CMAKE_COMMAND}" "-Dprobe=${manual}" -P "${CMAKE_CURRENT_LIST_FILE}"
                 COMMAND_ERROR_IS_FATAL ANY)
 foreach(dir a b manual)
     set(graph "${base}/${dir}/build")

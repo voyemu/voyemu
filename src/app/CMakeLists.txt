@@ -1161,6 +1161,8 @@ if(BUILD_TESTING)
     set(http_project "${CMAKE_CURRENT_BINARY_DIR}/http-dependencies-test")
     file(WRITE "${http_project}/CMakeLists.txt" "cmake_minimum_required(VERSION 3.22)\nproject(http_dependencies_test C CXX)\ninclude(\"${CMAKE_CURRENT_SOURCE_DIR}/http_dependencies.test.cmake\")\n")
     voyemu_add_test(http_dependencies LABELS host TIMEOUT 300 COMMAND ${CMAKE_COMMAND} -S "${http_project}" -B "${http_project}/build" -G "${CMAKE_GENERATOR}" "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" -DCMAKE_BUILD_TYPE=Release)
+    set_property(TEST http_dependencies APPEND PROPERTY ENVIRONMENT
+        "ZIG_GLOBAL_CACHE_DIR=$ENV{ZIG_GLOBAL_CACHE_DIR}" "ZIG_LOCAL_CACHE_DIR=$ENV{ZIG_LOCAL_CACHE_DIR}")
 endif()
 install(FILES api/licenses/nghttp2-COPYING "${CMAKE_CURRENT_SOURCE_DIR}/../licenses/nghttp2-sfparse.txt" DESTINATION notices COMPONENT Runtime)
 if(BUILD_TESTING)

@@ -20,3 +20,12 @@ endif()
 if(BUILD_TESTING)
     file(MAKE_DIRECTORY "${voyemu_test_tmp}")
 endif()
+
+# Before project(): try_compile runs the Zig wrappers in disposable working
+# directories. Use the same cache as Ninja in the parent build tree.
+if("$ENV{ZIG_GLOBAL_CACHE_DIR}" STREQUAL "")
+    set(ENV{ZIG_GLOBAL_CACHE_DIR} "${CMAKE_BINARY_DIR}/zig-cache")
+endif()
+if("$ENV{ZIG_LOCAL_CACHE_DIR}" STREQUAL "")
+    set(ENV{ZIG_LOCAL_CACHE_DIR} "$ENV{ZIG_GLOBAL_CACHE_DIR}")
+endif()
