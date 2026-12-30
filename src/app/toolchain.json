@@ -304,8 +304,8 @@
         }
     },
     "androidJava": {
-        "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-8de23f05/android-java.zip",
-        "sha256": "70479cb4f75c130a32eeb99206a40065b4229366d82a29bfd98d2eed1d7a6b0c",
+        "url": "https://github.com/voyemu/voyemu-deps/releases/download/android-java-0e5d7feb/android-java.zip",
+        "sha256": "a258e43288e503710f8873bee75735f8f8abd21446ec1d71a688ae441fcd4345",
         "originalNavi": true
     },
     "androidNativeComponents": {
