@@ -140,13 +140,22 @@ void project_socket_root_guard() {
         Session session(directory, id);
         auto expected = temp / ("voyemu-" + std::to_string(::geteuid()));
 
-        // macOS bounds sun_path at 104 bytes and falls back to its caches.
-        if (os::platform_name == "macOS" &&
-            (expected / (id + "-media-qmp.sock")).string().size() >= 104) {
-            expected = std::filesystem::canonical(std::getenv("HOME")) /
-                       "Library/Caches/voyemu/runtime";
+        // The longest socket name must fit, even when the control socket alone would fit.
+        const auto fits = [&](const std::filesystem::path &base) {
+            return (base / (id + "-media-qmp.sock")).string().size() <
+                   sizeof(sockaddr_un{}.sun_path);
+        };
 
-            if ((expected / (id + "-media-qmp.sock")).string().size() >= 104) {
+        if (!fits(expected)) {
+            if (os::platform_name == "macOS") {
+                expected = std::filesystem::canonical(std::getenv("HOME")) /
+                           "Library/Caches/voyemu/runtime";
+            } else if (const char *runtime = std::getenv("XDG_RUNTIME_DIR");
+                       runtime && std::filesystem::path(runtime).is_absolute()) {
+                expected = std::filesystem::weakly_canonical(runtime) / "voyemu";
+            }
+
+            if (!fits(expected)) {
                 expected = std::filesystem::canonical("/tmp") /
                            ("voyemu-" + std::to_string(::geteuid()));
             }
@@ -157,6 +166,15 @@ void project_socket_root_guard() {
         session.stop();
     }
     std::filesystem::remove_all(root);
+
+    // A short private fixture cannot itself depend on the length of CTest's TMPDIR.
+    char pattern[] = "/tmp/vXXXXXX";
+
+    if (!::mkdtemp(pattern)) {
+        throw std::runtime_error("cannot create short socket fixture");
+    }
+
+    const auto fresh = std::filesystem::canonical(pattern);
 
     // macOS keeps no XDG_RUNTIME_DIR: a TMPDIR too long for a socket path falls back to its caches.
     if (os::platform_name == "macOS") {
@@ -186,7 +204,7 @@ void project_socket_root_guard() {
         {
             const auto deep = temp / ("voyemu-socket-path-test-" + random_token()) /
                               std::string(100, 'y');
-            const auto runtime = temp / ("r" + random_token().substr(0, 8));
+            const auto runtime = fresh / "xdg";
             ensure_private_directory(deep);
             ensure_private_directory(runtime);
             std::map<std::string, std::optional<std::string>> preserved;
@@ -217,10 +235,8 @@ void project_socket_root_guard() {
     // TMPDIR and user runtime directory too long for a socket path fall back to /tmp.
     {
         const auto suffix = "voyemu-" + std::to_string(::geteuid());
-        const auto fresh = temp / ("s" + random_token().substr(0, 8));
         const auto deep = temp / ("voyemu-socket-path-test-" + random_token()) /
                           std::string(100, 'y');
-        ensure_private_directory(fresh);
         ensure_private_directory(deep);
         std::map<std::string, std::optional<std::string>> preserved;
 
@@ -241,13 +257,7 @@ void project_socket_root_guard() {
 
         if (os::platform_name == "macOS") {
             // A short but linked cache must not prevent the final /tmp candidate.
-            char pattern[] = "/tmp/vXXXXXX";
-
-            if (!::mkdtemp(pattern)) {
-                throw std::runtime_error("cannot create short socket fixture");
-            }
-
-            const auto home = std::filesystem::canonical(pattern);
+            const auto home = fresh / "h";
             const auto cache = home / "Library/Caches/voyemu/runtime";
             assert((cache / (id + "-media-qmp.sock")).string().size() < 104);
             ensure_private_directory(cache.parent_path());
@@ -275,10 +285,7 @@ void project_socket_root_guard() {
         assert(created && qmp.filename() == id + "-qmp.sock" &&
                qmp.string().size() < sizeof(sockaddr_un{}.sun_path));
 
-        if ((fresh / suffix / (id + "-qmp.sock")).string().size() <
-            sizeof(sockaddr_un{}.sun_path)) {
-            assert(qmp.parent_path() == fresh / suffix);
-        }
+        assert(qmp.parent_path() == fresh / suffix);
 
         assert(refusal.empty() && fallback == std::filesystem::canonical("/tmp") / suffix &&
                std::filesystem::is_directory(fallback));
