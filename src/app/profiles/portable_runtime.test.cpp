@@ -35,6 +35,7 @@
 #include <iostream>
 #include <limits>
 #include <memory>
+#include <string_view>
 #include <thread>
 #ifdef _WIN32
 #include "wine_native_backend_windows.hpp"
@@ -62,6 +63,39 @@ namespace {
 void check(bool value, const char *text) {
     if (!value) {
         throw std::runtime_error(text);
+    }
+}
+
+// Hold each session lock separately, using the same exclusion as the publisher.
+void contend_session_locks(const std::filesystem::path &active, const std::string &profile,
+                           const std::function<void()> &denied) {
+    for (const auto *suffix : {".launch.lock", ".supervisor.lock"}) {
+        const auto path = active / (profile + suffix);
+#ifdef _WIN32
+        HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        check(lock != INVALID_HANDLE_VALUE, "fixture lock failed");
+        const auto release = [&] {
+            CloseHandle(lock);
+        };
+#else
+        int lock = ::open(path.c_str(), O_CREAT | O_RDWR, 0600);
+        check(lock >= 0, "fixture lock open failed");
+        const auto release = [&] {
+            ::close(lock);
+        };
+#endif
+        try {
+#ifndef _WIN32
+            check(::flock(lock, LOCK_EX | LOCK_NB) == 0, "fixture lock failed");
+#endif
+            denied();
+        } catch (...) {
+            release();
+            throw;
+        }
+
+        release();
     }
 }
 
@@ -942,22 +976,8 @@ void observer_configuration_checks(const std::filesystem::path &stage, bool a9 =
     denied();
     write_private_json(directory / "runtime.json", {{"session_id", "own"}, {"stopped", true}});
 
-    for (const auto *suffix : {".launch.lock", ".supervisor.lock"}) {
-        const auto path = native_current_active_directory(root, profile, selected_machine) /
-                          (profile + suffix);
-#ifdef _WIN32
-        HANDLE lock = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        check(lock != INVALID_HANDLE_VALUE, "fixture lock failed");
-        denied();
-        CloseHandle(lock);
-#else
-        int lock = ::open(path.c_str(), O_CREAT | O_RDWR, 0600);
-        check(lock >= 0 && ::flock(lock, LOCK_EX | LOCK_NB) == 0, "fixture lock failed");
-        denied();
-        ::close(lock);
-#endif
-    }
+    contend_session_locks(native_current_active_directory(root, profile, selected_machine), profile,
+                          denied);
 
     const auto profile_before = read_private_json_bytes(seed / "profile.json");
     put(seed / "profile.json", "{}");
@@ -1564,8 +1584,8 @@ void system_upgrade_checks(const std::filesystem::path &stage,
     const std::string profile = "free-11-chinese-20260731-7.3.1", machine = named ? "current" : "";
     const auto selected_machine = machine_identity(profile, machine);
     const auto root = stage / (named ? "system-upgrade" : "system-upgrade-default"),
-               seed = root / "machines" / (named ? machine : profile), data = seed / "android",
-               scoped = root / ".local/machines" / (named ? machine : profile);
+               seed = root / "machines" / selected_machine.name, data = seed / "android",
+               scoped = profile_launch_directory(root, profile, selected_machine);
 
     ensure_private_directory(data);
     write_private_json(
@@ -1627,28 +1647,34 @@ void system_upgrade_checks(const std::filesystem::path &stage,
                   "system upgrade changed app disk identity or bytes");
         }
     };
-    std::string rejection;
-    auto rejected = [&](const std::string &expected, const std::function<void()> &callback) {
-        bool denied = false;
+    const auto attempt = [&](const std::string &expected, const std::function<void()> &callback) {
+        publish_machine_android_system(root, profile, selected_machine, expected, source, sha,
+                                       extent, callback, disk_tool, Json(), 0);
+    };
+    const auto preflight = [&](const std::string &expected, std::string_view reason) {
+        bool denied = false, verified = false;
         try {
-            publish_machine_android_system(root, profile, selected_machine, expected, source, sha,
-                                           extent, callback, disk_tool, Json(), 0);
-        } catch (const std::exception &error) {
-            denied = true;
-            rejection = error.what();
+            attempt(expected, [&] {
+                verified = true;
+            });
+        } catch (const VoyemuError &error) {
+            denied = error.code() == "PORTABLE_RUNTIME" &&
+                     error.what() == std::string("PORTABLE_RUNTIME: ") + std::string(reason);
+        } catch (const std::exception &) {
+            throw std::runtime_error("unexpected preflight exception type");
         }
 
-        check(denied, "unsafe system upgrade accepted");
+        check(denied && !verified, "unexpected preflight refusal or accepted system upgrade");
         preserved();
     };
-    rejected(std::string(64, '0'), [] {});
+    preflight(std::string(64, '0'), "system upgrade manifest CAS differs");
     check(read_private_json_bytes(seed / "runtime.json") == before, "stale CAS changed manifest");
     const auto directory = native_session_directory(root, profile, selected_machine, "owned");
     write_private_json(native_current_active_directory(root, profile, selected_machine) /
                                (profile + ".json"),
                        {{"session_id", "owned"}, {"directory", directory.string()}});
     write_private_json(directory / "runtime.json", {{"session_id", "owned"}, {"stopped", false}});
-    rejected(before_sha, [] {});
+    preflight(before_sha, "stop selected profile before system upgrade");
     write_private_json(directory / "runtime.json", {{"session_id", "owned"}, {"stopped", true}});
 #ifdef _WIN32
     _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "1");
@@ -1661,18 +1687,19 @@ void system_upgrade_checks(const std::filesystem::path &stage,
     ensure_private_directory(root / "src/app");
     put(root / local_asset_list, sha + "  candidate/system.img\n");
     int strict_verify_source = 0;
-    upgrade_fixture::expect_refusal(
-            seed, scoped, "in-place system upgrade",
-            [&] {
-                publish_machine_android_system(
-                        root, profile, selected_machine, before_sha, source, sha, extent,
-                        [&] {
-                            ++strict_verify_source;
-                            record_local_asset_use(root, sha);
-                        },
-                        disk_tool, Json(), 0);
-            },
-            {"system-first-staged-refusal", named ? "named" : "default", &strict_verify_source});
+    upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade",
+                                    [&] {
+                                        publish_machine_android_system(
+                                                root, profile, selected_machine, before_sha, source,
+                                                sha, extent,
+                                                [&] {
+                                                    ++strict_verify_source;
+                                                    record_local_asset_use(root, sha);
+                                                },
+                                                disk_tool, Json(), 0);
+                                    },
+                                    {"system-first-staged-refusal", named ? "named" : "default",
+                                     &strict_verify_source, profile});
     preserved();
     {
         auto bad_tool = disk_tool;
@@ -1692,27 +1719,40 @@ void system_upgrade_checks(const std::filesystem::path &stage,
         preserved();
     }
     int verifies = 0;
-    rejected(before_sha, [&] {
-        if (++verifies == 2) {
-            throw std::runtime_error("injected staged candidate failure");
-        }
-    });
-
-    if (verifies != 2 || read_private_json_bytes(seed / "runtime.json") != before ||
-        std::filesystem::exists(target)) {
-        throw std::runtime_error("staged failure unexpected gate: " + rejection +
-                                 " verifies=" + std::to_string(verifies));
+    bool injected = false;
+    try {
+        attempt(before_sha, [&] {
+            if (++verifies == 2) {
+                throw std::runtime_error("injected staged candidate failure");
+            }
+        });
+    } catch (const std::runtime_error &error) {
+        injected = std::string_view(error.what()) == "injected staged candidate failure";
     }
+
+    preserved();
+    check(injected && verifies == 2 && read_private_json_bytes(seed / "runtime.json") == before &&
+                  !std::filesystem::exists(target),
+          "staged failure unexpected gate");
 
     verifies = 0;
     auto foreign = manifest;
     foreign["foreign_writer"] = true;
-    rejected(before_sha, [&] {
-        if (++verifies == 2) {
-            write_private_json(seed / "runtime.json", foreign);
-        }
-    });
-    check(read_private_json(seed / "runtime.json") == foreign && !std::filesystem::exists(target),
+    bool conflict = false;
+    try {
+        attempt(before_sha, [&] {
+            if (++verifies == 2) {
+                write_private_json(seed / "runtime.json", foreign);
+            }
+        });
+    } catch (const VoyemuError &error) {
+        conflict = std::string_view(error.what()) ==
+                   "PORTABLE_RUNTIME: system upgrade manifest CAS differs";
+    }
+
+    preserved();
+    check(conflict && verifies == 2 && read_private_json(seed / "runtime.json") == foreign &&
+                  !std::filesystem::exists(target),
           "system upgrade overwrote foreign manifest CAS change");
     put(seed / "runtime.json", before);
     bool reserve_rejected = false;
@@ -1837,14 +1877,14 @@ void system_upgrade_checks(const std::filesystem::path &stage,
               "strict no-op changed inherited provenance");
         upgrade_fixture::published_only(false);
         int stale_verify_source = 0;
-        upgrade_fixture::expect_refusal(
-                seed, scoped, "in-place system upgrade",
-                [&] {
-                    publish_apk([&] {
-                        ++stale_verify_source;
-                    });
-                },
-                {"system-apk-stale-provider", named ? "named" : "default", &stale_verify_source});
+        upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade",
+                                        [&] {
+                                            publish_apk([&] {
+                                                ++stale_verify_source;
+                                            });
+                                        },
+                                        {"system-apk-stale-provider", named ? "named" : "default",
+                                         &stale_verify_source, profile});
         write_private_json(seed / "runtime.json", expected_package);
         put(root / local_asset_list, pin + "  candidate/strict-provider.apk\n");
         int strict_provider_verify_source = 0;
@@ -1856,7 +1896,7 @@ void system_upgrade_checks(const std::filesystem::path &stage,
                                             });
                                         },
                                         {"system-apk-strict-provider", named ? "named" : "default",
-                                         &strict_provider_verify_source});
+                                         &strict_provider_verify_source, profile});
         check(!std::filesystem::exists(target), "strict refusal published the new package");
         preserved();
         put(root / local_asset_list, "");
@@ -1941,6 +1981,27 @@ void system_upgrade_checks(const std::filesystem::path &stage,
 
     check(rejected_list && read_private_json(seed / "runtime.json") == expected_list,
           "incomplete prepared list accepted");
+
+    // Compete only after all measured refusals. An idle lock file is not a lease.
+    const auto busy = [&] {
+        bool locked = false;
+        try {
+            attempt(before_sha, [] {});
+        } catch (const VoyemuError &error) {
+            locked = error.code() == "SESSION_LOCK";
+        }
+
+        check(locked, "system upgrade ignored a competing lock");
+    };
+    contend_session_locks(native_current_active_directory(root, profile, selected_machine), profile,
+                          busy);
+    const upgrade_fixture::LockPaths locks(scoped, profile);
+    check(std::filesystem::is_regular_file(locks.configuration), "missing publication lock");
+    {
+        MachineFileLock competitor(locks.configuration, false);
+        busy();
+    }
+    preflight(before_sha, "system upgrade manifest CAS differs");
 
 #ifdef _WIN32
     _putenv_s("VOYEMU_SYSTEM_UPGRADE_FIXTURE", "");
@@ -2465,14 +2526,14 @@ void can_model_system_upgrade_checks(const std::filesystem::path &stage,
         upgrade_fixture::published_only(true);
     } else {
         int can_verify_source = 0;
-        upgrade_fixture::expect_refusal(seed, profile_launch_directory(root, profile, machine),
-                                        "in-place system upgrade",
-                                        [&] {
-                                            publish(can, [&] {
-                                                ++can_verify_source;
-                                            });
-                                        },
-                                        {"system-can-combined", "combined", &can_verify_source});
+        upgrade_fixture::expect_refusal(
+                seed, profile_launch_directory(root, profile, machine), "in-place system upgrade",
+                [&] {
+                    publish(can, [&] {
+                        ++can_verify_source;
+                    });
+                },
+                {"system-can-combined", "combined", &can_verify_source, profile});
     }
 
     const auto result = publish(can, [] {});
