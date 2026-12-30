@@ -447,6 +447,7 @@ int main(int argc, char **argv) try {
         return execute(spec, timeout);
     };
     unsigned starts = 0;
+    std::optional<unsigned> detached_port;
     auto json = [&](std::vector<std::string> args) {
         const auto command = args.front();
         const int budget = command == "restart" ? 180000 : command == "stop" ? 90000 : 30000;
@@ -5600,61 +5601,114 @@ int main(int argc, char **argv) try {
             write_private_json(root / "clock-state.json", {{"offset_ms", -3600000}});
             require(!std::filesystem::exists(root / "clock-set-receipt.json"),
                     "fresh unowned fixture unexpectedly corrected time");
+            const auto provider = read_private_json(root / "provider-session.json");
+            const auto snapshot = read_private_json(root / "snapshot-boot.json");
+            require(provider.at("session_id") == first_id && snapshot.at("token") == first_id,
+                    "first session did not seed the unowned restore");
             std::filesystem::remove(root / "direct-engine");
-            auto rejected = json({"start"});
-            auto rejected_id = rejected.at("session_id").get<std::string>();
-            auto rejected_directory = configuration / qinggan09_profile() / "sessions" /
-                                      rejected_id;
-            auto rejection_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-            bool rejected_nonce = false;
+            detached_port = port;
+            const auto rejected = json({"start"});
+            const auto rejected_id = rejected.at("session_id").get<std::string>();
+            const auto endpoint = rejected.at("endpoint").get<std::string>();
+            const auto rejected_directory = configuration / qinggan09_profile() / "sessions" /
+                                            rejected_id;
+            require(rejected_id != first_id && starts == 2, "missing second SDK session");
+            const auto no_admission = [&](const Json &status) {
+                const auto &android = status.at("deliveries").at("android");
+                const auto &boot = android.at("quickboot");
+                require(status.at("session_id") == rejected_id &&
+                                status.at("endpoint") == endpoint &&
+                                boot.at("mode") == "restore_requested" &&
+                                boot.at("reason") == "prepared_checkpoint" &&
+                                !boot.value("checkpoint_saved", false),
+                        "unowned session is not the pending prepared restore");
+                require(!android.value("native_listener_ownership", false) &&
+                                !android.contains("wheel_bootstrap") &&
+                                !android.value("guest_acknowledged", false) &&
+                                android.at("status") != "guest_acknowledged",
+                        "unowned cached nonce reached protected control session");
+                require(!std::filesystem::exists(root / "clock-set-receipt.json") &&
+                                read_private_json(root / "clock-state.json").at("offset_ms") ==
+                                        -3600000 &&
+                                read_private_json(root / "adbd-routing.json") == route &&
+                                read_private_json(root / "provider-session.json") == provider &&
+                                read_private_json(root / "emu-kill-receipt.json") == kill,
+                        "unowned restore changed time, transport, credentials or shutdown receipt");
+                require(read_private_json(configuration / qinggan09_profile() / "android" /
+                                          "voyemu-quickboot.json")
+                                        .at("state") == "in_use",
+                        "unowned restore produced a clean checkpoint");
+            };
+            constexpr auto exited = "ANDROID_IDENTITY_NOT_READY: owned SDK exited";
+            const auto rejection_deadline = std::chrono::steady_clock::now() +
+                                            std::chrono::seconds(10);
+            std::uint64_t leaf = 0;
+            bool wrapper_exited = false, bound = false, guarded = false;
 
             while (std::chrono::steady_clock::now() < rejection_deadline) {
-                auto status = request(rejected.at("endpoint").get<std::string>(),
-                                      {{"op", "status"}, {"session_id", rejected_id}}, 10000);
-                const auto &android = status["deliveries"]["android"];
+                const auto status = request(endpoint,
+                                            {{"op", "status"}, {"session_id", rejected_id}}, 10000);
+                require(status.at("ok") == true && status.at("stopped") == false,
+                        "unowned restore is not active");
+                no_admission(status);
+                const auto &android = status.at("deliveries").at("android");
+                const auto wrapper = android.value("wrapper", Json::object());
+                const auto pid = wrapper.value("pid", std::uint64_t{});
+                wrapper_exited = pid > 1 && android.at("pid") == pid &&
+                                 !wrapper.value("alive", true) &&
+                                 wrapper.value("exit_code", -1) == 0;
+                const auto identity = read_private_json(root / "identity.json", 4096);
+                const auto candidate = identity.at("pid").get<std::uint64_t>();
+                bound = candidate > 1 && candidate != pid && candidate != route.at("pid") &&
+                        identity.at("alive") == true && identity.at("port") == port &&
+                        identity.at("token") == first_id && identity.at("avd") == "VoyemuFixture" &&
+                        os::loopback_listener_holder(candidate, port) ==
+                                os::LoopbackHolder::owner &&
+                        os::loopback_listener_holder(candidate, port + 1) ==
+                                os::LoopbackHolder::owner;
+                guarded = android.value("stage_errors", Json::object()).value("guard", "") ==
+                                  exited &&
+                          android.value("last_error", "") == exited;
 
-                if ((android.value("last_error", std::string{}) ==
-                             "ANDROID_IDENTITY_NOT_READY: retained SDK listeners unavailable" ||
-                     android.value("last_error", std::string{})
-                                     .find("cached boot lacks current native SDK listener ownership") !=
-                             std::string::npos ||
-                     android.value("last_error", std::string{}).find("SDK ownership not ready") !=
-                             std::string::npos)) {
-                    require(!android.contains("wheel_bootstrap") &&
-                                    !android.value("guest_acknowledged", false),
-                            "unowned cached nonce reached protected control session");
-                    rejected_nonce = true;
+                // The first poll can precede bind or miss the transient pre-bind error entirely.
+                if (wrapper_exited && bound && guarded &&
+                    std::chrono::steady_clock::now() < rejection_deadline) {
+                    leaf = candidate;
                     break;
                 }
 
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
 
-            require(rejected_nonce, "cached nonce was accepted after retained SDK process exited");
-            require(!std::filesystem::exists(root / "clock-set-receipt.json"),
-                    "unowned cached SDK reached clock mutation");
-            require(read_private_json(root / "provider-session.json")["session_id"] == first_id,
-                    "unowned cache replaced guest credential");
+            require(leaf != 0, "unowned restore proof incomplete: wrapper_exit=" +
+                                       std::to_string(wrapper_exited) + " leaf_listeners=" +
+                                       std::to_string(bound) + " guard=" + std::to_string(guarded));
             { std::ofstream(root / "window-exit") << "terminate only this compiled fixture leaf"; }
-            auto terminal_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+            const auto terminal_deadline = std::chrono::steady_clock::now() +
+                                           std::chrono::seconds(15);
             bool terminal = false;
 
             while (std::chrono::steady_clock::now() < terminal_deadline) {
-                if (std::filesystem::exists(rejected_directory / "runtime.json") &&
-                    read_private_json(rejected_directory / "runtime.json")
-                            .value("stopped", false)) {
-                    terminal = true;
+                const auto record = read_private_json(rejected_directory / "runtime.json");
+                no_admission(record);
+
+                if (record.at("stopped") == true && !machine_epoch_pending(selected_machine) &&
+                    !std::filesystem::exists(endpoint)) {
+                    const auto &android = record.at("deliveries").at("android");
+                    terminal = android.at("status") == "exited" &&
+                               android.at("guest_listeners_closed") == true;
                     break;
                 }
 
                 std::this_thread::sleep_for(std::chrono::milliseconds(20));
             }
 
-            require(terminal && tcp_port_free(port) && tcp_port_free(port + 1),
+            const auto receipt = read_private_json(root / "emulator-exit.json");
+            require(terminal && tcp_port_free(port) && tcp_port_free(port + 1) &&
+                            receipt.at("pid") == leaf && receipt.at("token") == first_id &&
+                            receipt.at("cause") == "fixture-window-exit",
                     "unowned fixture leaf did not terminate safely");
-            require(read_private_json(root / ".local/machines" / qinggan09_profile() / "android" /
-                                      "voyemu-quickboot.json")["state"] == "in_use",
-                    "unowned restore produced a clean checkpoint");
+            detached_port.reset();
             remove_fixture_tree(root);
             std::cout << "cached nonce rejected without current retained SDK listener ownership\n";
 
@@ -6381,6 +6435,19 @@ int main(int argc, char **argv) try {
         return 0;
     } catch (const std::exception &error) {
         try {
+            if (detached_port) {
+                // A detached leaf is deliberately outside supervisor ownership. Only its private
+                // fixture marker can ask it to exit, including when the proof above failed.
+                { std::ofstream(root / "window-exit") << "fixture failure"; }
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+
+                while (std::chrono::steady_clock::now() < deadline &&
+                       (machine_epoch_pending(selected_machine) || !tcp_port_free(*detached_port) ||
+                        !tcp_port_free(*detached_port + 1))) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                }
+            }
+
             if (identity_backpressure &&
                 std::filesystem::exists(root / "identity-bootstrap-hold")) {
                 write_private_json(root / "identity-bootstrap-hold",
