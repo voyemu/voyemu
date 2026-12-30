@@ -1660,14 +1660,19 @@ void system_upgrade_checks(const std::filesystem::path &stage,
     ensure_private_directory(root / "profiles");
     ensure_private_directory(root / "src/app");
     put(root / local_asset_list, sha + "  candidate/system.img\n");
-    upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade", [&] {
-        publish_machine_android_system(
-                root, profile, selected_machine, before_sha, source, sha, extent,
-                [&] {
-                    record_local_asset_use(root, sha);
-                },
-                disk_tool, Json(), 0);
-    });
+    int strict_verify_source = 0;
+    upgrade_fixture::expect_refusal(
+            seed, scoped, "in-place system upgrade",
+            [&] {
+                publish_machine_android_system(
+                        root, profile, selected_machine, before_sha, source, sha, extent,
+                        [&] {
+                            ++strict_verify_source;
+                            record_local_asset_use(root, sha);
+                        },
+                        disk_tool, Json(), 0);
+            },
+            {"system-first-staged-refusal", named ? "named" : "default", &strict_verify_source});
     preserved();
     {
         auto bad_tool = disk_tool;
@@ -1831,16 +1836,27 @@ void system_upgrade_checks(const std::filesystem::path &stage,
                       read_private_json(seed / "runtime.json") == inherited,
               "strict no-op changed inherited provenance");
         upgrade_fixture::published_only(false);
-        upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade", [&] {
-            publish_apk([] {});
-        });
+        int stale_verify_source = 0;
+        upgrade_fixture::expect_refusal(
+                seed, scoped, "in-place system upgrade",
+                [&] {
+                    publish_apk([&] {
+                        ++stale_verify_source;
+                    });
+                },
+                {"system-apk-stale-provider", named ? "named" : "default", &stale_verify_source});
         write_private_json(seed / "runtime.json", expected_package);
         put(root / local_asset_list, pin + "  candidate/strict-provider.apk\n");
-        upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade", [&] {
-            publish_apk([&] {
-                record_local_asset_use(root, pin);
-            });
-        });
+        int strict_provider_verify_source = 0;
+        upgrade_fixture::expect_refusal(seed, scoped, "in-place system upgrade",
+                                        [&] {
+                                            publish_apk([&] {
+                                                ++strict_provider_verify_source;
+                                                record_local_asset_use(root, pin);
+                                            });
+                                        },
+                                        {"system-apk-strict-provider", named ? "named" : "default",
+                                         &strict_provider_verify_source});
         check(!std::filesystem::exists(target), "strict refusal published the new package");
         preserved();
         put(root / local_asset_list, "");
@@ -2448,10 +2464,15 @@ void can_model_system_upgrade_checks(const std::filesystem::path &stage,
     if (android_only) {
         upgrade_fixture::published_only(true);
     } else {
+        int can_verify_source = 0;
         upgrade_fixture::expect_refusal(seed, profile_launch_directory(root, profile, machine),
-                                        "in-place system upgrade", [&] {
-                                            publish(can, [] {});
-                                        });
+                                        "in-place system upgrade",
+                                        [&] {
+                                            publish(can, [&] {
+                                                ++can_verify_source;
+                                            });
+                                        },
+                                        {"system-can-combined", "combined", &can_verify_source});
     }
 
     const auto result = publish(can, [] {});
