@@ -228,22 +228,41 @@ OwnedRamReader owned_ram_reader(const std::filesystem::path &ram, std::uint64_t 
     };
 }
 
-void write_handoff_file(const std::filesystem::path &path, const std::string &text) {
-    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+os::FileObject write_handoff_file(const std::filesystem::path &path, const std::string &text) {
+    const auto native = os::win32_file_path(path);
+    HANDLE file = CreateFileW(native.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 
     if (file == INVALID_HANDLE_VALUE) {
-        throw VoyemuError("QNX_HANDOFF", "exclusive creation failed");
+        const auto error = GetLastError();
+        throw VoyemuError("QNX_HANDOFF",
+                          "exclusive creation failed; win32=" + std::to_string(error) +
+                                  "; length=" + std::to_string(path.native().size()));
     }
 
     DWORD count = 0;
-    bool written = WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &count, nullptr) &&
-                   count == text.size() && FlushFileBuffers(file);
-    CloseHandle(file);
+    BY_HANDLE_FILE_INFORMATION info{};
+    DWORD error = ERROR_SUCCESS;
 
-    if (!written) {
-        throw VoyemuError("QNX_HANDOFF", "durable write failed; RAM retained");
+    if (!WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &count, nullptr)) {
+        error = GetLastError();
+    } else if (count != text.size()) {
+        error = ERROR_WRITE_FAULT;
+    } else if (!FlushFileBuffers(file) || !GetFileInformationByHandle(file, &info)) {
+        error = GetLastError();
     }
+
+    if (!CloseHandle(file) && error == ERROR_SUCCESS) {
+        error = GetLastError();
+    }
+
+    if (error != ERROR_SUCCESS) {
+        throw VoyemuError("QNX_HANDOFF",
+                          "durable write failed; RAM retained; win32=" + std::to_string(error));
+    }
+
+    return {info.dwVolumeSerialNumber,
+            (std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow};
 }
 
 struct OwnedRamBacking::Handle {

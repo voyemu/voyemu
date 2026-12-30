@@ -50,7 +50,7 @@ Each session has a directory `.local/machines/<name>/sessions/<id>/`, see [local
 | `qnx-serial.log` | The QNX serial console |
 | `graphics-*.log` | The graphics worker |
 
-Before removing its temporary copy of cluster RAM, Voyemu saves a report under `handoffs/` in the session directory and verifies its SHA-256. If writing or verification fails, the RAM copy stays in place.
+Before removing its temporary copy of cluster RAM, Voyemu creates a report under `handoffs/` in the session directory, reads it back, verifies the file identity and contents, and records the SHA-256 of the verified bytes. If writing or verification fails, Voyemu keeps the RAM copy and blocks the next cluster start in that session. The restart error includes the cleanup failure.
 
 When the cluster restarts within a session, its logs and frame files move to `cluster-history/<generation>/`, so every generation keeps its own logs.
 

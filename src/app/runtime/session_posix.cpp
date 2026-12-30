@@ -76,7 +76,7 @@ OwnedRamReader owned_ram_reader(const std::filesystem::path &ram, std::uint64_t 
     };
 }
 
-void write_handoff_file(const std::filesystem::path &path, const std::string &text) {
+os::FileObject write_handoff_file(const std::filesystem::path &path, const std::string &text) {
     Fd file(::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600));
 
     if (file.value < 0) {
@@ -99,7 +99,9 @@ void write_handoff_file(const std::filesystem::path &path, const std::string &te
         offset += static_cast<std::size_t>(count);
     }
 
-    if (::fsync(file.value) != 0) {
+    struct stat info{};
+
+    if (::fsync(file.value) != 0 || ::fstat(file.value, &info) != 0) {
         throw VoyemuError("QNX_HANDOFF", "durable write failed; RAM retained");
     }
 
@@ -108,6 +110,8 @@ void write_handoff_file(const std::filesystem::path &path, const std::string &te
     if (folder.value >= 0) {
         ::fsync(folder.value);
     }
+
+    return {std::uint64_t(info.st_dev), std::uint64_t(info.st_ino)};
 }
 
 struct OwnedRamBacking::Handle {

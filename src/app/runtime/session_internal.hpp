@@ -164,7 +164,7 @@ void link_overlay(const std::filesystem::path &disk, const std::filesystem::path
 // one link and the expected size.
 using OwnedRamReader = std::function<bool(std::uint64_t offset, std::span<std::byte> output)>;
 OwnedRamReader owned_ram_reader(const std::filesystem::path &ram, std::uint64_t bytes);
-void write_handoff_file(const std::filesystem::path &path, const std::string &text);
+os::FileObject write_handoff_file(const std::filesystem::path &path, const std::string &text);
 // The owned QNX RAM backing of a finished session, claimed before the handoff and removed after
 // it; QNX_CLEANUP_RAM for a foreign or invalid backing.
 class OwnedRamBacking {
@@ -212,7 +212,9 @@ std::uint64_t u64(const Json &value);
 void terminal_path_guard(const std::filesystem::path &path);
 std::filesystem::path qnx_project(const std::filesystem::path &directory,
                                   const std::string &session_id);
-void exclusive_handoff(const std::filesystem::path &path, const std::string &text);
+std::string verify_handoff(const std::filesystem::path &path, const std::string &text,
+                           os::FileObject created);
+std::string exclusive_handoff(const std::filesystem::path &path, const std::string &text);
 Json terminal_frame_evidence(const std::filesystem::path &directory);
 Json terminal_native_acks(const std::filesystem::path &directory);
 void android_regular_input(const std::filesystem::path &path);

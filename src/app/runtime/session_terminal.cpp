@@ -41,16 +41,28 @@ std::filesystem::path qnx_project(const std::filesystem::path &directory,
     return local.parent_path();
 }
 
-void exclusive_handoff(const std::filesystem::path &path, const std::string &text) {
-    terminal_path_guard(path);
-    ensure_private_directory(path.parent_path());
-    write_handoff_file(path, text);
-    std::ifstream input(path, std::ios::binary);
-    std::string observed{std::istreambuf_iterator<char>(input), {}};
+std::string verify_handoff(const std::filesystem::path &path, const std::string &text,
+                           os::FileObject created) {
+    const os::PositionalFile input(path, os::PositionalFile::Parents::NoLinks);
+    const auto stamp = input.stamp();
+    std::string observed(text.size(), '\0');
 
-    if (observed != text) {
+    if (!stamp || stamp->object != created || stamp->bytes != text.size() ||
+        !input.read(0, observed.data(), observed.size()) || observed != text ||
+        input.stamp() != stamp || os::entry_stamp(path, false) != stamp) {
         throw VoyemuError("QNX_HANDOFF", "readback failed; RAM retained");
     }
+
+    // Hash exactly the bytes verified above, without reopening a possibly replaced pathname.
+    return sha256_bytes(observed);
+}
+
+std::string exclusive_handoff(const std::filesystem::path &path, const std::string &text) {
+    // Exclusive creation rejects any existing leaf, including links and reparse points.
+    terminal_path_guard(path.parent_path());
+    ensure_private_directory(path.parent_path());
+
+    return verify_handoff(path, text, write_handoff_file(path, text));
 }
 
 Json terminal_frame_evidence(const std::filesystem::path &directory) {
@@ -285,8 +297,7 @@ Json finalize_owned_qnx_session(const std::filesystem::path &directory,
                      : "Only owned QEMU, graphics and UI processes were stopped. ") +
             "Android continuation and wheel-release results are recorded below.\n\nThis records host process termination, native exported frame metadata and guest ACK scopes separately. Guest trace, mount, Screen initialization and visible application reactions are not inferred from an ACK. No guest memory bytes are included. OEM inputs, frame backings, logs and prior handoffs remain unchanged.\n\nThe exact owned RAM backing was validated before this exclusive durable handoff. Removal is permitted only after this record was read back successfully.\n\n```json\n" +
             record.dump(2) + "\n```\n";
-    exclusive_handoff(handoff, text);
-    auto hash = sha256_file(handoff);
+    const auto hash = exclusive_handoff(handoff, text);
 
     if (exists) {
         backing.remove();

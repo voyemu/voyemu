@@ -127,14 +127,16 @@ bool owner_only_file(const std::filesystem::path &) {
 }
 
 void remove_fixture_tree(const std::filesystem::path &path) {
-    const auto status = std::filesystem::symlink_status(path);
+    // A session-local handoff may exceed MAX_PATH even when its directory does not.
+    const std::filesystem::path native = os::win32_file_path(path);
+    const auto status = std::filesystem::symlink_status(native);
 
     if (!std::filesystem::exists(status)) {
         return;
     }
 
     if (std::filesystem::is_directory(status)) {
-        for (const auto &entry : std::filesystem::directory_iterator(path)) {
+        for (const auto &entry : std::filesystem::directory_iterator(native)) {
             remove_fixture_tree(entry.path());
         }
     }
@@ -145,9 +147,8 @@ void remove_fixture_tree(const std::filesystem::path &path) {
                 std::error_code(static_cast<int>(error), std::system_category()));
     };
     const HANDLE file = CreateFileW(
-            os::win32_file_path(path).c_str(), DELETE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
-            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            native.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
 
     if (file == INVALID_HANDLE_VALUE) {
         fail(GetLastError());

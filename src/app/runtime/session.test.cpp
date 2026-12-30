@@ -19,6 +19,7 @@
 #include "session_internal.hpp"
 #include "session_test_host.hpp"
 #include "shutdown_fixture.hpp"
+#include "system_observation.hpp"
 #include "ui_observer.hpp"
 #include <algorithm>
 #include <array>
@@ -2276,7 +2277,7 @@ struct SessionPersistenceFixture {
         std::vector<std::string> names{
                 "positive", "repeat",       "guest-shutdown", "host-signal",
                 "none",     "exit7",        "disk-failure",   "cleanup-failure",
-                "expired",  "explicit-off", "explicit-stop"};
+                "expired",  "explicit-off", "explicit-stop",  "restart-blocked"};
 
         // POSIX fd replacement only; no Windows analogue here.
         if (!os::host_windows) {
@@ -2424,16 +2425,38 @@ struct SessionPersistenceFixture {
                            std::filesystem::exists(ram));
                     session.cluster_requested_ = false;
                     session.stop();
-                } else if (test == "cleanup-failure") {
+                } else if (test == "cleanup-failure" || test == "restart-blocked") {
                     {
                         std::ofstream blocked(directory / "handoffs");
                         blocked << "do not replace";
                     }
-                    rejects([&] {
-                        session.poll_qnx();
-                    });
-                    assert(session.cluster_generation_ == 1 && !session.cluster_requested_ &&
-                           !session.cluster_finalized_ && std::filesystem::exists(ram));
+                    const auto backing = disk_identity(ram);
+
+                    if (test == "cleanup-failure") {
+                        rejects([&] {
+                            session.poll_qnx();
+                        });
+                    }
+
+                    for (const auto *op : {"cluster_restart", "cluster_power"}) {
+                        const auto reply =
+                                session.handle({{"op", op}, {"enabled", true}, {"session_id", id}});
+                        const auto &cleanup = session.deliveries_["qnx"].at("cleanup");
+                        const auto error = reply.value("error", std::string{});
+
+                        if (reply.at("ok") != false || !error.starts_with("QNX_GENERATION:") ||
+                            error.find(redact_diagnostic_text(
+                                    cleanup.at("error").get<std::string>(),
+                                    session.diagnostic_secrets())) == std::string::npos) {
+                            throw std::runtime_error(test + ": cleanup failure hidden by " + error);
+                        }
+
+                        assert(cleanup.at("ram_removed") == false &&
+                               session.cluster_generation_ == 1 && !session.cluster_requested_ &&
+                               !session.cluster_finalized_ && disk_identity(ram) == backing &&
+                               read(state / "boots") == "1");
+                    }
+
                     session.stop();
                 } else if (test == "expired") {
                     session.qnx_deadline_ = std::chrono::steady_clock::now() -
@@ -2784,9 +2807,15 @@ static void cleanup_guards() {
         throw std::runtime_error("test directory unexpectedly exists");
     }
 
-    auto make = [&](bool ram = true) {
+    auto make = [&](bool ram = true, bool deep = false) {
         auto id = random_token();
-        auto directory = root / ".local/machines/test-profile/sessions" / id;
+        auto project = root;
+
+        if (deep && project.native().size() < 120) {
+            project /= std::string(120 - project.native().size(), 'x');
+        }
+
+        auto directory = project / ".local/machines/test-profile/sessions" / id;
         ensure_private_directory(directory);
         write_private_json(directory / "session-owner.json",
                            {{"schema", 1},
@@ -2992,6 +3021,35 @@ static void cleanup_guards() {
         assert(no_child_text.find("\"started\": false") != std::string::npos &&
                no_child_text.find("\"exit_code\": -1") != std::string::npos);
     }
+
+    // Only the handoff leaf crosses MAX_PATH, not its parent or the backing itself.
+    const auto deep = make(true, true);
+    const auto deep_ram = deep / "qnx-ram.bin";
+    const auto result = finalize_owned_qnx_session(deep, deep.filename().string(), deep_ram,
+                                                   terminal);
+    const auto record = path_from_utf8(result.at("handoff").get<std::string>());
+    assert(record.native().size() >= 260 && !std::filesystem::exists(deep_ram));
+    assert(rejection([&] {
+               session_detail::exclusive_handoff(record, "collision");
+           }).starts_with("QNX_HANDOFF: exclusive creation failed"));
+    // Move the unchanged record out for an independent digest and ordinary fixture cleanup.
+    const auto saved = root / "saved.md";
+    assert(os::rename_exclusive(record, saved) &&
+           sha256_file(saved) == result.at("handoff_sha256").get<std::string>());
+
+    const auto probe = root / "probe.md";
+    const auto probe_id = session_detail::write_handoff_file(probe, "original");
+    const auto bad_readback = [&] {
+        assert(rejection([&] {
+                   session_detail::verify_handoff(probe, "original", probe_id);
+               }).starts_with("QNX_HANDOFF: readback failed"));
+    };
+    write_at(probe, 0, "modified", 8);
+    bad_readback();
+    std::filesystem::rename(probe, root / "original.md");
+    bad_readback();
+    session_detail::write_handoff_file(probe, "original");
+    bad_readback();
 
     auto blocked = make();
     { std::ofstream(blocked / "handoffs") << "block handoff parent"; }

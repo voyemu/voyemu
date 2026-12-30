@@ -741,6 +741,14 @@ Json Session::handle(const Json &operation) {
             }
 
             if (enabled && !cluster_requested_) {
+                if (!cluster_finalized_) {
+                    const auto cleanup = deliveries_.at("qnx").value("cleanup", Json::object());
+                    throw VoyemuError("QNX_GENERATION",
+                                      "generation " + std::to_string(cluster_generation_) +
+                                              " cleanup incomplete: " +
+                                              cleanup.value("error", "no terminal proof"));
+                }
+
                 attach_cluster(cluster_spec_, cluster_seconds_, true);
             }
 
