@@ -4170,11 +4170,6 @@ int main(int argc, char **argv) {
         }
 
         check(unknown_api, "unregistered clean boot API accepted");
-        const auto project = std::filesystem::canonical(std::filesystem::path(__FILE__))
-                                     .parent_path()
-                                     .parent_path()
-                                     .parent_path()
-                                     .parent_path();
         const auto scratch = argc == 3 && !cross_filesystem
                                      ? std::filesystem::canonical(argv[2])
                                      : std::filesystem::temp_directory_path();
@@ -4830,6 +4825,21 @@ int main(int argc, char **argv) {
                                        external / "profile.json",
                                        std::filesystem::copy_options::overwrite_existing);
             const auto launch = read_private_json(first / "android-launch.json");
+            const auto launch_identity = cache_file_identity(first / "android-launch.json");
+            const auto check_no_sd_cache = [&] {
+                check(bind_machine_configuration(app, profile, external_machine, external, program,
+                                                 true, false) == first,
+                      "exact API28 no-SD configuration changed cache directory");
+                check(read_private_json(first / "android-launch.json").at("port") ==
+                              launch.at("port"),
+                      "exact API28 no-SD configuration changed console port");
+                check(cache_file_identity(first / "android-launch.json") == launch_identity,
+                      "exact API28 no-SD configuration was rewritten");
+            };
+
+            // A stopped machine does not reserve its ports. Check reuse immediately, before
+            // unrelated binding scenarios give another process time to claim the tuple.
+            check_no_sd_cache();
             check(launch.at("machine") == (external / "android").string() &&
                           launch.at("frontend").at("executable") == program.string() &&
                           launch.at("frontend").at("backend") == "voyemu",
@@ -5573,11 +5583,6 @@ int main(int argc, char **argv) {
                 overlay_ids[name] = cache_file_identity(external / "android" / name);
             }
 
-            const auto launch_identity = cache_file_identity(first / "android-launch.json");
-            check(bind_machine_configuration(app, profile, external_machine, external, program,
-                                             true, false) == first &&
-                          cache_file_identity(first / "android-launch.json") == launch_identity,
-                  "exact API28 no-SD configuration was rewritten");
             const std::filesystem::path config_path =
                     launch_before.at("config_template").get<std::string>();
             std::ifstream config_input(config_path);
@@ -5585,8 +5590,6 @@ int main(int argc, char **argv) {
             config_input.close();
             const auto sd_line = old_config.find("hw.sdCard=no\n");
             check(sd_line != std::string::npos, "API28 no-SD template missing");
-            old_config.erase(sd_line, std::string("hw.sdCard=no\n").size());
-            put(config_path, old_config);
             const auto active_dir = native_session_directory(app, profile, external_machine,
                                                              "0123456789abcdef0123456789abcdef");
             ensure_private_directory(active_dir);
@@ -5598,6 +5601,10 @@ int main(int argc, char **argv) {
                                      (profile + ".json");
             write_private_json(active_file, {{"session_id", active_dir.filename().string()},
                                              {"directory", active_dir.string()}});
+            // A live machine must keep the original launch even if its ports are now busy.
+            check_no_sd_cache();
+            old_config.erase(sd_line, std::string("hw.sdCard=no\n").size());
+            put(config_path, old_config);
             bool active_refused = false;
             try {
                 bind_machine_configuration(app, profile, external_machine, external, program, true,
@@ -7122,6 +7129,12 @@ int main(int argc, char **argv) {
                     // The launch assembly honors exactly the record the caller proved it owns; the
                     // assembly never reads ambient state.
                     {
+                        const auto project =
+                                std::filesystem::canonical(std::filesystem::path(__FILE__))
+                                        .parent_path()
+                                        .parent_path()
+                                        .parent_path()
+                                        .parent_path();
                         const auto qinggan09_definition = read_private_json(
                                 project / "profiles" / qinggan09_profile() / "profile.json");
                         check(!qinggan09_definition.contains("id"),
