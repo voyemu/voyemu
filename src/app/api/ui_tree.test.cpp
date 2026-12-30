@@ -6,6 +6,7 @@
 #include <exception>
 #include <fstream>
 #include <iostream>
+#include <memory>
 using namespace voyemu;
 
 // Usage: ui_tree_test <scratch directory> [attached observer surfaces]
@@ -19,7 +20,8 @@ int main(int argc, char **argv) try {
     const auto directory = root / ".local/machines" / profile / "sessions" / id;
 
     ensure_private_directory(directory);
-    Session session(directory, id);
+    // Held by pointer so the terminal record is written before the scratch root is removed.
+    auto session = std::make_unique<Session>(directory, id);
     write_private_json(root / ".local/machines" / profile / "active" / (profile + ".json"),
                        {{"schema", 1},
                         {"session_id", id},
@@ -95,7 +97,7 @@ int main(int argc, char **argv) try {
             return Json{{"ok", true}, {"session_id", id}, {"accepted", true}, {"released", true}};
         }
 
-        auto result = session.handle(operation);
+        auto result = session->handle(operation);
         result["android_pid"] = changed_pid ? 124 : 123;
 
         return result;
@@ -269,6 +271,8 @@ int main(int argc, char **argv) try {
             check(drag, true, name);
         }
 
+        // The terminal record of the closing session must not recreate the removed root.
+        session.reset();
         std::filesystem::remove_all(root);
         std::cout << "Attached observer input: filtered roots and both WMS orders passed\n";
 
@@ -1051,7 +1055,7 @@ int main(int argc, char **argv) try {
         recovery.control = [&](const auto &, const Json &operation, int timeout) {
             assert(timeout > 0 && timeout <= 5000);
             assert(operation.at("op") == "status");
-            auto value = session.handle(operation);
+            auto value = session->handle(operation);
             value["android_pid"] = 123;
 
             return value;
@@ -1090,6 +1094,8 @@ int main(int argc, char **argv) try {
         boot_switched = true;
         assert(media_error(recovered.call(read)).at("code") == "TREE_STALE" && recoveries == 3);
     }
+    // The terminal record of the closing session must not recreate the removed root.
+    session.reset();
     std::filesystem::remove_all(root);
     std::cout << "UI tree host contract: fences, surfaces, privacy and read-only access passed\n";
 } catch (const std::exception &error) {
