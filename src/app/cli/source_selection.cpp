@@ -162,8 +162,10 @@ SourceSelection select_command_source(std::string_view text, bool allow_kit) {
         return suffix == ".zip" || suffix == ".tgz";
     };
 
-    const bool path_shape = value.find('/') != std::string::npos || value.starts_with('~') ||
-                            value == "." || value.starts_with("./") ||
+    constexpr char native_separator = std::filesystem::path::preferred_separator;
+    const bool path_shape = value.find('/') != std::string::npos ||
+                            value.find(native_separator) != std::string::npos ||
+                            value.starts_with('~') || value == "." ||
                             (!value.empty() && archive_word(value));
 
     // A bare word that names no local source is a serial; an existing file or directory is

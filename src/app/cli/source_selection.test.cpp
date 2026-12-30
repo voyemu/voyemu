@@ -170,8 +170,16 @@ int main(int argc, char **argv) try {
         rejected("has space", true, "SOURCE_ARGUMENT:");
 
         // A wrong local path is a local error even for export, and never a device operation.
-        rejected((root / "absent" / "update.zip").string(), true, "SOURCE_");
-        rejected((root / "absent").string(), true, "SOURCE_");
+        for (const bool build : {true, false}) {
+            rejected((root / "absent" / "update.zip").string(), build, "SOURCE_PATH:");
+            rejected((root / "absent").make_preferred().string(), build, "SOURCE_PATH:");
+            rejected("./absent-kit", build, "SOURCE_PATH:");
+            const auto *expected = std::filesystem::path::preferred_separator == '\\'
+                                           ? "SOURCE_PATH:"
+                                           : "SOURCE_ARGUMENT:";
+            rejected(R"(.\absent-kit)", build, expected);
+            rejected(R"(dir\absent)", build, expected);
+        }
 
         // The bare archive names of the help examples stay local sources when absent: they never
         // become serials that would reach adb.

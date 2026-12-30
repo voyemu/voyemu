@@ -391,15 +391,34 @@ int main(int argc, char **argv) {
                     "build without --source did not stop before preparation: " + missing.output);
 
             // A wrong local path stays a local error: nothing connects to adb.
-            const auto absent = run(
-                    {"build", profile, "--offline", "--source=" + (root / "absent-kit").string()});
-            const auto rejected_locally = [&] {
-                return !absent.timed_out && absent.exit_code == 4 &&
-                       absent.output.find("SOURCE_PATH:") != std::string::npos &&
+            const auto absent =
+                    run({"build", profile, "--offline",
+                         "--source=" + (root / "absent-kit").make_preferred().string()});
+            const auto rejected_locally = [&](const auto &result) {
+                return !result.timed_out && result.exit_code == 4 &&
+                       result.output.find("SOURCE_PATH:") != std::string::npos &&
+                       result.output.find("Selected") == std::string::npos &&
                        fake_adb_calls(root) == 0;
             };
-            require(rejected_locally(),
-                    "absent kit source did not fail as a local error: " + absent.output);
+            require(rejected_locally(absent), "absent kit did not fail locally: " + absent.output);
+
+            for (const auto &path :
+                 {(root / "dir" / "absent").make_preferred().string(),
+                  (std::filesystem::path(".") / "absent-kit").string(),
+                  (std::filesystem::path("dir") / "absent").string(), std::string("dir/absent")}) {
+                for (const auto *op : {"build", "export"}) {
+                    std::vector<std::string> args{op, profile, "--offline", "--source=" + path};
+
+                    if (std::string_view(op) == "export") {
+                        args.emplace_back("--output=" + (root / "absent-output").string());
+                    }
+
+                    const auto result = run(std::move(args));
+                    require(rejected_locally(result),
+                            std::string(op) +
+                                    " did not reject missing path locally: " + result.output);
+                }
+            }
 
             // A directory that is not a kit fails the same way.
             ensure_private_directory(root / "plain-directory");
@@ -527,7 +546,7 @@ int main(int argc, char **argv) {
                                                        std::to_string(fake_adb_calls(root)) +
                                                        " adb calls instead of one devices read");
             // Negative control: the same SOURCE_PATH output cannot mask a real call.
-            require(!rejected_locally(), "local rejection check missed an adb invocation");
+            require(!rejected_locally(absent), "local rejection check missed an adb invocation");
 
             require(sha256_file(file) == pin &&
                             !std::filesystem::exists(root / "machines" / profile) &&
