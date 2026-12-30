@@ -190,10 +190,23 @@ int main(int argc, char **argv) try {
 
         return expected;
     };
-    const auto check = [&](Json action, bool allowed) {
+    const auto check = [&](Json action, bool allowed, const char *sample = "fixture") {
         const auto sent = dispatches, reads = ui_reads;
         action["request_id"] = random_token();
+        const auto before = controls;
         const auto outcome = api.call(action);
+        const auto code = outcome.contains("error") && outcome.at("error").is_object()
+                                  ? outcome.at("error").value("code", "missing")
+                                  : "none";
+
+        if (ui_reads != reads + 1 || dispatches != sent + (allowed ? 1 : 0) ||
+            outcome.at("ok") != allowed || (!allowed && code != "TEST_INPUT_BLOCKED")) {
+            std::cerr << "input fence sample=" << sample << " op=" << action.at("op")
+                      << " allowed=" << allowed << " ok=" << outcome.at("ok") << " code=" << code
+                      << " controls=" << controls - before << " reads=" << ui_reads - reads
+                      << " dispatches=" << dispatches - sent << '\n';
+        }
+
         assert(ui_reads == reads + 1 && dispatches == sent + (allowed ? 1 : 0));
         assert(outcome.at("ok") == allowed);
 
@@ -237,23 +250,23 @@ int main(int argc, char **argv) try {
 
         for (const char *name : {"rises", "falls", "above"}) {
             assert(observe(name) == original);
-            check(gesture, false);
-            check(drag, false);
+            check(gesture, false, name);
+            check(drag, false, name);
         }
 
         primary = surfaces.at("cut");
         assert(primary.at("complete") == false && primary.at("partial_reason") == "dump_limit");
-        check(gesture, false);
-        check(drag, false);
+        check(gesture, false, "cut");
+        check(drag, false, "cut");
         primary = surfaces.at("rises");
         auto miss = gesture;
         miss["points"][1]["x"] = 35;
-        check(miss, true);
+        check(miss, true, "rises-miss");
 
         for (const char *name : {"below", "untouchable", "hidden", "other"}) {
             assert(observe(name) == original);
-            check(gesture, true);
-            check(drag, true);
+            check(gesture, true, name);
+            check(drag, true, name);
         }
 
         std::filesystem::remove_all(root);

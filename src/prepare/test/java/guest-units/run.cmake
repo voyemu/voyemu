@@ -110,7 +110,11 @@ if(FAILED)
 endif()
 if(UNIT STREQUAL "android-api" AND DEFINED INPUT_CONSUMER)
     # Consume the observer's actual output in a fresh host session; no hand-built window list.
-    execute_process(COMMAND "${INPUT_CONSUMER}" "${WORK}" "${WORK}/surfaces.json"
+    # API writer admission verifies every ancestor of its private store, unlike javac output.
+    if(NOT IS_ABSOLUTE "${INPUT_SCRATCH}" OR NOT IS_DIRECTORY "${INPUT_SCRATCH}")
+        message(FATAL_ERROR "UI input consumer requires the private API test scratch directory")
+    endif()
+    execute_process(COMMAND "${INPUT_CONSUMER}" "${INPUT_SCRATCH}" "${WORK}/surfaces.json"
         TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
     if(NOT RESULT EQUAL 0)
         message(FATAL_ERROR "UI input consumer: ${RESULT}\n${OUTPUT}\n${ERROR}; diagnostics: ${WORK}")
