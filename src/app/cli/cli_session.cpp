@@ -1035,6 +1035,12 @@ int start_command(Arguments &args, const Emit &emit) {
     std::string route_nonce;
     // Capture policy before restart_command changes the verb. A pin alone grants no authority.
     const bool select_scope = args.launch_pin && args.command == "start" && !args.refresh_host;
+
+    // A private start pins an installed machine but never selects an execution scope.
+    if (args.private_start && !args.machine_path.empty()) {
+        (void)inspect_machine_path(args.machine_path, &args.launch_pin.emplace());
+    }
+
     try {
         launch.emplace(args.machine_path);
         const bool resolved = lock || try_resolve_execution(args);

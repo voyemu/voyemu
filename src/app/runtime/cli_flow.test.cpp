@@ -996,9 +996,10 @@ int main(int argc, char **argv) try {
         auto invalid = run({"check", "--profile", "../outside"});
         require(invalid.exit_code != 0 && invalid.output.find("CLI_ARGUMENT") != std::string::npos,
                 "CLI accepted traversal");
-        auto machine = root / "machines" / qinggan09_profile();
+        const auto machine = selected_machine / "android";
         ensure_private_directory(machine);
-        write_private_json(machine / "machine.json", {{"schema", 1}});
+        write_private_json(machine / "machine.json",
+                           {{"schema", 1}, {"profile", qinggan09_profile()}});
         {
             std::ofstream(machine / "config.ini", std::ios::binary)
                     << "AvdId=VoyemuFixture\nhw.ramSize=1\nhw.sdCard=no\n";
@@ -1017,7 +1018,9 @@ int main(int argc, char **argv) try {
 
         { std::ofstream(machine / "build.prop") << "ro.build.version.incremental=9767327\n"; }
         const auto prepared_config_sha256 = sha256_file(machine / "config.ini");
-        auto config_template = machine / "config-template.ini";
+        const auto config_template = root / ".local/machines" / qinggan09_profile() /
+                                     "config-template.ini";
+        ensure_private_directory(config_template.parent_path());
         std::filesystem::copy_file(machine / "config.ini", config_template);
         std::map<std::filesystem::path, std::string> disk_hashes;
 
@@ -1126,6 +1129,7 @@ int main(int argc, char **argv) try {
                             {"adb_transport", "direct"},
                             {"avd_name", "VoyemuFixture"},
                             {"machine", machine.string()},
+                            {"args", Json::array()},
                             {"base", machine.string()},
                             {"port", port},
                             {"android_sdk_root", root.string()},
@@ -1163,16 +1167,7 @@ int main(int argc, char **argv) try {
         write_private_json(selected_machine / "profile.json",
                            read_private_json(profile / "profile.json"));
         fixture_manifest["profile_sha256"] = sha256_file(selected_machine / "profile.json");
-        ensure_private_directory(selected_machine / "android");
-
-        // A cached activation must include every writable layer in the installed seed.
-        for (const auto *role : {"system.img.qcow2", "vendor.img.qcow2", "userdata-qemu.img.qcow2",
-                                 "encryptionkey.img.qcow2"}) {
-            std::filesystem::copy_file(machine / role, selected_machine / "android" / role);
-        }
-
-        const auto system_fixture = selected_machine / "android/system.img";
-        std::filesystem::copy_file(machine / "system.img", system_fixture);
+        const auto system_fixture = machine / "system.img";
         fixture_manifest["android"] = {
                 {"api", 28},
                 {"abi", "arm64-v8a"},
@@ -1241,7 +1236,7 @@ int main(int argc, char **argv) try {
                 {"source_root", root.string()},
                 {"grpc_port", port + 30000},
                 {"discovery_root", (root / "fixture-sdk-discovery").string()},
-                {"state", (root / "placement.json").string()},
+                {"state", (launch_directory / "state/placement.json").string()},
                 {"assets", (selected_machine / "ui/wheel").string()},
                 {"fonts", (selected_machine / "ui/fonts").string()},
                 {"splash", (selected_machine / "ui/splash.png").string()}};
@@ -1459,6 +1454,8 @@ int main(int argc, char **argv) try {
                                 {"bytes", std::filesystem::file_size(file)},
                                 {"sha256", sha256_file(file)}};
                 disk_hashes[file] = sha256_file(file);
+                const auto overlay = data / (std::string(name) + ".qcow2");
+                disk_hashes[overlay] = sha256_file(overlay);
             }
 
             write_private_json(selected_machine / "runtime.json",
@@ -1525,6 +1522,7 @@ int main(int argc, char **argv) try {
             write_private_json(root / "src/app/android-wheel-routes.json",
                                {{"routes", Json::array()}});
             std::filesystem::remove(launch_directory / "android-launch.json");
+            std::filesystem::remove(config_template);
 
             if (snapshot_flow) {
                 const auto machine_path = selected_machine.string();
@@ -2782,6 +2780,21 @@ int main(int argc, char **argv) try {
                                     observed.at("machine_seed") == selected_machine.string() &&
                                     observed.at("android_pid").get<int>() > 0,
                             "public path did not select the API-owned canonical machine");
+                    const auto session = named / "sessions" /
+                                         observed.at("session_id").get<std::string>();
+                    const auto selection = read_private_json(session / "machine-selection.json");
+                    const auto object = os::owned_file_object(selected_machine, true).object;
+                    require(object &&
+                                    selection.at("machine_object") ==
+                                            Json::array({object->volume, object->index}) &&
+                                    selection.at("launch_multimedia") == true &&
+                                    selection.at("launch_cluster") == false &&
+                                    selection.at("launch_disks")
+                                            .contains("android/userdata-qemu.img") &&
+                                    selection.at("launch_storage") ==
+                                            read_private_json(session / "machine-claimed.json")
+                                                    .at("launch_storage"),
+                            "API launch did not claim the selected machine and disks");
                     const auto attached = run({"start", "--cluster=off"});
                     require(attached.exit_code == 0,
                             "public canonical path could not attach the same API machine: " +
