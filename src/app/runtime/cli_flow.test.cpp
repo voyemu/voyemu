@@ -2266,6 +2266,17 @@ int main(int argc, char **argv) try {
                                     {"session_id", previous_id},
                                     {"endpoint", previous_endpoint},
                                     {"stopped", false}});
+                const auto marker = selected_machine / ".voyemu-epoch.json";
+                write_private_json(marker, read_private_json(pristine_record));
+                const auto marker_sha = sha256_file(marker);
+                const auto marked = run({"start", "--cluster=off"});
+                require(marked.exit_code != 0 &&
+                                marked.output.find("stop the session on the other host first") !=
+                                        std::string::npos &&
+                                sha256_file(marker) == marker_sha &&
+                                sha256_file(activation_file) == foreign_activation_sha,
+                        "host switch ignored an unfinished Wine epoch: " + marked.output);
+                std::filesystem::remove(marker);
                 const auto busy = run({"start", "--cluster=off"});
                 require(busy.exit_code != 0 &&
                                 busy.output.find("stop the session on the other host first") !=

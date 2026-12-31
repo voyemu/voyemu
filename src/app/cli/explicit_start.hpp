@@ -65,6 +65,13 @@ inline bool bound(const Arguments &args) {
            activation.at("profile") == args.profile;
 }
 
+// An Android-only machine can retain a stale cluster cache across a host switch.
+// It cannot open QNX storage. Live repeats use the actual launch scope here.
+inline bool cluster_configuration(const Arguments &args) {
+    return args.cluster ||
+           read_private_json(args.machine_path / "runtime.json", 128 * 1024).contains("qnx");
+}
+
 // Never use an unchecked cached launch to open another machine's writable disks.
 inline bool configuration(const Arguments &args) {
     const auto base = scope(args);
@@ -108,7 +115,7 @@ inline bool configuration(const Arguments &args) {
         }
     }
 
-    if (present(base / "cluster-launch.json")) {
+    if (present(base / "cluster-launch.json") && cluster_configuration(args)) {
         const auto cluster = read_private_json(base / "cluster-launch.json");
         const auto storage = cluster.value("persistent_storage", Json::object());
 
@@ -370,7 +377,8 @@ inline std::string storage_pin(const Arguments &args, const Json &storage) {
     for (const auto *name : {"activation.json", "android-launch.json", "cluster-launch.json"}) {
         const auto file = scope(args) / name;
 
-        if (present(file)) {
+        if (present(file) &&
+            (std::string_view(name) != "cluster-launch.json" || cluster_configuration(args))) {
             inputs.push_back(read_private_json(file));
         }
     }

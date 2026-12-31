@@ -59,6 +59,13 @@ static bool try_resolve_execution(Arguments &args) {
                 args.machine.execution = scope.substr(5);
             }
 
+            if (hex_text(id, 32) && args.machine.valid_for(args.profile) &&
+                same_wine_host_path(
+                        marker.at("directory").get<std::string>(),
+                        native_session_directory(args.root, args.profile, args.machine, id))) {
+                throw LocalizedError("SESSION_LOCK", "error.other_host_session");
+            }
+
             if (!hex_text(id, 32) || !args.machine.valid_for(args.profile) ||
                 directory != native_session_directory(args.root, args.profile, args.machine, id)) {
                 explicit_start::busy(args);
@@ -69,6 +76,8 @@ static bool try_resolve_execution(Arguments &args) {
             if (active_record(args).at("session_id") != id) {
                 explicit_start::busy(args);
             }
+        } catch (const LocalizedError &) {
+            throw;
         } catch (const Json::exception &) {
             explicit_start::busy(args);
         } catch (const VoyemuError &) {
@@ -999,6 +1008,55 @@ int machine_snapshot_command(const Arguments &args, const Emit &emit) {
     return result.at("status") == "rolled_back" ? 4 : 0;
 }
 
+// A local route is only a hint. It cannot supersede an unfinished Wine session of
+// the same physical installation, even if the other host left no usable epoch.
+static bool foreign_predecessor(const Arguments &args) {
+    const auto base = explicit_start::scope(args);
+    Json prior;
+
+    try {
+        if (!os::owned_file_object(base, true).object ||
+            !os::owned_file_object(base / "active", true).object) {
+            return false;
+        }
+
+        prior = active_record(args);
+        const auto id = prior.at("session_id").get<std::string>();
+
+        if (!hex_text(id, 32) || prior.at("profile") != args.profile ||
+            !same_wine_host_path(prior.at("directory").get<std::string>(),
+                                 base / "sessions" / id)) {
+            return false;
+        }
+
+        const auto activation = read_private_json(base / "activation.json");
+        const auto seed = activation.at("seed").get<std::string>();
+
+        if (!same_wine_host_path(seed, args.machine_path) && seed != path_utf8(args.machine_path)) {
+            return false;
+        }
+    } catch (const Json::exception &) {
+        return false;
+    } catch (const VoyemuError &failure) {
+        if (failure.code() == "STATE_EXTENT" || failure.code() == "STATE_PATH" ||
+            failure.code() == "STATE_OWNER") {
+            return false;
+        }
+
+        throw;
+    }
+
+    // Never contact a foreign endpoint. Only a consistent terminal, owner and idle
+    // leases allow the normal host rebind to proceed.
+    try {
+        (void)stopped_status(args, prior, true);
+    } catch (const std::exception &) {
+        throw LocalizedError("SESSION_LOCK", "error.other_host_session");
+    }
+
+    return true;
+}
+
 int start_command(Arguments &args, const Emit &emit) {
     std::optional<OperationLock> lock;
     const auto lock_scope = [&] {
@@ -1069,7 +1127,19 @@ int start_command(Arguments &args, const Emit &emit) {
         if (select_scope) {
             live = machine_epoch_pending(args.machine_path);
 
-            if (!live) {
+            if (!live && !args.machine.execution.empty()) {
+                auto installation = args;
+                installation.machine.execution.clear();
+                (void)foreign_predecessor(installation);
+            }
+
+            if (!live && foreign_predecessor(args) && resolved) {
+                lock_scope();
+
+                if (!foreign_predecessor(args)) {
+                    explicit_start::busy(args);
+                }
+            } else if (!live) {
                 guests.emplace(args.machine_path);
                 guests->require_idle();
                 require_machine_restore_complete(args.machine_path);
@@ -1100,6 +1170,8 @@ int start_command(Arguments &args, const Emit &emit) {
                 }
             }
         }
+    } catch (const LocalizedError &) {
+        throw;
     } catch (const VoyemuError &failure) {
         if (args.launch_pin && failure.code() == "SESSION_LOCK") {
             explicit_start::busy(args);

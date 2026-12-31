@@ -73,7 +73,7 @@ Commands print text; only `test` writes JSON, see [Voyemu API](api.md). Help, ou
 
 ## Android checkpoint
 
-`start MACHINE_PATH` selects the machine by path, not just by name. If the machine is idle but previous records are incomplete or belong to another build or path, Voyemu keeps them and creates a separate directory under `.local/machines/`. Use the same path for `status` and `stop`. If Voyemu cannot confirm ownership of an unfinished session or exclusive access to the disks, it does not start a second session.
+`start MACHINE_PATH` selects the machine by path, not just by name. If the machine is idle but previous records are incomplete or belong to another build or path, Voyemu keeps them and creates a separate directory under `.local/machines/`. Use the same path for `status` and `stop`. If Voyemu cannot confirm ownership of an unfinished session or exclusive access to the disks, it does not start a second session. Stop the session on the other host before switching between Wine and the native launcher. An unfinished record for the same machine blocks a new start even if the session marker is missing.
 
 Repeating `start` for a running machine reports the existing session. It does not restore a scenario, even with `--resume`. To apply the saved scenario, use `restart MACHINE_PATH --resume`.
 
