@@ -135,6 +135,84 @@ int main() try {
            "Machine is already running: /machines/car\nStop it: voyemu stop /machines/car\n");
     assert(human_cli_output("start", started, "free-profile", "/machines/car", true) ==
            "Session active: /machines/car\nCluster: on\nMultimedia: on\n");
+    // A started Android repeats its own non-standard adbd port as one copyable command, after the
+    // audio lines and before the stop hint; the Russian text keeps that literal command.
+    auto adb = started;
+    adb["android_owned_adb"] = {
+            {"schema", 1}, {"owner", "session"}, {"console_port", 5572}, {"adbd_port", 5573}};
+    const std::string adb_line = "ADB: adb connect 127.0.0.1:5573\n";
+    assert(human_cli_output("start", adb, "free-profile", "/machines/car") ==
+           "Session started; the multimedia and cluster windows open in a few seconds.\n" +
+                   adb_line + "Stop it: voyemu stop /machines/car\n");
+    silent["android_owned_adb"] = adb["android_owned_adb"];
+    {
+        const auto booted_mix = human_cli_output("start", silent, "free-profile", "/machines/car",
+                                                 false, cli::Language::russian);
+        assert(booted_mix.find("ADB: adb connect 127.0.0.1:5573\n") != std::string::npos);
+    }
+
+    // Foreign and untrusted ports never suggest a command.
+    for (const char *key : {"adbd_port", "schema"}) {
+        for (const Json &invalid :
+             {Json(0), Json(70000), Json(std::string{"5573"}), Json(-1), Json()}) {
+            auto broken = adb;
+            broken["android_owned_adb"][key] = invalid;
+
+            assert(human_cli_output("start", broken, "free-profile", "/machines/car")
+                           .find("adb connect") == std::string::npos);
+        }
+    }
+
+    auto no_adb = adb;
+    no_adb["android_owned_adb"] = {{"schema", 1}};
+    assert(human_cli_output("start", no_adb, "free-profile", "/machines/car").find("adb connect") ==
+           std::string::npos);
+    no_adb["android_owned_adb"] = 5037;
+    assert(human_cli_output("start", no_adb, "free-profile", "/machines/car").find("adb connect") ==
+           std::string::npos);
+    // status shows the connect command of a started Android, in booting and acknowledged states.
+    const auto owned = adb["android_owned_adb"];
+    const auto status_adb = human_cli_output(
+            "status",
+            {{"stopped", false},
+             {"machine_seed", "/machines/My car"},
+             {"deliveries",
+              {{"android", {{"status", "guest_acknowledged"}, {"owned_adb", owned}}},
+               {"qnx", {{"status", "not_started"}}}}}},
+            "free-profile");
+    plain(status_adb);
+    assert(status_adb.find(adb_line) != std::string::npos);
+    assert(human_cli_output(
+                   "status",
+                   {{"stopped", false},
+                    {"deliveries", {{"android", {{"status", "booting"}, {"owned_adb", owned}}}}}},
+                   "free-profile", {}, false, cli::Language::russian)
+                   .find(adb_line) != std::string::npos);
+    assert(human_cli_output(
+                   "status",
+                   {{"stopped", true},
+                    {"deliveries", {{"android", {{"status", "stopped"}, {"owned_adb", owned}}}}}},
+                   "free-profile")
+                   .find("adb connect") == std::string::npos);
+    assert(human_cli_output("status",
+                            {{"stopped", false},
+                             {"deliveries",
+                              {{"android", {{"status", "host_terminal"}, {"owned_adb", owned}}}}}},
+                            "free-profile")
+                   .find("adb connect") == std::string::npos);
+    assert(human_cli_output("status",
+                            {{"stopped", false},
+                             {"deliveries",
+                              {{"android", {{"status", "not_started"}, {"owned_adb", owned}}}}}},
+                            "free-profile")
+                   .find("adb connect") == std::string::npos);
+    assert(human_cli_output(
+                   "status",
+                   {{"stopped", false},
+                    {"deliveries",
+                     {{"android", {{"status", "guest_acknowledged"}, {"owned_adb", Json()}}}}}},
+                   "free-profile")
+                   .find("adb connect") == std::string::npos);
     assert(human_cli_output("start", {{"ok", false}, {"error", "launch failed"}}, "free-profile") ==
            "Voyemu: launch failed\n");
     assert(human_cli_output("start", {{"ok", false}, {"error", {{"message", "PRIVATE"}}}},

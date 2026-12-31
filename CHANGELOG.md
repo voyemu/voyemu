@@ -38,7 +38,7 @@ For a new machine, choose one command instead of running `fetch` followed by `bu
 ### Running Voyemu
 
 - Android uses outbound NAT via SLIRP for internet access. It does not isolate the guest from the host or LAN. `--network=no` disables internet access but not communication between guests. The network setting applies to one launch. Repeating `start` leaves it unchanged. Check the mode with `status` and change it with `restart --network=yes` or `restart --network=no`. In the API, `session.restart` keeps the mode: to change it, use `session.stop` followed by `session.start` with the `network` field.
-- Android sessions no longer register the emulator with the host ADB server on port 5037 or start that server. The emulator may not appear in `adb devices`. This does not affect vehicle imports over ADB.
+- Android sessions no longer register the emulator with the host ADB server on port 5037 or start that server. To connect manually, copy the `adb connect` command shown by `voyemu start` or `voyemu status`. This does not affect vehicle imports over ADB.
 - On Linux, `--background` no longer needs an X11 or Wayland display server. The SDK still needs the X11 libraries, and `gpuMode: host` requires a working Vulkan driver.
 - On a machine with both subsystems, `start --multimedia=off` opens the cluster in the built-in window without a separate QNX viewer.
 - If you move a machine and start it from another Voyemu installation, the cluster uses that installation’s launcher and ANGLE graphics libraries. It no longer needs the paths to the launcher and libraries in the old installation.

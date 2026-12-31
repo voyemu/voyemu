@@ -164,6 +164,7 @@
     "help.usage": "用法：{syntax}",
     "help.verbose": "在 stderr 打印日志记录，启动后打印会话详情 (deps/build/export/start/restart)",
     "help.version": "显示 Voyemu 版本",
+    "output.adb": "ADB: adb connect 127.0.0.1:{port}",
     "output.already_running": "机器已在运行：{machine}",
     "output.available": "可用",
     "output.build_incomplete": "准备未完成：{machine}",

@@ -164,6 +164,7 @@
     "help.usage": "Usage: {syntax}",
     "help.verbose": "Print log records on stderr, and session details after start (deps/build/export/start/restart)",
     "help.version": "Print the Voyemu version",
+    "output.adb": "ADB: adb connect 127.0.0.1:{port}",
     "output.already_running": "Machine is already running: {machine}",
     "output.available": "available",
     "output.build_incomplete": "Build incomplete: {machine}",

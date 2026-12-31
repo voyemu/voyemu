@@ -164,6 +164,7 @@
     "help.usage": "Использование: {syntax}",
     "help.verbose": "Печатать записи лога в stderr и детали сеанса после запуска (deps/build/export/start/restart)",
     "help.version": "Показать версию Voyemu",
+    "output.adb": "ADB: adb connect 127.0.0.1:{port}",
     "output.already_running": "Машина уже работает: {machine}",
     "output.available": "есть",
     "output.build_incomplete": "Подготовка не завершена: {machine}",

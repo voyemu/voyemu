@@ -167,6 +167,23 @@ inline std::string human_cli_output(std::string_view command, const Json &result
                        ? text("output.qnx_host_unavailable") + "\n"
                        : std::string{};
     };
+    // The one copyable manual connect command of a started Android, for the adbd port that this
+    // machine itself owns; never the console port, never the host server, and never adb run here.
+    const auto adb_connect_line = [&](const Json &owned) {
+        if (!owned.is_object() || !owned.contains("adbd_port") || !owned.contains("schema")) {
+            return std::string{};
+        }
+
+        const auto &port = owned.at("adbd_port");
+
+        if (!owned.at("schema").is_number_integer() || !port.is_number_integer() ||
+            port.get<std::int64_t>() < 1 || port.get<std::int64_t>() > 65535 ||
+            owned.at("schema").get<std::int64_t>() != 1) {
+            return std::string{};
+        }
+
+        return text("output.adb", {{"port", std::to_string(port.get<std::int64_t>())}}) + "\n";
+    };
     auto label = machine_path.empty() ? std::string(profile) : path_utf8(machine_path);
 
     if (result.is_object() && result.contains("machine_seed") &&
@@ -226,7 +243,9 @@ inline std::string human_cli_output(std::string_view command, const Json &result
                            : !multimedia ? text("output.session_started_cluster")
                                          : text("output.session_started_both");
 
-        return first + "\n" + audio_line + text("output.stop_hint", {{"machine", machine}}) + "\n";
+        return first + "\n" + audio_line +
+               adb_connect_line(result.value("android_owned_adb", Json())) +
+               text("output.stop_hint", {{"machine", machine}}) + "\n";
     }
 
     std::ostringstream out;
@@ -302,6 +321,15 @@ inline std::string human_cli_output(std::string_view command, const Json &result
         if (!result.value("stopped", false) && grpc.value("status", std::string{}) == "listening") {
             out << text("output.frame_grpc", {{"path", grpc.at("discovery").get<std::string>()}})
                 << '\n';
+        }
+
+        // Only a started Android names its own adbd port; a stopped session never suggests one.
+        const auto android = deliveries.value("android", Json::object());
+        const auto android_state = android.value("status", std::string{});
+
+        if (!result.value("stopped", false) &&
+            (android_state == "guest_acknowledged" || android_state == "booting")) {
+            out << adb_connect_line(android.value("owned_adb", Json()));
         }
 
         return out.str();

@@ -1678,6 +1678,12 @@ int start_command(Arguments &args, const Emit &emit) {
                                 }
                             }
 
+                            // The human start hint repeats the machine's own adbd port; adb itself
+                            // is never started here.
+                            if (android.contains("owned_adb")) {
+                                output["android_owned_adb"] = android.at("owned_adb");
+                            }
+
                             voyemu::append_start_machine_identity(
                                     output, response, args.machine,
                                     args.private_start && args.exclusive ? args.machine_path
