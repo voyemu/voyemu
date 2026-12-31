@@ -150,7 +150,7 @@ int main(int argc, char **argv) {
     const auto fresh = root / "machines/mock-car-route";
     const auto sdk = root / ".local/toolchains/native-sdk";
     const auto cli = root / ("voyemu" + std::string(os::executable_suffix));
-    const auto run = [&](const std::string &op, const fs::path &target) {
+    const auto run = [&](const std::string &op, const fs::path &target, bool resume = false) {
         ProcessSpec spec;
         spec.directory = root;
         spec.executable = cli;
@@ -159,6 +159,10 @@ int main(int argc, char **argv) {
         if (op == "start" || op == "restart") {
             spec.arguments.insert(spec.arguments.end(),
                                   {"--background", "--network=no", "--cluster=off"});
+        }
+
+        if (resume) {
+            spec.arguments.push_back("--resume");
         }
 
         // Each fake SDK publishes one identity; simultaneous machines must not share it.
@@ -184,6 +188,11 @@ int main(int argc, char **argv) {
                 qnx_host_bindings_path(root),
                 {{"runtime_sdk", {{"sdk_root", path_utf8(sdk)}}}, {"android_port", 5660}});
         publish(seed, "A");
+        const auto refused = run("start", seed, true);
+        require(refused.exit_code == 4 &&
+                        refused.output.find("VEHICLE_STARTUP") != std::string::npos &&
+                        !fs::exists(seed / ".voyemu-launch.lock"),
+                "missing scenario reached physical admission: " + refused.output);
         const auto epoch = [&](const fs::path &target) {
             const auto marker = read_private_json(target / ".voyemu-epoch.json");
             const auto directory = path_from_utf8(marker.at("directory").get<std::string>());
@@ -263,6 +272,8 @@ int main(int argc, char **argv) {
         ensure_private_directory(generations[1]);
         command("start", seed);
         const auto first_session = epoch(seed);
+        require(run("start", seed, true).exit_code == 0 && epoch(seed) == first_session,
+                "a repeat tried to restore a scenario instead of reporting the live session");
         require(api_status(first_session), "session.status failed for A");
         const auto a = first_session.parent_path().parent_path();
         command("stop", seed);

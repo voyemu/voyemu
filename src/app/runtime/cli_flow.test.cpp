@@ -3799,6 +3799,8 @@ int main(int argc, char **argv) try {
 
         auto first = slow_startup ? json({"start", "--exclusive", "--ownership-id", slow_owner})
                                   : json(std::move(first_arguments));
+        require(std::filesystem::is_regular_file(selected_machine / ".voyemu-launch.lock"),
+                "successful start did not take the physical admission lock");
         auto first_id = first.at("session_id").get<std::string>();
         require(first["runtime"] == "native C++" && first["with_cluster"] == control_latency,
                 "start selected the wrong cluster scope");

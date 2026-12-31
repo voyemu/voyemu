@@ -1041,6 +1041,19 @@ int start_command(Arguments &args, const Emit &emit) {
         (void)inspect_machine_path(args.machine_path, &args.launch_pin.emplace());
     }
 
+    // A rejected scenario must not create a lock in the seed. Check again under the lease.
+    if (args.resume && (args.multimedia || args.cluster)) {
+        if (lock) {
+            (void)startup_vehicle_state(args);
+        } else if (!select_scope || !machine_epoch_pending(args.machine_path)) {
+            auto preview = args;
+
+            if (try_resolve_execution(preview)) {
+                (void)startup_vehicle_state(preview);
+            }
+        }
+    }
+
     try {
         launch.emplace(args.machine_path);
         const bool resolved = lock || try_resolve_execution(args);
@@ -1099,6 +1112,7 @@ int start_command(Arguments &args, const Emit &emit) {
         lock_scope();
     }
 
+    // Resolve again under admission before restart can retire the live session.
     if (!select_scope && args.resume && (args.multimedia || args.cluster)) {
         (void)startup_vehicle_state(args);
     }
