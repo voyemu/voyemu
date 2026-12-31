@@ -722,8 +722,7 @@ public final class JavaHelperBuild {
     }
 
     private static Map<String, Object> prepareJavaSdk(
-            Path root, Path sdk, Path javaSdk, Path archives, Map<String, Object> toolPins)
-            throws Exception {
+            Path root, Path javaSdk, Path archives, Map<String, Object> toolPins) throws Exception {
         ownedDestination(root, javaSdk);
         ownedDestination(root, archives);
         Map<String, Object>
@@ -1053,10 +1052,10 @@ public final class JavaHelperBuild {
                 "root cache sdk destination resource-snapshot-or-dash offline-or-fetch"
                         + " archive-cache [source-snapshot], or asset root libraries output");
         need(Runtime.version().feature() >= 25, "JDK25 or newer required");
-        Path root = ordinary(Path.of(args[0])),
-                cache = ordinary(Path.of(args[1])),
-                sdk = ordinary(Path.of(args[2])),
-                output = ordinary(Path.of(args[3])),
+        Path root = ordinary(Path.of(args[0])), cache = ordinary(Path.of(args[1]));
+        // Validate the SDK argument even though the JARs now live in the shared store.
+        ordinary(Path.of(args[2]));
+        Path output = ordinary(Path.of(args[3])),
                 javaSdk = root.resolve(".local/toolchains"),
                 archives = ordinary(Path.of(args[6]));
         boolean online = args[5].equals("fetch"), mounted = args[5].equals("mounted-offline");
@@ -1077,7 +1076,7 @@ public final class JavaHelperBuild {
         Map<String, Object> toolPins =
                 Json.obj(Json.object(Json.parse(Files.readString(toolsSpec))), "libraries");
         Map<String, Object> javaSdkInfo =
-                online ? prepareJavaSdk(root, sdk, javaSdk, archives, toolPins) : Map.of();
+                online ? prepareJavaSdk(root, javaSdk, archives, toolPins) : Map.of();
         List<Dep> dependencies =
                 dependencies(root, cache, javaSdk, librariesSpec, toolPins, online, mounted);
 

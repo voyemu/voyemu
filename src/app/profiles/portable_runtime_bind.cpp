@@ -211,7 +211,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
             const auto bytes = os::read_private_file(source, 8 * mib);
             need(bytes && checked_file(source, pin, 8 * mib) == epoch, "portable observer changed");
             ensure_private_directory(dex.parent_path());
-            publish_tool_bytes(root, dex, *bytes, pin);
+            publish_tool_bytes(root, dex, bytes.value(), pin);
         }
 
         checked_file(dex, pin, 8 * mib);

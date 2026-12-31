@@ -159,7 +159,8 @@ struct AssetStage {
             if (identity && os::owned_file_object(path, true).object == identity) {
                 std::filesystem::remove(path); // Never recurse into abandoned or foreign entries.
             }
-        } catch (...) { // Retain a non-empty or unverifiable directory.
+        } catch (...) {
+            // Ignored: retain a non-empty or unverifiable directory.
         }
     }
 };
@@ -282,7 +283,7 @@ std::filesystem::path tool_stage(const std::filesystem::path &root) {
     need(os::create_private_directory(tmp) && os::trusted_directory(tmp),
          "trusted temporary directory required");
     const auto parent = os::owned_file_object(tmp, true).object;
-    need(parent && parent != directory && parent->volume == directory->volume &&
+    need(parent && parent != directory && parent->volume == directory.value().volume &&
                  os::create_private_directory_exclusive(path),
          "exclusive staging on the toolchains volume required");
     need(os::private_to_user(path, true), "private asset staging required");
@@ -298,7 +299,7 @@ os::StateStamp checked_tool_stamp(const std::filesystem::path &file, ToolMode mo
     need(stamp.has_value(), "ordinary owned tool with one name required: " + file.string());
 
     if (!os::host_windows) {
-        const auto bits = stamp->attributes & 07777U;
+        const auto bits = stamp.value().attributes & 07777U;
         // The SDK extractor retains the archive execute flag and the host umask.
         // Unlike data, a library or launcher can have execute bits, never set-id or shared writes.
         bool valid = false;
@@ -330,7 +331,7 @@ os::StateStamp checked_tool_stamp(const std::filesystem::path &file, ToolMode mo
         need(valid, "unsafe tool mode: " + file.string());
     }
 
-    return *stamp;
+    return stamp.value();
 }
 
 ToolLock::ToolLock(const std::filesystem::path &path, Kind kind,
@@ -634,7 +635,8 @@ struct ToolClaim {
                 std::filesystem::remove(claim / marker.filename());
                 std::filesystem::remove(claim);
             }
-        } catch (...) { // A matching publisher can finish after interruption.
+        } catch (...) {
+            // Ignored: a matching publisher can finish after interruption.
         }
     }
 };
