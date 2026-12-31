@@ -478,7 +478,7 @@ static void external_artifact_checks(const std::filesystem::path &root, Json req
     changed["tools"]["guest_java"]["file"] = (archive.parent_path() / "other.zip").string();
     reject_epoch(changed, receipt);
     std::ofstream(archive) << "stale fixture";
-    reject_epoch(request, receipt);
+    reject_epoch(request, receipt, "ANDROID_JAVA: Android asset differs from its pin");
     std::ofstream(archive) << "guest fixture";
 
     // A consistent receipt, owner and directory name from an earlier launcher are not enough.

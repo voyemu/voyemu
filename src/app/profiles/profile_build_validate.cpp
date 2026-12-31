@@ -870,7 +870,6 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
                                          512 * 1024);
     need(owner.at("schema") == 1 && owner.at("kind") == "java-preparation-toolchain" &&
                  sha256_text(fingerprint) && owner.at("fingerprint") == fingerprint &&
-                 owner.at("fingerprint") == helper.parent_path().filename().string() &&
                  owner.at("helper_sha256") == tools.at("helper_sha256") &&
                  owner.at("build_receipt_sha256") == tools.at("helper_receipt_sha256"),
          "prepared producer ownership fingerprint differs");

@@ -203,9 +203,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
         const auto descriptor = portable_observer_descriptor(seed, manifest);
         const auto pin = descriptor.at("sha256").get<std::string>();
         const auto dex = tool_file(root, pin, ToolFile::observer);
-        ordinary(dex);
 
-        if (!std::filesystem::exists(dex)) {
+        if (!std::filesystem::exists(std::filesystem::symlink_status(dex))) {
             const auto source = seed / "observer/classes.dex";
             const auto epoch = checked_file(source, pin, 8 * mib);
             const auto bytes = os::read_private_file(source, 8 * mib);

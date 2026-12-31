@@ -1214,8 +1214,10 @@ void observer_build_snapshot_checks(const std::filesystem::path &stage) {
             // Existing private configuration can be stale after the system commit; preserve it.
             write_private_json(scoped / "activation.json", {{"stale", "private activation"}});
             write_private_json(scoped / "android-launch.json", {{"stale", "private launch"}});
-            put(dex, "next source observer");
-            const auto next = Json{{"dex", dex.string()}, {"sha256", sha256_file(dex)}};
+            const auto next_dex = tool_file(root, sha256_bytes("next source observer"),
+                                            ToolFile::observer);
+            put(next_dex, "next source observer");
+            const auto next = Json{{"dex", next_dex.string()}, {"sha256", sha256_file(next_dex)}};
             refresh_machine_ui_observer(
                     root, profile, selected_machine, seed,
                     [&] {
@@ -1223,7 +1225,8 @@ void observer_build_snapshot_checks(const std::filesystem::path &stage) {
                     },
                     false);
             preserved();
-            check(sha256_file(seed / "observer/classes.dex") == sha256_file(dex) &&
+            check(sha256_file(seed / "observer/classes.dex") == sha256_file(next_dex) &&
+                          sha256_file(dex) == observer.at("sha256").get<std::string>() &&
                           read_private_json(scoped / "activation.json") ==
                                   Json{{"stale", "private activation"}} &&
                           read_private_json(scoped / "android-launch.json") ==

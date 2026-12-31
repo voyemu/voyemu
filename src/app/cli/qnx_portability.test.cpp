@@ -228,6 +228,9 @@ void relocated_bindings(const std::filesystem::path &scratch) {
     const auto original_launch = cache_file_identity(cached);
     const auto original_binding = cache_file_identity(qnx_host_bindings_path(original));
     std::filesystem::copy(original, copy, std::filesystem::copy_options::recursive);
+    // A restrictive umask can strip the group bits of the installed engine during copy.
+    std::filesystem::permissions(copy / engine,
+                                 std::filesystem::status(original / engine).permissions());
     const auto destination = bind(copy);
     const auto current = read_private_json(destination);
     require(current.at("qemu").at("executable") == (copy / engine).string() &&
@@ -338,6 +341,7 @@ void exercise(const std::filesystem::path &launcher, bool deps_only) {
     std::filesystem::copy_file(launcher, host_program(root));
     const auto source = scratch / "origin/machine", machine = root / "machines/copied-machine";
     cache_host_tools(root, scratch, !deps_only);
+    use_portability_catalogs(root);
 
     const auto run = [&](std::vector<std::string> args) {
         args.push_back("--lang=en");
@@ -367,7 +371,6 @@ void exercise(const std::filesystem::path &launcher, bool deps_only) {
     const Check require{"FIXTURE"};
 
     if (deps_only) {
-        use_portability_catalogs(root);
         const auto deps = [&] {
             const auto result = run({"deps", "--offline"});
             require(result.exit_code == 0, result.output);
