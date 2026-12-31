@@ -81,8 +81,10 @@ For a new machine, choose one command instead of running `fetch` followed by `bu
 
 ### Limitations carried over from beta7
 
-- Free 6.11.1 and 7.3.1 are the only Free profiles available on Android 11. Support for Free Sport RC7.1 is deferred. On Free Sport+ RC1 and RC13.1, multimedia is experimental and the cluster is unavailable.
-- Free NXP RC45 and Passion 2.1.4.80: only multimedia is available. Cluster support is deferred.
+- Free Sport+ RC7.1, RC1 and RC13.1: multimedia is experimental. The cluster is unavailable. Prepare the machine with `--cluster=off`.
+- Free NXP RC45: only multimedia is available.
+- Passion 2.1.4.80: the cluster is experimental.
+- Free 6.11.1 and 7.3.1: if Ivoka cannot read the Android boot counter or persist its state, it cannot guarantee that it will silence the notification only once per boot across service restarts.
 - Free 6.0.3 and Free NXP RC45: Android 9 is available only for ARM64 (API 28, `arm64-v8a`), with no `x86` target. On Linux and Windows `x86_64` hosts, Android Emulator 37.4.4 cannot run this guest even without the QNX cluster.
 - Free 6.11.1 and 7.3.1: an upgrade with `--force` keeps the Android disk with the existing OEM navigation data. To use the navigation data from an updated profile, keep the existing machine and prepare a new one under a different name. On Free 7.3.1 for `x86`, the navigation graphics check can stop preparation with `ORIGINAL_NAVI_EGL`.
 - Free 6.11.1 and 7.3.1: the ARM64 QNX cluster does not always work on x64 hosts. On Linux, the cluster may fail to boot and `build` may hang during the cold boot check. For Free 6.11.1, use `--cluster=off` to prepare multimedia alone.
