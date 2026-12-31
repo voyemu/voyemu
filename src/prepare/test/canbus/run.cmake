@@ -145,6 +145,7 @@ endif()
 endif()
 file(GLOB_RECURSE PREPARE "${ROOT}/src/prepare/java/*.java")
 compile("${WORK}/host" CLASSPATH "${JAVA_SOURCE_CLASSPATH}" ${PREPARE}
+    "${ROOT}/src/prepare/test/java/com/voyemu/prepare/OemApkInputs.java"
     "${ROOT}/src/prepare/test/java/com/voyemu/prepare/CanbusComponentRegression.java"
     "${ROOT}/src/prepare/test/java/com/voyemu/prepare/CanbusApiParity.java"
     "${ROOT}/src/prepare/test/java/com/voyemu/prepare/CanbusSeatBeltTest.java"
