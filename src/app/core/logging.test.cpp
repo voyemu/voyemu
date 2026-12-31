@@ -401,6 +401,8 @@ int main(int argc, char **argv) try {
     write(Level::info, "qnx", "checkpoint.selected", {{"mode", "cold"}});
     write(Level::debug, "qnx", "guest.marker");
     write(Level::error, "build", "build output retained");
+    write(Level::info, "qnx", "qmp.cont", {{"generation", 2}, {"result", "acknowledged"}});
+    write(Level::info, "qnx", "qmp.cont", {{"generation", "secret"}, {"result", "secret"}});
     human_console(false);
     std::cerr.rdbuf(prior);
     assert(quiet.str().empty());
@@ -413,9 +415,12 @@ int main(int argc, char **argv) try {
         records.push_back(Json::parse(line));
     }
 
-    assert(records.size() == 3 && records[0].at("message") == "checkpoint.selected" &&
+    assert(records.size() == 5 && records[0].at("message") == "checkpoint.selected" &&
            records[0].at("fields").at("mode") == "cold" && records[1].at("level") == "debug" &&
            records[2].at("level") == "error");
+    const Json receipt{{"generation", 2}, {"result", "acknowledged"}};
+    assert(records[3].at("message") == "qmp.cont" && records[3].at("fields") == receipt &&
+           records[4].at("fields").empty());
     std::size_t logs = 0;
 
     for (const auto &entry : std::filesystem::directory_iterator(directory)) {

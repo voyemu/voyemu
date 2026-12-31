@@ -35,6 +35,14 @@ bool Session::continue_qnx_guest() {
                 roms);
     };
 
+    // A cont reply and a later observation of running are distinct evidence. Neither
+    // proves that the guest has executed its loader or produced a frame.
+    const auto record_cont = [this](const char *result) {
+        auto &receipt = deliveries_["qnx"]["qmp_cont"];
+        receipt = {{"generation", cluster_generation_}, {"result", result}};
+        logging::try_write(logging::Level::info, "qnx", "qmp.cont", receipt);
+    };
+
     if (observing) {
         // Even a paused observation cannot disprove delivery on the previous connection.
         const auto status = qmp.query("query-status", nullptr, "QMP_CONT_UNKNOWN");
@@ -53,8 +61,10 @@ bool Session::continue_qnx_guest() {
         } catch (const VoyemuError &error) {
             if (error.code() == "QMP_CONT_UNKNOWN") {
                 qmp_cont_unknown_generation_ = cluster_generation_;
+                record_cont("unknown");
             } else if (error.code() == "QMP_CONT") {
                 qmp_cont_rejected_generation_ = cluster_generation_;
+                record_cont("rejected");
             }
 
             throw;
@@ -62,6 +72,7 @@ bool Session::continue_qnx_guest() {
     }
 
     qmp_cont_ = true;
+    record_cont(observing ? "running_observed" : "acknowledged");
 
     if (qnx_checkpoint_.resume) {
         logging::write(logging::Level::info, "qnx", "checkpoint.vm_ready",

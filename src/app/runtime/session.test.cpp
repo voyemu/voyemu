@@ -2302,6 +2302,7 @@ struct SessionPersistenceFixture {
         // The QMP and event sockets use native_socket_root(), not the fixture workspace.
         const auto temp = std::filesystem::temp_directory_path();
         const auto root = std::filesystem::canonical(temp) / qnx_reboot_root_name();
+        bool cont_recorded = true;
         ensure_private_directory(root);
         const auto executable_sha = sha256_file(executable);
         const auto read = [](const std::filesystem::path &path) {
@@ -2409,6 +2410,13 @@ struct SessionPersistenceFixture {
                 }
 
                 session.attach_cluster(spec, 30);
+                const auto cont_receipt = [&](unsigned generation) {
+                    const auto &qnx = session.deliveries_.at("qnx");
+
+                    return qnx.value("qmp_cont", Json()) ==
+                           Json{{"generation", generation}, {"result", "acknowledged"}};
+                };
+                cont_recorded &= !session.deliveries_.at("qnx").contains("qmp_cont");
                 const auto original_deadline = session.qnx_deadline_;
                 const auto until = [&](unsigned generation, const auto &predicate) {
                     const auto deadline = std::chrono::steady_clock::now() + event_wait;
@@ -2443,6 +2451,7 @@ struct SessionPersistenceFixture {
                 until(1, [&] {
                     return session.qmp_cont_ && session.interguest_link_->status().utc_complete;
                 });
+                cont_recorded &= cont_receipt(1);
                 const auto first_port = session.interguest_link_->status().port;
                 const auto first_link_generation = session.interguest_link_->status().generation;
                 assert(session.qnx_acceptance_frame_live(1));
@@ -2561,6 +2570,7 @@ struct SessionPersistenceFixture {
                         return session.cluster_generation_ == 2 && session.qmp_cont_ &&
                                session.interguest_link_->status().utc_complete;
                     });
+                    cont_recorded &= cont_receipt(2);
                     assert(session.qnx_deadline_ == original_deadline &&
                            read(state / "disk-readback-2") == "guest-data" &&
                            read(state / "fresh-ram-2") == "fresh");
@@ -2621,6 +2631,11 @@ struct SessionPersistenceFixture {
         }
 
         std::filesystem::remove_all(root);
+
+        if (!cont_recorded) {
+            throw std::runtime_error("missing or stale per-generation QMP cont receipt");
+        }
+
         std::cout
                 << "automatic QNX guest-reset generations, durable data/fresh RAM, network UTC, shutdown causes, explicit off/stop and persistence failure retention passed\n";
     }
