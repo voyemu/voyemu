@@ -2,6 +2,8 @@
 #include "cli_session_host.hpp"
 #include "machine_lock.hpp"
 #include "os/orphan_scope_posix.hpp"
+#include "os/path_encoding.hpp"
+#include <algorithm>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <sys/file.h>
@@ -9,6 +11,17 @@
 #include <unistd.h>
 
 namespace voyemu::cli {
+void check_foreign_seed_paths(const std::filesystem::path &machine,
+                              const std::function<void(const std::string &)> &check) {
+    auto path = path_utf8(machine);
+
+    check("Z:" + path);
+    check("z:" + path);
+    std::replace(path.begin(), path.end(), '/', '\\');
+    check("Z:" + path);
+    check("z:" + path);
+}
+
 OperationLock::OperationLock(const std::filesystem::path &path, bool create) {
     if (create) {
         voyemu::ensure_private_directory(path.parent_path());

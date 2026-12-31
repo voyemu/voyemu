@@ -8,9 +8,6 @@
 #include "os/platform.hpp"
 #include "session_reply.hpp"
 #include "session_terminal.hpp"
-#ifdef _WIN32
-#include "wine_native_backend_windows.hpp"
-#endif
 
 namespace voyemu::cli {
 namespace {
@@ -1146,18 +1143,7 @@ static void fence_foreign_route(const Arguments &args) {
         }
     };
 
-#ifdef _WIN32
-    if (wine_native_host()) {
-        check(wine_native_unix_path(args.machine_path));
-    }
-#else
-    auto path = path_utf8(args.machine_path);
-    check("Z:" + path);
-    check("z:" + path);
-    std::replace(path.begin(), path.end(), '/', '\\');
-    check("Z:" + path);
-    check("z:" + path);
-#endif
+    check_foreign_seed_paths(args.machine_path, check);
 }
 
 int start_command(Arguments &args, const Emit &emit) {

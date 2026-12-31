@@ -199,7 +199,7 @@ std::string qnx_qinggan09_runtime(std::string_view source, std::string_view pers
             runtime.replace(pos, from.size(), to);
         };
 
-        // Only A9 runs this script as a direct child of startupmgr. Its last launch
+        // Only Qinggan 09 runs this script as a direct child of startupmgr. Its last launch
         // attempts must finish before the read-only OEM root becomes visible.
         replace_startup("qm_wait_ram_driver || exit 1\n",
                         "qm_wait_ram_driver \"${PPID-}\" || exit 1\n");
@@ -209,7 +209,7 @@ std::string qnx_qinggan09_runtime(std::string_view source, std::string_view pers
         replace_startup("if [ -x /proc/boot/bin/devb-ram ]; then\n",
                         "if [ -x /proc/boot/bin/devb-ram ] && "
                         "{ [ \"$1\" = 1 ] || ! kill -0 \"$1\" 2>/dev/null; }; then\n");
-        // A9 only calls the waiter through qm_bounded, which already isolates its traps.
+        // This script only calls the waiter through qm_bounded, which already isolates its traps.
         // Keep the timer in that direct child, not in a second ksh left behind on TERM.
         // An implicit return from an asynchronous shell function need not run trap 0.
         replace_startup("qm_ready() (\n", "qm_ready_child() { qm_ready \"$@\"; exit $?; }\n"

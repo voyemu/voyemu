@@ -1,9 +1,17 @@
 #include "cli_commands.hpp"
 #include "cli_session_host.hpp"
 #include "machine_lock.hpp"
+#include "wine_native_backend_windows.hpp"
 #include <windows.h>
 
 namespace voyemu::cli {
+void check_foreign_seed_paths(const std::filesystem::path &machine,
+                              const std::function<void(const std::string &)> &check) {
+    if (wine_native_host()) {
+        check(wine_native_unix_path(machine));
+    }
+}
+
 OperationLock::OperationLock(const std::filesystem::path &path, bool create) {
     if (create) {
         voyemu::ensure_private_directory(path.parent_path());

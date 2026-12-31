@@ -13,6 +13,10 @@
 namespace voyemu::cli {
 voyemu::Json active_record(const Arguments &args);
 
+// Check each spelling of this machine path used by the other side of a Wine mapping.
+void check_foreign_seed_paths(const std::filesystem::path &machine,
+                              const std::function<void(const std::string &)> &check);
+
 // The exclusive lock of a session file, taken without waiting; throws SESSION_LOCK when held.
 class OperationLock {
 public:
