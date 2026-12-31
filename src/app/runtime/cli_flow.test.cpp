@@ -300,7 +300,10 @@ int main(int argc, char **argv) try {
                 "explicit ordinary fixture scratch required");
     }
 
-    const auto root = fixture_base / ("voyemu-native-cli-fixture-" + random_token());
+    // Exercise the source diagnostic with an adb substring in the generated path every time.
+    const auto root = fixture_base /
+                      ("voyemu-native-cli-fixture-" +
+                       (arguments_only ? "adb" + random_token().substr(3) : random_token()));
     ensure_private_directory(root / ".local/machines");
     const auto installed_cli = root / ("voyemu" + std::string(os::executable_suffix));
     std::filesystem::copy_file(cli, installed_cli);
@@ -720,9 +723,21 @@ int main(int argc, char **argv) try {
 
             // A local archive that matches no pin stays a local source error, without adb.
             auto accepted = run({"build", "--offline", source});
+            const auto mentions_adb = [&](std::string output) {
+                const auto basename = root.filename().string();
+
+                for (auto pos = output.find(basename); pos != std::string::npos;
+                     pos = output.find(basename, pos + 1)) {
+                    output.replace(pos, basename.size(), "_");
+                }
+
+                return output.find("adb") != std::string::npos;
+            };
+            require(mentions_adb(archive + "/adb") && mentions_adb("adb: " + archive),
+                    "source diagnostic hid an adb operation");
             require(accepted.exit_code != 0 &&
                             accepted.output.find("SOURCE_") != std::string::npos &&
-                            accepted.output.find("adb") == std::string::npos,
+                            !mentions_adb(accepted.output),
                     "missing local archive did not fail as a local source: " + accepted.output);
             auto incomplete = read_private_json(profile / "profile.json");
             incomplete["status"] = "incomplete";
