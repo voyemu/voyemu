@@ -6492,7 +6492,10 @@ int main(int argc, char **argv) try {
                 require(!machine_epoch_pending(selected_machine),
                         "window exit left an active epoch");
                 auto stale = read_private_json(cached);
-                stale["sdk_control"]["grpc_port"] = port + 30002;
+                const auto expected_grpc = stale.at("port").get<unsigned>() + 30000;
+                require(stale.at("sdk_control").at("grpc_port") == expected_grpc,
+                        "unexpected SDK port tuple before invalidation");
+                stale["sdk_control"]["grpc_port"] = expected_grpc + 2;
                 write_private_json(cached, stale);
             }
 
