@@ -101,7 +101,7 @@ public final class OemPowerCompileTest {
                         source.resolve("src"),
                         null,
                         List.of(donor.signatures(), signal.signatures()),
-                        root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar"),
+                        OemApkInputs.androidPlatform(root),
                         work.resolve("compiled"),
                         28,
                         source.resolve("src/compile-only"));

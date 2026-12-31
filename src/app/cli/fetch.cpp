@@ -150,53 +150,6 @@ std::uint64_t verify_file(const std::filesystem::path &file, const std::string &
     return std::filesystem::file_size(file);
 }
 
-// Java preparation reads the decoded cache directly, so a canonical name exposes complete bytes.
-void publish_component_source(const DownloadedBlob &blob, const std::filesystem::path &cached,
-                              const std::string &sha, std::uint64_t maximum) {
-    ensure_private_directory(cached.parent_path());
-    ordinary_ancestors(cached);
-    const auto bytes = os::read_private_file(blob.file, static_cast<std::size_t>(blob.bytes + 1));
-
-    if (!bytes || bytes->size() != blob.bytes) {
-        throw VoyemuError("FETCH_COMPONENT", "decoded source cache read failed");
-    }
-
-    const auto pending = cached.parent_path() / ("." + sha + ".pending-" + random_token());
-    struct Cleanup {
-        const std::filesystem::path &file;
-        bool owned = false;
-
-        ~Cleanup() {
-            if (owned) {
-                std::error_code error;
-                std::filesystem::remove(file, error);
-            }
-        }
-    } cleanup{pending};
-    os::ExclusiveFile output(pending, false, os::ExclusiveFile::Owner::current_user);
-
-    if (!output.open()) {
-        throw VoyemuError("FETCH_COMPONENT", "decoded source staging file unavailable");
-    }
-
-    cleanup.owned = true;
-
-    if (!output.write(bytes->data(), bytes->size()) || !output.sync() || !output.close()) {
-        throw VoyemuError("FETCH_COMPONENT", "decoded source staging write failed");
-    }
-
-    verify_file(pending, sha, maximum);
-
-    if (os::rename_exclusive(pending, cached)) {
-        cleanup.owned = false;
-    } else if (!std::filesystem::exists(std::filesystem::symlink_status(cached))) {
-        throw VoyemuError("FETCH_COMPONENT", "decoded source cache publication failed");
-    }
-
-    // A concurrent writer may have published the same pin. Verify its file before reuse.
-    verify_file(cached, sha, maximum);
-}
-
 bool remote_path(const std::string &value) {
     static const std::regex pattern(
             R"(^/(system|system_ext|vendor|product|data|resc)/[A-Za-z0-9_./+=@~:-]+$)");
@@ -2561,9 +2514,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
         verify_native_base_image(image, base);
         cached_base = true;
     } else {
-        archive = download_pinned(image_pin, root / ".local/toolchains/downloads/native", offline,
-                                  reserve)
-                          .file;
+        archive = download_tool(image_pin, root, offline, reserve).file;
     }
 
     Json signing = Json::object();
@@ -2574,8 +2525,7 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
         DownloadPin pin{url, entry.at("sha256").get<std::string>(), 65536,
                         pinned_url_encoding(url)};
         pin.label = std::string_view(name) == "key" ? "signing_key" : "signing_certificate";
-        const auto file = download_pinned(pin, root / ".local/toolchains/downloads/native", offline,
-                                          reserve);
+        const auto file = download_tool(pin, root, offline, reserve);
         signing[name] = {{"file", file.file.string()}, {"sha256", pin.sha256}};
     }
 
@@ -2693,9 +2643,13 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
                 }
             }
 
-            const auto cached = root / ".local/toolchains/downloads/sources" / hash;
+            const auto cached = tool_file(root, hash, ToolFile::component_source);
 
             if (std::filesystem::exists(cached) || std::filesystem::is_symlink(cached)) {
+                if (std::filesystem::canonical(cached) != cached) {
+                    throw VoyemuError("FETCH_COMPONENT", "linked component cache rejected");
+                }
+
                 verify_file(cached, hash, maximum);
             } else {
                 const auto encoding = pinned_url_encoding(url);
@@ -2708,15 +2662,8 @@ Json fetch_native_inputs(const std::filesystem::path &root, std::string_view pro
 
                 DownloadPin source_pin{url, hash, maximum, encoding};
                 source_pin.quiet = true;
-                const auto blob = download_pinned(
-                        source_pin, root / ".local/toolchains/downloads/native", offline, reserve);
-
-                if (archive && blob.bytes != maximum) {
-                    throw VoyemuError("FETCH_COMPONENT",
-                                      "exact archive bytes differ before publication");
-                }
-
-                publish_component_source(blob, cached, hash, maximum);
+                download_tool(source_pin, root, offline, reserve, {}, ToolFile::component_source,
+                              archive ? maximum : 0);
             }
 
             if (archive && std::filesystem::file_size(cached) != maximum) {

@@ -78,7 +78,7 @@ final class KernelHostTools {
     }
 
     /** Installs missing pinned tools, then verifies every installed tool. */
-    static Tools install(Path project, String host) throws Exception {
+    static Tools install(Path project, String host, Path work) throws Exception {
         var toolchain = toolchain(project);
         var optional = Json.obj(toolchain, "developerTools");
         var build = Json.obj(optional, host.startsWith("darwin") ? "macosBuild" : "linuxBuild");
@@ -94,11 +94,14 @@ final class KernelHostTools {
         var directories = new LinkedHashMap<String, Path>();
 
         for (String name : List.of("sed", "gzip", "openssl", "lz4")) {
-            directories.put(name, source(project, name, Json.obj(sources, name), host, zig, make));
+            directories.put(
+                    name, source(project, name, Json.obj(sources, name), host, zig, make, work));
         }
 
         var android = Json.obj(kernel, "androidBuildTools");
-        Path androidRoot = Storage.confined(project, Json.str(android, "directory"));
+        // Kbuild needs the upstream Bison tree, relative libraries and toybox applets only
+        // in this build. Do not install another Android tool hierarchy in the shared store.
+        Path androidRoot = Storage.confined(work, "host/android-" + Json.str(android, "commit"));
         var members = new ArrayList<>(Json.list(Json.obj(android, "hosts").get(host)));
         members.addAll(Json.list(android.get("common")));
 
@@ -155,10 +158,207 @@ final class KernelHostTools {
                 "PASS " + manifest.getFileName() + ": " + members.size() + " immutable Git blobs");
     }
 
-    private static Path source(
-            Path project, String name, Map<String, Object> pin, String host, Path zig, Path make)
+    static String mountedSources(Path project) throws Exception {
+        String input = System.getenv("VOYEMU_KERNEL_SOURCE_INPUT");
+
+        if (input != null) {
+            Path job = Path.of(System.getenv("HOME")).getParent();
+            require(
+                    job.getParent().equals(project.resolve(".local/work"))
+                            && job.getFileName().toString().startsWith("kernel-")
+                            && job.resolve("tmp").toString().equals(System.getenv("TMPDIR"))
+                            && Storage.confined(project, ".local/toolchains/downloads/sources")
+                                    .toString()
+                                    .equals(input),
+                    "Private kernel worker input required");
+        }
+
+        return input;
+    }
+
+    static synchronized Path sourceArchive(Path project, Map<String, Object> pin, Path job)
             throws Exception {
-        Path root = Storage.confined(project, Json.str(pin, "directory"));
+        String sha = Json.str(pin, "sha256"), url = Json.str(pin, "url");
+
+        require(
+                sha.matches("[a-f0-9]{64}") && (url.endsWith(".tar.xz") || url.endsWith(".tar.gz")),
+                "Invalid host archive pin");
+        String input = mountedSources(project);
+
+        if (input != null) {
+            Path file = Storage.confined(Path.of(input), sha);
+            verifyArchive(file, sha);
+
+            return file;
+        }
+
+        Path store = Storage.confined(project, ".local/toolchains");
+        Path file = store.resolve("archive-" + sha + url.substring(url.length() - 7));
+        DownloadLock lock = DownloadLock.inspect(store);
+        checkAddress(file, sha);
+
+        if (Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
+            verifySharedArchive(file, sha);
+            lock.verify();
+
+            return file;
+        }
+
+        Files.createDirectories(
+                store,
+                PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------")));
+
+        return lock.publish(held -> {
+            checkAddress(file, sha);
+
+            if (Files.notExists(file, LinkOption.NOFOLLOW_LINKS)) {
+                require(
+                        Files.getFileStore(store).equals(Files.getFileStore(job)),
+                        "Host archive staging on another volume");
+                Path data = Downloads.cached(pin, job, MAX_SOURCE_BYTES, false);
+                verifyArchive(data, sha);
+                Files.setPosixFilePermissions(data, PosixFilePermissions.fromString("rw-------"));
+                publishArchive(file, sha, data, held);
+            }
+
+            verifySharedArchive(file, sha);
+
+            return file;
+        });
+    }
+
+    // Kernel builds have their own closed set of Java sources. Match the raw addresses and
+    // nonempty publication claims of the bootstrap without depending on a host CMake or helper.
+    private static void checkAddress(Path file, String sha) throws Exception {
+        Path store = file.getParent();
+
+        for (String name :
+                List.of(
+                        "jar-" + sha + ".jar",
+                        "source-" + sha,
+                        "downloads/sources/" + sha,
+                        "android-java-" + sha + ".zip",
+                        "android-native-" + sha + ".elf",
+                        "qnx-module-" + sha + ".bin",
+                        "license-" + sha + ".txt",
+                        "observer-" + sha + ".dex",
+                        "e2fs-" + sha,
+                        "e2fs-" + sha + ".exe",
+                        "direct-" + sha + ".sha256",
+                        "archive-" + sha + ".blob",
+                        "archive-" + sha + ".zip",
+                        "archive-" + sha + ".tar.gz",
+                        "archive-" + sha + ".tar.xz",
+                        "archive-" + sha + ".tar.bz2",
+                        "archive-" + sha + ".deb",
+                        "archive-" + sha + ".ttf")) {
+            Path other = Storage.confined(store, name);
+            require(
+                    file.equals(other) || Files.notExists(other, LinkOption.NOFOLLOW_LINKS),
+                    "Conflicting tool address: " + other);
+        }
+
+        Path claim = Storage.confined(store, ".publish-" + sha);
+
+        if (!Files.notExists(claim, LinkOption.NOFOLLOW_LINKS)) {
+            Path marker = claim.resolve(file.getFileName());
+
+            try (var entries = Files.list(claim)) {
+                require(
+                        (entries.limit(2).toList().equals(List.of(marker))
+                                        && Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
+                                        && Files.getAttribute(marker, "unix:nlink").equals(1))
+                                || Files.notExists(claim, LinkOption.NOFOLLOW_LINKS),
+                        "Conflicting publication for " + sha);
+            } catch (java.nio.file.NoSuchFileException retired) {
+                require(Files.notExists(claim, LinkOption.NOFOLLOW_LINKS), "Changed claim");
+            }
+        }
+    }
+
+    private static void publishArchive(Path file, String sha, Path data, DownloadLock lock)
+            throws Exception {
+        checkAddress(file, sha);
+        lock.verify();
+        Path claim = file.resolveSibling(".publish-" + sha);
+        Path stage = Files.createTempDirectory(data.getParent(), "claim-");
+        Path name = file.getFileName();
+        Files.createFile(stage.resolve(name));
+        var identity = Files.readAttributes(stage, "unix:dev,ino");
+        boolean owned = false;
+
+        try {
+            try {
+                Files.move(stage, claim);
+                owned = true;
+            } catch (java.nio.file.FileAlreadyExistsException race) {
+                require(Files.exists(claim) || Files.exists(file), "Lost publication claim");
+            }
+
+            checkAddress(file, sha);
+            lock.verify();
+
+            try {
+                Files.move(data, file);
+            } catch (java.nio.file.FileAlreadyExistsException race) {
+                verifySharedArchive(file, sha);
+                Files.delete(data);
+            }
+        } finally {
+            if (owned) {
+                require(
+                        Files.readAttributes(claim, "unix:dev,ino", LinkOption.NOFOLLOW_LINKS)
+                                .equals(identity),
+                        "Changed publication claim");
+                Files.move(claim, stage);
+            }
+
+            Files.delete(stage.resolve(name));
+            Files.delete(stage);
+        }
+    }
+
+    private static void verifySharedArchive(Path file, String sha) throws Exception {
+        int mode = (int) Files.getAttribute(file, "unix:mode", LinkOption.NOFOLLOW_LINKS) & 07777;
+
+        require(mode == 0600 || mode == 0644, "Unsafe host archive mode");
+        verifyArchive(file, sha);
+    }
+
+    private static void verifyArchive(Path file, String sha) throws Exception {
+        require(
+                Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)
+                        && file.equals(file.toRealPath())
+                        && Files.getAttribute(file, "unix:nlink").equals(1)
+                        && Files.size(file) <= MAX_SOURCE_BYTES,
+                "Ordinary host archive required");
+        var before = Files.readAttributes(file, "unix:dev,ino,size,ctime,mode");
+        require(
+                FilesSupport.hash(file).equals(sha)
+                        && before.equals(
+                                Files.readAttributes(file, "unix:dev,ino,size,ctime,mode")),
+                "Host archive differs from its pin");
+    }
+
+    private static Path source(
+            Path project,
+            String name,
+            Map<String, Object> pin,
+            String host,
+            Path zig,
+            Path make,
+            Path work)
+            throws Exception {
+        // OpenSSL install_dev is a build intermediate with generated headers and pkg-config.
+        String digest = Json.str(pin, "sha256");
+
+        require(digest.matches("[a-f0-9]{64}"), "Full source pin required");
+        Path root =
+                name.equals("openssl")
+                        ? Storage.confined(work, "host/openssl-" + digest)
+                        : Storage.confined(
+                                project,
+                                ".local/toolchains/kernel-" + name + "-" + host + "-" + digest);
         Path receipt = root.resolve("voyemu-host-tool.json");
         var expected = new LinkedHashMap<String, Object>();
 
@@ -180,17 +380,12 @@ final class KernelHostTools {
         require(
                 Files.notExists(root, LinkOption.NOFOLLOW_LINKS),
                 "Incomplete host tool directory; remove it to rebuild: " + root);
-        Path archive =
-                Downloads.cached(
-                        pin,
-                        Storage.confined(project, ".local/toolchains/downloads/sources"),
-                        MAX_SOURCE_BYTES,
-                        false);
         Path jobs = scratch(project);
         Files.createDirectories(jobs);
         Path job = Files.createTempDirectory(jobs, "host-" + name + "-");
 
         try {
+            Path archive = sourceArchive(project, pin, job);
             command(job, null, "tar", "-xf", archive.toString(), "-C", job.toString());
             Path tree;
 
@@ -224,8 +419,8 @@ final class KernelHostTools {
                             "SHELL=/bin/sh",
                             "-j2",
                             name.equals("sed") ? program : "all");
-                    Files.createDirectories(stage.resolve("bin"));
-                    Files.copy(tree.resolve(program), stage.resolve("bin").resolve(name));
+                    Files.createDirectory(stage);
+                    Files.copy(tree.resolve(program), stage.resolve(name));
                 }
                 case "openssl" -> {
                     command(
@@ -258,18 +453,15 @@ final class KernelHostTools {
                             "CC=" + cc,
                             "CFLAGS=-O2",
                             "lz4-nomt");
-                    Files.createDirectories(stage.resolve("bin"));
-                    Files.copy(tree.resolve("programs/lz4-nomt"), stage.resolve("bin/lz4"));
+                    Files.createDirectory(stage);
+                    Files.copy(tree.resolve("programs/lz4-nomt"), stage.resolve("lz4"));
                 }
                 default -> throw new Failure("KERNEL_HOST_TOOLS", "Unknown tool " + name, 3);
             }
 
-            Path licenses = stage.resolve("licenses");
-            Files.createDirectories(licenses);
-
             for (String license : List.of("COPYING", "LICENSE", "LICENSE.txt")) {
                 if (Files.isRegularFile(tree.resolve(license))) {
-                    Files.copy(tree.resolve(license), licenses.resolve(license));
+                    Files.copy(tree.resolve(license), stage.resolve(license));
                 }
             }
 
@@ -285,7 +477,7 @@ final class KernelHostTools {
         return root;
     }
 
-    private static Path scratch(Path project) throws Exception {
+    static Path scratch(Path project) throws Exception {
         String selected = System.getenv("VOYEMU_WORK_DIR");
 
         if (selected == null || selected.isEmpty()) {
@@ -297,6 +489,7 @@ final class KernelHostTools {
                 workspace.isAbsolute()
                         && workspace.getParent() != null
                         && !workspace.equals(project)
+                        && !workspace.startsWith(project.resolve(".local/toolchains"))
                         && !workspace.equals(project.resolve(".local/work"))
                         && workspace.equals(workspace.toRealPath()),
                 "Expected an absolute private VOYEMU_WORK_DIR");

@@ -30,7 +30,7 @@ std::filesystem::path install_java_runtime(const std::filesystem::path &root, co
     const std::string host = e2fs_helper_host(), asset = "java-runtime-" + host + ".zip";
     const auto &pin = pins.at("assets").at(host);
     const auto sha = pin.at("sha256").get<std::string>();
-    const auto cache = root / ".local/toolchains/java-runtime", folder = cache / sha;
+    const auto folder = pinned_asset_cache(root) / ("java-runtime-" + sha);
     const auto executable = std::filesystem::path("bin") /
                             ("java" + std::string(os::executable_suffix));
     const auto java = folder / executable;
@@ -68,8 +68,8 @@ std::filesystem::path install_java_runtime(const std::filesystem::path &root, co
         return java;
     }
 
-    ensure_private_directory(cache);
-    const auto staging = cache / (".part-" + random_token());
+    const auto stage = tool_stage(root);
+    const auto staging = stage / "runtime";
 
     try {
         progress::report("extract", names);
@@ -77,10 +77,16 @@ std::filesystem::path install_java_runtime(const std::filesystem::path &root, co
 
         require_java(staging / executable, true);
 
-        std::filesystem::rename(staging, folder);
+        if (!os::rename_exclusive(staging, folder)) {
+            verify_sdk_archive(archive, sha, folder, maximum);
+            require_java(java, false);
+            std::filesystem::remove_all(staging);
+        }
+
+        std::filesystem::remove(stage);
     } catch (...) {
         std::error_code ignored;
-        std::filesystem::remove_all(staging, ignored);
+        std::filesystem::remove_all(stage, ignored);
         throw;
     }
 

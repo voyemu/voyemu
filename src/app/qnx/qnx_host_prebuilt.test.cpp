@@ -39,7 +39,7 @@ void retained_asset(const std::filesystem::path &root, const std::filesystem::pa
     const auto downloads = pinned_asset_cache(root);
 
     ensure_private_directory(downloads);
-    std::filesystem::copy_file(asset, downloads / (pin.at("sha256").get<std::string>() + ".blob"));
+    std::filesystem::copy_file(asset, tool_file(root, pin.at("sha256").get<std::string>()));
 }
 
 Json asset_pin(const std::filesystem::path &asset) {
@@ -138,6 +138,9 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
                                 {"component_sha256", component_pin},
                                 {"executable_sha256", sha256_file(engine)}});
         };
+        ensure_private_directory(payload / "licenses");
+        std::ofstream(payload / "COPYING", std::ios::binary) << "GPL fixture";
+        std::ofstream(payload / "licenses/duplicate", std::ios::binary) << "GPL fixture";
         write_payload("first engine\n");
         write_qnx_host_asset(payload, root / "first.zip", true, asset_host);
         const auto first_pin = asset_pin(root / "first.zip");
@@ -183,6 +186,68 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
                   install_prebuilt_qnx_host(root, changed, second_pin, host, true, 0);
               }).starts_with("QNX_HOST:"),
               host + " engine of other recipe bytes rejected");
+        const auto executable = std::filesystem::path(second.at("executable").get<std::string>());
+
+        if (!os::host_windows) {
+            std::filesystem::permissions(executable, std::filesystem::perms::all);
+            const auto unsafe = cache_file_identity(executable);
+            check(!failure([&] {
+                       install_prebuilt_qnx_host(root, component, second_pin, host, true, 0);
+                   }).empty() &&
+                          cache_file_identity(executable) == unsafe,
+                  "unsafe engine rejected without repair");
+            using P = std::filesystem::perms;
+            std::filesystem::permissions(executable, P::owner_all | P::group_read | P::group_exec);
+        }
+
+        const auto license = tool_file(root, sha256_bytes("GPL fixture"), ToolFile::license);
+        check(text(license) == "GPL fixture" && !std::filesystem::exists(installed / "licenses"),
+              "shared license");
+
+        if (!os::host_windows) {
+            const auto plan = qnx_host_files(root, component, host,
+                                             second_pin.at("sha256").get<std::string>());
+
+            for (const auto &path :
+                 {license, installed / "files.json", installed / "qnx-host.json", plan.archive}) {
+                const auto mode = std::filesystem::status(path).permissions();
+                std::filesystem::permissions(path, std::filesystem::perms::all);
+                const auto before = cache_file_identity(path);
+                check(!failure([&] {
+                           verify_qnx_installation(root, plan);
+                       }).empty() &&
+                              cache_file_identity(path) == before,
+                      "verification reused unsafe input");
+
+                if (path == plan.archive || path == license) {
+                    check(!failure([&] {
+                               verify_qnx_members(root, plan);
+                           }).empty(),
+                          "member verification reused unsafe input");
+                }
+
+                std::filesystem::permissions(path, mode);
+            }
+
+            check(!failure([&] {
+                       verify_qnx_installation(root, plan);
+                   }).empty(),
+                  "verification reused a changed archive");
+        }
+
+        export_qnx_host_tree(root, component, host, second_pin.at("sha256").get<std::string>(),
+                             root / "out");
+        check(text(root / "out/licenses/duplicate") == text(license) &&
+                      text(root / "out/COPYING") == text(license) &&
+                      text(root / "out/qnx-host.json") == text(payload / "qnx-host.json") &&
+                      text(root / "out/SOURCE-INFO.txt") == qnx_host_source_info(asset_host),
+              "engine export");
+        std::ofstream(license) << "bad";
+        check(!failure([&] {
+                   install_prebuilt_qnx_host(root, component, second_pin, host, true, 0);
+               }).empty(),
+              "changed license");
+        std::ofstream(license) << "GPL fixture";
         auto collision = receipt;
         auto digest = second_pin.at("sha256").get<std::string>();
         digest.back() = digest.back() == '0' ? '1' : '0';
@@ -201,7 +266,7 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
               host + " incomplete installed archive receipt rejected");
         write_private_json(installed / "qnx-host.json", receipt);
         {
-            std::ofstream out(installed / "qemu-system-aarch64", std::ios::app);
+            std::ofstream out(executable, std::ios::app);
             out << "tampered";
         }
         check(!failure([&] {
@@ -209,10 +274,10 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
                }).empty(),
               host + " changed installed executable rejected");
         {
-            std::ofstream out(installed / "qemu-system-aarch64");
+            std::ofstream out(executable);
             out << "second engine\n";
         }
-        std::filesystem::create_hard_link(installed / "qemu-system-aarch64", root / "alias");
+        std::filesystem::create_hard_link(executable, root / "alias");
         check(!failure([&] {
                    install_prebuilt_qnx_host(root, component, second_pin, host, true, 0);
                }).empty(),
@@ -272,11 +337,123 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
     const auto receipt = read_private_json(installed / "qnx-host.json");
     check(first.at("directory") != second.at("directory") && second.at("cached") == false &&
                   receipt.at("archive_sha256") == second_pin.at("sha256") &&
-                  sha256_file(installed / "qemu-system-aarch64.exe") ==
+                  first.at("executable") == second.at("executable") &&
+                  sha256_file(second.at("executable").get<std::string>()) ==
                           files.at("qemu-system-aarch64.exe").at("sha256").get<std::string>() &&
                   install_cached_windows_qnx_host(root, component, 0, second_pin, true)
                                   .at("cached") == true,
           "Windows installs and reuses the actual selected archive with the pinned closure");
+    const auto file = qnx_host_bindings_path(root), worker = root / "worker.exe";
+    const auto angle = root / ".local/toolchains/native-sdk/emulator/lib64/gles_angle";
+    ensure_private_directory(angle);
+    Json angle_pins = Json::object();
+
+    for (const auto &name : {"libEGL.dll", "libGLESv2.dll"}) {
+        write_private_json(angle / name, {{"name", name}});
+        angle_pins[std::string("emulator/lib64/gles_angle/") + name] = sha256_file(angle / name);
+    }
+
+    write_private_json(worker, {{"worker", 1}});
+    const WindowsFactory factory{root, worker, component, second_pin, angle_pins};
+    const auto original = factory.prepare(QnxEngineMode::Offline, 0);
+    auto mixed = read_private_json(file);
+    mixed["posix-test"] = "keep";
+    write_private_json(file, mixed);
+    const auto before = read_qnx_host_binding_file(file);
+    check(factory.prepare(QnxEngineMode::Installed, 0) == original &&
+                  cache_file_identity(file) == before.identity,
+          "warm Windows factory");
+    const auto refuse = [&](const Json &unknown) {
+        write_private_json(file, unknown);
+        const auto old = read_qnx_host_binding_file(file);
+        check(!failure([&] {
+                   factory.view(unknown);
+               }).empty() &&
+                      !failure([&] {
+                           factory.prepare(QnxEngineMode::Installed, 0);
+                       }).empty() &&
+                      cache_file_identity(file) == old.identity && text(file) == old.bytes,
+              "foreign Windows section preserved");
+    };
+    refuse(Json{{"schema", 1}});
+    auto unknown = mixed;
+    unknown["windows"]["pins"][1]["sha256"] = sha256_bytes("external");
+    refuse(unknown);
+    unknown = mixed;
+    unknown["windows"]["qnx_file_backend"]["engine_sha256"] = sha256_bytes("foreign");
+    refuse(unknown);
+    write_private_json(file, mixed);
+    write_private_json(worker, {{"worker", 2}});
+    const auto backup = file.parent_path() / ("portable-host-" + before.pin + ".previous.json");
+
+    if (!os::host_windows) {
+        const auto proof = file.parent_path() /
+                           ("windows-factory-" + sha256_bytes(original.dump()) + ".json");
+        const auto archive = tool_file(root, second_pin.at("sha256").get<std::string>());
+        const std::filesystem::path lock = file.string() + ".factory.lock";
+        const std::filesystem::path exe = second.at("executable").get<std::string>();
+
+        for (const auto &path : {proof, file, worker, archive, exe, angle / "libEGL.dll", lock,
+                                 installed / "files.json", installed / "qnx-host.json"}) {
+            const auto mode = std::filesystem::status(path).permissions();
+            std::filesystem::permissions(path, std::filesystem::perms::all);
+            const auto epoch = cache_file_identity(path);
+            check(!failure([&] {
+                       factory.prepare(QnxEngineMode::Installed, 0);
+                   }).empty() &&
+                          text(file) == before.bytes && !std::filesystem::exists(backup) &&
+                          cache_file_identity(path) == epoch,
+                  "unsafe Windows input published a binding or backup");
+            std::filesystem::permissions(path, mode);
+        }
+    }
+
+    write_private_json(backup, {{"foreign", true}});
+    check(!failure([&] {
+               factory.prepare(QnxEngineMode::Installed, 0);
+           }).empty() &&
+                  text(file) == before.bytes,
+          "foreign previous retained");
+    std::filesystem::remove(backup);
+    unsigned validations = 0;
+    check(!failure([&] {
+               factory.prepare_checked(QnxEngineMode::Installed, 0, [&] {
+                   if (++validations == 2) {
+                       check(text(file) != before.bytes,
+                             "failure injected after a real replacement");
+                       throw std::runtime_error("post-publication fault");
+                   }
+               });
+           }).empty() &&
+                  validations == 2 && text(file) == before.bytes && text(backup) == before.bytes,
+          "Windows failure restored exact bytes");
+    validations = 0;
+    const Json foreign{{"foreign", true}};
+    check(failure([&] {
+              factory.prepare_checked(QnxEngineMode::Installed, 0, [&] {
+                  if (++validations == 2) {
+                      write_private_json(file, foreign);
+                      throw std::runtime_error("concurrent publication");
+                  }
+              });
+          }).starts_with("HOST_REFRESH_ROLLBACK:") &&
+                  read_private_json(file) == foreign && text(backup) == before.bytes,
+          "Windows rollback must not overwrite a foreign replacement");
+    write_private_json_bytes(file, before.bytes);
+    const auto refreshed = factory.prepare(QnxEngineMode::Installed, 0);
+    check(refreshed != original && factory.view(read_private_json(file)) == refreshed &&
+                  read_private_json(file).at("posix-test") == "keep" &&
+                  text(backup) == before.bytes,
+          "Windows factory refresh and preserved POSIX section");
+    write_private_json(worker, {{"worker", 1}});
+    check(factory.prepare(QnxEngineMode::Installed, 0) == original && text(file) == before.bytes,
+          "Windows reverse refresh");
+    write_private_json(angle / "libEGL.dll", {{"foreign", true}});
+    check(!failure([&] {
+               factory.prepare(QnxEngineMode::Installed, 0);
+           }).empty() &&
+                  text(file) == before.bytes,
+          "unverified ANGLE rejected");
     auto collision = receipt;
     auto digest = second_pin.at("sha256").get<std::string>();
     digest.back() = digest.back() == '0' ? '1' : '0';
@@ -295,7 +472,10 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
            }).empty(),
           "Windows malformed installed archive receipt rejected");
     write_private_json(installed / "qnx-host.json", receipt);
-    write_private_json(installed / "foreign.dll", {{"foreign", true}});
+    write_private_json(
+            std::filesystem::path(second.at("executable").get<std::string>()).parent_path() /
+                    "foreign.dll",
+            {{"foreign", true}});
     check(!failure([&] {
                install_cached_windows_qnx_host(root, component, 0, second_pin, true);
            }).empty(),
@@ -434,7 +614,7 @@ int main(int argc, char **argv) {
         const auto cache = pinned_asset_cache(scratch);
         ensure_private_directory(cache);
         {
-            std::ofstream out(cache / (sha + ".blob"), std::ios::binary);
+            std::ofstream out(tool_file(scratch, sha), std::ios::binary);
             out << asset;
         }
         const auto engine = scratch / "engine";
@@ -451,7 +631,7 @@ int main(int argc, char **argv) {
               }).starts_with("QNX_HOST:"),
               "existing destination rejected");
         {
-            std::ofstream out(cache / (sha + ".blob"), std::ios::binary);
+            std::ofstream out(tool_file(scratch, sha), std::ios::binary);
             out << asset << "changed";
         }
         check(failure([&] {

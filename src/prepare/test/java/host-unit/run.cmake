@@ -32,8 +32,8 @@ set(WORK "${prepare_tmp}/prepare-java-host-unit-${TOKEN}")
 # Classes with their own arguments; JDK is the home that contains the javac used here.
 get_filename_component(JDK "${JAVAC}" REALPATH)
 get_filename_component(JDK "${JDK}/../.." ABSOLUTE)
-set(PLATFORM "${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar")
-set(AAPT2 "${ROOT}/.local/toolchains/java-sdk/build-tools/36.1.0/aapt2")
+prepare_android_platform(PLATFORM)
+set(AAPT2 "${ROOT}/.local/toolchains/native-sdk/build-tools/36.1.0/aapt2")
 if(WIN32)
     string(APPEND AAPT2 ".exe")
 endif()
@@ -65,7 +65,7 @@ set(ARGS_StockStatusBarWindowTest
 set(ARGS_JavaDexCompileOnlyTest "${ROOT}" "${PLATFORM}" "${WORK}/JavaDexCompileOnlyTest")
 set(ARGS_JavaSourcesTest "${PLATFORM}")
 set(ARGS_GuestJavaTest "${PLATFORM}" "${WORK}/GuestJavaTest")
-set(ARGS_GuestJavaRecipeTest "${ROOT}/.local/toolchains/java-sdk" "${WORK}/GuestJavaRecipeTest")
+set(ARGS_GuestJavaRecipeTest "${ROOT}/.local/toolchains/native-sdk" "${WORK}/GuestJavaRecipeTest" "${PLATFORM}")
 set(ARGS_PassionSidebarWindowTest
     "${PASSION}/patches/passion-api30-sidebars/src/com/voyemu/output/PassionSidebarWindow.java"
     "${WORK}/PassionSidebarWindowTest")
@@ -92,7 +92,7 @@ foreach(NAME IN LISTS ROOT_TESTS WORK_TESTS ARGUMENT_TESTS PLAIN_TESTS)
 endforeach()
 # Kernel build classes live outside the package tree and are listed explicitly.
 file(GLOB KERNEL_SOURCES "${ROOT}/src/prepare/kernel/*.java")
-list(APPEND SOURCES ${KERNEL_SOURCES})
+list(APPEND SOURCES "${ROOT}/src/dev/toolchains/DownloadLock.java" ${KERNEL_SOURCES})
 execute_process(COMMAND "${JAVAC}" -J-Xmx512m -J-XX:ActiveProcessorCount=1 --release 25 -encoding UTF-8 -proc:none -nowarn
     -cp "${JAVA_SOURCE_CLASSPATH}" -sourcepath "${ROOT}/src/prepare/java${CP_SEPARATOR}${ROOT}/src/prepare/test/java"
     -d "${WORK}/classes" ${SOURCES}

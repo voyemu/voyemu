@@ -681,14 +681,17 @@ int main(int argc, char **argv) {
             // local cache. Never part of the default CTest run; a missing cache is a reported
             // failure, not a fixture.
             const auto repo = std::filesystem::canonical(argv[2]);
-            const auto pinned_runtime =
-                    repo / ".local/toolchains/downloads/qnx-host/windows-file-backend-11.1.2";
+            const auto pin = qnx_host_prebuilt_pin("windows_file_backend");
+            const auto plan = qnx_host_files(repo, real_recipe, "windows",
+                                             pin.at("sha256").get<std::string>());
+            verify_qnx_installation(repo, plan);
             const auto &runtime = qnx_windows_source_payload_spec(real_recipe);
             const auto integrated = scratch / "integration";
             ensure_private_directory(integrated);
 
             for (const auto &[relative, pinned] : runtime.items()) {
-                const auto source = pinned_runtime / relative, destination = integrated / relative;
+                const auto source = qnx_host_member(repo, plan, relative),
+                           destination = integrated / relative;
                 ensure_private_directory(destination.parent_path());
 
                 if (relative == "qemu-system-aarch64.exe") {

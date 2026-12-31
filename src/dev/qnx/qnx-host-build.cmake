@@ -5,7 +5,7 @@
 # Usage: cmake -DHOST=linux-x64|macos-arm64 -DOUTPUT=<new directory> [-DNINJA=<ninja>]
 #              -P src/dev/qnx/qnx-host-build.cmake
 # The build runs in a private stage beside the output, and the
-# pinned inputs are cached in .local/toolchains/downloads/qnx-host as <SHA-256>.blob.
+# pinned inputs are cached in .local/toolchains as archive-<SHA-256>.blob.
 # NINJA defaults to the pinned Ninja of the developer tools that src/dev/toolchains/install.cmake installs. The file prefix map removes the stage from every
 # object, so builds in different roots yield the same bytes. A failed step keeps the stage and names its
 # log.
@@ -44,10 +44,23 @@ if(NOT EXISTS "${NINJA}")
     message(FATAL_ERROR "Ninja missing: ${NINJA}; run cmake -DTOOLS=build -P src/dev/toolchains/install.cmake or pass -DNINJA")
 endif()
 get_filename_component(ninja_directory "${NINJA}" DIRECTORY)
-set(cache "${root}/.local/toolchains/downloads/qnx-host")
+set(cache "${root}/.local/toolchains")
+set(prefix "archive-")
+# The worker runs the exported script from its parent checkout, with this exact
+# output and a separately mounted read-only input. This is not a cache search.
+set(worker "${CMAKE_CURRENT_BINARY_DIR}/.local/work/qnx-host-${HOST}")
+if(root STREQUAL "${worker}/export" AND OUTPUT STREQUAL "${root}/.local/work/qnx-host-payload" AND
+   "$ENV{HOME}" STREQUAL "${worker}/home" AND "$ENV{TMPDIR}" STREQUAL "${worker}/tmp")
+    set(cache "${cache}/downloads/qnx-host")
+    set(prefix "")
+endif()
 
 # Every host reserves the same free space for the expanded build tree: 4 GiB, the largest recipe need.
 get_filename_component(stage_parent "${OUTPUT}" DIRECTORY)
+file(RELATIVE_PATH relative "${root}" "${stage_parent}")
+if(relative MATCHES "^[.]local(/|$)")
+    tool_directory("${root}/.local")
+endif()
 file(MAKE_DIRECTORY "${stage_parent}")
 execute_process(COMMAND df -Pk "${stage_parent}" OUTPUT_VARIABLE space RESULT_VARIABLE result)
 string(REGEX MATCH "\n[^\n]*[ \t]+[0-9]+[ \t]+[0-9]+[ \t]+([0-9]+)[ \t]+[0-9]+%" row "${space}")
@@ -59,11 +72,17 @@ endif()
 function(qnx_download spec out)
     string(JSON url GET "${spec}" url)
     string(JSON sha GET "${spec}" sha256)
-    set(file "${cache}/${sha}.blob")
-    if(EXISTS "${file}")
+    set(file "${cache}/${prefix}${sha}.blob")
+    if(IS_SYMLINK "${file}" OR IS_DIRECTORY "${file}")
+        message(FATAL_ERROR "Ordinary pinned engine input required")
+    endif()
+    if(prefix STREQUAL "")
+        if(NOT EXISTS "${file}")
+            message(FATAL_ERROR "Missing mounted QNX input: ${sha}")
+        endif()
         file(SHA256 "${file}" actual)
         if(NOT actual STREQUAL sha)
-            message(FATAL_ERROR "Cached input ${file} differs from its pin ${url}")
+            message(FATAL_ERROR "Mounted input ${file} differs from its pin ${url}")
         endif()
     else()
         # Homebrew bottles on ghcr.io take the anonymous token, as in the downloads of deps.

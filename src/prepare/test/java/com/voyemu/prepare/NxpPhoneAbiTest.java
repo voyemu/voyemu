@@ -65,7 +65,7 @@ public final class NxpPhoneAbiTest {
         JavaSources.compile(
                 own,
                 work.resolve("own-classes"),
-                root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar"),
+                OemApkInputs.androidPlatform(root),
                 List.of(signatures));
         System.out.println(
                 "NXP Phone ABI PASS actual adapter compiled against "

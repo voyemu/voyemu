@@ -474,7 +474,7 @@ if(BUILD_TESTING)
         # The startup fences run under the KornShell pinned under developerTools.linuxBuild.ksh, which
         # src/dev/toolchains/install.cmake installs with the test tools.
         string(JSON voyemu_ksh_directory GET "${voyemu_toolchain_json}" developerTools linuxBuild ksh directory)
-        set(VOYEMU_TEST_KSH "${voyemu_project_root}/${voyemu_ksh_directory}/bin/ksh93" CACHE FILEPATH
+        set(VOYEMU_TEST_KSH "${voyemu_project_root}/${voyemu_ksh_directory}/ksh93" CACHE FILEPATH
             "KornShell for the Windows startup fence test")
         set_tests_properties(windows_startup PROPERTIES ENVIRONMENT "VOYEMU_TEST_KSH=${VOYEMU_TEST_KSH}")
     endif()
@@ -964,10 +964,12 @@ if(BUILD_TESTING)
         # Exercise the public CLI with synthetic archive pins linked only into this test launcher.
         add_executable(qnx_portability_cli ${voyemu_cli_sources} cli/qnx_portability_catalog_fixture.cpp)
         target_link_libraries(qnx_portability_cli PRIVATE voyemu_zip voyemu_api)
-        add_executable(qnx_portability_test cli/qnx_portability.test.cpp)
+        add_executable(qnx_portability_test cli/qnx_portability.test.cpp cli/qnx_portability_catalog_fixture.cpp)
         target_link_libraries(qnx_portability_test PRIVATE voyemu_zip)
         add_dependencies(qnx_portability_test qnx_portability_cli)
         voyemu_add_test(qnx_relocated_bindings LABELS host TIMEOUT 30 COMMAND qnx_portability_test --bindings)
+        voyemu_add_test(qnx_deps_bindings LABELS host TIMEOUT 60
+            COMMAND qnx_portability_test $<TARGET_FILE:qnx_portability_cli> --deps)
         voyemu_add_test(qnx_portability LABELS host TIMEOUT 60
             COMMAND qnx_portability_test $<TARGET_FILE:qnx_portability_cli>)
     endif()

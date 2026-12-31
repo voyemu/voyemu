@@ -6,10 +6,22 @@
 
 namespace voyemu {
 namespace {
+std::filesystem::path catalog_directory;
+
 Json fixture_catalog(const char *name) {
-    return read_private_json(os::executable_path().parent_path() / name, 1 << 20);
+    const auto directory = catalog_directory.empty() ? os::executable_path().parent_path()
+                                                     : catalog_directory;
+
+    return read_private_json(directory / name, 1 << 20);
 }
 } // namespace
+
+// The relocation test runs in the driver, not the copied test launcher.
+void use_portability_catalogs(const std::filesystem::path &root) {
+    catalog_directory = root;
+    (void)qnx_host_catalog();
+    (void)embedded_toolchain_manifest();
+}
 
 const Json &qnx_host_catalog() {
     static const auto catalog = fixture_catalog("qnx-catalog.json");

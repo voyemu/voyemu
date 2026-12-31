@@ -16,25 +16,40 @@ import java.util.TreeMap;
  * observer with javac and D8 of the JDK it runs on, links the resources of their APK components
  * with aapt2 and writes the tree OUTPUT/android-java with KEY/classes*.dex, KEY/resources.apk,
  * observer/classes.dex and index.json, which src/dev/package/android-java.cmake packs into
- * android-java.zip with the ZIP packer. A fourth argument "local" also includes the profiles marked
- * local, for an asset that a developer builds and uses only on their own machine. No OEM input is
- * read.
+ * android-java.zip with the ZIP packer. An explicit platform selects the standalone platform JAR; a
+ * final "local" includes profiles marked local, for an asset that a developer builds and uses only
+ * on their own machine. No OEM input is read.
  */
 public final class GuestJavaRecipe {
     private GuestJavaRecipe() {}
 
     public static void main(String[] args) throws Exception {
+        // The reviewed build sandbox supplies a complete SDK. A source build supplies the
+        // platform separately. Never infer a second location from a missing input.
+        boolean explicit = args.length >= 5 && args[3].equals("--platform");
+        int required = explicit ? 5 : 3;
+        boolean localProfiles = args.length == required + 1 && args[required].equals("local");
+
         Failure.require(
-                args.length == 3 || (args.length == 4 && args[3].equals("local")),
+                args.length == required || localProfiles,
                 "ANDROID_JAVA_RECIPE",
-                "ROOT SDK OUTPUT [local] required",
+                "ROOT SDK OUTPUT [--platform JAR] [local] required",
                 2);
-        boolean localProfiles = args.length == 4;
+        generate(
+                args,
+                localProfiles,
+                explicit ? Path.of(args[4]).toAbsolutePath().normalize() : null);
+    }
+
+    private static void generate(String[] args, boolean localProfiles, Path platform)
+            throws Exception {
         Path root = Path.of(args[0]).toRealPath(),
                 sdk = Path.of(args[1]).toAbsolutePath().normalize(),
                 output = Path.of(args[2]).toAbsolutePath().normalize();
+
         Failure.require(
-                !Files.exists(output, LinkOption.NOFOLLOW_LINKS),
+                !output.startsWith(root.resolve(".local/toolchains"))
+                        && !Files.exists(output, LinkOption.NOFOLLOW_LINKS),
                 "ANDROID_JAVA_RECIPE",
                 "Fresh output required",
                 2);
@@ -47,15 +62,12 @@ public final class GuestJavaRecipe {
                         local.resolve("work"),
                         local.resolve("work/tmp"),
                         local.resolve("work/logs"));
-        Toolchains tools =
-                new Toolchains(
-                        storage,
-                        Json.object(
-                                Json.parse(
-                                        Files.readString(root.resolve("src/app/toolchain.json")))),
-                        sdk,
-                        null,
-                        null);
+        var manifest =
+                Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
+        Toolchains tools = new Toolchains(storage, manifest, sdk, null, null, platform);
+        NativeCore.pinned(
+                tools.platform(),
+                Json.str(Json.obj(Json.obj(manifest, "sdk"), "platformJar"), "sha256"));
         ProfileRegistry registry = new ProfileRegistry(root);
         AudioPolicyGuard.useHelperSource(root.resolve(AudioPolicyGuard.HELPER_DIRECTORY));
         Path work = output.resolveSibling("." + output.getFileName() + ".work");

@@ -3,6 +3,7 @@
 #include "download.hpp"
 #include "ext4_image.hpp"
 #include "os/fs.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_identity.hpp"
 #include "zip_archive.hpp"
@@ -116,8 +117,7 @@ Json verify_native_bridge(const NativeBridge &bridge) {
 }
 
 NativeBridge prepare_native_bridge(const std::filesystem::path &root, const Json &descriptor,
-                                   const std::filesystem::path &downloads, bool offline,
-                                   std::uint64_t reserve_bytes) {
+                                   bool offline, std::uint64_t reserve_bytes) {
     validate(descriptor);
     const auto target = cache_directory(root, descriptor);
     NativeBridge bridge{descriptor, target / "files"};
@@ -130,15 +130,15 @@ NativeBridge prepare_native_bridge(const std::filesystem::path &root, const Json
 
     const auto &archive = descriptor.at("archive");
     const auto sha = archive.at("sha256").get<std::string>();
-    const auto donor = download_pinned({archive.at("url").get<std::string>(),
-                                        sha,
-                                        2ULL << 30,
-                                        DownloadEncoding::raw,
-                                        "Android Native Bridge SDK",
-                                        {},
-                                        {},
-                                        false},
-                                       downloads, offline, reserve_bytes);
+    const auto donor = download_tool({archive.at("url").get<std::string>(),
+                                      sha,
+                                      2ULL << 30,
+                                      DownloadEncoding::raw,
+                                      "Android Native Bridge SDK",
+                                      {},
+                                      {},
+                                      false},
+                                     root, offline, reserve_bytes);
     const auto member = archive.at("member").get<std::string>();
     std::uint64_t image_bytes = 0;
 

@@ -225,19 +225,27 @@ class Run {
         run(providerClasses.toString(), "com.voyemu.input.PhonePeerProviderTest");
     }
 
-    static String helperClasspath() throws Exception {
-        var jars = new ArrayList<Path>();
+    static List<String> preparedInputs(Path project) throws Exception {
+        var command =
+                new ProcessBuilder(
+                        "cmake",
+                        "-DROOT=" + project,
+                        "-P",
+                        project.resolve("src/prepare/test/java_source_dependencies.cmake")
+                                .toString());
 
-        try (var files = Files.list(source(".local/toolchains/java/libraries"))) {
-            files.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(jars::add);
+        command.environment().put("JAVA_HOME", System.getProperty("java.home"));
+        var process = command.redirectError(ProcessBuilder.Redirect.INHERIT).start();
+
+        try (var input = process.inputReader()) {
+            var paths = input.lines().toList();
+            need(process.waitFor() == 0 && paths.size() == 2, "Pinned platform and JARs required");
+
+            return paths;
         }
+    }
 
-        for (String jar : List.of("d8", "apksigner")) {
-            jars.add(source(".local/toolchains/java-sdk/build-tools/36.1.0/lib/" + jar + ".jar"));
-        }
-
-        String dependencies =
-                String.join(File.pathSeparator, jars.stream().map(Path::toString).toList());
+    static String helperClasspath(String dependencies) throws Exception {
         var helper = new ArrayList<>(sources(source("src/prepare/java")));
 
         for (String test :
@@ -247,6 +255,7 @@ class Run {
                         "NxpVoiceNativeTest",
                         "NxpVoiceInputsTest",
                         "OemSources",
+                        "OemApkInputs",
                         "NxpPhoneAbiTest",
                         "ComponentTree",
                         "NxpSeatDependencyTest",
@@ -356,7 +365,8 @@ class Run {
                 args.length == 1 || (args.length == 2 && args[1].startsWith(profileId + "::")),
                 "Arguments: ROOT [labeled OEM source]");
         root = Path.of(args[0]).toRealPath();
-        sdk = source(".local/toolchains/java-sdk/platforms/android-34/android.jar");
+        var prepared = preparedInputs(root);
+        sdk = Path.of(prepared.get(0));
         need(Files.isRegularFile(sdk), "Prepared SDK required");
         need(ToolProvider.getSystemJavaCompiler() != null, "Full JDK25 required");
         String selected = System.getenv("VOYEMU_WORK_DIR");
@@ -386,7 +396,7 @@ class Run {
         Files.createDirectories(jobs);
         Files.createDirectory(work);
         String profile = "profiles/free-09-chinese-20221230-nxp-rc45/";
-        String hcp = helperClasspath();
+        String hcp = helperClasspath(prepared.get(1));
         // The adapter tests compile the component as the build materializes it.
         Path component = work.resolve("bluetooth"),
                 provider = source(profile + "patches/nxp-phone-provider");

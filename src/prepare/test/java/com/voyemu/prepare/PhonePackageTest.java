@@ -98,8 +98,8 @@ public final class PhonePackageTest {
         NativeCore.pinned(cert, Json.str(Json.obj(signing, "cert"), "sha256"));
         NativeCore.pinned(apk, StepConstants.pins(constants).get(0));
         NativeCore.pinned(framework, Json.str(qgapi, "sha256"));
-        Path sdk = root.resolve(".local/toolchains/java-sdk"),
-                platform = sdk.resolve("platforms/android-34/android.jar");
+        Path sdk = root.resolve(".local/toolchains/native-sdk"),
+                platform = OemApkInputs.androidPlatform(root);
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         var tools = new Toolchains(storage, manifest, sdk, key, cert, platform);

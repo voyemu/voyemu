@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "os/https.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "qnx_imagefs.hpp"
 #include "qnx_link_interface.hpp"
@@ -90,11 +91,12 @@ void check_hmi_observer(std::string_view module, bool enabled) {
 // Builds the recipe of the adapter into output as <modules>-<file>. An adapter that shares the
 // module set of an earlier one must build the same bytes.
 void emit_recipe(const std::filesystem::path &root, const std::filesystem::path &output,
-                 QnxGuestAdapter adapter, const Json &initial, bool offline) {
+                 QnxGuestAdapter adapter, const Json &initial, bool offline,
+                 const std::filesystem::path &headers = {}) {
     const auto name = qnx_guest_modules_name(adapter);
     const auto modules = output / ("." + qnx_guest_adapter_name(adapter));
     const auto receipt = build_qnx_guest_recipe(root, pinned_zig(root), modules, offline, adapter,
-                                                initial);
+                                                initial, headers);
 
     check(!receipt.contains("source_inputs"),
           "guest recipe receipt must not pin repository sources");
@@ -203,7 +205,9 @@ int main(int argc, char **argv) {
         // offline recipe of one adapter builds candidates before they have pins.
         const bool local_recipe = argc == 6 && std::string_view(argv[1]) == "--recipe-adapter";
 
-        if (local_recipe || (argc == 4 && std::string_view(argv[1]) == "--recipe")) {
+        const bool mounted = argc == 5 && std::string_view(argv[1]) == "--mounted-recipe";
+
+        if (local_recipe || mounted || (argc == 4 && std::string_view(argv[1]) == "--recipe")) {
             const auto root = std::filesystem::canonical(argv[2]),
                        output = std::filesystem::absolute(argv[3]);
 
@@ -218,12 +222,17 @@ int main(int argc, char **argv) {
                 ensure_private_directory(output);
                 emit_recipe(root, output, adapter, initial, true);
             } else {
+                const auto headers = mounted ? std::filesystem::path(argv[4])
+                                             : std::filesystem::path{};
+                check(!mounted || (output == root / ".local/work/qnx-guest/asset" &&
+                                   headers == root / ".local/toolchains/downloads/sources"),
+                      "wrong private recipe inputs");
                 ensure_private_directory(output);
 
                 for (const auto &spec : qnx_adapter_registry) {
                     emit_recipe(root, output, spec.adapter,
                                 qnx_guest_module_pins(spec.adapter).at("initialNativeState"),
-                                false);
+                                mounted, headers);
                 }
             }
 
@@ -494,8 +503,8 @@ int main(int argc, char **argv) {
 
         ScratchDirectory installation("qnx-guest-test");
         const auto &scratch = installation.path();
-        const auto modules =
-                qnx_guest_module_files(qnx_adapter("free-09-chinese-20260106-6.0.3").adapter);
+        const auto adapter = qnx_adapter("free-09-chinese-20260106-6.0.3").adapter;
+        const auto modules = qnx_guest_module_files(adapter);
         Json fixture = {{"initialNativeState", Json::object()}, {"files", Json::object()}};
 
         for (const auto &file : modules) {
@@ -536,14 +545,38 @@ int main(int argc, char **argv) {
         const auto installed = install_qnx_guest_modules(
                 scratch, qnx_adapter("free-09-chinese-20260106-6.0.3").adapter, fixture, false,
                 serve);
-        check(installed.parent_path() == scratch / ".local/toolchains/qnx-guest" &&
-                      read(installed / "front.so") == "module front.so",
+        const auto module_path = [&](const std::string &name) {
+            return tool_file(scratch, fixture.at("files").at(name).at("sha256").get<std::string>(),
+                             ToolFile::module);
+        };
+        check(installed.parent_path() == pinned_asset_cache(scratch) &&
+                      read_private_json(installed).at("files").at("front.so") ==
+                              sha256_bytes("module front.so") &&
+                      read(module_path("front.so")) == "module front.so" &&
+                      !std::filesystem::exists(scratch / ".local/toolchains/qnx-guest"),
               "released module assets are installed by their pins");
         check(install_qnx_guest_modules(scratch,
                                         qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
                                         fixture, true) == installed,
               "installed module set reused offline");
-        write(installed / "observer.so", "changed");
+
+        if (!os::host_windows) {
+            for (const auto &file : {installed, module_path("front.so")}) {
+                const auto mode = std::filesystem::status(file).permissions();
+                const auto bytes = read(file);
+                std::filesystem::permissions(file, std::filesystem::perms::all);
+                check(!failure([&] {
+                           install_qnx_guest_modules(scratch, adapter, fixture, true);
+                       }).empty() &&
+                              read(file) == bytes &&
+                              std::filesystem::status(file).permissions() ==
+                                      std::filesystem::perms::all,
+                      "unsafe guest cache accepted or repaired");
+                std::filesystem::permissions(file, mode);
+            }
+        }
+
+        write(module_path("observer.so"), "changed");
         check(failure([&] {
                   install_qnx_guest_modules(scratch,
                                             qnx_adapter("free-09-chinese-20260106-6.0.3").adapter,
@@ -564,7 +597,7 @@ int main(int argc, char **argv) {
         // Give the recipe its own checkout so its required work root stays inside scratch.
         ScratchDirectory recipe("qnx-guest-recipe-test");
         const auto source = recipe.path() / "src/guest/qnx";
-        const auto cache = recipe.path() / ".local/toolchains/downloads/sources";
+        const auto cache = pinned_asset_cache(recipe.path());
         const auto work = recipe.path() / ".local/work";
         ensure_private_directory(source);
         ensure_private_directory(cache);
@@ -586,7 +619,7 @@ int main(int argc, char **argv) {
         }
 
         for (const auto &header : definition.at("headers")) {
-            stage(cache, header.at("sha256").get<std::string>() + ".blob");
+            stage(cache, "source-" + header.at("sha256").get<std::string>());
         }
 
         const auto receipt = build_qnx_guest_recipe(

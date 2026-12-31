@@ -89,6 +89,16 @@ const NativeAbi &native_abi(std::string_view abi) {
     throw VoyemuError("COMPONENT_RECIPE", "unsupported native component ABI");
 }
 
+std::string native_output_type(const Json &definition) {
+    const auto type = definition.value("outputType", Json("shared-library"));
+
+    if (type != "shared-library" && type != "executable") {
+        throw VoyemuError("COMPONENT_RECIPE", "unknown native output type");
+    }
+
+    return type.get<std::string>();
+}
+
 void valid_output_name(const std::string &output, bool executable) {
     if (executable ? (!std::regex_match(output, std::regex(R"(^[A-Za-z0-9_][A-Za-z0-9_-]*$)")))
                    : (!std::regex_match(output, std::regex(R"(^lib[A-Za-z0-9_]+\.so$)")))) {
@@ -370,11 +380,7 @@ Json build_native_component(const std::filesystem::path &source,
         }
     }
 
-    const auto output_type = definition.value("outputType", std::string("shared-library"));
-
-    if (output_type != "shared-library" && output_type != "executable") {
-        throw VoyemuError("COMPONENT_RECIPE", "unknown native output type");
-    }
+    const auto output_type = native_output_type(definition);
 
     const bool executable = output_type == "executable";
     const auto output = definition.at("output").get<std::string>();
@@ -697,7 +703,6 @@ build_profile_native_component(const std::filesystem::path &root, const NativeCo
     if (definition.contains("externalSources") || definition.contains("upstreamEdits")) {
         // The pinned AOSP sources, kept decoded by SHA-256; gitiles serves ?format=TEXT as base64.
         const auto cache = root / ".local/toolchains/downloads/sources";
-        ensure_private_directory(cache);
 
         const auto external = definition.value("externalSources", Json::object());
 
@@ -705,14 +710,8 @@ build_profile_native_component(const std::filesystem::path &root, const NativeCo
             const auto url = it.value().at("url").get<std::string>(),
                        sha = it.value().at("sha256").get<std::string>();
 
-            if (std::filesystem::exists(std::filesystem::symlink_status(cache / sha))) {
-                continue;
-            }
-
-            const auto blob = download_pinned({url, sha, 1ULL << 20, pinned_url_encoding(url)},
-                                              cache, offline)
-                                      .file;
-            std::filesystem::copy_file(blob, cache / sha);
+            download_tool({url, sha, 1ULL << 20, pinned_url_encoding(url)}, root, offline,
+                          20ULL << 30, {}, ToolFile::component_source);
         }
 
         materialize_native_component_sources(source, cache, work / (component + "-sources"));
@@ -841,7 +840,8 @@ std::filesystem::path install_native_component(const std::filesystem::path &root
     const auto key = native_component_pin(profile, component, abi);
     const auto output = definition.at("output").get<std::string>();
     const auto api = definition.at("minSdk").get<int>();
-    const auto output_type = definition.value("outputType", std::string("shared-library"));
+    const auto output_type = native_output_type(definition);
+
     valid_output_name(output, output_type == "executable");
     const auto origin = native_component_origin(pins, key, definition);
     const auto sha = origin.at("sha256").get<std::string>(),
@@ -851,54 +851,24 @@ std::filesystem::path install_native_component(const std::filesystem::path &root
         throw VoyemuError("COMPONENT_PIN", "asset name differs from the component");
     }
 
-    const auto folder = root / ".local/toolchains/android-native" / sha;
-    const auto installed = folder / output;
-    const auto pinned = [&](const std::filesystem::path &file) {
-        return std::filesystem::is_regular_file(std::filesystem::symlink_status(file)) &&
-               std::filesystem::hard_link_count(file) == 1 && sha256_file(file) == sha;
+    const auto validate = [&](const std::filesystem::path &path) {
+        elf(path, abi, output_type == "executable");
     };
-
-    if (!std::filesystem::exists(std::filesystem::symlink_status(installed))) {
-        ensure_private_directory(folder);
-        const auto temporary = folder / (".part-" + random_token());
-
-        // A missing asset is a download error; nothing is compiled on this host.
-        const auto blob = download_pinned({url, sha, 64ULL << 20},
-                                          root / ".local/toolchains/downloads/android-native",
-                                          offline, 0, transport)
-                                  .file;
-        std::filesystem::copy_file(blob, temporary);
-        logging::write(logging::Level::debug, "prepare", "native component downloaded",
-                       {{"component", key}, {"sha256", sha}});
-
-        if (!pinned(temporary)) {
-            std::filesystem::remove(temporary);
-
-            throw VoyemuError("COMPONENT_PIN", "native component differs from its pin: " + key);
-        }
-
-        try {
-            elf(temporary, abi, output_type == "executable");
-            std::filesystem::rename(temporary, installed);
-        } catch (...) {
-            std::filesystem::remove(temporary);
-            throw;
-        }
-    }
-
-    if (!pinned(installed)) {
-        throw VoyemuError("COMPONENT_PIN",
-                          "installed native component differs from its pin: " + installed.string());
-    }
-
-    elf(installed, abi, output_type == "executable");
+    const auto installed = install_android_asset(root, {url, sha, 64ULL << 20}, offline, 0,
+                                                 transport, output, validate);
     const auto handoff = root / ".local/work" / ("native-component-" + random_token());
     ensure_private_directory(handoff);
     std::filesystem::copy_file(installed, handoff / output);
 
-    if (output_type == "executable") {
-        std::filesystem::permissions(handoff / output, std::filesystem::perms::owner_exec,
-                                     std::filesystem::perm_options::add);
+    using P = std::filesystem::perms;
+    std::filesystem::permissions(handoff / output, output_type == "executable"
+                                                           ? P::owner_all
+                                                           : P::owner_read | P::owner_write);
+    const auto epoch = cache_file_identity(handoff / output);
+    validate(handoff / output);
+
+    if (sha256_file(handoff / output) != sha || cache_file_identity(handoff / output) != epoch) {
+        throw VoyemuError("COMPONENT_PIN", "native handoff differs from its pin: " + key);
     }
 
     Json receipt = {{"schema", 1},

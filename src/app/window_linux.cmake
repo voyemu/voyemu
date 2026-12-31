@@ -4,6 +4,7 @@
 # platform/component.json under window_linux; nothing is taken from the build host.
 include_guard(GLOBAL)
 include(FetchContent)
+include("${CMAKE_CURRENT_LIST_DIR}/../dev/toolchains/download.cmake")
 
 # Sets the cache entries that the SDL3 configuration reads: include and library search paths, the
 # wayland-scanner, a pkg-config for the Wayland modules and the result of a link check that the
@@ -27,7 +28,7 @@ function(voyemu_window_linux)
             message(FATAL_ERROR "Invalid pinned window source: ${name}")
         endif()
         string(REGEX MATCH "\\.tar\\.(gz|xz)$" extension "${url}")
-        set(cached "${project_root}/.local/toolchains/downloads/sources/${sha}${extension}")
+        voyemu_archive_input(cached "${project_root}" "${sha}" "${extension}")
         if(EXISTS "${cached}")
             if(IS_SYMLINK "${cached}")
                 message(FATAL_ERROR "Linked window archive: ${name}")

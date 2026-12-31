@@ -46,8 +46,7 @@ public final class OemPowerDonorTest {
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         Path sdk = root.resolve(".local/toolchains/native-sdk"),
-                platform =
-                        root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar");
+                platform = OemApkInputs.androidPlatform(root);
         var tools = new Toolchains(storage, manifest, sdk, key, cert, platform);
         var builder =
                 new Artifacts(

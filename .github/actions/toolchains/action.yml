@@ -28,8 +28,9 @@ runs:
         - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           id: toolchains
           with:
+              # Cache the direct Windows entries as a distinct path list: a prefix hit must not restore the nested SDK layout.
               path: |
-                  .local/toolchains
+                  ${{ runner.os == 'Windows' && '.local/toolchains/*' || '.local/toolchains' }}
                   !.local/toolchains/kernel-host
                   !.local/toolchains/kernel-clang
                   .local/work/kernel/base
@@ -64,15 +65,14 @@ runs:
               $sources += @{ url = (Get-Content src/app/platform/component.json -Raw | ConvertFrom-Json).window_sdl3.url; sha = (Get-Content src/app/platform/component.json -Raw | ConvertFrom-Json).window_sdl3.sha256 }
               $http = (Get-Content src/app/api/component.json -Raw | ConvertFrom-Json).http
               $sources += @{ url = $http.curl.url; sha = $http.curl.sha256 }, @{ url = $http.nghttp2.url; sha = $http.nghttp2.sha256 }, @{ url = $http.mbedtls.url; sha = $http.mbedtls.sha256 }
-              New-Item -ItemType Directory -Force .local/toolchains/downloads/sources | Out-Null
               foreach ($source in $sources) {
                   if ($source.url -notmatch '\.(tar\.gz|tar\.xz|tar\.bz2|zip|ttf)$') { throw "Unsupported archive: $($source.url)" }
-                  $archive = ".local/toolchains/downloads/sources/$($source.sha)$($Matches[0])"
+                  $archive = ".local/toolchains/archive-$($source.sha)$($Matches[0])"
                   Get-Pinned $source.url $source.sha $archive
               }
               $headers = (Get-Content src/guest/qnx/component.json -Raw | ConvertFrom-Json).headers
               foreach ($pin in $headers.PSObject.Properties.Value) {
-                  $file = ".local/toolchains/downloads/sources/$($pin.sha256).blob"
+                  $file = ".local/toolchains/source-$($pin.sha256)"
                   Get-Pinned $pin.url $pin.sha256 $file
               }
         - if: steps.toolchains.outputs.cache-hit != 'true' && runner.os == 'Windows' && inputs.fixture-inputs == 'true'
@@ -86,44 +86,70 @@ runs:
               }
               $manifest = Get-Content src/app/toolchain.json -Raw | ConvertFrom-Json
               $libraries = Get-Content src/prepare/libraries.json -Raw | ConvertFrom-Json
-              New-Item -ItemType Directory -Force .local/toolchains/downloads/native | Out-Null
               foreach ($role in 'key', 'cert') {
                   $pin = $manifest.signing.platform.$role
-                  $destination = ".local/toolchains/downloads/native/$($pin.sha256).blob"
+                  $destination = ".local/toolchains/archive-$($pin.sha256).blob"
                   Get-Pinned $pin.url $pin.sha256 $destination
               }
-              New-Item -ItemType Directory -Force .local/toolchains/java/libraries | Out-Null
               foreach ($pin in $libraries) {
-                  $destination = ".local/toolchains/java/libraries/$($pin.filename)"
+                  $destination = ".local/toolchains/jar-$($pin.sha256).jar"
                   Get-Pinned $pin.url $pin.sha256 $destination
               }
-              # As in toolchains.sh, a marker records each unpacked archive, which is then deleted, so
-              # the cache holds each tool once and an entry restored from an older key installs only
-              # the archives whose pins changed.
-              New-Item -ItemType Directory -Force .local/toolchains/downloads/installed | Out-Null
+              # SDK archives and their original member names are private to this fixture step.
+              # Only the selected files, versioned NDK and install markers enter the cache.
+              $jars = (Get-Content src/prepare/toolchain.json -Raw | ConvertFrom-Json).libraries
               foreach ($tool in 'buildTools', 'platform', 'ndk') {
                   $pin = $manifest.sdk.archives.win32.$tool
-                  $marker = ".local/toolchains/downloads/installed/ci-fixture-$tool-$($pin.sha256)"
-                  $archive = ".local/toolchains/downloads/$(($pin.url -split '/')[-1])"
-                  if (Test-Path $marker) { Remove-Item -Force -ErrorAction Ignore $archive; continue }
+                  $marker = ".local/toolchains/install-ci-fixture-$tool-$($pin.sha256).sha256"
+                  if (Test-Path $marker) { continue }
+                  $stage = New-Item -ItemType Directory -Path ".local/work/tmp/fixture-$([guid]::NewGuid())" -Force
+                  $archive = "$stage/archive-$($pin.sha256).blob"
                   Get-Pinned $pin.url $pin.sha256 $archive
+                  $members = @()
                   $destination = switch ($tool) {
-                      buildTools { ".local/toolchains/java-sdk/build-tools/$($manifest.sdk.buildTools)" }
-                      platform { ".local/toolchains/java-sdk/platforms/android-$($manifest.sdk.compileSdk)" }
+                      buildTools {
+                          $members = @('*/aapt2.exe', '*/lib/d8.jar', '*/lib/apksigner.jar')
+                          ".local/toolchains/native-sdk/build-tools/$($manifest.sdk.buildTools)"
+                      }
+                      platform {
+                          $members = @("android-$($manifest.sdk.compileSdk)/android.jar")
+                          ".local/toolchains/jar-$($manifest.sdk.platformJar.sha256).jar"
+                      }
                       ndk { ".local/toolchains/native-sdk/ndk/$($manifest.native.ndk)" }
                   }
-                  if ($tool -ne 'platform' -and (Test-Path $destination)) { Remove-Item -Recurse -Force $destination }
-                  New-Item -ItemType Directory -Force $destination | Out-Null
-                  & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $destination --strip-components=1
+                  $tree = New-Item -ItemType Directory -Path "$stage/tree"
+                  & "$env:SystemRoot\System32\tar.exe" -xf $archive -C $tree.FullName --strip-components=1 @members
                   if ($LASTEXITCODE -ne 0) { throw "Extraction failed: $archive" }
-                  Remove-Item -Force $archive
-                  New-Item -ItemType File -Force $marker | Out-Null
+                  if ($tool -eq 'buildTools') {
+                      foreach ($name in 'd8', 'apksigner') {
+                          $sha = $jars.$name.sha256
+                          $file = "$tree/lib/$name.jar"
+                          $target = ".local/toolchains/jar-$sha.jar"
+                          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $sha) { throw "Wrong SDK member: $name" }
+                          $memberUrl = [uri]::new((Get-Item -LiteralPath $file).FullName).AbsoluteUri
+                          Get-Pinned $memberUrl $sha $target
+                      }
+                      $tree = New-Item -ItemType Directory -Path "$stage/tools"
+                      Move-Item -LiteralPath "$stage/tree/aapt2.exe" -Destination $tree.FullName
+                  } elseif ($tool -eq 'platform') {
+                      $jar = Get-Item "$tree/android.jar"
+                      if ($jar.Length -ne $manifest.sdk.platformJar.bytes -or (Get-FileHash $jar.FullName -Algorithm SHA256).Hash -ne $manifest.sdk.platformJar.sha256) { throw "Wrong platform JAR" }
+                      $memberUrl = [uri]::new($jar.FullName).AbsoluteUri
+                      Get-Pinned $memberUrl $manifest.sdk.platformJar.sha256 $destination
+                  }
+                  if ($tool -ne 'platform') {
+                      New-Item -ItemType Directory -Force (Split-Path $destination) | Out-Null
+                      if (Test-Path $destination) { throw "Conflicting SDK destination: $destination" }
+                      Move-Item -LiteralPath $tree.FullName -Destination $destination
+                  }
+                  Remove-Item -LiteralPath $stage.FullName -Recurse -Force
+                  Set-Content -LiteralPath $marker -Value $pin.sha256 -Encoding ascii
               }
         - if: steps.toolchains.outputs.cache-hit != 'true' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || github.event_name == 'workflow_dispatch')
           uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:
               path: |
-                  .local/toolchains
+                  ${{ runner.os == 'Windows' && '.local/toolchains/*' || '.local/toolchains' }}
                   !.local/toolchains/kernel-host
                   !.local/toolchains/kernel-clang
                   .local/work/kernel/base

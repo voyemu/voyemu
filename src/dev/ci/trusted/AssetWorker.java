@@ -580,9 +580,9 @@ final class AssetWorker extends AssetProtocol {
         if (k.id().equals("java-runtime")) {
             Object runtime =
                     field(AssetPins.read(root.resolve(AssetPins.TOOLCHAIN)), "javaRuntime");
+            String runtimeSha = valid(text(runtime, "assets", "linux-x64", "sha256"), HASH);
             Path java =
-                    root.resolve(".local/toolchains/java-runtime")
-                            .resolve(valid(text(runtime, "assets", "linux-x64", "sha256"), HASH))
+                    root.resolve(".local/toolchains/java-runtime-" + runtimeSha)
                             .resolve("bin/java");
             var modules = new HashSet<String>();
 

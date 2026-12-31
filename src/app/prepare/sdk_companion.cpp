@@ -7,6 +7,7 @@
 #include "ordinary_path.hpp"
 #include "os/platform.hpp"
 #include "owner_lock.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_identity.hpp"
 #include "profile_originals.hpp"
@@ -278,16 +279,15 @@ void prepare_sdk_companion(const std::filesystem::path &root, const Json &profil
                  sha256_text(archive_pin) &&
                  url.starts_with("https://dl.google.com/android/repository/sys-img/"),
          "pinned Android SDK companion archive required");
-    const auto downloaded = download_pinned({url,
-                                             archive_pin,
-                                             extent,
-                                             DownloadEncoding::raw,
-                                             "Android SDK companion",
-                                             {},
-                                             {},
-                                             false},
-                                            root / ".local/toolchains/downloads/native", offline,
-                                            reserve);
+    const auto downloaded = download_tool({url,
+                                           archive_pin,
+                                           extent,
+                                           DownloadEncoding::raw,
+                                           "Android SDK companion",
+                                           {},
+                                           {},
+                                           false},
+                                          root, offline, reserve);
     need(downloaded.bytes == extent, "SDK companion archive extent differs");
     ordinary(cache);
     ensure_private_directory(cache);

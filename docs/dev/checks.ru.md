@@ -43,7 +43,7 @@ cmake -DVOYEMU_FORMAT_MODE=check -P src/dev/format/format.cmake
 
 ## Error Prone
 
-`errorprone-check` компилирует с Error Prone инструменты подготовки и их тесты, гостевой код Java и тесты, которые запускают гостевой код Java на двойниках Android для JVM; любое предупреждение Error Prone или javac считается ошибкой проверки. Ей нужны закреплённые библиотеки Java, D8, apksigner и `.local/toolchains/java-sdk/platforms/android-34/android.jar`. Скрипт тоже работает без дерева сборки:
+`errorprone-check` компилирует с Error Prone инструменты подготовки и их тесты, гостевой код Java и тесты, которые запускают гостевой код Java на двойниках Android для JVM; любое предупреждение Error Prone или javac считается ошибкой проверки. Ей нужны закреплённые библиотеки Java, D8, apksigner и `.local/toolchains/jar-<sha256>.jar`. Скрипт тоже работает без дерева сборки:
 
 ```sh
 cmake -P src/app/errorprone.cmake

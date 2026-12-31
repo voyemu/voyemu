@@ -48,11 +48,10 @@ public final class BluetoothPeerComponentTest {
                 new Toolchains(
                         storage,
                         manifest,
-                        root.resolve(".local/toolchains/java-sdk"),
+                        root.resolve(".local/toolchains/native-sdk"),
                         null,
                         null,
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
 
         return new Artifacts(
                 new Artifacts.PatchedProfile(profile(root, data), Map.of()),

@@ -991,8 +991,7 @@ std::pair<Json, Json> observer_inventory(const std::filesystem::path &root) {
     return {sources, tests};
 }
 
-// The caller holds the cache directory lock. Every name consumes a slot, even a stage left by
-// another process. Finish the entire scan before accepting a hit or reserving the last slot.
+// Only observer receipts count towards the limit; DEX files are shared with portable imports.
 Json select_observer(const std::filesystem::path &root, const std::filesystem::path &cache,
                      const std::pair<Json, Json> &inventory, bool require_room_on_miss) {
     constexpr std::size_t capacity = 64;
@@ -1006,17 +1005,16 @@ Json select_observer(const std::filesystem::path &root, const std::filesystem::p
     };
 
     for (const auto &entry : std::filesystem::directory_iterator(cache)) {
-        need(++count <= capacity, "bounded observer artifact cache required");
-        const auto name = entry.path().filename().string();
+        const auto leaf = entry.path().filename().string();
 
-        if (name.starts_with(".pending-")) {
+        if (!leaf.starts_with("observer-") || !leaf.ends_with(".json")) {
             continue;
         }
 
-        ordinary(entry.path());
-        need(std::filesystem::is_directory(entry.path()) && digest(Json(name)),
-             "invalid observer cache directory");
-        const auto receipt = entry.path() / "observer.json", dex = entry.path() / "classes.dex";
+        need(++count <= capacity, "bounded observer artifact cache required");
+        const auto name = leaf.substr(9, leaf.size() - 14);
+        need(digest(Json(name)), "invalid observer receipt name");
+        const auto receipt = entry.path();
         hash(receipt, 128 * 1024);
         const auto record = read_private_json(receipt, 128 * 1024);
         need(record.is_object() && record.size() == 4 && record.value("schema", 0) == 1 &&
@@ -1044,6 +1042,8 @@ Json select_observer(const std::filesystem::path &root, const std::filesystem::p
             continue;
         }
 
+        const auto dex = tool_file(root, record.at("sha256").get<std::string>(),
+                                   ToolFile::observer);
         const auto pin = hash(dex, 8 << 20);
         need(pin == record.at("sha256").get<std::string>(), "observer runtime artifact differs");
         need(selected.empty() || selected.at("sha256") == pin,
@@ -1060,7 +1060,7 @@ Json select_observer(const std::filesystem::path &root, const std::filesystem::p
 
 Json profile_ui_observer(const std::filesystem::path &root, bool prepare) {
     ordinary(root);
-    const auto cache = root / ".local/toolchains/ui-observer";
+    const auto cache = pinned_asset_cache(root);
 
     if (!std::filesystem::exists(cache)) {
         if (!prepare) {
@@ -1071,8 +1071,9 @@ Json profile_ui_observer(const std::filesystem::path &root, bool prepare) {
     }
 
     ordinary(cache);
-    // Serialize cold tool installation too. Receipt locks are on child directories, never cache.
-    const os::DirectoryLock lock(cache, std::chrono::steady_clock::now() + std::chrono::seconds(5));
+    // Serialize the capacity check separately: the installers lock toolchains itself.
+    const os::DirectoryLock lock(cache.parent_path(),
+                                 std::chrono::steady_clock::now() + std::chrono::seconds(5));
     need(lock.status() == os::DirectoryLock::Status::held, "observer cache lock unavailable");
     const auto cached = select_observer(root, cache, observer_inventory(root), prepare);
 
@@ -1102,23 +1103,7 @@ Json profile_ui_observer(const std::filesystem::path &root, bool prepare) {
                          {"sources", inventory.first},
                          {"test_sources", inventory.second},
                          {"host_test_policy", "android-java-v1"}};
-    const auto folder = cache / sha256_bytes(inputs.dump());
-    ensure_private_directory(cache);
-    const auto stage = cache / (".pending-" + random_token());
-    std::error_code error;
-    need(std::filesystem::create_directory(stage, error), "exclusive observer stage required");
-    struct Cleanup {
-        const std::filesystem::path *owned;
-
-        ~Cleanup() {
-            if (owned) {
-                std::error_code e;
-                std::filesystem::remove_all(*owned, e);
-            }
-        }
-    } cleanup{&stage};
-    ensure_private_directory(stage);
-
+    const auto receipt = cache / ("observer-" + sha256_bytes(inputs.dump()) + ".json");
     const auto archive = inputs.at("android_java").get<std::string>();
     const auto index =
             Json::parse(read_pinned_zip_entry(guest_java, archive, "index.json", 16 << 20));
@@ -1132,23 +1117,20 @@ Json profile_ui_observer(const std::filesystem::path &root, bool prepare) {
 
     const auto observer = read_pinned_zip_entry(guest_java, archive, "observer/classes.dex",
                                                 8 << 20);
-    {
-        std::ofstream out(stage / "classes.dex", std::ios::binary);
-        out.write(observer.data(), static_cast<std::streamsize>(observer.size()));
-        out.close();
-        need(bool(out), "observer DEX write failed");
-    }
-    write_private_json(stage / "observer.json", {{"schema", 1},
-                                                 {"kind", "owned-api28-ui-observer"},
-                                                 {"inputs", inputs},
-                                                 {"sha256", hash(stage / "classes.dex", 8 << 20)}});
-    publish(stage, folder);
-    cleanup.owned = &folder;
+    const auto sha = sha256_bytes(observer);
+    const auto dex = tool_file(root, sha, ToolFile::observer);
+    const auto bytes = Json{{"schema", 1},
+                            {"kind", "owned-api28-ui-observer"},
+                            {"inputs", inputs},
+                            {"sha256", sha}}
+                               .dump() +
+                       "\n";
+    publish_tool_bytes(root, dex, observer, sha);
+    publish_tool_bytes(root, receipt, bytes, sha256_bytes(bytes));
     const auto published = select_observer(root, cache, observer_inventory(root), false);
-    need(!published.empty() && published.at("dex") == path_utf8(folder / "classes.dex") &&
-                 published.at("sha256") == sha256_bytes(observer),
+    need(!published.empty() && published.at("dex") == path_utf8(dex) &&
+                 published.at("sha256") == sha,
          "observer source/artifact cache mismatch");
-    cleanup.owned = nullptr;
 
     return published;
 }
@@ -1283,7 +1265,6 @@ verified_activation_sdk_pins(const std::filesystem::path &root, const std::files
     }
 
     const auto recipes = native_runtime_dependencies(native_host);
-    const auto archive_dir = root / ".local/toolchains/downloads";
     std::map<std::string, std::string> pins;
     const auto add = [&](const char *name, const std::filesystem::path &file) {
         const auto relative = file.lexically_relative(sdk).generic_string();
@@ -1295,7 +1276,7 @@ verified_activation_sdk_pins(const std::filesystem::path &root, const std::files
 
         if (expected.empty()) {
             const auto &recipe = relative.starts_with("emulator/") ? recipes.at(1) : recipes.at(0);
-            const auto archive = archive_dir / "native" / (recipe.pin.sha256 + ".blob");
+            const auto archive = tool_file(root, recipe.pin.sha256);
             need(std::filesystem::is_regular_file(archive),
                  "verified runtime SDK pin or cached archive missing for " + relative);
             ordinary(archive);

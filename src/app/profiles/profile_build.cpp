@@ -798,8 +798,8 @@ Json prepare_portable_base(const std::filesystem::path &root, std::string_view p
 
     if (!std::filesystem::exists(base)) {
         const auto archive =
-                download_pinned({descriptor.at("url").get<std::string>(), pin, 3ULL << 30},
-                                root / ".local/toolchains/downloads/native", offline, reserve)
+                download_tool({descriptor.at("url").get<std::string>(), pin, 3ULL << 30}, root,
+                              offline, reserve)
                         .file;
         prepare_native_base_image(descriptor, archive, base, reserve);
     }
@@ -1297,8 +1297,7 @@ Json build_profile_android(const std::filesystem::path &root, std::string_view p
     const auto bridge =
             bridge_descriptor.is_null()
                     ? NativeBridge{}
-                    : prepare_native_bridge(root, bridge_descriptor,
-                                            root / ".local/toolchains/downloads/native", offline,
+                    : prepare_native_bridge(root, bridge_descriptor, offline,
                                             android_candidate_reserve_bytes(definition, profile));
     phase.done();
     AndroidCandidateRequest request;

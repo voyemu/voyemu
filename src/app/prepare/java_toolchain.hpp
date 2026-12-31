@@ -22,7 +22,9 @@ Json java_helper_source_inputs(const std::filesystem::path &root);
 void publish_java_helper_directory(const std::filesystem::path &stage,
                                    const std::filesystem::path &destination, const Json &owner,
                                    const std::function<void()> &before_publish = {});
-// Installs the pinned java-helper.zip into .local/toolchains/java-helper/<fingerprint>/, in a
+std::filesystem::path java_helper_directory(const std::filesystem::path &root,
+                                            const std::string &key);
+// Installs the pinned java-helper.zip into .local/toolchains/java-helper-<fingerprint>/, in a
 // source checkout as well, and returns that folder. The asset installer install_pinned_asset gets
 // the archive and keeps its errors for a missing or unreachable asset. It verifies the real
 // artifact and external dependencies. A final cache missing ownership is retained and rejected.

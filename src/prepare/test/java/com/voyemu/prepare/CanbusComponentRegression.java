@@ -462,8 +462,7 @@ public final class CanbusComponentRegression {
                         root.resolve(".local/toolchains/native-sdk"),
                         key,
                         cert,
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
 
         return tools;
     }

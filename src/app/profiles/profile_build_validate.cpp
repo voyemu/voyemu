@@ -1,5 +1,6 @@
 #include "deps.hpp"
 #include "native_bridge.hpp"
+#include "pinned_asset.hpp"
 #include "profile_build_internal.hpp"
 #include "profile_catalog.hpp"
 #include "profile_originals.hpp"
@@ -719,7 +720,7 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
                           android_java.value("originalNavi", Json{}) == true),
                  "original Navi requires compatible Java assets");
             const auto sha = android_java.at("sha256").get<std::string>();
-            const auto archive = root / ".local/toolchains/android-java" / sha / "android-java.zip";
+            const auto archive = selected_android_asset(root, sha);
             need(selected_tools.value("guest_java", Json{}) ==
                                  Json{{"file", archive.string()}, {"sha256", sha}} &&
                          hash(archive, 256ULL << 20) == sha,
@@ -746,7 +747,10 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
         if (selected_tools.contains("platform")) {
             const auto &platform = selected_tools.at("platform");
             const std::filesystem::path selected_file = platform.at("file").get<std::string>();
-            inside(root / ".local", selected_file);
+            need(selected_file == tool_file(root, platform.at("sha256").get<std::string>(),
+                                            ToolFile::platform),
+                 "unexpected platform location");
+            check_tool_jar(selected_file);
             need(hash(selected_file) == platform.at("sha256").get<std::string>(),
                  "platform input changed");
         }
@@ -855,14 +859,15 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
     const auto &tools = receipt.at("java_tools");
     const std::filesystem::path helper = tools.at("helper").get<std::string>();
     ordinary(helper);
-    inside(root / ".local/toolchains/java-helper", helper);
+    const auto fingerprint = tools.at("fingerprint").get<std::string>();
+    need(helper == java_helper_directory(root, fingerprint) / "voyemu-java-helper.jar",
+         "unexpected helper location");
     need(hash(helper, 16ULL << 20) == tools.at("helper_sha256").get<std::string>() &&
                  hash(helper.parent_path() / "build-receipt.json", 1 << 20) ==
                          tools.at("helper_receipt_sha256").get<std::string>(),
          "prepared Java producer receipt changed");
     const auto owner = read_private_json(helper.parent_path() / "toolchain-receipt.json",
                                          512 * 1024);
-    const auto fingerprint = tools.at("fingerprint").get<std::string>();
     need(owner.at("schema") == 1 && owner.at("kind") == "java-preparation-toolchain" &&
                  sha256_text(fingerprint) && owner.at("fingerprint") == fingerprint &&
                  owner.at("fingerprint") == helper.parent_path().filename().string() &&
@@ -877,9 +882,7 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
     const auto inputs = java_helper_source_inputs(root);
 
     if (current_java) {
-        need(fingerprint == sha256_bytes(inputs.dump()) &&
-                     helper == root / ".local/toolchains/java-helper" / fingerprint /
-                                       "voyemu-java-helper.jar",
+        need(fingerprint == sha256_bytes(inputs.dump()),
              "prepared helper cache differs from launcher");
     }
 
@@ -892,8 +895,9 @@ Json profile_build_detail::validate_artifact_epoch(const std::filesystem::path &
                      expected_dependencies.contains(name) &&
                      dependency.at("sha256") == expected_dependencies.at(name),
              "prepared producer dependency name differs");
-        const auto path = helper.parent_path() / name;
-        inside(helper.parent_path() / "lib", path);
+        const auto path = tool_file(root, expected_dependencies.at(name).get<std::string>(),
+                                    ToolFile::jar);
+        check_tool_jar(path);
         need(hash(path, 256ULL << 20) == dependency.at("sha256").get<std::string>() &&
                      std::filesystem::file_size(path) ==
                              dependency.at("bytes").get<std::uint64_t>(),

@@ -63,7 +63,7 @@ public final class Api30PreparedApkTest {
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         var signing = Json.obj(Json.obj(manifest, "signing"), "platform");
-        Path platform = tools.resolve("java-sdk/platforms/android-34/android.jar");
+        Path platform = OemApkInputs.androidPlatform(root);
 
         if (!FilesSupport.hash(platform)
                 .equals(Json.str(Json.obj(Json.obj(manifest, "sdk"), "platformJar"), "sha256"))) {
@@ -73,7 +73,7 @@ public final class Api30PreparedApkTest {
         return new Toolchains(
                 storage,
                 manifest,
-                tools.resolve("java-sdk"),
+                tools.resolve("native-sdk"),
                 OemApkInputs.signingInput(tools, Json.obj(signing, "key")),
                 OemApkInputs.signingInput(tools, Json.obj(signing, "cert")),
                 platform);
@@ -106,13 +106,14 @@ public final class Api30PreparedApkTest {
                         Json.obj(manifest, "androidNativeComponents"),
                         profile.id() + "/qg-runtime-arm64");
         String hash = Json.str(nativePin, "sha256");
-        Path runtime = tools.resolve("android-native").resolve(hash).resolve("libqg_runtime.so");
+        Path runtime = OemApkInputs.runtimeLibrary(root, hash);
 
         if (!FilesSupport.hash(runtime).equals(hash)) {
             throw new AssertionError("Wrong ARM64 runtime");
         }
 
-        producer.useNativeComponent("component:qg-runtime-arm64", runtime);
+        producer.useNativeComponent(
+                "component:qg-runtime-arm64", OemApkInputs.runtimeHandoff(work, runtime));
         producer.useOriginal("QGAPI", originals);
         checkQgapiConsumer(originals, producer.resolve("patched:QGAPI"), profile, work, platform);
 

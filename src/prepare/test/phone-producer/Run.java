@@ -78,6 +78,26 @@ class Run {
         return jobs;
     }
 
+    static List<String> preparedInputs(Path project) throws Exception {
+        var command =
+                new ProcessBuilder(
+                        "cmake",
+                        "-DROOT=" + project,
+                        "-P",
+                        project.resolve("src/prepare/test/java_source_dependencies.cmake")
+                                .toString());
+
+        command.environment().put("JAVA_HOME", System.getProperty("java.home"));
+        var process = command.redirectError(ProcessBuilder.Redirect.INHERIT).start();
+
+        try (var input = process.inputReader()) {
+            var paths = input.lines().toList();
+            need(process.waitFor() == 0 && paths.size() == 2, "Pinned platform and JARs required");
+
+            return paths;
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         need(
                 args.length == 2 || args.length == 3,
@@ -87,7 +107,8 @@ class Run {
                 overlay = args.length == 3 ? Path.of(args[2]).toRealPath() : root;
         String id = "free-11-chinese-20260731-7.3.1";
         Path profile = overlay.resolve("profiles/" + id);
-        Path platform = root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar");
+        var prepared = preparedInputs(root);
+        Path platform = Path.of(prepared.get(0));
         need(Files.isRegularFile(platform), "Normal prepared SDK34 platform required");
         Path jobs = scratch(root);
         Path work = jobs.resolve("phone-producer-tests-" + UUID.randomUUID());
@@ -96,20 +117,7 @@ class Run {
         Files.copy(
                 profile.resolve("patches/api30-phone-provider.json"),
                 work.resolve("api30-phone-provider.json"));
-        var deps = new ArrayList<Path>();
-
-        try (var walk = Files.list(root.resolve(".local/toolchains/java/libraries"))) {
-            walk.filter(p -> p.toString().endsWith(".jar")).sorted().forEach(deps::add);
-        }
-
-        for (String n : List.of("d8", "apksigner")) {
-            Path jar =
-                    root.resolve(".local/toolchains/java-sdk/build-tools/36.1.0/lib/" + n + ".jar");
-            need(Files.isRegularFile(jar), "Normal prepared " + n + " dependency required");
-            deps.add(jar);
-        }
-
-        String depCp = String.join(File.pathSeparator, deps.stream().map(Path::toString).toList());
+        String depCp = prepared.get(1);
         var sources = new TreeMap<String, Path>();
 
         for (Path p : javaFiles(root.resolve("src/prepare/java"))) {
@@ -134,6 +142,7 @@ class Run {
                         "PhonePeerTest",
                         "PhoneDisconnectGuardTest",
                         "OemSources",
+                        "OemApkInputs",
                         "TestProfiles")) {
             sources.put(
                     n, overlay.resolve("src/prepare/test/java/com/voyemu/prepare/" + n + ".java"));

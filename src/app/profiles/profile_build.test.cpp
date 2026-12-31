@@ -11,6 +11,7 @@
 #include "os/fs.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
+#include "pinned_asset.hpp"
 #include "portable_resources.hpp"
 #include "portable_runtime.hpp"
 #include "process.hpp"
@@ -176,8 +177,13 @@ static void checked_qinggan09_phone_source_file(const std::filesystem::path &roo
     require(!relative.empty() && !relative.is_absolute() && *relative.begin() != "..");
     // The canonical SDK platform JAR is an immutable, hash-fenced build input.
     // Shared cache aliases are allowed only here, never for a payload or receipt.
-    require(!shared_sdk_platform ||
-            file == root / ".local/toolchains/java-sdk/platforms/android-34/android.jar");
+    require(!shared_sdk_platform || file == tool_file(root,
+                                                      embedded_toolchain_manifest()
+                                                              .at("sdk")
+                                                              .at("platformJar")
+                                                              .at("sha256")
+                                                              .get<std::string>(),
+                                                      ToolFile::platform));
     require(std::filesystem::is_regular_file(file) &&
             (shared_sdk_platform || std::filesystem::hard_link_count(file) == 1) &&
             std::filesystem::file_size(file) <= bound);
@@ -280,9 +286,11 @@ static void external_artifact_checks(const std::filesystem::path &root, Json req
         }
     };
     const auto guest_sha = sha256_bytes("guest fixture");
-    const auto archive = root / ".local/toolchains/android-java" / guest_sha / "android-java.zip";
+    const auto archive = android_asset_path(root, guest_sha);
     ensure_private_directory(archive.parent_path());
     std::ofstream(archive) << "guest fixture";
+    std::filesystem::permissions(archive, std::filesystem::perms::owner_read |
+                                                  std::filesystem::perms::owner_write);
     const Json guest_pin = {{"sha256", guest_sha}, {"originalNavi", true}};
     const Json toolchain = {{"javaHelper", embedded_toolchain_manifest().at("javaHelper")},
                             {"androidJava", guest_pin}};
@@ -477,7 +485,7 @@ static void external_artifact_checks(const std::filesystem::path &root, Json req
     auto stale = receipt;
     auto &tools = stale["java_tools"];
     const std::filesystem::path helper = tools.at("helper").get<std::string>();
-    const auto old = helper.parent_path().parent_path() / apk;
+    const auto old = java_helper_directory(root, apk);
     std::filesystem::copy(helper.parent_path(), old, std::filesystem::copy_options::recursive);
     auto owner = read_private_json(old / "toolchain-receipt.json");
     owner["fingerprint"] = tools["fingerprint"] = apk;
@@ -601,17 +609,15 @@ static void artifact_resume_checks(const std::filesystem::path &root, bool equip
                           {"apksigner", {{"sha256", dependency_sha}}}}}});
 
     const auto fingerprint = sha256_bytes(java_helper_source_inputs(root).dump());
-    const auto helper = root / ".local/toolchains/java-helper" / fingerprint /
-                        "voyemu-java-helper.jar";
+    const auto helper = java_helper_directory(root, fingerprint) / "voyemu-java-helper.jar";
     put(helper, "helper");
-    const auto dependency = helper.parent_path() / "lib/fixture.jar";
+    const auto dependency = tool_file(root, dependency_sha, ToolFile::jar);
     put(dependency, "dependency");
     Json producer = {{"schema", 1}, {"kind", "java-preparation-helper"}};
     producer["dependencies"] = Json::array();
 
     for (const auto *name : {"fixture.jar", "d8.jar", "apksigner.jar"}) {
         const auto relative = std::string("lib/") + name;
-        put(helper.parent_path() / relative, "dependency");
         producer["dependencies"].push_back(
                 {{"file", relative}, {"sha256", dependency_sha}, {"bytes", 10}});
     }
@@ -2257,7 +2263,13 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     put(source, "observer source fixture");
     put(test, "observer test fixture");
 
-    const auto cache = root / ".local/toolchains/ui-observer";
+    const auto cache = pinned_asset_cache(root);
+    const auto proof = [&](const Json &inputs) {
+        return cache / ("observer-" + sha256_bytes(inputs.dump()) + ".json");
+    };
+    const auto payload = [&](std::string_view bytes) {
+        return tool_file(root, sha256_bytes(bytes), ToolFile::observer);
+    };
 
     if (!cached_profile_ui_observer(root).empty() || std::filesystem::exists(cache)) {
         throw std::runtime_error("absent observer cache accepted or created by a reader");
@@ -2273,13 +2285,13 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
                            {"sources", {{"Observer.java", sha256_file(source)}}},
                            {"test_sources", {{"ObserverTest.java", sha256_file(test)}}},
                            {"host_test_policy", "assertions-enabled-v1"}};
-    const auto compiled_folder = cache / sha256_bytes(compiled.dump());
-    put(compiled_folder / "classes.dex", "compiled observer DEX fixture");
-    write_private_json(compiled_folder / "observer.json",
+    const auto compiled_folder = proof(compiled);
+    put(payload("compiled observer DEX fixture"), "compiled observer DEX fixture");
+    write_private_json(compiled_folder,
                        {{"schema", 1},
                         {"kind", "owned-api28-ui-observer"},
                         {"inputs", compiled},
-                        {"sha256", sha256_file(compiled_folder / "classes.dex")}});
+                        {"sha256", sha256_file(payload("compiled observer DEX fixture"))}});
 
     if (!cached_profile_ui_observer(root).empty()) {
         throw std::runtime_error("a compiled observer was used");
@@ -2297,12 +2309,12 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     const auto previous = sha256_bytes("previous android-java archive");
     auto stale = inputs;
     stale["android_java"] = previous;
-    const auto old = cache / sha256_bytes(stale.dump());
-    put(old / "classes.dex", "previous observer DEX");
-    write_private_json(old / "observer.json", {{"schema", 1},
-                                               {"kind", "owned-api28-ui-observer"},
-                                               {"inputs", stale},
-                                               {"sha256", sha256_file(old / "classes.dex")}});
+    const auto old = proof(stale);
+    put(payload("previous observer DEX"), "previous observer DEX");
+    write_private_json(old, {{"schema", 1},
+                             {"kind", "owned-api28-ui-observer"},
+                             {"inputs", stale},
+                             {"sha256", sha256_file(payload("previous observer DEX"))}});
     put(root / local_asset_list, previous + "  previous.zip\n");
     LocalAssetUse assets(root);
     const auto hit = cached_profile_ui_observer(root);
@@ -2313,8 +2325,7 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
         throw std::runtime_error("observer from a different android-java pin was used");
     }
 
-    const auto folder = cache / sha256_bytes(inputs.dump()), dex = folder / "classes.dex",
-               receipt = folder / "observer.json";
+    const auto dex = payload("synthetic observer DEX fixture"), receipt = proof(inputs);
     put(dex, "synthetic observer DEX fixture");
     const Json record = {{"schema", 1},
                          {"kind", "owned-api28-ui-observer"},
@@ -2324,8 +2335,8 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     const auto bound = prepare_profile_ui_observer(root);
     assets.save(used);
 
-    if (!used.empty() || !std::filesystem::exists(old / "observer.json") ||
-        sha256_file(old / "classes.dex") != sha256_bytes("previous observer DEX")) {
+    if (!used.empty() || !std::filesystem::exists(old) ||
+        sha256_file(payload("previous observer DEX")) != sha256_bytes("previous observer DEX")) {
         throw std::runtime_error("an unrelated observer was recorded or modified");
     }
 
@@ -2372,18 +2383,25 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     // Another toolchain for the same archive and sources must not hide a conflicting DEX.
     auto conflict = record;
     conflict["inputs"]["java"] = sha256_bytes("another runtime");
-    const auto other = cache / sha256_bytes(conflict.at("inputs").dump());
-    put(other / "classes.dex", "another observer DEX");
-    conflict["sha256"] = sha256_file(other / "classes.dex");
-    write_private_json(other / "observer.json", conflict);
+    const auto other = proof(conflict.at("inputs"));
+    put(payload("another observer DEX"), "another observer DEX");
+    conflict["sha256"] = sha256_file(payload("another observer DEX"));
+    write_private_json(other, conflict);
     rejects_cache();
 
-    // All four names still count, including a foreign stage and the two obsolete receipts.
-    const auto pending = cache / ".pending-foreign";
+    // Unrelated tools do not count, but each distinct stale receipt does.
+    const auto pending = cache / "foreign.json";
     std::filesystem::rename(other, pending);
+    const auto add_stale = [&](int i) {
+        auto retained = stale;
+        retained["java"] = sha256_bytes(std::to_string(i));
+        auto retained_record = record;
+        retained_record["inputs"] = retained;
+        write_private_json(proof(retained), retained_record);
+    };
 
-    for (int i = 4; i < 64; ++i) {
-        ensure_private_directory(cache / (".pending-" + std::to_string(i)));
+    for (int i = 3; i < 64; ++i) {
+        add_stale(i);
     }
 
     if (prepare_profile_ui_observer(root) != bound) {
@@ -2401,11 +2419,11 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     put(test, "observer test fixture");
 
     if (!full || cached_profile_ui_observer(root) != bound ||
-        read_private_json(pending / "observer.json") != conflict) {
+        read_private_json(pending) != conflict) {
         throw std::runtime_error("a full observer cache miss did not preserve existing entries");
     }
 
-    ensure_private_directory(cache / ".pending-overflow");
+    add_stale(64);
     rejects_cache();
 
     const auto installed = stage / "observer-installed-project",
@@ -2414,7 +2432,7 @@ static void observer_cache_checks(const std::filesystem::path &stage) {
     ensure_private_directory(installed / "profiles");
     put(installed_source, "observer source fixture");
     put(installed_test, "observer test fixture");
-    ensure_private_directory(installed / ".local/toolchains/ui-observer");
+    ensure_private_directory(pinned_asset_cache(installed));
     bool offline = false;
     try {
         (void)cached_profile_ui_observer(installed);
@@ -2681,15 +2699,16 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
             {"sources", {{"Observer.java", sha256_file(observer_source)}}},
             {"test_sources", {{"ObserverTest.java", sha256_file(observer_test)}}},
             {"host_test_policy", "android-java-v1"}};
-    const auto observer_cache = root / ".local/toolchains/ui-observer" /
-                                sha256_bytes(observer_inputs.dump());
-    ensure_private_directory(observer_cache);
-    std::ofstream(observer_cache / "classes.dex") << "compiled observer publication fixture";
-    write_private_json(observer_cache / "observer.json",
+    const auto observer_cache = tool_file(
+            root, sha256_bytes("compiled observer publication fixture"), ToolFile::observer);
+    ensure_private_directory(observer_cache.parent_path());
+    std::ofstream(observer_cache) << "compiled observer publication fixture";
+    write_private_json(pinned_asset_cache(root) /
+                               ("observer-" + sha256_bytes(observer_inputs.dump()) + ".json"),
                        {{"schema", 1},
                         {"kind", "owned-api28-ui-observer"},
                         {"inputs", observer_inputs},
-                        {"sha256", sha256_file(observer_cache / "classes.dex")}});
+                        {"sha256", sha256_file(observer_cache)}});
     portable_boot_source_fixture(root, read_private_json(definition));
     // An opt-in kernel with a mismatched digest must never be published.
     const auto original_profile = read_private_json(definition);
@@ -2727,7 +2746,7 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
 
     const auto kernel_bytes = std::string("development kernel fixture"),
                kernel_sha = sha256_bytes(kernel_bytes);
-    const auto kernel_file = root / ".local/toolchains/downloads/assets" / (kernel_sha + ".blob");
+    const auto kernel_file = tool_file(root, kernel_sha);
     ensure_private_directory(kernel_file.parent_path());
     std::ofstream(kernel_file) << kernel_bytes;
     auto development = invalid_kernel;
@@ -2825,7 +2844,7 @@ static void api30_publication_checks(const std::filesystem::path &stage, bool ol
     if (manifest.at("ui_observer") != Json{{"file", "observer/classes.dex"},
                                            {"bytes", std::filesystem::file_size(exported_observer)},
                                            {"sha256", sha256_file(exported_observer)}} ||
-        sha256_file(exported_observer) != sha256_file(observer_cache / "classes.dex") ||
+        sha256_file(exported_observer) != sha256_file(observer_cache) ||
         std::filesystem::hard_link_count(exported_observer) != 1) {
         throw std::runtime_error("portable observer DEX export/pin differs");
     }
@@ -3559,15 +3578,16 @@ static void qnx_reuse_checks(const std::filesystem::path &stage) {
             {"sources", {{"Observer.java", sha256_file(observer_source)}}},
             {"test_sources", {{"ObserverTest.java", sha256_file(observer_test)}}},
             {"host_test_policy", "android-java-v1"}};
-    const auto observer_cache = root / ".local/toolchains/ui-observer" /
-                                sha256_bytes(observer_inputs.dump());
-    ensure_private_directory(observer_cache);
-    std::ofstream(observer_cache / "classes.dex") << "compiled observer publication fixture";
-    write_private_json(observer_cache / "observer.json",
+    const auto observer_cache = tool_file(
+            root, sha256_bytes("compiled observer publication fixture"), ToolFile::observer);
+    ensure_private_directory(observer_cache.parent_path());
+    std::ofstream(observer_cache) << "compiled observer publication fixture";
+    write_private_json(pinned_asset_cache(root) /
+                               ("observer-" + sha256_bytes(observer_inputs.dump()) + ".json"),
                        {{"schema", 1},
                         {"kind", "owned-api28-ui-observer"},
                         {"inputs", observer_inputs},
-                        {"sha256", sha256_file(observer_cache / "classes.dex")}});
+                        {"sha256", sha256_file(observer_cache)}});
     portable_boot_source_fixture(root, definition);
     const auto android_receipt_file = candidate / "receipt.json";
     const auto android_receipt = read_private_json(android_receipt_file);
@@ -5377,12 +5397,8 @@ int main(int argc, char **argv) {
             elf[16] = 3;
             elf[18] = static_cast<char>(183);
             const auto native_sha = sha256_bytes(elf);
-            const auto downloads = preparation / ".local/toolchains/downloads/android-native";
-            ensure_private_directory(downloads);
-            std::ofstream(downloads / (native_sha + ".blob"), std::ios::binary) << elf;
-            std::ofstream(preparation_list, std::ios::app)
-                    << native_sha << "  .local/toolchains/downloads/android-native/" << native_sha
-                    << ".blob\n";
+            std::ofstream(preparation / "local.elf", std::ios::binary) << elf;
+            std::ofstream(preparation_list, std::ios::app) << native_sha << "  local.elf\n";
             const Json pins = {{"fixture/own",
                                 {{"sha256", native_sha},
                                  {"url", "https://example.invalid/fixture-own-libown.so"}}}};

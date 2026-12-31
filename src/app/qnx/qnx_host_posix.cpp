@@ -10,10 +10,7 @@
 #include "quickboot.hpp"
 #include <algorithm>
 #include <array>
-#include <fcntl.h>
 #include <set>
-#include <sys/file.h>
-#include <unistd.h>
 namespace voyemu {
 namespace {
 constexpr Check need{"QNX_HOST"};
@@ -25,66 +22,28 @@ constexpr std::string_view factory_kind = macos ? "voyemu-macos-qnx-host" : "voy
                            factory_recipe = macos ? "macos_arm64" : "linux_x64",
                            angle_suffix = os::shared_library_suffix;
 
-class FactoryBindingLock {
-    int fd_ = -1;
-
-public:
-    explicit FactoryBindingLock(const std::filesystem::path &path) {
-        ensure_private_directory(path.parent_path());
-        fd_ = ::open(path.c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
-
-        if (fd_ < 0 || ::flock(fd_, LOCK_EX | LOCK_NB) != 0) {
-            if (fd_ >= 0) {
-                ::close(fd_);
-            }
-
-            fd_ = -1;
-            throw VoyemuError("QNX_HOST", "factory binding already in preparation");
-        }
-    }
-
-    ~FactoryBindingLock() {
-        if (fd_ >= 0) {
-            ::close(fd_);
-        }
-    }
-};
-
-void factory_file(const std::filesystem::path &file) {
-    need(file.is_absolute() &&
-                 std::filesystem::is_regular_file(std::filesystem::symlink_status(file)) &&
-                 std::filesystem::canonical(file) == file &&
-                 std::filesystem::hard_link_count(file) == 1 &&
-                 std::filesystem::file_size(file) <= (256ULL << 20),
-         "ordinary bounded factory file required");
+const Json &angle_files() {
+    return embedded_toolchain_manifest()
+            .at("sdk")
+            .at("runtimeFilePins")
+            .at(macos ? "darwin" : "linux")
+            .at(macos ? "arm64" : "x64")
+            .at("files");
 }
 
-Json macos_factory_bindings(const std::filesystem::path &root, const Json &engine,
+Json posix_factory_bindings(const std::filesystem::path &root, const Json &prebuilt,
+                            const Json &angle_pins, QnxToolSet &inputs,
                             const Json &inherited_windows = Json()) {
-    const auto qemu = std::filesystem::path(engine.at("executable").get<std::string>()),
-               graphics = host_program(root),
-               angle = root / ".local/toolchains/native-sdk/emulator/lib64/gles_angle",
-               receipt = qemu.parent_path() / "qnx-host.json";
-
-    factory_file(receipt);
-    const auto receipt_bytes = read_private_json_bytes(receipt, 128 * 1024);
-    const auto installed = Json::parse(receipt_bytes);
     const auto &recipe = qnx_host_catalog().at(std::string(factory_recipe));
+    const auto plan = qnx_host_files(root, recipe, macos ? "macos" : "linux",
+                                     prebuilt.at("sha256").get<std::string>());
+
+    const auto receipt_sha = verify_qnx_installation(root, plan, inputs);
+    const auto qemu = plan.engine / plan.binary, graphics = host_program(root),
+               angle = root / ".local/toolchains/native-sdk/emulator/lib64/gles_angle";
     const auto component = qnx_host_recipe_identity(recipe);
-
-    need(qnx_host_receipt_names(installed, recipe), "factory current recipe differs");
-    Json pins = Json::array();
-
-    for (const auto &tool : {qemu, graphics, angle / ("libEGL" + std::string(angle_suffix)),
-                             angle / ("libGLESv2" + std::string(angle_suffix))}) {
-        factory_file(tool);
-        pins.push_back({{"path", tool.string()}, {"sha256", sha256_file(tool)}});
-    }
-
-    const auto prebuilt = qnx_host_prebuilt_pin(std::string(factory_recipe));
-    need(!prebuilt.is_null() && installed.at("archive_sha256") == prebuilt.at("sha256") &&
-                 installed.at("executable_sha256") == pins.front().at("sha256"),
-         "factory engine differs from selected archive or receipt");
+    const auto pins = qnx_factory_pins(plan, graphics, angle, std::string(angle_suffix),
+                                       angle_pins.is_null() ? angle_files() : angle_pins, inputs);
     Json binding{{"schema", 1},
                  {"qnx_qemu", qemu.string()},
                  {"graphics", graphics.string()},
@@ -93,7 +52,7 @@ Json macos_factory_bindings(const std::filesystem::path &root, const Json &engin
                  {"factory",
                   {{"kind", factory_kind},
                    {"component_sha256", component},
-                   {"engine_receipt_sha256", sha256_bytes(receipt_bytes)}}}};
+                   {"engine_receipt_sha256", receipt_sha}}}};
 
     // The Windows section is inherited from the existing shared file; a macOS refresh never drops
     // it.
@@ -177,26 +136,23 @@ void verify_relocation(const std::filesystem::path &root, const Json &current,
 Json qnx_host_binding_view(const std::filesystem::path &root, const Json &shared) {
     const auto origin = factory_root(shared);
 
-    if (origin.empty() || origin == root) {
+    if (origin.empty()) {
         return shared;
     }
 
     // Launch consumes installed tools read-only: no install, download or shared-file publication.
-    const auto &recipe = qnx_host_catalog().at(std::string(factory_recipe));
-    const auto prebuilt = qnx_host_prebuilt_pin(std::string(factory_recipe));
-    need(!prebuilt.is_null(), "relocated factory requires a published engine");
-    const auto directory = prebuilt_qnx_directory(root, recipe, macos ? "macos" : "linux",
-                                                  prebuilt.at("sha256").get<std::string>());
-    const auto current = macos_factory_bindings(
-            root, {{"executable", (directory / "qemu-system-aarch64").string()}},
-            shared.value("windows", Json()));
+    QnxToolSet inputs;
+    inputs.capture(qnx_host_bindings_path(root), ToolMode::private_data);
+    const auto current =
+            posix_factory_bindings(root, qnx_host_prebuilt_pin(std::string(factory_recipe)),
+                                   angle_files(), inputs, shared.value("windows", Json()));
     verify_relocation(root, current, origin, shared);
 
-    return current;
+    return origin == root ? shared : current;
 }
 
-Json install_qnx_host_engine(const std::filesystem::path &root, bool offline,
-                             std::uint64_t reserve) {
+Json install_qnx_host_engine(const std::filesystem::path &root, bool offline, std::uint64_t reserve,
+                             const InstallationLocks *held) {
     need(os::dependency_host == (macos ? "darwin/arm64" : "linux/x64"),
          macos ? "pinned macOS engine requires Apple Silicon"
                : "pinned Linux engine requires Linux x64");
@@ -208,19 +164,51 @@ Json install_qnx_host_engine(const std::filesystem::path &root, bool offline,
     }
 
     return install_prebuilt_qnx_host(root, component, prebuilt, macos ? "macos" : "linux", offline,
-                                     reserve);
+                                     reserve, held);
 }
 
 std::string qnx_host_unavailable(const std::filesystem::path &) {
     return qnx_host_asset_missing(qnx_host_prebuilt_pin(std::string(factory_recipe)));
 }
 
-Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {
+Json ensure_qnx_host_bindings(const std::filesystem::path &root, QnxEngineMode mode,
+                              const InstallationLocks *held) {
+    return prepare_posix_factory(root, mode, qnx_host_prebuilt_pin(std::string(factory_recipe)),
+                                 Json(), held);
+}
+
+Json prepare_posix_factory(const std::filesystem::path &root, QnxEngineMode mode,
+                           const Json &prebuilt, const Json &angle_pins,
+                           const InstallationLocks *held) {
     const auto file = qnx_host_bindings_path(root);
 
-    FactoryBindingLock factory_lock(file.string() + ".factory.lock");
+    const InstallationLocks factory_lock(root,
+                                         mode == QnxEngineMode::Installed
+                                                 ? InstallationLocks::Scope::installed
+                                                 : InstallationLocks::Scope::factory,
+                                         held);
+    QnxToolSet inputs;
+    const auto prepare = [&](const Json &windows) {
+        need(os::dependency_host == (macos ? "darwin/arm64" : "linux/x64"),
+             "unsupported factory host");
 
-    if (std::filesystem::exists(file)) {
+        if (prebuilt.is_null()) {
+            throw VoyemuError("QNX_HOST_ASSET_MISSING", qnx_host_asset_missing_reason());
+        }
+
+        if (mode != QnxEngineMode::Installed) {
+            install_prebuilt_qnx_host(root, qnx_host_catalog().at(std::string(factory_recipe)),
+                                      prebuilt, macos ? "macos" : "linux",
+                                      mode == QnxEngineMode::Offline, 20ULL << 30, &factory_lock);
+        }
+
+        const auto value = posix_factory_bindings(root, prebuilt, angle_pins, inputs, windows);
+        factory_lock.verify();
+
+        return value;
+    };
+
+    if (std::filesystem::exists(std::filesystem::symlink_status(file))) {
         const auto initial = read_qnx_host_binding_file(file);
         const auto &initial_bytes = initial.bytes, &initial_pin = initial.pin;
         const auto &previous = initial.document;
@@ -228,8 +216,7 @@ Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {
         if (const auto origin = factory_root(previous); !origin.empty()) {
             auto identity = initial.identity;
             const auto inherited = previous.contains("windows") ? previous.at("windows") : Json();
-            const auto refreshed = macos_factory_bindings(root, install_qnx_host(root, offline),
-                                                          inherited);
+            const auto refreshed = prepare(inherited);
 
             if (origin != root) {
                 verify_relocation(root, refreshed, origin, previous);
@@ -242,31 +229,26 @@ Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {
                 const auto saved = file.parent_path() /
                                    ("portable-host-" + initial_pin + ".previous.json");
 
-                if (std::filesystem::exists(saved)) {
-                    factory_file(saved);
-                    need(sha256_file(saved) == initial_pin, "factory snapshot differs");
-                } else {
-                    write_private_json_bytes(saved, initial_bytes, 128 * 1024);
-                    need(sha256_file(saved) == initial_pin, "factory snapshot copy differs");
-                }
+                inputs.verify();
+                factory_lock.before_publish();
+                publish_tool_bytes(root, saved, initial_bytes, initial_pin, &factory_lock);
+                inputs.capture(saved, ToolMode::private_data);
 
                 const auto read = [&](const auto &target) {
-                    const auto bytes = read_private_json_bytes(target, 128 * 1024);
-                    need(cache_file_identity(target) == identity &&
-                                 sha256_file(target) == sha256_bytes(bytes),
-                         "factory binding identity/bytes changed");
+                    const auto state = read_qnx_host_binding_file(target);
+                    need(state.identity == identity, "factory binding identity/bytes changed");
 
-                    return bytes;
+                    return state.bytes;
                 };
                 const auto write = [&](const auto &target, const auto &bytes) {
                     write_private_json_bytes(target, bytes, 128 * 1024);
                     identity = cache_file_identity(target);
                 };
                 const auto validate = [&] {
-                    need(macos_factory_bindings(root,
-                                                Json{{"executable", refreshed.at("qnx_qemu")}},
-                                                inherited) == refreshed,
+                    need(posix_factory_bindings(root, prebuilt, angle_pins, inputs, inherited) ==
+                                 refreshed,
                          "factory tools changed during publication");
+                    factory_lock.verify();
                 };
                 publish_host_refresh(
                         std::array<HostRefreshRecord, 3>{
@@ -280,10 +262,11 @@ Json ensure_qnx_host_bindings(const std::filesystem::path &root, bool offline) {
         return previous;
     }
 
-    const auto bindings = macos_factory_bindings(root, install_qnx_host(root, offline));
-    ensure_private_directory(file.parent_path());
-    need(!std::filesystem::exists(file), "bindings appeared during preparation");
-    write_private_json(file, bindings);
+    const auto bindings = prepare(Json());
+    const auto bytes = bindings.dump() + "\n";
+    inputs.verify();
+    factory_lock.before_publish();
+    publish_tool_bytes(root, file, bytes, sha256_bytes(bytes), &factory_lock);
 
     return bindings;
 }

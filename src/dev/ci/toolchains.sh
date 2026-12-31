@@ -18,7 +18,7 @@ elif [[ "${1:-}" == --cache-key-suffix ]]; then
 fi
 set_name=${1:?toolchain set required}
 fixture_inputs=${2:-false}
-downloads=.local/toolchains/downloads
+store=.local/toolchains
 
 # The shared pinned download retries transient failures, HTTP 429 and server errors and checks the
 # SHA-256; an empty SHA-256 leaves the check to the caller.
@@ -34,7 +34,7 @@ read_plan() (
     if [[ "$set_name" == kernel-* && "$mode" != env ]]; then
         set -- profiles/*/profile.json
     fi
-    cmake "-DMODE=$mode" "-DSET_NAME=$set_name" "-DFIXTURE_INPUTS=$fixture_inputs" \
+    cmake -DLOCAL_STORE=ON "-DMODE=$mode" "-DSET_NAME=$set_name" "-DFIXTURE_INPUTS=$fixture_inputs" \
         -P src/dev/ci/toolchain-pins.cmake -- "$@"
 )
 
@@ -78,94 +78,108 @@ fi
 
 # A failed reader does not leave a partial install plan or start any download.
 plan=$(read_plan install)
-mkdir -p "$downloads/sources"
-while IFS=$'\t' read -r kind url sha destination binary; do
-    archive="$downloads/${url##*/}"
-    # A row that unpacks an archive records its SHA-256 once it is installed and deletes the
-    # archive, so a toolchain cache holds each tool once, and a cache restored from an older key
-    # installs only the rows whose pins changed and replaces their earlier content.
-    marker=
+[[ ! -L .local && ! -L $store ]]
+# The launcher refuses group-writable store roots. Do not chmod existing roots.
+(umask 077; mkdir -p "$store")
+workspace=${VOYEMU_WORK_DIR:-$PWD/.local/work}
+[[ $workspace == /* && ! -L $workspace && ! -L $workspace/tmp && $workspace/ != "$PWD/$store/"* ]]
+(umask 077; mkdir -p "$workspace/tmp")
+[[ $(cd -P "$workspace/tmp" && pwd -P) == "$workspace/tmp" ]]
+stage=$(mktemp -d "$workspace/tmp/bootstrap.XXXXXXXX")
+trap 'rm -rf -- "$stage"' EXIT
+
+# A fixture set consumes the SDK, never replaces all or part of a deps installation.
+# An independent NDK must be installed by the normal SDK procedure before this step.
+check_sdk() {
+    local entry=$1 parent=$1
+    while [[ $parent != .local ]]; do
+        [[ ! -L $parent ]] || exit 1
+        parent=${parent%/*}
+    done
+    [[ -f $entry && ! -e $store/native-sdk.previous && ! -L $store/native-sdk.previous &&
+        ! -e $store/native-sdk.replace.json && ! -L $store/native-sdk.replace.json ]] || {
+        echo "Complete deps/NDK installation required before fixture bootstrap: $entry" >&2
+        exit 1
+    }
+}
+# A clean, single-writer Actions checkout has no host installation. Stage the
+# whole fixture SDK there, once, without ever replacing a pre-existing SDK.
+sdk=$store/native-sdk
+fresh=false
+if [[ ${GITHUB_ACTIONS:-} == true && ${GITHUB_WORKSPACE:-} == "$PWD" &&
+      ! -e $sdk && ! -L $sdk && ! -e $sdk.previous && ! -L $sdk.previous &&
+      ! -e $sdk.replace.json && ! -L $sdk.replace.json ]]; then
+    fresh=true
+fi
+while IFS=$'\t' read -r kind url sha destination member pin size; do
+    if $fresh; then continue; fi
     case "$kind" in
-        lint-* | fixture-* | kernel-ndk | kernel-base)
-            marker="$downloads/installed/ci-$kind-$sha"
-            if [[ -f "$marker" ]]; then
-                rm -f "$archive"
-                continue
-            fi
-            ;;
+        sdk-aapt) check_sdk "$destination" ;;
+        fixture-ndk | kernel-ndk) check_sdk "$destination/source.properties" ;;
     esac
+done <<< "$plan"
+while IFS=$'\t' read -r kind url sha destination member pin size; do
+    archive="$store/archive-$sha.blob"
     case "$kind" in
-        dev-tools)
-            # The developer tool installer of every checkout; $url holds its tool list.
-            cmake "-DTOOLS=$url" -P src/dev/toolchains/install.cmake
-            ;;
-        file)
-            mkdir -p "$(dirname "$destination")"
-            fetch "$url" "$sha" "$destination"
-            ;;
-        java-library)
-            mkdir -p "$(dirname "$destination")"
-            fetch "$url" "$sha" "$destination"
-            ;;
-        lint-build-tools | lint-platform)
+        dev-tools) cmake "-DTOOLS=$url" -P src/dev/toolchains/install.cmake ;;
+        file | java-library) fetch "$url" "$sha" "$destination" ;;
+        sdk-jar)
             fetch "$url" "$sha" "$archive"
-            mkdir -p "$destination"
-            if [[ "$kind" == lint-build-tools ]]; then
-                unzip -j -o -q "$archive" '*/lib/d8.jar' '*/lib/apksigner.jar' -d "$destination"
+            if [[ ! -e $destination && ! -L $destination ]]; then
+                if [[ $member == lib/* ]]; then member="*/$member"; fi
+                part=$(mktemp -d "$stage/entry.XXXXXXXX")
+                unzip -p "$archive" "$member" > "$part/member"
+                # Publish only the selected member, never unzip -o into a shared installation.
+                fetch "file://$part/member" "$pin" "$destination"
             else
-                unzip -j -o -q "$archive" '*/android.jar' -d "$destination"
+                # Reuse the download check for link count, mode and digest.
+                fetch "file://$PWD/$destination" "$pin" "$destination"
             fi
+            [[ -f $destination && ! -L $destination && ! -L ${destination%/*} ]] || exit 1
+            digest=$(shasum -a 256 "$destination")
+            [[ ${digest%% *} == "$pin" ]] || { echo "SDK member SHA mismatch: $destination" >&2; exit 1; }
+            if [[ -n $size ]]; then [[ $(wc -c < "$destination") -eq $size ]] || exit 1; fi
             ;;
-        fixture-build-tools | fixture-ndk)
+        sdk-aapt)
             fetch "$url" "$sha" "$archive"
-            rm -rf "$destination"
-            mkdir -p "$destination"
-            if [[ "$kind" == fixture-build-tools ]]; then
-                stage=$(mktemp -d "${destination}.stage.XXXXXXXX")
-                mkdir -p "$stage"
-                unzip -o -q "$archive" -d "$stage"
-                mv "$stage"/*/* "$destination/"
-                rmdir "$stage"/* "$stage"
-            else
-                stage=$(mktemp -d "${destination}.stage.XXXXXXXX")
-                mkdir -p "$stage"
-                unzip -o -q "$archive" -d "$stage"
-                mv "$stage"/android-ndk-*/* "$destination/"
-                rmdir "$stage"/android-ndk-* "$stage"
+            if $fresh; then
+                destination=$stage/sdk/${destination#"$sdk/"}
+                mkdir -p "${destination%/*}"
+                unzip -p "$archive" '*/aapt2' > "$destination" || exit 1
+                chmod 755 "$destination"
             fi
+            [[ -x $destination ]] || exit 1
+            unzip -p "$archive" '*/aapt2' | cmp - "$destination" || exit 1
             ;;
-        fixture-platform)
+        fixture-ndk | kernel-ndk)
             fetch "$url" "$sha" "$archive"
-            mkdir -p "$destination"
-            unzip -j -o -q "$archive" '*/android.jar' -d "$destination"
-            ;;
-        kernel-ndk)
-            fetch "$url" "$sha" "$archive"
-            rm -rf "$destination"
-            mkdir -p "$(dirname "$destination")"
-            stage=$(mktemp -d "${destination}.stage.XXXXXXXX")
-            unzip -q "$archive" '*/source.properties' '*/toolchains/llvm/prebuilt/linux-x86_64/*' \
-                '*/prebuilt/linux-x86_64/*' -d "$stage"
-            mv "$stage"/* "$destination"
-            rmdir "$stage"
-            rm "$archive"
+            if $fresh; then
+                destination=$stage/sdk/${destination#"$sdk/"}
+                mkdir -p "${destination%/*}"
+                if [[ $kind == kernel-ndk ]]; then
+                    unzip -q "$archive" '*/source.properties' '*/toolchains/llvm/prebuilt/linux-x86_64/*' \
+                        '*/prebuilt/linux-x86_64/*' -d "$stage/ndk" || exit 1
+                else
+                    unzip -q "$archive" -d "$stage/ndk" || exit 1
+                fi
+                mv "$stage"/ndk/android-ndk-* "$destination" || exit 1
+            fi
+            unzip -p "$archive" 'android-ndk-*/source.properties' | cmp - "$destination/source.properties" || exit 1
             ;;
         kernel-source)
-            # kernel-tool.sh validates the downloaded source archive against its recipe.
-            fetch "$url" "" "$destination"
+            # Gitiles bytes are unstable. KernelSource owns tree verification, lock,
+            # rejection and publication. Never write an unchecked download over its file.
+            [[ ! -L $destination && ( ! -e $destination || -f $destination ) ]] || exit 1
             ;;
         kernel-base)
             fetch "$url" "$sha" "$archive"
             mkdir -p .local/work/kernel/base
             unzip -j -o -q "$archive" '*/kernel-ranchu' '*/ramdisk.img' -d .local/work/kernel/base
-            rm "$archive"
             ;;
         *) echo "Invalid toolchain bootstrap record: $kind" >&2; exit 2 ;;
     esac
-    if [[ -n "$marker" ]]; then
-        # The unpacked content stays; the archive would only double the size of the cache.
-        rm -f "$archive"
-        mkdir -p "$downloads/installed"
-        : > "$marker"
-    fi
 done <<< "$plan"
+if $fresh && [[ -d $stage/sdk ]]; then
+    [[ ! -e $sdk && ! -L $sdk ]] || exit 1
+    cmake -E rename "$stage/sdk" "$sdk"
+fi

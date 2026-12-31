@@ -4,6 +4,7 @@
 #include "toolchain_manifest.hpp"
 #include <functional>
 namespace voyemu {
+class InstallationLocks;
 struct NativeDependency {
     std::string target, revision;
     DownloadPin pin;
@@ -31,5 +32,6 @@ Json verify_native_runtime_dependencies(const std::filesystem::path &sdk, const 
 // Read-only audit of the installed SDK. Null indicates a different component recipe.
 Json verified_native_sdk_files(const std::filesystem::path &sdk);
 Json install_native_dependencies(const std::filesystem::path &root, bool offline = false,
-                                 std::uint64_t reserve_bytes = 20ULL << 30);
+                                 std::uint64_t reserve_bytes = 20ULL << 30,
+                                 const InstallationLocks *held = nullptr);
 } // namespace voyemu

@@ -94,11 +94,10 @@ public final class SecondDonorApkTest {
                 new Toolchains(
                         storage,
                         Map.of("sdk", Map.of("buildTools", "36.1.0")),
-                        project.resolve(".local/toolchains/java-sdk"),
+                        project.resolve(".local/toolchains/native-sdk"),
                         key,
                         certificate,
-                        project.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(project));
 
         return new Artifacts(
                         new Artifacts.PatchedProfile(

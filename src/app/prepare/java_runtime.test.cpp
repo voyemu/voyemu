@@ -115,7 +115,7 @@ int main(int argc, char **) {
             install_java_runtime(unpublished, pins, false, 0, missing);
         });
         check(absent.starts_with("ASSET_MISSING:"), "an unpublished asset is missing");
-        check(!std::filesystem::exists(unpublished / ".local/toolchains/java-runtime" / sha),
+        check(!std::filesystem::exists(unpublished / ".local/toolchains" / ("java-runtime-" + sha)),
               "nothing is installed for a missing asset");
         check(failure([&] {
                   install_java_runtime(unpublished, pins, false, 0, unreachable);
@@ -126,7 +126,8 @@ int main(int argc, char **) {
         const auto downloaded = scratch / "downloaded";
         ensure_private_directory(downloaded);
         const auto java = install_java_runtime(downloaded, pins, false, 0, serve);
-        check(java == downloaded / ".local/toolchains/java-runtime" / sha / "bin" / java_name &&
+        check(java == downloaded / ".local/toolchains" / ("java-runtime-" + sha) / "bin" /
+                                      java_name &&
                       served == 1,
               "the downloaded runtime is installed by its pin");
         check(sha256_file(java.parent_path().parent_path() / "release") ==
@@ -153,7 +154,7 @@ int main(int argc, char **) {
         check(failure(reuse).starts_with("SDK_CACHE:"), "extra Java library rejected");
         std::filesystem::remove(extra);
         check(reuse() == java, "restored Java tree works offline");
-        const auto blob = pinned_asset_cache(downloaded) / (sha + ".blob");
+        const auto blob = tool_file(downloaded, sha);
         std::filesystem::remove(blob);
         check(failure(reuse).starts_with("DOWNLOAD_OFFLINE:") && std::filesystem::exists(java),
               "an installed tree without the archive is unavailable offline");
@@ -177,7 +178,8 @@ int main(int argc, char **) {
         check(!failure([&] {
                    install_java_runtime(offline, pins, true, 0, missing);
                }).empty() &&
-                      !std::filesystem::exists(offline / ".local/toolchains/java-runtime" / sha),
+                      !std::filesystem::exists(offline / ".local/toolchains" /
+                                               ("java-runtime-" + sha)),
               "offline without a cached asset fails");
         std::cout << "PASS offline\n";
 
@@ -188,8 +190,8 @@ int main(int argc, char **) {
         check(!failure([&] {
                    install_java_runtime(foreign, tampered, false, 0, serve);
                }).empty() &&
-                      !std::filesystem::exists(foreign / ".local/toolchains/java-runtime" /
-                                               std::string(64, 'a')),
+                      !std::filesystem::exists(foreign / ".local/toolchains" /
+                                               ("java-runtime-" + std::string(64, 'a'))),
               "a download that differs from the pin is rejected");
         std::cout << "PASS tampered download\n";
 

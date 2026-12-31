@@ -9,6 +9,7 @@ set(voyemu_errorprone_roots
     src/app/graphics/generator
     src/dev/checks
     src/dev/format
+    src/dev/toolchains/DownloadLock.java
     src/prepare/JavaHelperBuild.java
     src/prepare/JavaRuntimeBuild.java
     src/prepare/java
@@ -88,12 +89,15 @@ file(READ "${voyemu_root}/src/app/toolchain.json" voyemu_toolchain_json)
 file(READ "${voyemu_root}/src/prepare/toolchain.json" voyemu_prepare_toolchain_json)
 file(READ "${voyemu_root}/src/prepare/libraries.json" voyemu_libraries_json)
 
+include("${voyemu_root}/src/dev/toolchains/download.cmake")
+
 # Stops unless file exists with the pinned SHA-256; hint names the pin to install.
 function(voyemu_pinned_file file sha256 hint)
     if(NOT EXISTS "${file}")
         message(FATAL_ERROR "${file} not found; install ${hint}")
     endif()
-    file(SHA256 "${file}" actual)
+    check_tool_mode("${file}" "600|644")
+    download_digest("${file}" actual)
     if(NOT actual STREQUAL sha256)
         message(FATAL_ERROR "${file} differs from ${hint}")
     endif()
@@ -140,20 +144,21 @@ math(EXPR voyemu_library_last "${voyemu_library_count} - 1")
 foreach(voyemu_index RANGE ${voyemu_library_last})
     string(JSON voyemu_name GET "${voyemu_libraries_json}" ${voyemu_index} filename)
     string(JSON voyemu_sha256 GET "${voyemu_libraries_json}" ${voyemu_index} sha256)
-    set(voyemu_file "${voyemu_root}/.local/toolchains/java/libraries/${voyemu_name}")
+    set(voyemu_file "${voyemu_root}/.local/toolchains/jar-${voyemu_sha256}.jar")
     voyemu_pinned_file("${voyemu_file}" "${voyemu_sha256}" "the src/prepare/libraries.json pin")
     list(APPEND voyemu_classpath "${voyemu_file}")
 endforeach()
-string(JSON voyemu_build_tools GET "${voyemu_toolchain_json}" sdk buildTools)
 foreach(voyemu_name IN ITEMS d8 apksigner)
     string(JSON voyemu_sha256 GET "${voyemu_prepare_toolchain_json}" libraries ${voyemu_name} sha256)
-    set(voyemu_file "${voyemu_root}/.local/toolchains/java-sdk/build-tools/${voyemu_build_tools}/lib/${voyemu_name}.jar")
+    set(voyemu_file "${voyemu_root}/.local/toolchains/jar-${voyemu_sha256}.jar")
     voyemu_pinned_file("${voyemu_file}" "${voyemu_sha256}" "the src/prepare/toolchain.json ${voyemu_name} pin")
     list(APPEND voyemu_classpath "${voyemu_file}")
 endforeach()
 
 string(JSON voyemu_compile_sdk GET "${voyemu_toolchain_json}" sdk compileSdk)
-set(voyemu_platform "${voyemu_root}/.local/toolchains/java-sdk/platforms/android-${voyemu_compile_sdk}/android.jar")
+string(JSON voyemu_platform_pin GET "${voyemu_toolchain_json}" sdk platformJar sha256)
+set(voyemu_platform "${voyemu_root}/.local/toolchains/jar-${voyemu_platform_pin}.jar")
+voyemu_pinned_file("${voyemu_platform}" "${voyemu_platform_pin}" "the sdk.platformJar pin")
 if(NOT EXISTS "${voyemu_platform}")
     message(FATAL_ERROR "${voyemu_platform} not found; install the sdk.archives platform pin from src/app/toolchain.json")
 endif()

@@ -2,6 +2,7 @@
 #include "archive_fixture.hpp"
 #include "disk_space.hpp"
 #include "download.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_build.hpp"
 #include "profile_catalog.hpp"
@@ -12,7 +13,7 @@ using namespace voyemu;
 static void verify_deps_base(const std::filesystem::path &root, Json descriptor) {
     const std::string profile = "fixture";
     const auto source = root / "profiles" / profile / "profile.json";
-    const auto downloads = root / ".local/toolchains/downloads/native";
+    const auto downloads = pinned_asset_cache(root);
 
     ensure_private_directory(source.parent_path());
     ensure_private_directory(downloads);
@@ -20,7 +21,7 @@ static void verify_deps_base(const std::filesystem::path &root, Json descriptor)
             stored_zip_fixture({{"image/kernel-ranchu", "boot"}, {"image/system.img", "data"}});
     const auto pin = sha256_bytes(zip);
     const auto base = root / ".local/profiles/common/android-base" / pin;
-    const auto archive = downloads / (pin + ".blob");
+    const auto archive = tool_file(root, pin);
     std::ofstream(archive, std::ios::binary) << zip;
     descriptor["sha256"] = pin;
     descriptor["clean_base"]["images"] = {{"system.img", sha256_bytes("data")}};
@@ -255,10 +256,9 @@ int main(int argc, char **argv) {
 
         if (argc == 3 && std::string_view(argv[1]) == "--fetch-api30") {
             const auto root = std::filesystem::canonical(argv[2]);
-            const auto result = download_pinned({api30.at("url").get<std::string>(),
-                                                 api30.at("sha256").get<std::string>(), 548363615},
-                                                root / ".local/toolchains/downloads/native", false,
-                                                24ULL << 30);
+            const auto result = download_tool({api30.at("url").get<std::string>(),
+                                               api30.at("sha256").get<std::string>(), 548363615},
+                                              root, false, 24ULL << 30);
             std::cout << Json{{"file", result.file.string()},
                               {"bytes", result.bytes},
                               {"sha256", sha256_file(result.file)},

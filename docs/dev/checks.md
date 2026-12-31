@@ -43,7 +43,7 @@ cmake -DVOYEMU_FORMAT_MODE=check -P src/dev/format/format.cmake
 
 ## Error Prone
 
-`errorprone-check` compiles the preparation tools and their tests, guest Java code and the tests that run guest Java code on JVM doubles of Android with Error Prone; every Error Prone or javac warning fails the check. It needs the pinned Java libraries, D8, apksigner and `.local/toolchains/java-sdk/platforms/android-34/android.jar`. The script also runs without a build tree:
+`errorprone-check` compiles the preparation tools and their tests, guest Java code and the tests that run guest Java code on JVM doubles of Android with Error Prone; every Error Prone or javac warning fails the check. It needs the pinned Java libraries, D8, apksigner and `.local/toolchains/jar-<sha256>.jar`. The script also runs without a build tree:
 
 ```sh
 cmake -P src/app/errorprone.cmake

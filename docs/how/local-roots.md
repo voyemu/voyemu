@@ -18,7 +18,9 @@ A profile with `android.system_base` keeps the image of the vehicle system parti
 
 ## .local/toolchains
 
-`deps` downloads pinned archives into `.local/toolchains/downloads/` and installs each tool into its own directory, for example `.local/toolchains/native-sdk/` for the Android SDK. There is one canonical copy of each pinned tool, shared by every machine. `installed.json` binds QEMU and ANGLE to this host. When the QNX engine is available, `deps` creates the binding on first installation and leaves existing bindings in place.
+`deps` shares tools directly under `.local/toolchains/`. An archive is `archive-<sha256>.<format>`; Java libraries and the public platform use `jar-<sha256>.jar` with the SHA-256 of the JAR itself. Keep the original internal layout only for the SDK and NDK, JDK, Java runtime, CMake, Zig, clang-tidy and dependency sources that require it. Only the source inputs that the pinned Java helper must read from `downloads/sources/` stay there, without a second copy.
+
+`installed.json` binds QEMU and ANGLE to this host. A binding is reused only after checking the selected engine and the current host paths. A successful `deps --offline` command alone does not establish preparation readiness: check `preparation_tools_ready` in its result.
 
 ## .local/work
 

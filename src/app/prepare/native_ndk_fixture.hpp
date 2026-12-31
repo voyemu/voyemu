@@ -8,6 +8,7 @@
 #include "native_ndk_inventory.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "quickboot.hpp"
 #include "toolchain_manifest.hpp"
@@ -65,7 +66,7 @@ inline std::string native_ndk_revision(const std::filesystem::path &ndk) {
 }
 
 // The NDK of the native-sdk directory of root, or NDK_HOME, which must match the inventory of the
-// pinned official archive of this host; the verified inventory is kept in ndk-audits.
+// pinned official archive of this host; the verified inventory is keyed by the full archive pin.
 inline std::filesystem::path native_ndk_directory(const std::filesystem::path &root) {
     const auto version = embedded_toolchain_manifest().at("native").at("ndk").get<std::string>();
     const char *value = std::getenv("NDK_HOME");
@@ -94,8 +95,8 @@ inline std::filesystem::path native_ndk_directory(const std::filesystem::path &r
     const auto &spec = native_ndk_archive();
     const auto archive_pin = spec.at("sha256").get<std::string>(),
                inventory_pin = spec.at("inventory_sha256").get<std::string>();
-    const auto folder = root / ".local/toolchains/ndk-audits",
-               receipt = folder / (archive_pin + ".json");
+    const auto folder = pinned_asset_cache(root),
+               receipt = folder / ("ndk-audit-" + archive_pin + ".json");
     Json audit;
 
     if (std::filesystem::exists(receipt)) {
@@ -109,7 +110,13 @@ inline std::filesystem::path native_ndk_directory(const std::filesystem::path &r
         }
 
         ensure_private_directory(folder);
-        write_private_json(receipt, audit, 8 << 20);
+        const auto bytes = audit.dump();
+
+        if (bytes.size() > (8ULL << 20)) {
+            throw VoyemuError("DEPS_NDK_AUDIT", "inventory exceeds size limit");
+        }
+
+        publish_tool_bytes(root, receipt, bytes, inventory_pin);
     }
 
     if (sha256_bytes(audit.dump()) != inventory_pin || audit.at("kind") != "audited-full-ndk" ||

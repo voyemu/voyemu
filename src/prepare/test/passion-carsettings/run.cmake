@@ -103,7 +103,7 @@ if(NOT RESULT EQUAL 0)
 endif()
 message(STATUS "${OUTPUT}")
 set(OEM "${DIRECTORY}/CarSettings.apk")
-set(PLATFORM "${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar")
+prepare_android_platform(PLATFORM)
 if(TEST_OEM)
 if(EXISTS "${OEM}")
     execute_process(COMMAND "${JAVA}" -Xmx512m -cp "${CLASSPATH}"
@@ -121,7 +121,6 @@ if(EXISTS "${OEM}")
         endif()
         message(STATUS "${OUTPUT}")
     endforeach()
-    set(PLATFORM "${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar")
     execute_process(COMMAND "${JAVA}" -Xmx512m -cp "${CLASSPATH}"
         com.voyemu.prepare.PassionSettingsAudioBluetoothRecipeTest "${ROOT}" "${WORK}" "${OEM}" "${PLATFORM}"
         TIMEOUT 60 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
@@ -164,7 +163,7 @@ if(EXISTS "${USB_OEM}")
     execute_process(COMMAND "${JAVA}" -Xmx512m -cp "${CLASSPATH}"
         com.voyemu.prepare.PassionUsbMediaSessionGuardTest "${USB_OEM}"
         "${ROOT}/profiles/passion-11-russian-20260403-2.1.4.80/patches/passion-api30-usb-media-session/src"
-        "${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar" "${WORK}/usb-helper"
+        "${PLATFORM}" "${WORK}/usb-helper"
         TIMEOUT 180 RESULT_VARIABLE RESULT OUTPUT_VARIABLE OUTPUT ERROR_VARIABLE ERROR)
     if(NOT RESULT EQUAL 0)
         message(FATAL_ERROR "${OUTPUT}${ERROR}")

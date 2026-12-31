@@ -157,7 +157,7 @@ inline std::string check_qnx_host_asset(const Json &catalog, const std::string &
     const auto cache = pinned_asset_cache(scratch);
     ensure_private_directory(cache);
     const auto sha = sha256_file(asset);
-    std::filesystem::copy_file(asset, cache / (sha + ".blob"));
+    std::filesystem::copy_file(asset, tool_file(scratch, sha));
     const auto installed = install_prebuilt_qnx_host(
             std::filesystem::canonical(scratch), component,
             {{"url", "https://example.invalid/qnx-host-" + host + ".zip"}, {"sha256", sha}},

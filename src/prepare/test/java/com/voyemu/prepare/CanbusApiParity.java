@@ -52,10 +52,11 @@ public final class CanbusApiParity {
         var config =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         var signing = Json.obj(Json.obj(config, "signing"), "platform");
-        Path downloads = root.resolve(".local/toolchains/downloads/native");
+        Path downloads = root.resolve(".local/toolchains");
         String keySha = Json.str(Json.obj(signing, "key"), "sha256"),
                 certSha = Json.str(Json.obj(signing, "cert"), "sha256");
-        Path key = downloads.resolve(keySha + ".blob"), cert = downloads.resolve(certSha + ".blob");
+        Path key = downloads.resolve("archive-" + keySha + ".blob"),
+                cert = downloads.resolve("archive-" + certSha + ".blob");
 
         NativeCore.pinned(key, keySha);
         NativeCore.pinned(cert, certSha);
@@ -66,7 +67,7 @@ public final class CanbusApiParity {
                 root.resolve(".local/toolchains/native-sdk"),
                 key,
                 cert,
-                root.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                OemApkInputs.androidPlatform(root));
     }
 
     /**

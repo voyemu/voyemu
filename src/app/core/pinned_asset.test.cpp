@@ -85,15 +85,14 @@ int main(int argc, char **) {
               }).starts_with("DOWNLOAD_OFFLINE:") &&
                       served == 0,
               "offline without a cached asset is DOWNLOAD_OFFLINE");
-        check(!std::filesystem::exists(pinned_asset_cache(empty) / (pin.sha256 + ".blob")),
+        check(!std::filesystem::exists(tool_file(empty, pin.sha256)),
               "a failed installation caches nothing");
         std::cout << "PASS missing\n";
 
         // The cache is keyed by the SHA-256 of the asset and serves offline.
         const auto downloaded = scratch / "downloaded";
         const auto blob = install_pinned_asset(downloaded, pin, false, 0, serve);
-        check(blob == pinned_asset_cache(downloaded) / (pin.sha256 + ".blob") && served == 1 &&
-                      text(blob) == bytes,
+        check(blob == tool_file(downloaded, pin.sha256) && served == 1 && text(blob) == bytes,
               "the downloaded asset is cached by its SHA-256");
         check(install_pinned_asset(downloaded, pin, true, 0, missing) == blob && served == 1,
               "a cached asset is used offline");
@@ -102,6 +101,127 @@ int main(int argc, char **) {
         check(install_pinned_asset(downloaded, other, true, 0, missing) == blob,
               "the cache key is the SHA-256, not the URL");
         std::cout << "PASS cache\n";
+
+        for (const auto first :
+             {ToolFile::archive, ToolFile::source, ToolFile::component_source, ToolFile::jar,
+              ToolFile::platform, ToolFile::module, ToolFile::observer, ToolFile::license}) {
+            const auto root = scratch / std::to_string(static_cast<int>(first));
+            const auto file = download_tool(pin, root, false, 0, serve, first, bytes.size()).file;
+            const auto calls = served;
+
+            if (!os::host_windows && (first == ToolFile::source || first == ToolFile::module ||
+                                      first == ToolFile::license)) {
+                using P = std::filesystem::perms;
+                const auto original = std::filesystem::status(file).permissions();
+                const auto shared = original | P::group_read | P::others_read;
+                std::filesystem::permissions(file, shared);
+                const auto rejected = [&] {
+                    return !failure([&] {
+                                download_tool(pin, root, true, 0, serve, first);
+                            }).empty();
+                };
+                check(rejected() == (first != ToolFile::source), "only headers allow 0644");
+
+                for (const auto mode :
+                     {P::all, shared | P::group_write, original | P::owner_exec}) {
+                    std::filesystem::permissions(file, mode);
+                    check(rejected() && std::filesystem::status(file).permissions() == mode &&
+                                  text(file) == bytes && served == calls,
+                          "unsafe cache entry accepted or repaired");
+                }
+
+                std::filesystem::permissions(file, original);
+            }
+
+            for (const auto second :
+                 {ToolFile::jar, ToolFile::platform, ToolFile::archive, ToolFile::component_source,
+                  ToolFile::source, ToolFile::module, ToolFile::e2fs, ToolFile::observer,
+                  ToolFile::license}) {
+                const auto target = tool_file(root, pin.sha256, second);
+
+                if (target == file) {
+                    check(download_tool(pin, root, true, 0, serve, second, bytes.size()).cached,
+                          "compatible role must reuse the original offline");
+                } else {
+                    check(failure([&] {
+                              download_tool(pin, root, false, 0, serve, second, bytes.size());
+                          }).starts_with("DOWNLOAD_CACHE:") &&
+                                  !std::filesystem::exists(target),
+                          "incompatible role must not publish");
+                }
+
+                check(served == calls && text(file) == bytes &&
+                              std::filesystem::hard_link_count(file) == 1,
+                      "no transfer, alias or replacement for another role");
+            }
+        }
+
+        if (!os::host_windows) {
+            std::filesystem::permissions(blob, std::filesystem::perms::all);
+            check(failure([&] {
+                      install_pinned_asset(downloaded, pin, true, 0, missing);
+                  }).starts_with("DOWNLOAD_CACHE:") &&
+                          std::filesystem::status(blob).permissions() ==
+                                  std::filesystem::perms::all,
+                  "unsafe archive mode rejected without repair");
+        }
+
+        const auto claimed = scratch / "claimed";
+        const auto store = pinned_asset_cache(claimed);
+        const auto claim = store / (".publish-" + pin.sha256);
+        ensure_private_directory(claim);
+        const auto marker = claim / blob.filename();
+        const auto calls = served;
+        write(marker, "foreign");
+        const auto refuse = [&] {
+            check(failure([&] {
+                      download_tool(pin, claimed, false, 0, serve, ToolFile::jar);
+                  }).starts_with("DOWNLOAD_CACHE:") &&
+                          !std::filesystem::exists(store / "download.lock") && served == calls,
+                  "foreign address refused before locking or transfer");
+        };
+        refuse();
+        check(text(marker) == "foreign", "foreign claim preserved");
+        std::filesystem::rename(marker, store / ("direct-" + pin.sha256 + ".sha256"));
+        std::filesystem::remove(claim);
+        refuse();
+        const auto guarded = scratch / "guarded";
+        const auto writer = pinned_asset_cache(guarded) / "download.lock";
+        const auto archive = tool_file(guarded, pin.sha256);
+        ensure_private_directory(writer.parent_path());
+        write(writer, "foreign data");
+        const auto reject_lock = [&] {
+            check(!failure([&] {
+                       download_tool(pin, guarded, false, 0, serve);
+                   }).empty() &&
+                          !std::filesystem::exists(archive) && served == calls,
+                  "invalid writer lock allowed transfer");
+        };
+        reject_lock();
+        check(text(writer) == "foreign data", "nonempty lock truncated");
+        write(writer, "");
+
+        if (!os::host_windows) {
+            std::filesystem::permissions(writer, std::filesystem::perms::all);
+            reject_lock();
+            std::filesystem::permissions(writer, std::filesystem::perms::owner_read |
+                                                         std::filesystem::perms::owner_write);
+        }
+
+        std::filesystem::create_hard_link(writer, guarded / "second");
+        reject_lock();
+        std::filesystem::remove(writer);
+        check(!failure([&] {
+                   download_tool(pin, guarded, false, 0,
+                                 [&](const DownloadPin &, const DownloadSink &sink) {
+                                     sink(bytes);
+                                     std::filesystem::rename(writer, guarded / "displaced");
+                                     write(writer, "");
+                                 });
+               }).empty() &&
+                      !std::filesystem::exists(archive),
+              "replaced writer lock allowed publication");
+        std::cout << "PASS role conflicts, writer lock and archive mode\n";
 
         // A source checkout supplies its locally built assets by a checksum list in the sha256sum
         // format, with paths relative to its root.
@@ -119,8 +239,7 @@ int main(int argc, char **) {
         ensure_private_directory(local / "profiles");
         ensure_private_directory(local / "src/app");
         const auto installed = install_pinned_asset(local, pin, true, 0, missing);
-        check(installed == pinned_asset_cache(local) / (pin.sha256 + ".blob") &&
-                      text(installed) == bytes,
+        check(installed == tool_file(local, pin.sha256) && text(installed) == bytes,
               "a local asset is installed by its SHA-256 without a download, offline too");
         std::filesystem::remove(installed);
         check(install_pinned_asset(local, pin, false, 0, missing) == installed,

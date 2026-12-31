@@ -7,6 +7,7 @@
 #include "import_scope.hpp"
 #include "os/https.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "profile_originals.hpp"
@@ -980,10 +981,9 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
     write_private_json(selected / "profile.json", definition);
     write_private_json(selected / "profile-qnx.json", qnx);
     write_private_json(selected / "capture.json", {{"schema", 1}});
-    ensure_private_directory(root / ".local/toolchains/downloads/native");
+    ensure_private_directory(pinned_asset_cache(root));
     {
-        std::ofstream out(root / ".local/toolchains/downloads/native" /
-                          (sha256_bytes("archive") + ".blob"));
+        std::ofstream out(tool_file(root, sha256_bytes("archive")));
         out << "archive";
     }
 
@@ -994,10 +994,9 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
                                  .at(key)
                                  .at("sha256")
                                  .get<std::string>();
-        const auto source = project / ".local/toolchains/downloads/native" / (pin + ".blob");
+        const auto source = tool_file(project, pin);
         check(sha256_file(source) == pin, "existing pinned public signing fixture differs");
-        std::filesystem::copy_file(source,
-                                   root / ".local/toolchains/downloads/native" / (pin + ".blob"));
+        std::filesystem::copy_file(source, tool_file(root, pin));
     }
 
     const auto imported = fetch_native_inputs(root, "owner-sequence", true, "", 0, zip);
@@ -1061,7 +1060,7 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
                         {"sha256", x86_pin},
                         {"clean_base", Json::object()}});
     {
-        std::ofstream out(root / ".local/toolchains/downloads/native" / (x86_pin + ".blob"));
+        std::ofstream out(tool_file(root, x86_pin));
         out << "x86-archive";
     }
     const auto owner_inventory_pin = sha256_file(destination / "native-inputs.json");
@@ -1105,11 +1104,14 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
     check(typed.at("external_sources").at("files") == 1,
           "typed cached AAR above legacy 1 MiB must pass through real fetch");
     std::filesystem::remove(root / ".local/toolchains/downloads/sources" / aar_sha);
-    {
-        std::ofstream blob(root / ".local/toolchains/downloads/native" / (aar_sha + ".blob"),
-                           std::ios::binary);
-        blob << aar;
-    }
+    const auto publish = [&] {
+        download_tool(
+                {"https://example.org/pinned.aar", aar_sha, aar.size()}, root, false, 0,
+                [&](const DownloadPin &, const DownloadSink &sink) {
+                    sink(aar);
+                },
+                ToolFile::component_source, aar.size());
+    };
     // Terminate the writer while the kernel is extending the candidate cache file.
     const auto cached_source = root / ".local/toolchains/downloads/sources" / aar_sha;
     const auto writer = ::fork();
@@ -1124,7 +1126,7 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
         }
 
         try {
-            (void)fetch_native_inputs(root, "owner-sequence", true, "", 0);
+            publish();
         } catch (...) {
             ::_exit(3);
         }
@@ -1138,12 +1140,15 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
           "file size limit must interrupt the source cache writer");
     check(!std::filesystem::exists(cached_source),
           "an interrupted writer left a partial canonical source");
+    publish();
+    const auto resumed = cache_file_identity(cached_source);
     check(fetch_native_inputs(root, "owner-sequence", true, "", 0)
                                   .at("external_sources")
                                   .at("files") == 1 &&
+                  cache_file_identity(cached_source) == resumed &&
                   std::filesystem::file_size(cached_source) == aar.size() &&
                   sha256_file(cached_source) == aar_sha,
-          "offline fetch retries interrupted publication from the verified native blob");
+          "offline fetch reuses the retried source without a second blob");
     const auto published_typed = contents(destination / "native-inputs.json");
     {
         std::ofstream tampered(cached_source, std::ios::binary | std::ios::trunc);
@@ -1158,8 +1163,9 @@ static void owner_fetch_sequence(const std::filesystem::path &project) {
 
     check(tamper_rejected && contents(cached_source) == "unverified source" &&
                   contents(destination / "native-inputs.json") == published_typed,
-          "tampered canonical cache is rejected even with a verified native blob");
+          "tampered canonical cache is rejected without replacement");
     std::filesystem::remove(cached_source);
+    publish();
     (void)fetch_native_inputs(root, "owner-sequence", true, "", 0);
 
     for (unsigned fault = 0; fault < 17; ++fault) {
@@ -2818,8 +2824,7 @@ int main(int argc, char **argv) {
                                              "kernel-qinggan-11-" +
                                                      sha256_bytes(kernel).substr(0, 8) + "/Image"},
                                      {"sha256", sha256_bytes(kernel)}};
-            const auto installed = root / ".local/toolchains/downloads/assets" /
-                                   (sha256_bytes(kernel) + ".blob");
+            const auto installed = tool_file(root, sha256_bytes(kernel));
             const DownloadTransport missing = [](const DownloadPin &, const DownloadSink &) {
                 throw os::HttpsFailure(os::HttpsFailure::Kind::status, 404, "fixture");
             };

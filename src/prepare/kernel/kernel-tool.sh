@@ -26,5 +26,5 @@ trap 'rm -rf "$classes"' EXIT
 # KernelHostTools clears its subprocess environment and selects its cache from this root.
 export VOYEMU_WORK_DIR="${VOYEMU_WORK_DIR:-$(cd "$classes" && pwd -P)}"
 "$javac" -J-Djava.io.tmpdir="$classes" --release 25 -encoding UTF-8 -sourcepath "$source_dir" -d "$classes" \
-  "$project/src/prepare/kernel/"*.java
+  "$project/src/dev/toolchains/DownloadLock.java" "$project/src/prepare/kernel/"*.java
 "$java" -Djava.io.tmpdir="$classes" -cp "$classes" com.voyemu.prepare.NativeCanKernel "$@"

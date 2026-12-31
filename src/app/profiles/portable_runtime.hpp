@@ -150,7 +150,7 @@ inline std::string development_kernel_release_base() {
 // fetch stores the Image here; prepared machines keep the declaration and their own kernel.
 inline std::filesystem::path portable_development_kernel_file(const std::filesystem::path &root,
                                                               const Json &descriptor) {
-    return pinned_asset_cache(root) / (descriptor.at("sha256").get<std::string>() + ".blob");
+    return tool_file(root, descriptor.at("sha256").get<std::string>());
 }
 
 inline Json portable_development_kernel(const Json &definition) {

@@ -115,15 +115,7 @@ public final class KernelSourceTest {
                         return new KernelSource.Fetched(200, -1, Files.size(target));
                     };
             Map<String, Object> source =
-                    Map.of(
-                            "url",
-                            URL,
-                            "tree",
-                            args[2],
-                            "content_sha256",
-                            args[3],
-                            "archive_file",
-                            ".local/toolchains/downloads/sources/fixture-kernel.tar.gz");
+                    Map.of("url", URL, "tree", args[2], "content_sha256", args[3]);
             Path output = fresh(root.resolve(args[1]));
 
             if (args[1].equals("first")) {
@@ -209,10 +201,56 @@ public final class KernelSourceTest {
                             && pins[1].equals(
                                     "c2d56ea7621f394f92bbfeb32d9aed1999a0966fa6790177bd1589f8c3a4e9e2"),
                     "Multi-buffer source identity differs");
+            hostArchiveLock(fresh(root.resolve("host-archive")));
             extractScenarios(root);
         }
 
         System.out.println("KernelSourceTest PASS");
+    }
+
+    private static void hostArchiveLock(Path project) throws Exception {
+        Path job = fresh(project.resolve("job"));
+        Path store = project.resolve(".local/toolchains");
+        Path lock = store.resolve("download.lock");
+        Path source = Files.writeString(job.resolve("input"), "host tool");
+        String digest = FilesSupport.hash(source);
+
+        Files.move(source, job.resolve(digest)); // Downloads.cached reads only the local input.
+        Map<String, Object> pin = Map.of("url", URL, "sha256", digest);
+        Path archive = KernelHostTools.sourceArchive(project, pin, job);
+        expect(
+                Files.getPosixFilePermissions(lock)
+                        .equals(PosixFilePermissions.fromString("rw-------")),
+                "Host tools must create a private download lock");
+
+        for (String permissions : List.of("rw-r-----", "rw-r--r--", "rw-rw-r--")) {
+            Files.setPosixFilePermissions(lock, PosixFilePermissions.fromString(permissions));
+            var before = Files.readAttributes(lock, "unix:dev,ino,nlink,ctime,size,mode");
+            boolean unsafe = permissions.equals("rw-rw-r--");
+
+            for (boolean cold : List.of(false, true)) {
+                if (cold) {
+                    Files.move(archive, job.resolve(digest));
+                }
+
+                try {
+                    KernelHostTools.sourceArchive(project, pin, job);
+                    expect(!unsafe, "Writable download lock accepted");
+                } catch (IOException failure) {
+                    expect(
+                            unsafe && failure.getMessage().contains("download lock"),
+                            "Wrong lock error");
+                }
+
+                expect(
+                        before.equals(
+                                        Files.readAttributes(
+                                                lock, "unix:dev,ino,nlink,ctime,size,mode"))
+                                && Files.exists(archive) == !(cold && unsafe)
+                                && Files.exists(job.resolve(digest)) == (cold && unsafe),
+                        "Existing lock changed or publication escaped rejection");
+            }
+        }
     }
 
     // Archive acceptance scenarios: synthetic pins, caches and canned transport responses.
@@ -270,7 +308,6 @@ public final class KernelSourceTest {
     private static void extractScenarios(Path root) throws Exception {
         KernelSource.Transport original = KernelSource.transport;
         Path project = root.resolve("project");
-        Path cache = project.resolve(".local/toolchains/downloads/sources/fixture-kernel.tar.gz");
         Path fixture = root.resolve("fixture");
 
         // The fixture source tree defines the pins; the archive carries the same members.
@@ -322,7 +359,7 @@ public final class KernelSourceTest {
         source.put("url", URL);
         source.put("tree", pins[0]);
         source.put("content_sha256", pins[1]);
-        source.put("archive_file", ".local/toolchains/downloads/sources/fixture-kernel.tar.gz");
+        Path cache = project.resolve(".local/toolchains/kernel-source-" + pins[1] + ".tar.gz");
 
         try {
             archiveScenarios(project, cache, source, archive);
@@ -421,8 +458,9 @@ public final class KernelSourceTest {
     }
 
     private static void missingTool(Path project) throws Exception {
-        Path cached = project.resolve("cache/cached.tar.gz");
-        var source = Map.<String, Object>of("archive_file", "cache/cached.tar.gz", "url", URL);
+        Path cached =
+                project.resolve(".local/toolchains/kernel-source-" + "0".repeat(64) + ".tar.gz");
+        var source = Map.<String, Object>of("content_sha256", "0".repeat(64), "url", URL);
         List<Member> leaf = List.of(file("item", 0644, "text"));
 
         // With no tar in PATH, these must still fail at preflight, not KERNEL_HOST_TOOLS.
@@ -866,10 +904,14 @@ public final class KernelSourceTest {
                         file("drivers/can/dev.c", 0644, "int can_dev(void) { return 1; }\n")));
     }
 
-    /** Empties the downloads directory of the fixture cache before the next scenario. */
+    /** Only remove archive candidates of the synthetic fixture, never the tool store. */
     private static void clean(Path cache) throws Exception {
-        if (Files.exists(cache.getParent())) {
-            FilesSupport.removeOwnedTree(cache.getParent());
+        for (Path file : list(cache.getParent())) {
+            String name = file.getFileName().toString();
+            expect(
+                    name.startsWith("kernel-source-") || name.startsWith(".kernel-source-"),
+                    "Unexpected cache entry");
+            Files.delete(file);
         }
     }
 
@@ -901,7 +943,8 @@ public final class KernelSourceTest {
         }
 
         try (var entries = Files.list(directory)) {
-            return entries.toList();
+            return entries.filter(p -> !p.getFileName().toString().equals("kernel-source.lock"))
+                    .toList();
         }
     }
 

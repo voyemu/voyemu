@@ -55,11 +55,18 @@ public final class Qinggan09NvramPackagingTest {
         Path downloads = local.resolve("toolchains/downloads");
         var keyPin = Json.obj(signing, "key");
         var certPin = Json.obj(signing, "cert");
-        Path key = downloads.resolve("native/" + Json.str(keyPin, "sha256") + ".blob");
-        Path cert = downloads.resolve("native/" + Json.str(certPin, "sha256") + ".blob");
-        var tools = new Toolchains(storage, manifest, storage.sdk(), key, cert);
+        Path key = local.resolve("toolchains/archive-" + Json.str(keyPin, "sha256") + ".blob");
+        Path cert = local.resolve("toolchains/archive-" + Json.str(certPin, "sha256") + ".blob");
+        var tools =
+                new Toolchains(
+                        storage,
+                        manifest,
+                        storage.sdk(),
+                        key,
+                        cert,
+                        OemApkInputs.androidPlatform(root));
         String runtimePin = runtimePin(manifest, PROFILE);
-        Path runtime = runtimeLibrary(root, runtimePin);
+        Path runtime = OemApkInputs.runtimeLibrary(root, runtimePin);
         var originals = Json.obj(data, "original");
         var gallery =
                 Json.object(
@@ -114,7 +121,7 @@ public final class Qinggan09NvramPackagingTest {
                             throw new AssertionError("Unexpected Android image input " + path);
                         },
                         message -> {});
-        artifacts.useNativeComponent(RUNTIME, runtime);
+        artifacts.useNativeComponent(RUNTIME, OemApkInputs.runtimeHandoff(work, runtime));
 
         for (String name : APKS) {
             var original = Json.obj(originals, name);
@@ -153,12 +160,6 @@ public final class Qinggan09NvramPackagingTest {
         return Json.str(
                 Json.obj(Json.obj(manifest, "androidNativeComponents"), profile + "/qg-runtime"),
                 "sha256");
-    }
-
-    static Path runtimeLibrary(Path root, String pin) {
-        return root.resolve(".local/toolchains/android-native")
-                .resolve(pin)
-                .resolve("libqg_runtime.so");
     }
 
     private static void verifyLoader(Path input) throws Exception {

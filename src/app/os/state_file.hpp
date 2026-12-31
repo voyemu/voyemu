@@ -12,6 +12,11 @@ namespace voyemu::os {
 // the private state security on Windows; true when it exists afterwards.
 bool create_private_directory(const std::filesystem::path &path);
 
+// Unlike create_private_directory, never accepts an existing entry.
+bool create_private_directory_exclusive(const std::filesystem::path &path);
+// An owned directory that other users cannot write on POSIX; checks the owner on Windows.
+bool trusted_directory(const std::filesystem::path &path);
+
 // The outcome of restrict_private_directory.
 enum class PrivateDirectory {
     restricted,

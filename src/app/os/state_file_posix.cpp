@@ -27,6 +27,17 @@ bool create_private_directory(const std::filesystem::path &path) {
            errno == EEXIST;
 }
 
+bool create_private_directory_exclusive(const std::filesystem::path &path) {
+    return ::mkdir(path.c_str(), 0700) == 0;
+}
+
+bool trusted_directory(const std::filesystem::path &path) {
+    struct stat status{};
+
+    return !::lstat(path.c_str(), &status) && S_ISDIR(status.st_mode) &&
+           status.st_uid == ::geteuid() && !(status.st_mode & 0022);
+}
+
 PrivateDirectory restrict_private_directory(const std::filesystem::path &path) {
     struct stat status{};
 

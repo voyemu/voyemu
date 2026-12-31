@@ -121,7 +121,7 @@ public final class SigningIntermediateTest {
     static Path signingInput(Path project, Map<String, Object> signing, String role)
             throws Exception {
         String pin = Json.str(Json.obj(signing, role), "sha256");
-        Path file = project.resolve(".local/toolchains/downloads/native/" + pin + ".blob");
+        Path file = project.resolve(".local/toolchains/archive-" + pin + ".blob");
 
         if (!FilesSupport.hash(file).equals(pin)) {
             throw new AssertionError("Pinned signing input differs: " + role);
@@ -190,8 +190,9 @@ public final class SigningIntermediateTest {
         String executable = System.getProperty("os.name").startsWith("Windows") ? ".exe" : "";
 
         return Artifacts.linkComponentResources(
-                project.resolve(".local/toolchains/java-sdk/build-tools/36.1.0/aapt2" + executable),
-                project.resolve(".local/toolchains/java-sdk/platforms/android-34/android.jar"),
+                project.resolve(
+                        ".local/toolchains/native-sdk/build-tools/36.1.0/aapt2" + executable),
+                OemApkInputs.androidPlatform(project),
                 source,
                 work,
                 26,

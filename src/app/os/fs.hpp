@@ -77,11 +77,19 @@ private:
 // lock when the holder closes it or exits.
 class FileLock {
 public:
-    FileLock(const std::filesystem::path &path, bool exclusive);
+    // Byte-range locks interoperate with CMake file(LOCK) and Java FileChannel.lock.
+    enum class Protocol {
+        native,
+        byte_range
+    };
+    FileLock(const std::filesystem::path &path, bool exclusive,
+             Protocol protocol = Protocol::native);
     ~FileLock();
     FileLock(const FileLock &) = delete;
     FileLock &operator=(const FileLock &) = delete;
     bool held() const;
+    // Compare the locked handle with the current entry, not just two path lookups.
+    bool holds(const struct FileObject &object) const;
 
 private:
     std::intptr_t handle_;

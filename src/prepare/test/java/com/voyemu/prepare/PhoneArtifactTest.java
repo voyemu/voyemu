@@ -87,8 +87,7 @@ public final class PhoneArtifactTest {
                         root.resolve(".local/toolchains/native-sdk"),
                         key,
                         cert,
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
         Path recipe = root.resolve("profiles/" + id),
                 recipeFile = recipe.resolve("patches/phone-provider.json");
         var metadata = Json.object(Json.parse(Files.readString(recipeFile)));

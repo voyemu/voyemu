@@ -2,6 +2,7 @@
 #include "machine_snapshot.hpp"
 #include "os/fs.hpp"
 #include "os/path_encoding.hpp"
+#include "pinned_asset.hpp"
 #include "portable_runtime_internal.hpp"
 
 // Publishes refreshed parts of a prepared machine: the UI observer, the Android system and the QNX
@@ -228,7 +229,8 @@ Json refresh_machine_ui_observer(const std::filesystem::path &root, std::string_
     }
 
     need(dex != embedded, "source-built observer must be separate from installed payload");
-    inside(root / ".local/toolchains/ui-observer", dex);
+    need(dex == tool_file(root, observer.at("sha256").get<std::string>(), ToolFile::observer),
+         "unexpected observer location");
     std::map<std::filesystem::path, Json> preserved;
 
     for (const auto &entry : std::filesystem::recursive_directory_iterator(seed)) {

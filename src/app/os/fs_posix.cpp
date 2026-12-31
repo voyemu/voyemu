@@ -445,18 +445,27 @@ bool ExclusiveFile::close() {
     return closed;
 }
 
-FileLock::FileLock(const std::filesystem::path &path, bool exclusive)
+FileLock::FileLock(const std::filesystem::path &path, bool exclusive, Protocol protocol)
     : handle_(::open(path.c_str(), O_CREAT | O_RDWR | O_NOFOLLOW | O_CLOEXEC, 0600)) {
     if (handle_ < 0) {
         lock_file_failed(path, errno);
     }
 
-    if (::flock(int(handle_), (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB) != 0) {
+    struct flock range{};
+    range.l_type = exclusive ? F_WRLCK : F_RDLCK;
+    range.l_whence = SEEK_SET;
+    range.l_len = 1;
+    const auto status = protocol == Protocol::byte_range
+                                ? ::fcntl(int(handle_), F_OFD_SETLK, &range)
+                                : ::flock(int(handle_), (exclusive ? LOCK_EX : LOCK_SH) | LOCK_NB);
+
+    if (status != 0) {
         const auto error = errno;
         ::close(int(handle_));
         handle_ = -1;
 
-        if (error != EWOULDBLOCK) {
+        if (error != EWOULDBLOCK &&
+            !(protocol == Protocol::byte_range && (error == EAGAIN || error == EACCES))) {
             lock_file_failed(path, error);
         }
     }
@@ -470,6 +479,14 @@ FileLock::~FileLock() {
 
 bool FileLock::held() const {
     return handle_ >= 0;
+}
+
+bool FileLock::holds(const FileObject &object) const {
+    struct stat info{};
+
+    return held() && !::fstat(int(handle_), &info) && S_ISREG(info.st_mode) && info.st_nlink == 1 &&
+           std::uint64_t(info.st_dev) == object.volume &&
+           std::uint64_t(info.st_ino) == object.index;
 }
 
 namespace {

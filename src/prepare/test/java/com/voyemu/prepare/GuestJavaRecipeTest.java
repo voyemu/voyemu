@@ -67,31 +67,10 @@ public final class GuestJavaRecipeTest {
         return file;
     }
 
-    public static void main(String[] args) throws Exception {
-        Path sdk = Path.of(args[0]), root = Files.createDirectories(Path.of(args[1])).toRealPath();
-        Path platform = sdk.resolve("platforms/android-34/android.jar");
-        Path source = root.resolve("src/app");
-
-        Files.createDirectories(source);
-        Map<String, Object> manifest =
-                Map.of("sdk", Map.of("compileSdk", 34, "buildTools", "36.1.0"));
-        Files.writeString(source.resolve("toolchain.json"), Json.write(manifest));
-        Path observer = root.resolve("src/guest/android/api");
-        Files.createDirectories(observer);
-        Files.writeString(
-                observer.resolve("Observer.java"), "package fixture; public class Observer {}");
-
-        String localId = "a-local", defaultId = "b-public", publicId = "c-public";
-        Path local = profile(root, localId, true);
-        Path ordinary = profile(root, defaultId, null);
-        Path published = profile(root, publicId, false);
-        GuestJava.Unit localUnit = unit(local, "LocalOnly");
-        GuestJava.Unit ordinaryUnit = unit(ordinary, "Ordinary");
-        GuestJava.Unit publicUnit = unit(published, "Published");
-        GuestJava.Unit sharedUnit = unit(local, "Shared");
-        unit(ordinary, "Shared");
+    private static void components(Path ordinary) throws Exception {
         // A target-only APK component whose source compiles with the R class of its resources.
         Path app = Files.createDirectories(ordinary.resolve("components/app"));
+
         Files.writeString(
                 app.resolve("component.json"),
                 Json.write(Map.of("type", "apk", "minSdk", 28, "targetSdk", 30)));
@@ -129,6 +108,42 @@ public final class GuestJavaRecipeTest {
                         "x86",
                         Map.of("recipe", Map.of("components", Map.of("app", "components/app")))));
         Files.writeString(ordinary.resolve("profile.json"), Json.write(ordinaryData));
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path sdk = Path.of(args[0]), root = Files.createDirectories(Path.of(args[1])).toRealPath();
+        Path platform = Path.of(args[2]);
+        Path source = root.resolve("src/app");
+
+        Files.createDirectories(source);
+        Map<String, Object> manifest =
+                Map.of(
+                        "sdk",
+                        Map.of(
+                                "compileSdk",
+                                34,
+                                "buildTools",
+                                "36.1.0",
+                                "platformJar",
+                                Map.of("sha256", FilesSupport.hash(platform))));
+        Files.writeString(source.resolve("toolchain.json"), Json.write(manifest));
+        Path observer = root.resolve("src/guest/android/api");
+        Files.createDirectories(observer);
+        Files.writeString(
+                observer.resolve("Observer.java"), "package fixture; public class Observer {}");
+
+        String localId = "a-local", defaultId = "b-public", publicId = "c-public";
+        Path local = profile(root, localId, true);
+        Path ordinary = profile(root, defaultId, null);
+        Path published = profile(root, publicId, false);
+        GuestJava.Unit localUnit = unit(local, "LocalOnly");
+        GuestJava.Unit ordinaryUnit = unit(ordinary, "Ordinary");
+        GuestJava.Unit publicUnit = unit(published, "Published");
+        GuestJava.Unit sharedUnit = unit(local, "Shared");
+        unit(ordinary, "Shared");
+        components(ordinary);
+        Path app = ordinary.resolve("components/app"),
+                overlay = ordinary.resolve("components/overlay");
         ProfileRegistry registry = new ProfileRegistry(root);
         check(registry.list().size() == 3, "the source registry still exposes local profiles");
 
@@ -147,7 +162,7 @@ public final class GuestJavaRecipeTest {
                 new Artifacts(
                         profile,
                         storage,
-                        new Toolchains(storage, manifest, sdk, null, null),
+                        new Toolchains(storage, manifest, sdk, null, null, platform),
                         selected.sourceDirectory(profile),
                         root.resolve("local-preparation"),
                         logical -> {
@@ -164,7 +179,14 @@ public final class GuestJavaRecipeTest {
                 "selected local Java preparation still compiles");
 
         Path output = root.resolve("recipe");
-        GuestJavaRecipe.main(new String[] {root.toString(), sdk.toString(), output.toString()});
+        GuestJavaRecipe.main(
+                new String[] {
+                    root.toString(),
+                    sdk.toString(),
+                    output.toString(),
+                    "--platform",
+                    platform.toString()
+                });
         // The recipe writes the tree that the workflow packs into android-java.zip.
         check(
                 !Files.exists(output.resolve("android-java.zip")),
@@ -215,7 +237,14 @@ public final class GuestJavaRecipeTest {
         // A developer asset may also hold the local profiles.
         Path developer = root.resolve("developer");
         GuestJavaRecipe.main(
-                new String[] {root.toString(), sdk.toString(), developer.toString(), "local"});
+                new String[] {
+                    root.toString(),
+                    sdk.toString(),
+                    developer.toString(),
+                    "--platform",
+                    platform.toString(),
+                    "local"
+                });
         check(
                 Files.isRegularFile(
                         developer.resolve(

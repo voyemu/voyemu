@@ -38,11 +38,10 @@ public final class NxpPhoneComponentTest {
                 new Toolchains(
                         storage,
                         manifest,
-                        root.resolve(".local/toolchains/java-sdk"),
+                        root.resolve(".local/toolchains/native-sdk"),
                         null,
                         null,
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
         var artifacts =
                 new Artifacts(
                         new Artifacts.PatchedProfile(profile, Map.of()),

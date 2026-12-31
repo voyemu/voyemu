@@ -1,6 +1,7 @@
 # Static SDL3 for the single host window; the source archive is pinned in platform/component.json.
 include_guard(GLOBAL)
 include(FetchContent)
+include("${CMAKE_CURRENT_LIST_DIR}/../dev/toolchains/download.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/window_linux.cmake")
 
 function(voyemu_window_dependencies)
@@ -21,7 +22,7 @@ function(voyemu_window_dependencies)
         message(FATAL_ERROR "Invalid pinned window source: SDL3")
     endif()
     get_filename_component(project_root "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../.." REALPATH)
-    set(cached "${project_root}/.local/toolchains/downloads/sources/${sha}.tar.gz")
+    voyemu_archive_input(cached "${project_root}" "${sha}" ".tar.gz")
     if(EXISTS "${cached}")
         if(IS_SYMLINK "${cached}")
             message(FATAL_ERROR "Linked window archive: SDL3")

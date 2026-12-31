@@ -44,7 +44,7 @@ public final class OemArm64LibrariesTest {
 
             if (hasRuntime) {
                 String pin = Qinggan09NvramPackagingTest.runtimePin(manifest, id);
-                runtime = Qinggan09NvramPackagingTest.runtimeLibrary(root, pin);
+                runtime = OemApkInputs.runtimeLibrary(root, pin);
 
                 if (Files.notExists(runtime)) {
                     System.out.println("SKIP " + id + " " + name + ": qg-runtime absent");
@@ -451,15 +451,14 @@ public final class OemArm64LibrariesTest {
                         config,
                         root.resolve(".local/toolchains/native-sdk"),
                         root.resolve(
-                                ".local/toolchains/downloads/native/"
+                                ".local/toolchains/archive-"
                                         + Json.str(Json.obj(signing, "key"), "sha256")
                                         + ".blob"),
                         root.resolve(
-                                ".local/toolchains/downloads/native/"
+                                ".local/toolchains/archive-"
                                         + Json.str(Json.obj(signing, "cert"), "sha256")
                                         + ".blob"),
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
         var engine =
                 new Artifacts(
                         new Artifacts.PatchedProfile(selected, recipeMetadata),
@@ -473,7 +472,8 @@ public final class OemArm64LibrariesTest {
                         System.out::println);
 
         if (runtime != null) {
-            engine.useNativeComponent(Qinggan09NvramPackagingTest.RUNTIME, runtime);
+            engine.useNativeComponent(
+                    Qinggan09NvramPackagingTest.RUNTIME, OemApkInputs.runtimeHandoff(out, runtime));
         }
 
         if (dependencies.originals() != null) {

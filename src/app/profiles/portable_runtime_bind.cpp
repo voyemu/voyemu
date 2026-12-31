@@ -1,6 +1,7 @@
 #include "android_boot_pins.hpp"
 #include "machine_snapshot.hpp"
 #include "os/path_encoding.hpp"
+#include "pinned_asset.hpp"
 #include "portable_runtime_internal.hpp"
 
 // Binds a prepared machine configuration to this host: seed, SDK, ports and launch files.
@@ -201,11 +202,16 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                        profile_feature(retained_definition, "ui_observer_required"))) {
         const auto descriptor = portable_observer_descriptor(seed, manifest);
         const auto pin = descriptor.at("sha256").get<std::string>();
-        const auto dex = root / ".local/toolchains/portable-ui-observer" / pin / "classes.dex";
-        ensure_private_directory(dex.parent_path());
+        const auto dex = tool_file(root, pin, ToolFile::observer);
+        ordinary(dex);
 
         if (!std::filesystem::exists(dex)) {
-            copy_portable_image(seed / "observer/classes.dex", pin, dex, 0);
+            const auto source = seed / "observer/classes.dex";
+            const auto epoch = checked_file(source, pin, 8 * mib);
+            const auto bytes = os::read_private_file(source, 8 * mib);
+            need(bytes && checked_file(source, pin, 8 * mib) == epoch, "portable observer changed");
+            ensure_private_directory(dex.parent_path());
+            publish_tool_bytes(root, dex, *bytes, pin);
         }
 
         checked_file(dex, pin, 8 * mib);

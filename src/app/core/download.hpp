@@ -31,6 +31,7 @@ struct DownloadPin {
     // The console shows nothing of this download; its caller reports the phase it belongs to.
     bool quiet = false;
 };
+void validate_download_pin(const DownloadPin &);
 // The console name of a download: its name or the file name of its URL.
 std::string download_name(const DownloadPin &);
 // The progress arguments that name a download: name, and label and version when it has a label.
@@ -63,4 +64,12 @@ using DownloadTransport = std::function<void(const DownloadPin &, const Download
 DownloadedBlob download_pinned(const DownloadPin &, const std::filesystem::path &cache,
                                bool offline = false, std::uint64_t reserve_bytes = 20ULL << 30,
                                const DownloadTransport &transport = {});
+// Raw assets whose verified download is itself the installation. The caller
+// owns the destination lock and checks the component format before exclusive
+// publication.
+DownloadedBlob download_asset_file(const DownloadPin &, const std::filesystem::path &destination,
+                                   const std::filesystem::path &stage, bool offline,
+                                   std::uint64_t reserve, const DownloadTransport &transport,
+                                   const std::function<void(const std::filesystem::path &)> &check,
+                                   bool executable = false);
 } // namespace voyemu

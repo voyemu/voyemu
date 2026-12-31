@@ -4,12 +4,15 @@
 #include "native_bridge.hpp"
 #include "native_ndk_fixture.hpp"
 #include "os/https.hpp"
+#include "os/platform.hpp"
+#include "os/process.hpp"
 #include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
 #include "qnx_link_interface.hpp"
 #include "source_edits.hpp"
 #include "toolchain_manifest.hpp"
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <fstream>
@@ -17,6 +20,7 @@
 #include <iterator>
 #include <limits>
 #include <set>
+#include <vector>
 using namespace voyemu;
 
 static void check(bool value, const char *message) {
@@ -438,6 +442,103 @@ int main(int argc, char **argv) {
             file.write(reinterpret_cast<const char *>(executable.data()), executable.size());
         }
 
+        {
+            const auto old_root = root / "legacy";
+            const auto profile = old_root / "profiles/test";
+            ensure_private_directory(profile / "components/run");
+            write_private_json(profile / "profile.json",
+                               {{"local", true}, {"components", {{"run", "components/run"}}}});
+            write_private_json(profile / "components/run/component.json",
+                               read_private_json(source / "component.json"));
+            const auto sha = sha256_file(source / "src/fixture.elf");
+            const Json pins{{"test/run",
+                             {{"sha256", sha}, {"url", "https://example.invalid/test-run-model"}}}};
+            const auto legacy = old_root / ".local/toolchains/android-native" / sha / "model";
+            ensure_private_directory(legacy.parent_path());
+            std::filesystem::copy_file(source / "src/fixture.elf", legacy);
+            check(selected_android_asset(old_root, sha, "model").empty(), "ignore old ELF");
+            const auto receipt = install_native_component(
+                    old_root, "test", "run", pins, false, [&](const auto &, const auto &sink) {
+                        std::ifstream in(source / "src/fixture.elf", std::ios::binary);
+                        sink(std::string(std::istreambuf_iterator<char>(in), {}));
+                    });
+            const auto handoff = receipt.parent_path() / "model";
+            const auto installed = android_asset_path(old_root, sha, "model");
+            check(sha256_file(handoff) == sha && sha256_file(installed) == sha &&
+                          read_private_json(receipt).at("output_type") == "executable",
+                  "flat executable installation");
+            using P = std::filesystem::perms;
+            check(os::host_windows ||
+                          (std::filesystem::status(handoff).permissions() == P::owner_all &&
+                           std::filesystem::status(installed).permissions() ==
+                                   (P::owner_read | P::owner_write)),
+                  "only the named handoff is executable");
+        }
+
+        {
+            // A warm native cache refuses a workspace inside the store before any write: no
+            // transfer appears and the store keeps its file.
+            const auto guard_root = root / "workspace-guard";
+            const auto profile = guard_root / "profiles/test";
+            ensure_private_directory(profile / "components/run");
+            write_private_json(profile / "profile.json",
+                               {{"local", true}, {"components", {{"run", "components/run"}}}});
+            write_private_json(profile / "components/run/component.json",
+                               read_private_json(source / "component.json"));
+            const auto guard_sha = sha256_file(source / "src/fixture.elf");
+            const Json guard_pins{
+                    {"test/run",
+                     {{"sha256", guard_sha}, {"url", "https://example.invalid/test-run-model"}}}};
+            const auto store = guard_root / ".local/toolchains";
+            ensure_private_directory(store);
+            const auto warm = android_asset_path(guard_root, guard_sha, "model");
+            std::filesystem::copy_file(source / "src/fixture.elf", warm);
+            using P = std::filesystem::perms;
+            std::filesystem::permissions(warm, P::owner_read | P::owner_write);
+            const auto original_mode = std::filesystem::status(warm).permissions();
+            check(os::host_windows || original_mode == (P::owner_read | P::owner_write),
+                  "POSIX warm cache starts private");
+            const auto *env = std::getenv("VOYEMU_WORK_DIR");
+            const std::string saved = env ? env : "";
+            const auto refuse = [&](const std::filesystem::path &inside) {
+                check(os::set_environment_variable("VOYEMU_WORK_DIR", inside.string()),
+                      "set VOYEMU_WORK_DIR");
+                bool refused = false;
+
+                try {
+                    (void)install_native_component(guard_root, "test", "run", guard_pins, true);
+                } catch (const VoyemuError &error) {
+                    refused = error.code() == "DOWNLOAD_CACHE";
+                }
+
+                auto names = std::vector<std::string>{warm.filename().string()};
+
+                if (inside != store) {
+                    names.push_back(inside.filename().string());
+                }
+
+                std::sort(names.begin(), names.end());
+                auto found = std::vector<std::string>{};
+
+                for (const auto &entry : std::filesystem::directory_iterator(store)) {
+                    found.push_back(entry.path().filename().string());
+                }
+
+                std::sort(found.begin(), found.end());
+                check(refused && found == names &&
+                              !std::filesystem::exists(guard_root / ".local/work") &&
+                              !std::filesystem::exists(store / "tmp") &&
+                              sha256_file(warm) == guard_sha &&
+                              std::filesystem::status(warm).permissions() == original_mode,
+                      "a warm native cache refuses a workspace inside the store");
+            };
+            refuse(store);
+            ensure_private_directory(store / "sub");
+            refuse(store / "sub");
+            check(os::set_environment_variable("VOYEMU_WORK_DIR", saved),
+                  "restore VOYEMU_WORK_DIR");
+        }
+
         for (const std::uint64_t floor : std::vector<std::uint64_t>{8ULL << 30, 20ULL << 30}) {
             const auto required = floor + (256ULL << 20);
             const auto suffix = std::to_string(floor);
@@ -747,15 +848,50 @@ int main(int argc, char **argv) {
         build_native_component(private_component, compiler, pin, root / "private-direct", 0);
         const auto private_binary = root / "private-direct/libown.so";
         const auto private_sha = sha256_file(private_binary);
-        const auto native_cache = root / ".local/toolchains/android-native" / private_sha;
-        ensure_private_directory(native_cache);
-        std::filesystem::copy_file(private_binary, native_cache / "libown.so");
         const Json private_pins{{"private/own",
                                  {{"sha256", private_sha},
                                   {"url", "https://example.invalid/private-own-libown.so"}}}};
-        const auto direct = install_native_component(root, "private", "own", private_pins, true);
+        const auto direct = install_native_component(
+                root, "private", "own", private_pins, false,
+                [&](const DownloadPin &, const DownloadSink &sink) {
+                    std::ifstream in(private_binary, std::ios::binary);
+                    sink(std::string(std::istreambuf_iterator<char>(in), {}));
+                });
+        check(sha256_file(root / ".local/toolchains" /
+                          ("android-native-" + private_sha + ".elf")) == private_sha &&
+                      !std::filesystem::exists(root /
+                                               ".local/toolchains/downloads/android-native") &&
+                      !std::filesystem::exists(root / ".local/toolchains/android-native"),
+              "native download is the installation");
         check(std::filesystem::is_regular_file(direct.parent_path() / "libown.so"),
               "local profile remains directly buildable and installable");
+        check(os::host_windows ||
+                      std::filesystem::status(direct.parent_path() / "libown.so").permissions() ==
+                              (std::filesystem::perms::owner_read |
+                               std::filesystem::perms::owner_write),
+              "shared library handoff is not executable");
+        auto unknown = local;
+        unknown["outputType"] = "unknown";
+        write_private_json(private_component / "component.json", unknown);
+        bool invalid_type = false;
+        try {
+            (void)install_native_component(root, "private", "own", private_pins, true);
+        } catch (const VoyemuError &error) {
+            invalid_type = error.code() == "COMPONENT_RECIPE";
+        }
+
+        check(invalid_type, "unknown output type rejected on reuse");
+        write_private_json(private_component / "component.json", local);
+        auto unsafe = private_pins;
+        unsafe["private/own"]["url"] = "http://example.invalid/private-own-libown.so";
+        bool invalid_url = false;
+        try {
+            (void)install_native_component(root, "private", "own", unsafe, true);
+        } catch (const VoyemuError &error) {
+            invalid_url = error.code() == "DOWNLOAD_PIN";
+        }
+
+        check(invalid_url, "warm native cache requires HTTPS");
         bool malformed_pin = false;
         try {
             (void)install_native_component(root, "private", "own",
@@ -786,8 +922,8 @@ int main(int argc, char **argv) {
             }
 
             check(code == "DOWNLOAD_HTTP" && requests > 0 &&
-                          !std::filesystem::exists(root / ".local/toolchains/android-native" /
-                                                   std::string(64, 'b') / "libown.so"),
+                          !std::filesystem::exists(
+                                  android_asset_path(root, std::string(64, 'b'), "libown.so")),
                   "an unpublished asset stops with its download error and builds nothing");
         }
 
@@ -837,9 +973,10 @@ int main(int argc, char **argv) {
         const Json x86_pins{{"x86/own/x86_64",
                              {{"sha256", x86_sha},
                               {"url", "https://example.invalid/x86-own-x86_64-libown.so"}}}};
-        const auto x86_cache = root / ".local/toolchains/android-native" / x86_sha;
-        ensure_private_directory(x86_cache);
-        std::filesystem::copy_file(root / "x86-compiler/libown.so", x86_cache / "libown.so");
+        const auto x86_cache = android_asset_path(root, x86_sha, "libown.so");
+        std::filesystem::copy_file(root / "x86-compiler/libown.so", x86_cache);
+        std::filesystem::permissions(x86_cache, std::filesystem::perms::owner_read |
+                                                        std::filesystem::perms::owner_write);
         const auto install_x86 = [&] {
             return read_private_json(install_native_component(root, "x86", "own", x86_pins, true));
         };
@@ -887,7 +1024,7 @@ int main(int argc, char **argv) {
 
             check(mismatch, "cached x86 DSO rejected for ARM consumer");
             write_private_json(x86_component / "component.json", x86_definition);
-            std::ofstream(x86_cache / "libown.so", std::ios::app) << "corrupt";
+            std::ofstream(x86_cache, std::ios::app) << "corrupt";
             bool corrupt = false;
             try {
                 (void)install_x86();
@@ -1016,8 +1153,10 @@ int main(int argc, char **argv) {
                              {"sha256", x86_sha}}}},
               "public native assets follow shared and selected target component overlays");
         const auto alternate_asset = overlay.at("p/own/x86_64").at("asset").get<std::string>();
-        std::filesystem::copy_file(root / "overlay-export" / alternate_asset,
-                                   x86_cache / "libalternate.so");
+        std::filesystem::copy_file(root / "overlay-export" / alternate_asset, x86_cache,
+                                   std::filesystem::copy_options::overwrite_existing);
+        std::filesystem::permissions(x86_cache, std::filesystem::perms::owner_read |
+                                                        std::filesystem::perms::owner_write);
         const Json overlay_pins{
                 {"p/own/x86_64",
                  {{"sha256", x86_sha}, {"url", "https://example.invalid/" + alternate_asset}}}};

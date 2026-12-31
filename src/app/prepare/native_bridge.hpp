@@ -18,10 +18,9 @@ struct NativeBridge {
 // The descriptor that the Android base of definition names in native_bridge, or null.
 Json native_bridge_descriptor(const std::filesystem::path &root, const Json &definition);
 // Extracts the donated files once into .local/profiles/common/native-bridge/<archive SHA-256>/
-// from the pinned donor archive, which is downloaded into downloads; returns the verified tree.
+// from the pinned donor archive, in the shared tool store; returns the verified tree.
 NativeBridge prepare_native_bridge(const std::filesystem::path &root, const Json &descriptor,
-                                   const std::filesystem::path &downloads, bool offline,
-                                   std::uint64_t reserve_bytes);
+                                   bool offline, std::uint64_t reserve_bytes);
 // Verifies the extracted tree of descriptor without writing; returns its receipt.
 Json verify_native_bridge(const NativeBridge &bridge);
 // The property file text with each key of values set: a present key keeps its line position, a

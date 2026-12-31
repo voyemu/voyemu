@@ -52,6 +52,8 @@ struct ZipTreeEntry {
     std::string name;
     std::filesystem::path output;
     std::uint64_t bytes;
+    // Stream small managed files to a new owner-only handle, independent of umask.
+    bool private_output = false;
 };
 // Extract selected regular members to fresh paths under an owned staging tree. The exact name
 // policy admits case aliases, which then extract only to a case-sensitive volume.

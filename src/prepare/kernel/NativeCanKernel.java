@@ -530,13 +530,19 @@ final class NativeCanKernel {
         var hosts = Json.obj(toolchain, "hosts");
         require(hosts.containsKey(host), "No pinned kernel toolchain for host " + host);
         var hostPins = Json.obj(hosts, host);
-        var tools = KernelHostTools.install(project, host);
+        var tools = KernelHostTools.install(project, host, work);
         pin(tools.make().toRealPath(), Json.str(hostPins, "make_sha256"), "GNU make differs");
         Path compiler;
         String cc;
 
         if (api30) {
-            Path clang = Storage.confined(project, Json.str(hostPins, "clang_directory"));
+            Path clang =
+                    Storage.confined(
+                            work,
+                            "host/clang-"
+                                    + FilesSupport.hash(
+                                            Storage.confined(
+                                                    recipe, Json.str(hostPins, "clang_manifest"))));
             KernelHostTools.members(
                     clang, Storage.confined(recipe, Json.str(hostPins, "clang_manifest")), true);
             compiler = clang.resolve("bin");
@@ -579,9 +585,9 @@ final class NativeCanKernel {
                 String.join(
                         ":",
                         tools.androidBuildTools().resolve("bin").toString(),
-                        tools.sed().resolve("bin").toString(),
-                        tools.gzip().resolve("bin").toString(),
-                        tools.lz4().resolve("bin").toString(),
+                        tools.sed().toString(),
+                        tools.gzip().toString(),
+                        tools.lz4().toString(),
                         compiler.toString(),
                         env.get("PATH")));
         env.put("TMPDIR", tmp.toString());

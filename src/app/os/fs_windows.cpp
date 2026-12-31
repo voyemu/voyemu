@@ -580,7 +580,7 @@ bool ExclusiveFile::close() {
     return closed;
 }
 
-FileLock::FileLock(const std::filesystem::path &path, bool exclusive)
+FileLock::FileLock(const std::filesystem::path &path, bool exclusive, Protocol)
     : handle_(reinterpret_cast<std::intptr_t>(::CreateFileW(
               win32_file_path(path).c_str(), GENERIC_READ | GENERIC_WRITE,
               FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_ALWAYS,
@@ -617,6 +617,14 @@ FileLock::~FileLock() {
 
 bool FileLock::held() const {
     return reinterpret_cast<HANDLE>(handle_) != INVALID_HANDLE_VALUE;
+}
+
+bool FileLock::holds(const FileObject &object) const {
+    BY_HANDLE_FILE_INFORMATION info{};
+
+    return held() && GetFileInformationByHandle(reinterpret_cast<HANDLE>(handle_), &info) &&
+           info.nNumberOfLinks == 1 && info.dwVolumeSerialNumber == object.volume &&
+           ((std::uint64_t(info.nFileIndexHigh) << 32) | info.nFileIndexLow) == object.index;
 }
 
 DirectoryLock::DirectoryLock(const std::filesystem::path &directory,

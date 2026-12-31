@@ -99,12 +99,12 @@ public final class OemStockApksTest {
         var config =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         var signing = Json.obj(Json.obj(config, "signing"), "platform");
-        Path cache = root.resolve(".local/toolchains/downloads/native");
+        Path cache = root.resolve(".local/toolchains");
 
         for (String artifact : List.of("key", "cert")) {
             var pin = Json.obj(signing, artifact);
 
-            if (Files.notExists(cache.resolve(Json.str(pin, "sha256") + ".blob"))) {
+            if (Files.notExists(cache.resolve("archive-" + Json.str(pin, "sha256") + ".blob"))) {
                 System.out.println("SKIP platform signing " + artifact + " absent");
 
                 return false;
@@ -151,15 +151,14 @@ public final class OemStockApksTest {
                         config,
                         root.resolve(".local/toolchains/native-sdk"),
                         root.resolve(
-                                ".local/toolchains/downloads/native/"
+                                ".local/toolchains/archive-"
                                         + Json.str(Json.obj(signing, "key"), "sha256")
                                         + ".blob"),
                         root.resolve(
-                                ".local/toolchains/downloads/native/"
+                                ".local/toolchains/archive-"
                                         + Json.str(Json.obj(signing, "cert"), "sha256")
                                         + ".blob"),
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
         var engine =
                 new Artifacts(
                         new Artifacts.PatchedProfile(selected, Map.of()),

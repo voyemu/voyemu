@@ -5,6 +5,7 @@
 #include "import_scope.hpp"
 #include "machine_lock.hpp"
 #include "os/path_encoding.hpp"
+#include "pinned_asset.hpp"
 #include "source_selection.hpp"
 #include "vehicle_capture.hpp"
 
@@ -113,38 +114,43 @@ int deps_command(const Arguments &args, const Emit &emit) {
         progress::report("sdk_verify");
     }
 
-    auto result = step(
-            "sdk",
-            [&] {
-                return voyemu::install_native_dependencies(args.root, args.offline,
-                                                           preparation_margin);
-            },
-            false);
+    Json result;
+    {
+        const InstallationLocks locks(args.root, qnx_host_unavailable(args.root).empty()
+                                                         ? InstallationLocks::Scope::deps
+                                                         : InstallationLocks::Scope::sdk);
+        result = step(
+                "sdk",
+                [&] {
+                    return voyemu::install_native_dependencies(args.root, args.offline,
+                                                               preparation_margin, &locks);
+                },
+                false);
 
-    // While the QNX engine of this host is pending or its release asset is not published, deps
-    // reports it unavailable and machines run without the cluster.
-    try {
-        result["qnx_host"] = step("qnx_host", [&] {
-            const auto engine = voyemu::install_qnx_host(args.root, args.offline,
-                                                         preparation_margin);
-            const auto binding = voyemu::qnx_host_bindings_path(args.root);
+        // While the QNX engine of this host is pending or its release asset is not published, deps
+        // reports it unavailable and machines run without the cluster.
+        try {
+            result["qnx_host"] = step("qnx_host", [&] {
+                const auto engine = voyemu::install_qnx_host(args.root, args.offline,
+                                                             preparation_margin, &locks);
 
-            if (!std::filesystem::exists(std::filesystem::symlink_status(binding))) {
-                // First installation binds this host's verified engine, worker and ANGLE.
-                (void)voyemu::ensure_qnx_host_bindings(args.root, true);
+                // Revalidate the installed engine under the factory lock. A replaced CLI or a
+                // moved engine can invalidate managed bindings even when the file exists.
+                (void)voyemu::ensure_qnx_host_bindings(args.root, voyemu::QnxEngineMode::Installed,
+                                                       &locks);
+
+                return engine;
+            });
+        } catch (const std::runtime_error &error) {
+            const std::string_view message = error.what();
+
+            if (!message.starts_with("QNX_HOST_ASSET_MISSING:") &&
+                !message.starts_with("ASSET_MISSING:")) {
+                throw;
             }
 
-            return engine;
-        });
-    } catch (const std::runtime_error &error) {
-        const std::string_view message = error.what();
-
-        if (!message.starts_with("QNX_HOST_ASSET_MISSING:") &&
-            !message.starts_with("ASSET_MISSING:")) {
-            throw;
+            result["qnx_host"] = {{"status", "unavailable"}, {"reason", error.what()}};
         }
-
-        result["qnx_host"] = {{"status", "unavailable"}, {"reason", error.what()}};
     }
 
     if (voyemu::profile_has_android_base(args.root, args.profile, target)) {

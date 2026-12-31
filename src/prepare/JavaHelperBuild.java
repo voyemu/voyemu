@@ -11,11 +11,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -54,12 +56,81 @@ public final class JavaHelperBuild {
         }
     }
 
+    private static void privateDirectories(Path path) throws IOException {
+        if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.createDirectories(
+                    path,
+                    PosixFilePermissions.asFileAttribute(
+                            PosixFilePermissions.fromString("rwx------")));
+        } else {
+            Files.createDirectories(path);
+        }
+    }
+
+    private static OutputStream stageOutput(Path path) throws IOException {
+        if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            return Channels.newOutputStream(
+                    Files.newByteChannel(
+                            path,
+                            Set.of(StandardOpenOption.WRITE, StandardOpenOption.CREATE_NEW),
+                            PosixFilePermissions.asFileAttribute(
+                                    PosixFilePermissions.fromString("rw-------"))));
+        }
+
+        return Files.newOutputStream(path, StandardOpenOption.CREATE_NEW);
+    }
+
+    private static void stageCopy(Path source, Path target) throws IOException {
+        try (OutputStream out = stageOutput(target)) {
+            Files.copy(source, out);
+        }
+    }
+
+    private static void checkMode(Path path, boolean staged) throws IOException {
+        String name = path.getFileName().toString();
+        boolean jar = name.endsWith(".jar");
+
+        if (staged || jar || name.matches("archive-[0-9a-f]{64}\\.blob")) {
+            int mode = (int) Files.getAttribute(path, "unix:mode", LinkOption.NOFOLLOW_LINKS);
+            int permissions = mode & 07777;
+            need(
+                    permissions == 0600
+                            || permissions == 0644
+                            || (jar
+                                    && !staged
+                                    && !name.startsWith("jar-")
+                                    && (permissions == 0400 || permissions == 0444)
+                                    && !Files.isWritable(path)),
+                    jar ? "unsafe JAR mode" : "unsafe archive mode");
+        }
+    }
+
     private static String sha(Path path) throws Exception {
+        return sha(path, false);
+    }
+
+    private static String sha(Path path, boolean staged) throws Exception {
         need(
                 Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
                         && !Files.isSymbolicLink(path)
                         && Files.size(path) <= 256L * 1024 * 1024,
                 "ordinary bounded input required: " + path);
+
+        var before =
+                Files.readAttributes(
+                        ordinary(path),
+                        java.nio.file.attribute.BasicFileAttributes.class,
+                        LinkOption.NOFOLLOW_LINKS);
+        need(before.fileKey() != null, "input identity required");
+        boolean unix = path.getFileSystem().supportedFileAttributeViews().contains("unix");
+
+        if (unix) {
+            need(
+                    Files.getAttribute(path, "unix:nlink", LinkOption.NOFOLLOW_LINKS).equals(1),
+                    "hard-linked input");
+
+            checkMode(path, staged);
+        }
 
         try (InputStream in = Files.newInputStream(path)) {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
@@ -69,6 +140,25 @@ public final class JavaHelperBuild {
                 if (n > 0) {
                     digest.update(buffer, 0, n);
                 }
+            }
+
+            var after =
+                    Files.readAttributes(
+                            ordinary(path),
+                            java.nio.file.attribute.BasicFileAttributes.class,
+                            LinkOption.NOFOLLOW_LINKS);
+            need(
+                    before.fileKey().equals(after.fileKey())
+                            && before.size() == after.size()
+                            && before.lastModifiedTime().equals(after.lastModifiedTime())
+                            && (!unix
+                                    || Files.getAttribute(
+                                                    path, "unix:nlink", LinkOption.NOFOLLOW_LINKS)
+                                            .equals(1)),
+                    "input changed");
+
+            if (unix) {
+                checkMode(path, staged);
             }
 
             return HexFormat.of().formatHex(digest.digest());
@@ -86,28 +176,29 @@ public final class JavaHelperBuild {
     }
 
     private static Path dependency(
-            Path cache, Path sdk, Path javaSdk, String filename, String expected, boolean sdkTool)
+            Path cache,
+            Path javaSdk,
+            String filename,
+            String expected,
+            boolean sdkTool,
+            boolean mounted)
             throws Exception {
         need(
                 expected.matches("[a-f0-9]{64}") && filename.matches("[A-Za-z0-9_.-]+\\.jar"),
                 "dependency pin/name");
-        List<Path> candidates = new ArrayList<>();
-        candidates.add(cache.resolve(filename));
-        candidates.add(cache.resolve(expected));
-        candidates.add(cache.resolve(expected + ".blob"));
+        Path candidate =
+                (sdkTool ? javaSdk : cache)
+                        .resolve(mounted ? filename : "jar-" + expected + ".jar");
 
-        if (sdkTool) {
-            candidates.add(javaSdk.resolve("build-tools/36.1.0/lib").resolve(filename));
-            candidates.add(sdk.resolve("build-tools/36.1.0/lib").resolve(filename));
+        if (!mounted) {
+            checkRole(candidate, expected);
         }
 
-        for (Path candidate : candidates) {
-            if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
-                candidate = ordinary(candidate);
-                need(sha(candidate).equals(expected), "dependency SHA mismatch: " + filename);
+        if (Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
+            candidate = ordinary(candidate);
+            need(sha(candidate).equals(expected), "dependency SHA mismatch: " + filename);
 
-                return candidate;
-            }
+            return candidate;
         }
 
         throw new FileNotFoundException(
@@ -126,6 +217,160 @@ public final class JavaHelperBuild {
                 "fetch destinations must stay inside project .local");
     }
 
+    private static Path temporary(Path root, Path target) throws Exception {
+        String work = System.getenv("VOYEMU_WORK_DIR");
+        Path tmp =
+                ordinary(
+                        (work == null || work.isEmpty()
+                                        ? root.resolve(".local/work")
+                                        : Path.of(work))
+                                .resolve("tmp"));
+
+        need(
+                !tmp.startsWith(root.resolve(".local/toolchains")),
+                "private staging outside tool store required");
+        privateDirectories(tmp);
+        need(
+                Files.getFileStore(tmp).equals(Files.getFileStore(target.getParent())),
+                "same-volume staging required");
+
+        return tmp.resolve("java-" + UUID.randomUUID());
+    }
+
+    private static void checkRole(Path target, String sha) throws Exception {
+        need(sha.matches("[a-f0-9]{64}"), "full dependency SHA-256 required");
+        Path store = target.getParent();
+
+        for (String name :
+                List.of(
+                        "jar-" + sha + ".jar",
+                        "archive-" + sha + ".blob",
+                        "archive-" + sha + ".zip",
+                        "archive-" + sha + ".tar.gz",
+                        "archive-" + sha + ".tar.bz2",
+                        "archive-" + sha + ".tar.xz",
+                        "archive-" + sha + ".deb",
+                        "archive-" + sha + ".ttf",
+                        "direct-" + sha + ".sha256",
+                        "source-" + sha,
+                        "downloads/sources/" + sha,
+                        "android-java-" + sha + ".zip",
+                        "android-native-" + sha + ".elf",
+                        "qnx-module-" + sha + ".bin",
+                        "license-" + sha + ".txt",
+                        "observer-" + sha + ".dex",
+                        "e2fs-" + sha,
+                        "e2fs-" + sha + ".exe")) {
+            Path other = store.resolve(name);
+            need(
+                    target.equals(other)
+                            || Files.notExists(ordinary(other), LinkOption.NOFOLLOW_LINKS),
+                    "conflicting tool address: " + other);
+        }
+
+        Path claim = ordinary(store.resolve(".publish-" + sha));
+
+        if (!Files.notExists(claim, LinkOption.NOFOLLOW_LINKS)) {
+            // A matching publisher can retire its claim during inspection.
+            need(
+                    sameClaim(claim, target.getFileName())
+                            || Files.notExists(claim, LinkOption.NOFOLLOW_LINKS),
+                    "conflicting publication for " + sha);
+        }
+    }
+
+    private static boolean sameClaim(Path claim, Path name) throws Exception {
+        try (var entries = Files.list(ordinary(claim))) {
+            Path marker = claim.resolve(name);
+
+            return entries.limit(2).toList().equals(List.of(marker))
+                    && Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)
+                    && (!marker.getFileSystem().supportedFileAttributeViews().contains("unix")
+                            || Files.getAttribute(marker, "unix:nlink", LinkOption.NOFOLLOW_LINKS)
+                                    .equals(1));
+        } catch (java.nio.file.NoSuchFileException retired) {
+            return false;
+        }
+    }
+
+    // A nonempty directory cannot replace another claim. A matching writer
+    // may finish publication even if the first writer has stopped.
+    private static void install(Path temporary, Path target, String sha, DownloadLock held)
+            throws Exception {
+        Path claim = ordinary(target.resolveSibling(".publish-" + sha));
+        Path stage = Files.createTempDirectory(temporary.getParent(), "java-claim-");
+        Path name = target.getFileName();
+
+        Files.createFile(stage.resolve(name));
+        Object key =
+                Files.readAttributes(stage, java.nio.file.attribute.BasicFileAttributes.class)
+                        .fileKey();
+        need(key != null, "claim identity required");
+        Path owned = stage;
+
+        try {
+            held.verify();
+
+            try {
+                Files.move(stage, claim);
+                owned = claim;
+            } catch (IOException race) {
+                if (!sameClaim(claim, name)
+                        && !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("conflicting publication for " + sha, race);
+                }
+            }
+
+            checkRole(target, sha);
+
+            if (Files.notExists(ordinary(target), LinkOption.NOFOLLOW_LINKS)) {
+                try {
+                    held.verify();
+                    Files.move(temporary, target);
+                } catch (java.nio.file.FileAlreadyExistsException race) {
+                    need(
+                            Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS),
+                            "publication conflict");
+                }
+            }
+        } finally {
+            if (key.equals(
+                    Files.readAttributes(
+                                    owned,
+                                    java.nio.file.attribute.BasicFileAttributes.class,
+                                    LinkOption.NOFOLLOW_LINKS)
+                            .fileKey())) {
+                if (owned.equals(claim)) {
+                    Files.move(claim, stage);
+                }
+
+                Files.delete(stage.resolve(name));
+                Files.delete(stage);
+            }
+        }
+    }
+
+    // Java and C++ hold this same range. The bootstrap can still win;
+    // ATOMIC_MOVE would allow replacing its file, so request a same-store
+    // move without replacement and verify the published bytes in either case.
+    private static synchronized void publish(
+            DownloadLock writer, Path temporary, Path target, String expected) throws Exception {
+        checkRole(target, expected);
+        writer.publish(held -> {
+            need(sha(temporary, true).equals(expected), "staged dependency changed");
+            checkRole(target, expected);
+
+            if (Files.notExists(ordinary(target), LinkOption.NOFOLLOW_LINKS)) {
+                held.verify();
+                install(temporary, target, expected, held);
+            }
+
+            need(sha(target).equals(expected), "published dependency differs");
+
+            return target;
+        });
+    }
+
     private static Path lockedPublish(
             Path root, Path target, String expected, long maximum, long exact, InputStream input)
             throws Exception {
@@ -133,7 +378,8 @@ public final class JavaHelperBuild {
         need(
                 expected.matches("[a-f0-9]{64}") && maximum > 0 && maximum <= 256L * 1024 * 1024,
                 "publication pin/bound");
-        Files.createDirectories(target.getParent());
+        checkRole(target, expected);
+        privateDirectories(target.getParent());
 
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             need(
@@ -149,11 +395,8 @@ public final class JavaHelperBuild {
             return target;
         }
 
-        Path lock = target.resolveSibling(target.getFileName() + ".lock"),
-                temporary =
-                        target.resolveSibling(
-                                "." + target.getFileName() + ".part-" + UUID.randomUUID());
-        Files.createDirectory(lock);
+        var writer = DownloadLock.inspect(root.resolve(".local/toolchains"));
+        Path temporary = temporary(root, target);
 
         try (input) {
             need(
@@ -161,8 +404,7 @@ public final class JavaHelperBuild {
                             >= maximum + 64L * 1024 * 1024,
                     "disk reserve for bounded dependency");
 
-            try (OutputStream out =
-                    Files.newOutputStream(temporary, StandardOpenOption.CREATE_NEW)) {
+            try (OutputStream out = stageOutput(temporary)) {
                 byte[] buffer = new byte[65536];
                 long size = 0;
 
@@ -182,16 +424,12 @@ public final class JavaHelperBuild {
             }
 
             need(sha(temporary).equals(expected), "entry SHA256 differs");
-            need(
-                    !Files.exists(target, LinkOption.NOFOLLOW_LINKS),
-                    "cache destination appeared during publication");
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+            publish(writer, temporary, target, expected);
             need(sha(target).equals(expected), "published entry SHA256 differs");
 
             return target;
         } finally {
             Files.deleteIfExists(temporary);
-            Files.delete(lock);
         }
     }
 
@@ -208,7 +446,7 @@ public final class JavaHelperBuild {
             this.file = file;
             this.maximum = maximum;
             this.exact = exact;
-            output = Files.newOutputStream(file, StandardOpenOption.CREATE_NEW);
+            output = stageOutput(file);
         }
 
         @Override
@@ -315,6 +553,7 @@ public final class JavaHelperBuild {
         need(
                 expected.matches("[a-f0-9]{64}") && maximum > 0 && maximum <= 256L * 1024 * 1024,
                 "download pin/bound");
+        checkRole(target, expected);
 
         if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             need(
@@ -334,12 +573,9 @@ public final class JavaHelperBuild {
                         && uri.getUserInfo() == null
                         && (uri.getPort() == -1 || uri.getPort() == 443),
                 "pinned HTTPS URL required");
-        Files.createDirectories(target.getParent());
-        Path lock = target.resolveSibling(target.getFileName() + ".lock"),
-                temporary =
-                        target.resolveSibling(
-                                "." + target.getFileName() + ".download-" + UUID.randomUUID());
-        Files.createDirectory(lock);
+        privateDirectories(target.getParent());
+        var writer = DownloadLock.inspect(root.resolve(".local/toolchains"));
+        Path temporary = temporary(root, target);
         DownloadBody body = null;
         CompletableFuture<HttpResponse<Path>> pending = null;
 
@@ -377,10 +613,7 @@ public final class JavaHelperBuild {
             HttpResponse<Path> response = pending.get(190, TimeUnit.SECONDS);
             need("https".equals(response.uri().getScheme()), "download redirected away from HTTPS");
             need(sha(temporary).equals(expected), "download SHA256 differs");
-            need(
-                    !Files.exists(target, LinkOption.NOFOLLOW_LINKS),
-                    "cache destination appeared during download");
-            Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
+            publish(writer, temporary, target, expected);
 
             return target;
         } catch (Exception error) {
@@ -396,7 +629,6 @@ public final class JavaHelperBuild {
             throw error;
         } finally {
             Files.deleteIfExists(temporary);
-            Files.delete(lock);
         }
     }
 
@@ -405,20 +637,14 @@ public final class JavaHelperBuild {
         String expected = Json.str(spec, "sha256"), url = Json.str(spec, "url");
 
         need(expected.matches("[a-f0-9]{64}"), "SDK archive pin");
-        List<Path> candidates =
-                List.of(archives.resolve(expected + ".zip"), archives.resolve(expected + ".blob"));
-
-        for (Path p : candidates) {
-            if (Files.exists(p, LinkOption.NOFOLLOW_LINKS)) {
-                p = ordinary(p);
-                need(sha(p).equals(expected), "cached SDK archive differs from pin");
-
-                return p;
-            }
-        }
 
         return fetch(
-                root, archives.resolve(expected + ".zip"), url, expected, 256L * 1024 * 1024, -1);
+                root,
+                archives.resolve("archive-" + expected + ".blob"),
+                url,
+                expected,
+                256L * 1024 * 1024,
+                -1);
     }
 
     /** SDK archive entry selected by its full name or by its path suffix. */
@@ -527,36 +753,24 @@ public final class JavaHelperBuild {
         for (String name : List.of("d8", "apksigner")) {
             String filename = name + ".jar",
                     expected = Json.str(Json.obj(toolPins, name), "sha256");
-            Path target = javaSdk.resolve("build-tools/36.1.0/lib/" + filename);
+            Path target = javaSdk.resolve("jar-" + expected + ".jar");
+            checkRole(target, expected);
 
             if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
                 need(sha(ordinary(target)).equals(expected), "existing Java SDK JAR differs");
             } else {
-                Path full = sdk.resolve("build-tools/36.1.0/lib/" + filename);
-
-                if (Files.exists(full, LinkOption.NOFOLLOW_LINKS)) {
-                    need(sha(ordinary(full)).equals(expected), "full SDK JAR differs");
-                    lockedPublish(
-                            root,
-                            target,
-                            expected,
-                            128L * 1024 * 1024,
-                            Files.size(full),
-                            Files.newInputStream(full));
-                } else {
-                    if (buildArchive == null) {
-                        buildArchive = archive(root, archives, buildSpec);
-                    }
-
-                    extractJar(
-                            root,
-                            buildArchive,
-                            Json.str(buildSpec, "sha256"),
-                            target,
-                            new SdkEntry("lib/" + filename, false),
-                            expected,
-                            -1);
+                if (buildArchive == null) {
+                    buildArchive = archive(root, archives, buildSpec);
                 }
+
+                extractJar(
+                        root,
+                        buildArchive,
+                        Json.str(buildSpec, "sha256"),
+                        target,
+                        new SdkEntry("lib/" + filename, false),
+                        expected,
+                        -1);
             }
 
             files.put(
@@ -568,7 +782,8 @@ public final class JavaHelperBuild {
         Map<String, Object> platformJar = Json.obj(sdkSpec, "platformJar");
         String platformPin = Json.str(platformJar, "sha256");
         long platformBytes = Json.integer(platformJar, "bytes");
-        Path platform = javaSdk.resolve("platforms/android-34/android.jar");
+        Path platform = javaSdk.resolve("jar-" + platformPin + ".jar");
+        checkRole(platform, platformPin);
 
         if (Files.exists(platform, LinkOption.NOFOLLOW_LINKS)) {
             need(
@@ -588,7 +803,7 @@ public final class JavaHelperBuild {
         }
 
         files.put(
-                "platforms/android-34/android.jar",
+                javaSdk.relativize(platform).toString().replace(java.io.File.separatorChar, '/'),
                 Map.of("sha256", platformPin, "bytes", Files.size(platform)));
 
         return Map.of(
@@ -709,21 +924,25 @@ public final class JavaHelperBuild {
     }
 
     // The java-helper asset: the helper of ROOT built offline from LIBRARIES and the SDK JARs of
-    // ROOT/.local/toolchains/java-sdk, packed by the ZIP packer as OUTPUT/java-helper.zip.
+    // ROOT/.local/toolchains, packed by the ZIP packer as OUTPUT/java-helper.zip.
     // d8.jar and apksigner.jar stay out; preparation adds them from its own Java SDK.
-    private static void asset(Path root, Path libraries, Path output) throws Exception {
+    private static void asset(Path root, Path libraries, Path output, boolean mounted)
+            throws Exception {
         need(!Files.exists(output, LinkOption.NOFOLLOW_LINKS), "fresh asset output required");
+        need(
+                output.startsWith(root) && !output.startsWith(root.resolve(".local/toolchains")),
+                "private asset output required");
         Path helper = output.resolve("helper");
         Files.createDirectories(output);
         build(
                 new String[] {
                     root.toString(),
                     libraries.toString(),
-                    root.resolve(".local/toolchains/java-sdk").toString(),
+                    root.resolve(".local/toolchains/native-sdk").toString(),
                     helper.toString(),
                     "-",
-                    "offline",
-                    root.resolve(".local/toolchains/downloads/sdk").toString()
+                    mounted ? "mounted-offline" : "offline",
+                    root.resolve(".local/toolchains").toString()
                 });
         Map<String, Path> entries = new TreeMap<>();
 
@@ -742,7 +961,7 @@ public final class JavaHelperBuild {
         for (var e : entries.entrySet()) {
             Path file = tree.resolve(e.getKey());
             Files.createDirectories(file.getParent());
-            Files.copy(e.getValue(), file);
+            stageCopy(e.getValue(), file);
         }
 
         removeOwned(helper);
@@ -756,11 +975,12 @@ public final class JavaHelperBuild {
         // the same on every host and runner.
         java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
 
-        if (args.length == 4 && args[0].equals("asset")) {
+        if (args.length == 4 && (args[0].equals("asset") || args[0].equals("mounted-asset"))) {
             asset(
                     ordinary(Path.of(args[1])),
                     ordinary(Path.of(args[2])),
-                    ordinary(Path.of(args[3])));
+                    ordinary(Path.of(args[3])),
+                    args[0].equals("mounted-asset"));
 
             return;
         }
@@ -768,33 +988,52 @@ public final class JavaHelperBuild {
         build(args);
     }
 
-    private static void build(String[] args) throws Exception {
+    private static Path inputDirectory(
+            Path root, Path cache, Path javaSdk, Path archives, Path output, String mode)
+            throws Exception {
         need(
-                args.length == 7 || args.length == 8,
-                "root cache sdk destination resource-snapshot-or-dash offline-or-fetch"
-                        + " archive-cache [source-snapshot], or asset root libraries output");
-        need(Runtime.version().feature() >= 25, "JDK25 or newer required");
-        Path root = ordinary(Path.of(args[0])),
-                cache = ordinary(Path.of(args[1])),
-                sdk = ordinary(Path.of(args[2])),
-                output = ordinary(Path.of(args[3])),
-                javaSdk = root.resolve(".local/toolchains/java-sdk"),
-                archives = ordinary(Path.of(args[6]));
-        need(
-                args[5].equals("offline") || args[5].equals("fetch"),
+                mode.equals("offline") || mode.equals("fetch") || mode.equals("mounted-offline"),
                 "explicit offline/fetch mode required");
-        boolean online = args[5].equals("fetch");
+        boolean online = mode.equals("fetch");
+
+        boolean mounted = mode.equals("mounted-offline");
+
+        if (mounted) {
+            need(
+                    cache.equals(javaSdk.resolve("java/libraries"))
+                            && output.startsWith(root.resolve(".local/work/java-helper/asset")),
+                    "expected mounted inputs and private output");
+            String version =
+                    Json.str(
+                            Json.obj(
+                                    Json.object(
+                                            Json.parse(
+                                                    Files.readString(
+                                                            root.resolve(
+                                                                    "src/app/toolchain.json")))),
+                                    "sdk"),
+                            "buildTools");
+            javaSdk = ordinary(javaSdk.resolve("java-sdk/build-tools/" + version + "/lib"));
+        }
 
         if (online) {
+            need(cache.equals(javaSdk), "shared library store required");
+            need(archives.equals(javaSdk), "shared archive store required");
             ownedDestination(root, cache);
             ownedDestination(root, archives);
         }
 
         need(
                 output.startsWith(root)
+                        && !output.startsWith(root.resolve(".local/toolchains"))
                         && !output.equals(root)
                         && !Files.exists(output, LinkOption.NOFOLLOW_LINKS),
                 "fresh output inside project required");
+
+        return javaSdk;
+    }
+
+    private static Path sourceSnapshot(Path root, String[] args) throws Exception {
         Path sourceRoot = args.length == 8 ? ordinary(Path.of(args[7])) : root;
 
         if (args.length == 8) {
@@ -804,6 +1043,30 @@ public final class JavaHelperBuild {
                     "owned source snapshot required");
         }
 
+        return sourceRoot;
+    }
+
+    private static void build(String[] args) throws Exception {
+
+        need(
+                args.length == 7 || args.length == 8,
+                "root cache sdk destination resource-snapshot-or-dash offline-or-fetch"
+                        + " archive-cache [source-snapshot], or asset root libraries output");
+        need(Runtime.version().feature() >= 25, "JDK25 or newer required");
+        Path root = ordinary(Path.of(args[0])),
+                cache = ordinary(Path.of(args[1])),
+                sdk = ordinary(Path.of(args[2])),
+                output = ordinary(Path.of(args[3])),
+                javaSdk = root.resolve(".local/toolchains"),
+                archives = ordinary(Path.of(args[6]));
+        boolean online = args[5].equals("fetch"), mounted = args[5].equals("mounted-offline");
+        javaSdk = inputDirectory(root, cache, javaSdk, archives, output, args[5]);
+
+        if (!mounted) {
+            DownloadLock.inspect(javaSdk);
+        }
+
+        Path sourceRoot = sourceSnapshot(root, args);
         Path librariesSpec = root.resolve("src/prepare/libraries.json"),
                 toolsSpec = root.resolve("src/prepare/toolchain.json");
         String librarySpecPin = sha(librariesSpec),
@@ -816,7 +1079,12 @@ public final class JavaHelperBuild {
         Map<String, Object> javaSdkInfo =
                 online ? prepareJavaSdk(root, sdk, javaSdk, archives, toolPins) : Map.of();
         List<Dep> dependencies =
-                dependencies(root, cache, sdk, javaSdk, librariesSpec, toolPins, online);
+                dependencies(root, cache, javaSdk, librariesSpec, toolPins, online, mounted);
+
+        if (!mounted) {
+            DownloadLock.inspect(javaSdk);
+        }
+
         Files.createDirectories(output.getParent());
         Path stage =
                 output.getParent()
@@ -832,7 +1100,7 @@ public final class JavaHelperBuild {
 
             for (Dep d : dependencies) {
                 Path target = lib.resolve(d.filename());
-                Files.copy(d.path(), target);
+                stageCopy(d.path(), target);
                 need(sha(target).equals(d.sha()), "copied dependency differs");
                 classpath.add(target);
                 depReceipt.add(
@@ -907,10 +1175,13 @@ public final class JavaHelperBuild {
             receipt.put("java_required", true);
             receipt.put("graal_required", false);
             receipt.put("scope", "source preparation helper invoked by the native Voyemu CLI");
-            Files.writeString(
-                    stage.resolve("build-receipt.json"),
-                    Json.write(receipt) + "\n",
-                    StandardOpenOption.CREATE_NEW);
+
+            try (OutputStream out = stageOutput(stage.resolve("build-receipt.json"))) {
+                out.write(
+                        (Json.write(receipt) + "\n")
+                                .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+
             removeOwned(classes);
             Files.move(stage, output, StandardCopyOption.ATOMIC_MOVE);
             published = true;
@@ -925,11 +1196,11 @@ public final class JavaHelperBuild {
     private static List<Dep> dependencies(
             Path root,
             Path cache,
-            Path sdk,
             Path javaSdk,
             Path librariesSpec,
             Map<String, Object> toolPins,
-            boolean online)
+            boolean online,
+            boolean mounted)
             throws Exception {
         List<Dep> dependencies = new ArrayList<>();
         Set<String> names = new HashSet<>();
@@ -941,7 +1212,7 @@ public final class JavaHelperBuild {
             Path selected;
 
             try {
-                selected = dependency(cache, sdk, javaSdk, filename, expected, false);
+                selected = dependency(cache, javaSdk, filename, expected, false, mounted);
             } catch (FileNotFoundException absent) {
                 if (!online) {
                     throw absent;
@@ -952,7 +1223,7 @@ public final class JavaHelperBuild {
                 selected =
                         fetch(
                                 root,
-                                cache.resolve(filename),
+                                cache.resolve("jar-" + expected + ".jar"),
                                 Json.str(d, "url"),
                                 expected,
                                 32L * 1024 * 1024,
@@ -971,7 +1242,7 @@ public final class JavaHelperBuild {
                             name,
                             filename,
                             expected,
-                            dependency(cache, sdk, javaSdk, filename, expected, true)));
+                            dependency(cache, javaSdk, filename, expected, true, mounted)));
         }
 
         need(dependencies.size() <= 64, "dependency count");
@@ -1066,8 +1337,7 @@ public final class JavaHelperBuild {
         manifest.write(manifestBytes);
         Path jar = stage.resolve("voyemu-java-helper.jar");
 
-        try (JarOutputStream out =
-                new JarOutputStream(Files.newOutputStream(jar, StandardOpenOption.CREATE_NEW))) {
+        try (JarOutputStream out = new JarOutputStream(stageOutput(jar))) {
             jarEntry(out, "META-INF/MANIFEST.MF", manifestBytes.toByteArray());
 
             try (var walk = Files.walk(classes)) {

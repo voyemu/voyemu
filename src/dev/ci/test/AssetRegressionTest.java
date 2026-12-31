@@ -174,41 +174,88 @@ final class AssetRegressionTest extends AssetProtocol {
     static void windowsTools(Path state) throws Exception {
         Path root = dir(state),
                 ci = Files.createDirectories(root.resolve("src/dev/ci")),
-                tools = Files.createDirectories(root.resolve(".local/toolchains/downloads"));
+                tools = Files.createDirectories(root.resolve(".local/toolchains"));
 
         Files.createDirectories(root.resolve("src/app"));
         Files.copy(
                 HERE.resolve("src/dev/ci/windows-tools.cmake"), ci.resolve("windows-tools.cmake"));
+        Path scripts = Files.createDirectories(root.resolve("src/dev/toolchains"));
+
+        for (String script : List.of("install.cmake", "download.cmake")) {
+            Files.copy(HERE.resolve("src/dev/toolchains/" + script), scripts.resolve(script));
+        }
+
         var pins = new TreeMap<String, Object>();
 
         for (String n : List.of("zig", "jdk", "cmake", "ninja", "ccache")) {
             String directory = ".local/toolchains/" + (n.equals("zig") ? "zig-0.15.2" : n);
-            Path dir = Files.createDirectories(root.resolve(directory));
-            Path archive = tools.resolve(n + ".zip");
-            Files.writeString(dir.resolve(n + ".exe"), n);
+            Path archive = root.resolve(n + ".zip");
 
             try (var z = new ZipOutputStream(Files.newOutputStream(archive))) {
                 z.putNextEntry(new ZipEntry("wrap/" + n + ".exe"));
                 z.write(n.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+
+                if (n.equals("ninja") || n.equals("ccache")) {
+                    // Exercise flattening and the host executable on POSIX test runners.
+                    z.putNextEntry(new ZipEntry("wrap/bin/" + n));
+                    z.write(1);
+                    z.putNextEntry(new ZipEntry("wrap/doc/license"));
+                    z.write(2);
+                }
             }
 
             pins.put(
                     n,
                     Map.of(
-                            "directory",
-                            directory,
-                            "url",
-                            "https://example.invalid/" + n + ".zip",
-                            "sha256",
-                            digest(archive)));
+                            "directory", directory,
+                            "url", archive.toUri().toASCIIString(),
+                            "sha256", digest(archive)));
         }
 
         Files.writeString(
                 root.resolve(AssetPins.TOOLCHAIN),
-                AssetPins.compact(Map.of("developerTools", Map.of("windowsBuild", pins))));
+                AssetPins.compact(
+                        Map.of(
+                                "developerTools",
+                                Map.of(
+                                        "windowsBuild",
+                                        pins,
+                                        "macosBuild",
+                                        pins,
+                                        "linuxBuild",
+                                        pins))));
+        run(root, "cmake", "-DTOOLS=build", "-P", "src/dev/toolchains/install.cmake");
         run(root, "cmake", "-P", "src/dev/ci/windows-tools.cmake");
-        Files.move(root.resolve(".local/work"), root.resolve("checked"));
-        Files.writeString(root.resolve(".local/toolchains/zig-0.15.2/zig.exe"), "changed");
+        Path zig = tools.resolve("zig-0.15.2");
+        Path record = tools.resolve("install-zig-" + digest(root.resolve("zig.zip")) + ".sha256");
+
+        Path archive = tools.resolve("archive-" + digest(root.resolve("zig.zip")) + ".blob");
+
+        for (Path file : List.of(archive, zig.resolve("zig.exe"), tools.resolve("ccache/license"))) {
+            Files.move(root.resolve(".local/work"), dir(root).resolve("checked"));
+            Path alias = Files.createLink(root.resolve("second-name"), file);
+            TrustedAssetsTest.reject(
+                    () -> run(root, "cmake", "-P", "src/dev/ci/windows-tools.cmake"));
+            Files.delete(alias);
+            Files.createDirectories(root.resolve(".local/work"));
+        }
+
+        for (Path file :
+                List.of(
+                        zig.resolve("zig.exe"),
+                        zig.resolve(".voyemu-install"),
+                        record,
+                        tools.resolve("ccache/license"))) {
+            Files.move(root.resolve(".local/work"), dir(root).resolve("checked"));
+            byte[] original = Files.readAllBytes(file);
+            Files.writeString(file, "changed");
+            TrustedAssetsTest.reject(
+                    () -> run(root, "cmake", "-P", "src/dev/ci/windows-tools.cmake"));
+            Files.write(file, original);
+        }
+
+        Files.move(root.resolve(".local/work"), dir(root).resolve("checked"));
+        Files.writeString(zig.resolve("extra"), "extra");
         TrustedAssetsTest.reject(() -> run(root, "cmake", "-P", "src/dev/ci/windows-tools.cmake"));
     }
 

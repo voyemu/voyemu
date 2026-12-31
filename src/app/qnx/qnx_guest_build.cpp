@@ -301,7 +301,8 @@ std::string qnx_guest_modules_digest(std::string_view hardware_adapter) {
 
 Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesystem::path &zig,
                             const std::filesystem::path &output, bool offline,
-                            QnxGuestAdapter adapter, const Json &initial_native_state) {
+                            QnxGuestAdapter adapter, const Json &initial_native_state,
+                            const std::filesystem::path &header_input) {
     const auto &spec = qnx_adapter(adapter);
     const auto name = std::string(spec.name);
     const bool qinggan11 = spec.platform == QnxGuestPlatform::qinggan11,
@@ -395,9 +396,27 @@ Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesy
              "QNX_WFD_HEADER_MANIFEST");
         const DownloadPin pin{at.value().at("url").get<std::string>(),
                               at.value().at("sha256").get<std::string>(), 128 * 1024};
-        const auto blob = download_pinned(pin, root / ".local/toolchains/downloads/sources",
-                                          offline);
-        std::filesystem::copy_file(blob.file, work / "include" / at.key());
+        const auto target = work / "include" / at.key();
+
+        if (header_input.empty()) {
+            const auto blob = download_tool(pin, root, offline, 20ULL << 30, {}, ToolFile::source);
+            const auto stamp = checked_tool_stamp(blob.file, ToolMode::shared_data);
+            need(stamp.bytes <= pin.maximum_bytes &&
+                         std::filesystem::copy_file(blob.file, target) &&
+                         checked_tool_stamp(blob.file, ToolMode::shared_data) == stamp,
+                 "QNX_GUEST_SOURCE_CHANGED");
+        } else {
+            validate_download_pin(pin);
+            const auto input = header_input / (pin.sha256 + ".blob");
+            need(offline && std::filesystem::canonical(header_input) == header_input &&
+                         std::filesystem::is_regular_file(std::filesystem::symlink_status(input)) &&
+                         std::filesystem::file_size(input) <= pin.maximum_bytes &&
+                         sha256_file(input) == pin.sha256,
+                 "QNX_WFD_HEADER_MANIFEST");
+            std::filesystem::copy_file(input, target);
+        }
+
+        need(sha256_file(target) == pin.sha256, "QNX_GUEST_SOURCE_CHANGED");
     }
 
     const auto resource = (zig.parent_path() / "lib").string();
@@ -676,64 +695,62 @@ std::filesystem::path install_qnx_guest_modules(const std::filesystem::path &roo
     const auto names = qnx_guest_module_files(adapter);
 
     need(pins.at("files").size() == names.size(), "QNX_GUEST_MODULE_PINS");
-    const auto folder = root / ".local/toolchains/qnx-guest" / module_digest(adapter, pins);
-    const auto pinned = [&](const std::filesystem::path &directory) {
-        for (const auto &module : names) {
-            const auto file = directory / module;
+    const auto key = module_digest(adapter, pins);
+    const auto receipt = pinned_asset_cache(root) / ("qnx-guest-" + key + ".json");
+    Json files = Json::object();
 
-            if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(file)) ||
-                std::filesystem::hard_link_count(file) != 1 ||
-                sha256_file(file) != pins.at("files").at(module).at("sha256").get<std::string>()) {
-                return false;
-            }
-        }
+    for (const auto &name : names) {
+        const auto &pin = pins.at("files").at(name);
+        const auto sha = pin.at("sha256").get<std::string>();
+        validate_download_pin({pin.at("url").get<std::string>(), sha, 2ULL << 20});
+        files[name] = sha;
+    }
 
-        return true;
+    const auto bytes = Json{{"schema", 1}, {"files", files}}.dump() + "\n";
+    const auto receipt_sha = sha256_bytes(bytes);
+    std::map<std::filesystem::path, os::StateStamp> inputs;
+    const auto inspect = [&](const auto &path, const std::string &sha, std::size_t limit) {
+        const auto stamp = checked_tool_stamp(path, ToolMode::private_data);
+        need(stamp.bytes <= limit && sha256_file(path) == sha &&
+                     checked_tool_stamp(path, ToolMode::private_data) == stamp,
+             "QNX_GUEST_MODULES");
+        inputs.emplace(path, stamp);
     };
 
-    if (std::filesystem::exists(std::filesystem::symlink_status(folder))) {
-        if (!pinned(folder)) {
-            throw VoyemuError("QNX_GUEST_MODULES",
-                              "installed module differs from its pin: " + folder.string());
-        }
-
-        for (const auto &module : names) {
-            record_local_asset_use(root,
-                                   pins.at("files").at(module).at("sha256").get<std::string>());
-        }
-
-        return folder;
+    // Reject a conflicting set before acquiring any missing module. Do not repair a receipt.
+    if (std::filesystem::exists(std::filesystem::symlink_status(receipt))) {
+        inspect(receipt, receipt_sha, bytes.size());
     }
 
-    ensure_private_directory(folder.parent_path());
-    const auto temporary = folder.parent_path() / (".part-" + random_token());
-    struct Owned {
-        std::filesystem::path path;
+    for (const auto &[name, value] : files.items()) {
+        const auto sha = value.get<std::string>();
+        const auto path = tool_file(root, sha, ToolFile::module);
+        check_tool_address(root, sha, path);
 
-        ~Owned() {
-            std::error_code ignored;
-            std::filesystem::remove_all(path, ignored);
+        if (std::filesystem::exists(std::filesystem::symlink_status(path))) {
+            inspect(path, sha, 2ULL << 20);
         }
-    } owned{temporary};
-    ensure_private_directory(temporary);
-
-    for (const auto &module : names) {
-        const auto &pin = pins.at("files").at(module);
-        DownloadPin download;
-        download.url = pin.at("url").get<std::string>();
-        download.sha256 = pin.at("sha256").get<std::string>();
-        download.maximum_bytes = 2ULL << 20;
-        std::filesystem::copy_file(install_pinned_asset(root, download, offline, 0, transport),
-                                   temporary / module);
     }
 
-    if (!pinned(temporary)) {
-        throw VoyemuError("QNX_GUEST_MODULES", "copied module differs from its pin");
+    for (const auto &name : names) {
+        const auto &pin = pins.at("files").at(name);
+        const auto sha = files.at(name).get<std::string>();
+        const auto path = install_pinned_asset(root,
+                                               {pin.at("url").get<std::string>(), sha, 2ULL << 20},
+                                               offline, 0, transport, ToolFile::module);
+
+        if (!inputs.contains(path)) {
+            inspect(path, sha, 2ULL << 20);
+        }
     }
 
-    std::filesystem::rename(temporary, folder);
+    for (const auto &[path, stamp] : inputs) {
+        need(checked_tool_stamp(path, ToolMode::private_data) == stamp, "QNX_GUEST_MODULES");
+    }
 
-    return folder;
+    publish_tool_bytes(root, receipt, bytes, receipt_sha);
+
+    return receipt;
 }
 
 std::string qnx_qinggan09_front_oem_data(std::string_view front, std::string_view startup_baseline,
@@ -796,17 +813,22 @@ Json build_qnx_guest_modules(const std::filesystem::path &root, std::string_view
     const auto &expected = qnx_guest_module_pins(adapter);
     need(expected.at("initialNativeState") == initial_native_state, "QNX_GUEST_INITIAL_STATE_PIN");
     LocalAssetUse assets(root);
-    const auto installed = install_qnx_guest_modules(root, adapter, expected, offline);
+    install_qnx_guest_modules(root, adapter, expected, offline);
     need(std::filesystem::create_directory(output), "QNX_GUEST_FRESH_OUTPUT");
     ensure_private_directory(output);
     std::map<std::string, std::string> modules;
     Json pins = Json::object();
 
     for (const auto &module : qnx_guest_module_files(adapter)) {
-        modules[module] = read(installed / module);
         pins[module] = expected.at("files").at(module).at("sha256");
-        need(sha256_bytes(modules.at(module)) == pins.at(module).get<std::string>(),
+        const auto sha = pins.at(module).get<std::string>();
+        const auto path = tool_file(root, sha, ToolFile::module);
+        const auto stamp = checked_tool_stamp(path, ToolMode::private_data);
+        auto input = os::read_state_file(path, 2ULL << 20);
+        need(input.status == os::StateRead::Status::read && sha256_bytes(input.bytes) == sha &&
+                     checked_tool_stamp(path, ToolMode::private_data) == stamp,
              "QNX_GUEST_MODULES");
+        modules[module] = std::move(input.bytes);
     }
 
     const std::string observer_name = passion ? "bounded.so" : "observer.so";

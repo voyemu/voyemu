@@ -3,6 +3,7 @@
 # uses nghttp2 directly.
 include_guard(GLOBAL)
 include(FetchContent)
+include("${CMAKE_CURRENT_LIST_DIR}/../dev/toolchains/download.cmake")
 
 function(voyemu_http_dependencies)
     if(POLICY CMP0135)
@@ -26,7 +27,7 @@ function(voyemu_http_dependencies)
             message(FATAL_ERROR "Invalid pinned HTTP source: ${name}")
         endif()
         # The offline cache names an archive by its SHA-256 and the extension of its URL.
-        set(cached "${project_root}/.local/toolchains/downloads/sources/${sha}${CMAKE_MATCH_1}")
+        voyemu_archive_input(cached "${project_root}" "${sha}" "${CMAKE_MATCH_1}")
         if(EXISTS "${cached}")
             if(IS_SYMLINK "${cached}")
                 message(FATAL_ERROR "Linked HTTP archive: ${name}")

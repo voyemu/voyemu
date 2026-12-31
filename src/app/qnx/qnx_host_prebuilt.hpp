@@ -3,16 +3,22 @@
 #include "download.hpp"
 #include "error.hpp"
 #include "model.hpp"
-#include "owner_lock.hpp"
+#include "os/fs.hpp"
+#include "os/path_encoding.hpp"
+#include "os/platform.hpp"
+#include "os/state_file.hpp"
 #include "pinned_asset.hpp"
 #include "process.hpp"
 #include "progress.hpp"
+#include "quickboot.hpp"
 #include "toolchain_manifest.hpp"
 #include "zip_archive.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -94,19 +100,16 @@ inline std::string qnx_host_asset_missing(const Json &prebuilt) {
     return qnx_host_asset_missing_reason();
 }
 
-// An installed engine is named by its recipe and the selected asset; an engine of an earlier
-// launcher without an asset keeps the recipe-only name. Receipts retain the complete digests so a
-// matching path prefix never accepts another pin.
-inline std::string qnx_host_cache_key(const std::string &component_sha256,
-                                      const std::string &archive_sha256 = {}) {
+// The host and both full identities select the receipt, not the engine bytes.
+inline std::string qnx_host_cache_key(const std::string &component, const std::string &archive,
+                                      const std::string &host) {
     const Check require{"QNX_HOST"};
 
-    require(sha256_text(component_sha256) &&
-                    (archive_sha256.empty() || sha256_text(archive_sha256)),
+    require(sha256_text(component) && sha256_text(archive) &&
+                    (host == "macos" || host == "linux" || host == "windows"),
             "engine cache identity differs");
 
-    return component_sha256.substr(0, 12) +
-           (archive_sha256.empty() ? "" : "-" + archive_sha256.substr(0, 12));
+    return sha256_bytes(Json::array({host, component, archive}).dump());
 }
 
 // Stable archive metadata names the companion without embedding this ZIP's hash or release tag.
@@ -143,6 +146,7 @@ inline void extract_prebuilt_qnx_host(const std::filesystem::path &root, const J
                                "qnx_host",
                                version};
     const auto archive = install_pinned_asset(root, download, offline, reserve, transport);
+    const auto stamp = checked_tool_stamp(archive, ToolMode::shared_data);
 
     progress::report("extract", download_names(download));
 
@@ -170,94 +174,430 @@ inline void extract_prebuilt_qnx_host(const std::filesystem::path &root, const J
     }
 
     extract_pinned_zip_tree(archive, sha, members, reserve);
+    require(checked_tool_stamp(archive, ToolMode::shared_data) == stamp, "engine ZIP changed");
 }
 
 inline std::filesystem::path prebuilt_qnx_directory(const std::filesystem::path &root,
                                                     const Json &component, const std::string &host,
                                                     const std::string &archive) {
     return root / ".local/toolchains" /
-           ("qnx-host-" + host + "-" + component.at("version").get<std::string>() + "-" +
-            qnx_host_cache_key(qnx_host_recipe_identity(component), archive));
+           ("qnx-host-" + host + "-" +
+            qnx_host_cache_key(qnx_host_recipe_identity(component), archive, host));
 }
 
-// The macOS and Linux engine installation: the published asset of the prebuilt pin.
-inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const Json &component,
-                                      const Json &prebuilt, const std::string &host, bool offline,
-                                      std::uint64_t reserve) {
+struct QnxHostFiles {
+    std::filesystem::path record, engine, archive;
+    std::string host, binary, sha;
+    Json receipt, files = Json::object(), runtime = Json::object();
+    os::StateStamp archive_stamp;
+};
+
+inline void verify_qnx_archive(const std::filesystem::path &root, const QnxHostFiles &plan) {
+    const Check require{"QNX_HOST"};
+
+    check_tool_address(root, plan.sha, plan.archive);
+    require(plan.archive == tool_file(root, plan.sha) &&
+                    checked_tool_stamp(plan.archive, ToolMode::shared_data) == plan.archive_stamp,
+            "engine ZIP changed");
+}
+
+inline std::string qnx_asset_host(const std::string &host) {
+    return host == "macos" ? "macos-arm64" : host + "-x64";
+}
+
+// Derive every role from the selected ZIP, never from an editable inventory. In particular
+// Windows identifies the entire adjacent EXE/DLL closure, not just its executable.
+inline QnxHostFiles qnx_host_files(const std::filesystem::path &root, const Json &component,
+                                   const std::string &host, const std::string &sha) {
+    const Check require{"QNX_HOST"};
+    QnxHostFiles plan;
+    const bool windows = host == "windows";
+
+    plan.record = prebuilt_qnx_directory(root, component, host, sha);
+    plan.host = host;
+    plan.sha = sha;
+    plan.binary = windows ? "qemu-system-aarch64.exe" : "qemu-system-aarch64";
+    plan.archive = tool_file(root, sha);
+    check_tool_address(root, sha, plan.archive);
+    plan.archive_stamp = checked_tool_stamp(plan.archive, ToolMode::shared_data);
+    require(plan.archive_stamp.bytes <= (512ULL << 20), "oversized engine ZIP");
+    const auto info = qnx_host_source_info(qnx_asset_host(host));
+    require(read_pinned_zip_entry(plan.archive, sha, "SOURCE-INFO.txt", info.size()) == info,
+            "engine source information differs");
+    std::ifstream stream(plan.archive, std::ios::binary);
+
+    for (const auto &file : zip_layout(plan.archive)) {
+        if (file.directory || file.name == "SOURCE-INFO.txt") {
+            continue;
+        }
+
+        require(!file.symlink && file.bytes && file.bytes <= (256ULL << 20) &&
+                        plan.files.size() < 256,
+                "bounded ordinary engine members required");
+        const auto &name = file.name;
+
+        if (name == "qnx-host.json") {
+            require(!windows, "unexpected Windows receipt");
+            plan.receipt = Json::parse(read_pinned_zip_entry(plan.archive, sha, name, 128 * 1024));
+            continue;
+        }
+
+        const auto runtime = name == plan.binary || (windows && name.ends_with(".dll") &&
+                                                     name.find('/') == std::string::npos);
+        require(runtime || ((name == "COPYING" || name.starts_with("licenses/")) &&
+                            file.bytes <= (8ULL << 20)),
+                "unknown engine payload");
+        const Json spec{{"bytes", file.bytes}, {"sha256", zip_member_sha256(stream, file)}};
+        plan.files[name] = spec;
+
+        if (runtime) {
+            plan.runtime[name] = spec;
+        }
+    }
+
+    const auto version = component.at("version").get<std::string>();
+    require(!version.empty() && version.size() < 64 &&
+                    version.find_first_not_of("0123456789.") == std::string::npos &&
+                    plan.runtime.contains(plan.binary),
+            "invalid engine version or payload");
+    const auto executable = plan.runtime.at(plan.binary).at("sha256").get<std::string>();
+
+    if (windows) {
+        const auto &runtime = component.at("verified_runtime");
+        const Json capability{{"schema", 1}, {"version", version}, {"engine_sha256", executable}};
+        require(runtime.at("files") == plan.files && runtime.at("qnx_file_backend") == capability,
+                "Windows file backend or closure differs");
+        plan.receipt = {{"schema", 1},
+                        {"recipe", component},
+                        {"component_sha256", sha256_bytes(component.dump())},
+                        {"qnx_file_backend", capability}};
+    } else {
+        require(qnx_host_receipt_names(plan.receipt, component) && plan.receipt.at("schema") == 1 &&
+                        plan.receipt.at("executable_sha256") == executable &&
+                        !plan.receipt.contains("archive_sha256"),
+                "published engine differs from receipt");
+    }
+
+    plan.receipt["archive_sha256"] = sha;
+    plan.engine = plan.record.parent_path() /
+                  ("qnx-engine-" + host + "-" + version + "-" +
+                   (windows ? sha256_bytes(plan.runtime.dump()) : executable));
+    verify_qnx_archive(root, plan);
+
+    return plan;
+}
+
+inline void qnx_host_folder(const std::filesystem::path &path, std::set<std::string> names) {
+    const Check require{"QNX_HOST"};
+
+    require(std::filesystem::canonical(path) == path && os::trusted_directory(path),
+            "linked engine folder");
+
+    for (const auto &item : std::filesystem::directory_iterator(path)) {
+        require(names.erase(item.path().filename().string()) == 1 &&
+                        std::filesystem::is_regular_file(item.symlink_status()) &&
+                        std::filesystem::hard_link_count(item.path()) == 1,
+                "foreign or linked engine file");
+    }
+
+    require(names.empty(), "missing engine file");
+}
+
+inline std::filesystem::path qnx_host_member(const std::filesystem::path &root,
+                                             const QnxHostFiles &plan, const std::string &name) {
+    return plan.runtime.contains(name)
+                   ? plan.engine / name
+                   : tool_file(root, plan.files.at(name).at("sha256").get<std::string>(),
+                               ToolFile::license);
+}
+
+// Keep the first identity of each member through verification of the entire set.
+// Several license names can intentionally select the same content file.
+struct QnxToolSet {
+    std::map<std::filesystem::path, std::pair<ToolMode, os::StateStamp>> files;
+
+    std::uint64_t capture(const std::filesystem::path &path, ToolMode mode) {
+        const auto stamp = checked_tool_stamp(path, mode);
+        const auto [at, added] = files.try_emplace(path, mode, stamp);
+
+        if (!added && at->second != std::pair{mode, stamp}) {
+            throw VoyemuError("QNX_HOST", "conflicting engine member");
+        }
+
+        return stamp.bytes;
+    }
+
+    void verify() const {
+        for (const auto &[path, entry] : files) {
+            if (checked_tool_stamp(path, entry.first) != entry.second) {
+                throw VoyemuError("QNX_HOST", "factory input changed");
+            }
+        }
+    }
+};
+
+// Before filling an incomplete cache, check every already occupied address. This
+// is not sufficient to serve a caller: the complete set must pass below.
+inline void check_qnx_members(const std::filesystem::path &root, const QnxHostFiles &plan,
+                              QnxToolSet &inputs, bool allow_missing) {
+    const Check require{"QNX_HOST"};
+    std::set<std::string> runtime;
+
+    verify_qnx_archive(root, plan);
+    const bool engine = !allow_missing ||
+                        std::filesystem::exists(std::filesystem::symlink_status(plan.engine));
+
+    for (const auto &[name, spec] : plan.files.items()) {
+        const auto path = qnx_host_member(root, plan, name);
+        auto mode = ToolMode::private_data;
+
+        if (plan.runtime.contains(name)) {
+            if (!engine) {
+                continue;
+            }
+
+            runtime.insert(name);
+            mode = plan.host == "windows" ? ToolMode::host_binary : ToolMode::engine;
+        } else {
+            check_tool_address(root, spec.at("sha256").get<std::string>(), path);
+
+            if (allow_missing && !std::filesystem::exists(std::filesystem::symlink_status(path))) {
+                continue;
+            }
+        }
+
+        require(inputs.capture(path, mode) == spec.at("bytes") &&
+                        (mode != ToolMode::engine || os::has_execute_permission(path)) &&
+                        spec.at("sha256") == sha256_file(path),
+                "engine file changed");
+    }
+
+    if (engine) {
+        qnx_host_folder(plan.engine, runtime);
+    }
+
+    inputs.verify();
+    verify_qnx_archive(root, plan);
+}
+
+inline void verify_qnx_members(const std::filesystem::path &root, const QnxHostFiles &plan) {
+    QnxToolSet inputs;
+
+    check_qnx_members(root, plan, inputs, false);
+}
+
+inline std::string verify_qnx_installation(const std::filesystem::path &root,
+                                           const QnxHostFiles &plan, QnxToolSet &inputs) {
+    const Check require{"QNX_HOST"};
+    const auto receipt = plan.record / "qnx-host.json", inventory = plan.record / "files.json";
+
+    qnx_host_folder(plan.record, {"qnx-host.json", "files.json"});
+    inputs.capture(receipt, ToolMode::private_data);
+    inputs.capture(inventory, ToolMode::private_data);
+    const auto bytes = read_private_json_bytes(receipt, 128 * 1024);
+    const auto actual = Json::parse(bytes);
+    auto expected = plan.receipt;
+
+    if (plan.host == "windows" && qnx_host_receipt_names(actual, expected.at("recipe"))) {
+        expected["recipe"] = actual.at("recipe");
+        expected["component_sha256"] = actual.at("component_sha256");
+    }
+
+    require(actual == expected && read_private_json(inventory, 128 * 1024) == plan.files,
+            "engine receipt or inventory differs");
+    inputs.capture(plan.archive, ToolMode::shared_data);
+    check_qnx_members(root, plan, inputs, false);
+
+    return sha256_bytes(bytes);
+}
+
+inline void verify_qnx_installation(const std::filesystem::path &root, const QnxHostFiles &plan) {
+    QnxToolSet inputs;
+
+    verify_qnx_installation(root, plan, inputs);
+}
+
+// Only the four managed local roles enter a factory binding. Never inspect
+// paths from an explicit binding or a previous installation's root here.
+inline Json qnx_factory_pins(const QnxHostFiles &plan, const std::filesystem::path &graphics,
+                             const std::filesystem::path &angle, const std::string &suffix,
+                             const Json &angle_pins, QnxToolSet &inputs) {
+    const Check require{"QNX_HOST"};
+    const auto qemu = plan.engine / plan.binary;
+    Json pins = Json::array();
+
+    for (const auto &tool :
+         {qemu, graphics, angle / ("libEGL" + suffix), angle / ("libGLESv2" + suffix)}) {
+        const auto mode = tool.parent_path() == angle              ? ToolMode::sdk_library
+                          : tool == qemu && plan.host != "windows" ? ToolMode::engine
+                                                                   : ToolMode::host_binary;
+        const auto size = inputs.capture(tool, mode);
+        require(size && size <= (256ULL << 20), "bounded factory tool required");
+        const auto digest = sha256_file(tool);
+
+        if (tool.parent_path() == angle) {
+            require(angle_pins.at("emulator/lib64/gles_angle/" + tool.filename().string()) ==
+                            digest,
+                    "factory ANGLE pin differs");
+        } else if (tool == qemu) {
+            require(plan.runtime.at(plan.binary).at("sha256") == digest, "factory engine differs");
+        }
+
+        pins.push_back({{"path", path_utf8(tool)}, {"sha256", digest}});
+    }
+
+    inputs.verify();
+
+    return pins;
+}
+
+inline Json install_qnx_bundle(const std::filesystem::path &root, const Json &component,
+                               const Json &prebuilt, const std::string &host, bool offline,
+                               std::uint64_t reserve, const InstallationLocks *held = nullptr) {
     const Check require{"QNX_HOST"};
 
     require(root.is_absolute() && std::filesystem::canonical(root) == root,
             "canonical project root required");
-    require(host == "macos" || host == "linux", "published POSIX engine host differs");
-    const auto archive = prebuilt.at("sha256").get<std::string>();
-    const auto parent = root / ".local/toolchains";
-    const auto target = prebuilt_qnx_directory(root, component, host, archive);
-    const auto verify = [&](const std::filesystem::path &directory, bool installed) {
-        auto ancestor = root;
+    const auto sha = prebuilt.at("sha256").get<std::string>();
+    const auto target = prebuilt_qnx_directory(root, component, host, sha);
 
-        for (const auto &part : directory.lexically_relative(root)) {
-            require(part != "..", "engine directory escapes root");
-            ancestor /= part;
-            require(!std::filesystem::is_symlink(std::filesystem::symlink_status(ancestor)),
-                    "linked installed engine directory rejected");
+    const auto version = component.at("version").get<std::string>();
+    const auto exists = [](const auto &path) {
+        return std::filesystem::exists(std::filesystem::symlink_status(path));
+    };
+
+    const InstallationLocks lock(root, InstallationLocks::Scope::engine, held);
+
+    const bool cached = exists(target);
+    const DownloadPin download{prebuilt.at("url").get<std::string>(),
+                               sha,
+                               512ULL << 20,
+                               DownloadEncoding::raw,
+                               {},
+                               "qnx_host",
+                               version};
+    install_pinned_asset(root, download, offline, reserve, {});
+    const auto plan = qnx_host_files(root, component, host, sha);
+
+    if (!cached) {
+        QnxToolSet inputs;
+        check_qnx_members(root, plan, inputs, true);
+        struct Stage {
+            std::filesystem::path path;
+
+            ~Stage() {
+                std::error_code error;
+                std::filesystem::remove_all(path, error);
+            }
+        } stage{tool_stage(root)};
+
+        for (const auto &[name, spec] : plan.files.items()) {
+            if (!plan.runtime.contains(name)) {
+                const auto bytes = read_pinned_zip_entry(plan.archive, sha, name, 8ULL << 20);
+                verify_qnx_archive(root, plan);
+                lock.before_publish();
+                publish_tool_bytes(root, qnx_host_member(root, plan, name), bytes,
+                                   spec.at("sha256").get<std::string>(), &lock);
+            }
         }
 
-        const auto binary = directory / "qemu-system-aarch64";
-        require(std::filesystem::is_regular_file(std::filesystem::symlink_status(binary)) &&
-                        std::filesystem::hard_link_count(binary) == 1,
-                "ordinary installed engine required");
-        const auto receipt = read_private_json(directory / "qnx-host.json");
-        require(qnx_host_receipt_names(receipt, component) &&
-                        receipt.at("executable_sha256") == sha256_file(binary) &&
-                        (!installed || receipt.at("archive_sha256") == archive),
-                "installed engine differs from receipt or selected archive");
+        if (!exists(plan.engine)) {
+            const auto engine = stage.path / "engine";
+            ensure_private_directory(engine);
+            std::vector<ZipTreeEntry> members;
 
-        return receipt;
-    };
-    const auto result = [&](bool cached) {
-        return Json{{"schema", 1},
-                    {"ready", true},
-                    {"cached", cached},
-                    {"executable", (target / "qemu-system-aarch64").string()},
-                    {"directory", target.string()},
-                    {"version", component.at("version")},
-                    {"guest_verified", false}};
-    };
+            for (const auto &[name, spec] : plan.runtime.items()) {
+                members.push_back({name, engine / name, spec.at("bytes").get<std::uint64_t>()});
+            }
 
-    if (std::filesystem::exists(target)) {
-        verify(target, true);
-        record_local_asset_use(root, archive);
+            extract_pinned_zip_tree(plan.archive, sha, members, reserve);
 
-        return result(true);
+            if (host != "windows" && !os::host_windows) {
+                std::filesystem::permissions(engine / plan.binary,
+                                             std::filesystem::perms::owner_all |
+                                                     std::filesystem::perms::group_read |
+                                                     std::filesystem::perms::group_exec);
+            }
+
+            auto pending = plan;
+            pending.engine = engine;
+            verify_qnx_members(root, pending);
+            lock.before_publish();
+            require(os::rename_exclusive(engine, plan.engine), "engine destination appeared");
+        }
+
+        auto pending = plan;
+        pending.record = stage.path / "record";
+        ensure_private_directory(pending.record);
+        write_private_json(pending.record / "qnx-host.json", plan.receipt);
+        write_private_json(pending.record / "files.json", plan.files);
+        verify_qnx_installation(root, pending, inputs);
+        lock.before_publish();
+        require(os::rename_exclusive(pending.record, target),
+                "engine receipt destination appeared");
     }
 
-    ensure_private_directory(parent);
-    const auto lock = owner_lock(parent / "qnx-host.lock");
-    require(lock->held(), "installation already owned");
-    const auto stage = root / ".local/work/tmp" / ("qnx-host-prebuilt-" + random_token());
-    struct Stage {
-        std::filesystem::path path;
+    verify_qnx_installation(root, plan);
+    lock.verify();
+    Json result{{"schema", 1},
+                {"ready", true},
+                {"cached", cached},
+                {"executable", path_utf8(plan.engine / plan.binary)},
+                {"directory", path_utf8(target)},
+                {"version", version},
+                {"guest_verified", false}};
 
-        ~Stage() {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
+    if (host == "windows") {
+        result["qnx_file_backend"] = plan.receipt.at("qnx_file_backend");
+    }
+
+    return result;
+}
+
+inline Json install_prebuilt_qnx_host(const std::filesystem::path &root, const Json &component,
+                                      const Json &prebuilt, const std::string &host, bool offline,
+                                      std::uint64_t reserve,
+                                      const InstallationLocks *held = nullptr) {
+    const Check require{"QNX_HOST"};
+
+    require(host == "macos" || host == "linux", "published POSIX engine host differs");
+
+    return install_qnx_bundle(root, component, prebuilt, host, offline, reserve, held);
+}
+
+// Recreate the distribution tree from a verified installation. Preserve original receipt bytes
+// from the archive, never the local receipt extended with archive_sha256.
+inline void export_qnx_host_tree(const std::filesystem::path &root, const Json &component,
+                                 const std::string &host, const std::string &sha,
+                                 const std::filesystem::path &output) {
+    const Check require{"QNX_HOST"};
+    const auto plan = qnx_host_files(root, component, host, sha);
+
+    QnxToolSet inputs;
+
+    verify_qnx_installation(root, plan, inputs);
+    require(os::create_private_directory_exclusive(output), "fresh export directory required");
+
+    for (const auto &[name, spec] : plan.files.items()) {
+        const auto destination = output / name;
+        std::filesystem::create_directories(destination.parent_path());
+        require(std::filesystem::copy_file(qnx_host_member(root, plan, name), destination) &&
+                        sha256_file(destination) == spec.at("sha256").get<std::string>(),
+                "engine export changed");
+    }
+
+    for (const auto &name : {"SOURCE-INFO.txt", "qnx-host.json"}) {
+        if (host == "windows" && std::string_view(name) == "qnx-host.json") {
+            continue;
         }
-    } owned{stage};
-    extract_prebuilt_qnx_host(root, prebuilt, stage, offline, reserve,
-                              host == "macos" ? "macos-arm64" : "linux-x64",
-                              component.value("version", std::string{}));
-    auto receipt = verify(stage, false);
-    std::filesystem::permissions(stage / "qemu-system-aarch64",
-                                 std::filesystem::perms::owner_all |
-                                         std::filesystem::perms::group_read |
-                                         std::filesystem::perms::group_exec,
-                                 std::filesystem::perm_options::replace);
-    receipt["archive_sha256"] = archive;
-    write_private_json(stage / "qnx-host.json", receipt);
-    require(!std::filesystem::exists(target), "destination appeared during installation");
-    std::filesystem::rename(stage, target);
 
-    return result(false);
+        const auto data = read_pinned_zip_entry(plan.archive, sha, name, 128 * 1024);
+        os::ExclusiveFile file(output / name, false, os::ExclusiveFile::Owner::current_user);
+        require(file.open() && file.write(data.data(), data.size()) && file.sync() && file.close(),
+                "engine metadata export failed");
+    }
+
+    inputs.verify();
 }
 
 // The members of the release asset of the installed engine in directory in name order: its regular

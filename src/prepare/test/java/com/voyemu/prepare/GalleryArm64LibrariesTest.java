@@ -97,13 +97,13 @@ public final class GalleryArm64LibrariesTest {
                 key =
                         Files.readAllBytes(
                                 root.resolve(
-                                        ".local/toolchains/downloads/native/"
+                                        ".local/toolchains/archive-"
                                                 + Json.str(Json.obj(signing, "key"), "sha256")
                                                 + ".blob")),
                 cert =
                         Files.readAllBytes(
                                 root.resolve(
-                                        ".local/toolchains/downloads/native/"
+                                        ".local/toolchains/archive-"
                                                 + Json.str(Json.obj(signing, "cert"), "sha256")
                                                 + ".blob"));
         Path signed =
@@ -371,15 +371,14 @@ public final class GalleryArm64LibrariesTest {
                         config,
                         root.resolve(".local/toolchains/native-sdk"),
                         root.resolve(
-                                ".local/toolchains/downloads/native/"
+                                ".local/toolchains/archive-"
                                         + Json.str(Json.obj(signing, "key"), "sha256")
                                         + ".blob"),
                         root.resolve(
-                                ".local/toolchains/downloads/native/"
+                                ".local/toolchains/archive-"
                                         + Json.str(Json.obj(signing, "cert"), "sha256")
                                         + ".blob"),
-                        root.resolve(
-                                ".local/toolchains/java-sdk/platforms/android-34/android.jar"));
+                        OemApkInputs.androidPlatform(root));
         var engine =
                 new Artifacts(
                         new Artifacts.PatchedProfile(

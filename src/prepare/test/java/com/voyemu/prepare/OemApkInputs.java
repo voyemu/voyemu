@@ -9,19 +9,42 @@ import java.util.TreeMap;
 final class OemApkInputs {
     private OemApkInputs() {}
 
+    static Path runtimeLibrary(Path root, String pin) {
+        if (!pin.matches("[0-9a-f]{64}")) {
+            throw new AssertionError("Invalid runtime pin");
+        }
+
+        return root.resolve(".local/toolchains/android-native-" + pin + ".elf");
+    }
+
+    static Path runtimeHandoff(Path work, Path runtime) throws Exception {
+        Path named = Files.createTempDirectory(work, "native-").resolve("libqg_runtime.so");
+
+        return Files.copy(runtime, named);
+    }
+
+    static Path androidPlatform(Path root) throws Exception {
+        var manifest =
+                Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
+        String sha = Json.str(Json.obj(Json.obj(manifest, "sdk"), "platformJar"), "sha256");
+        Path file = root.resolve(".local/toolchains/jar-" + sha + ".jar");
+
+        NativeCore.pinned(file, sha);
+
+        return file;
+    }
+
     static Path toolsRequest(Path root, Path work) throws Exception {
         var manifest =
                 Json.object(Json.parse(Files.readString(root.resolve("src/app/toolchain.json"))));
         var signing = Json.obj(Json.obj(manifest, "signing"), "platform");
         Path tools = root.resolve(".local/toolchains").toRealPath();
-        Path platform = tools.resolve("java-sdk/platforms/android-34/android.jar");
+        Path platform = androidPlatform(root);
 
-        NativeCore.pinned(
-                platform, Json.str(Json.obj(Json.obj(manifest, "sdk"), "platformJar"), "sha256"));
         var selected =
                 Map.of(
                         "sdk",
-                        tools.resolve("java-sdk").toString(),
+                        tools.resolve("native-sdk").toString(),
                         "platform",
                         Map.of("file", platform.toString()),
                         "signing",
@@ -37,7 +60,7 @@ final class OemApkInputs {
 
     static Path signingInput(Path tools, Map<String, Object> pin) throws Exception {
         String sha = Json.str(pin, "sha256");
-        Path file = tools.resolve("downloads/native/" + sha + ".blob");
+        Path file = tools.resolve("archive-" + sha + ".blob");
 
         if (!FilesSupport.hash(file).equals(sha)) {
             throw new AssertionError("Wrong signing input");

@@ -13,9 +13,9 @@ names=()
     IFS= read -r version
     IFS= read -r directory
     downloads="$PWD/$directory"
-    mkdir -p "$downloads"
+    [[ ! -L .local && ! -L $downloads ]]
     while IFS=$'\t' read -r name url sha; do
-        file="$downloads/${url##*/}"
+        file="$downloads/archive-$sha.deb"
         # The shared pinned download retries transient failures and checks the SHA-256.
         cmake "-DURL=$url" "-DSHA256=$sha" "-DFILE=$file" -P src/dev/toolchains/pinned-download.cmake
         packages+=("$file")

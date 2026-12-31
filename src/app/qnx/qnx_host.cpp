@@ -2,6 +2,7 @@
 #include "check.hpp"
 #include "error.hpp"
 #include "little_endian.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "qnx_host_internal.hpp"
 #include "qnx_persistent_storage.hpp"
@@ -166,17 +167,23 @@ QnxHostBindingFile read_qnx_host_binding_file(const std::filesystem::path &file)
     read.identity = cache_file_identity(file);
     read.bytes = read_private_json_bytes(file, 128 * 1024);
     read.pin = sha256_bytes(read.bytes);
-    need(cache_file_identity(file) == read.identity && sha256_file(file) == read.pin,
-         "host binding changed while reading");
     read.document = Json::parse(read.bytes);
+
+    if (read.document.contains("factory") || file.filename() != "installed.json") {
+        (void)checked_tool_stamp(file, ToolMode::private_data);
+    }
+
+    need(sha256_file(file) == read.pin && cache_file_identity(file) == read.identity,
+         "host binding changed while reading");
 
     return read;
 }
 
-Json install_qnx_host(const std::filesystem::path &root, bool offline, std::uint64_t reserve) {
+Json install_qnx_host(const std::filesystem::path &root, bool offline, std::uint64_t reserve,
+                      const InstallationLocks *held) {
     need(root.is_absolute() && std::filesystem::canonical(root) == root,
          "canonical project root required");
 
-    return install_qnx_host_engine(root, offline, reserve);
+    return install_qnx_host_engine(root, offline, reserve, held);
 }
 } // namespace voyemu

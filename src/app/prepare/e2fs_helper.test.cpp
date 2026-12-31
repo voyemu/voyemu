@@ -78,21 +78,33 @@ int main(int argc, char **argv) {
                   install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
               }).starts_with("DOWNLOAD_OFFLINE:"),
               "missing download is reported offline");
-        const auto cache = pinned_asset_cache(scratch);
-        ensure_private_directory(cache);
-        write(cache / (sha + ".blob"), bytes);
-        const std::string installed = "api30-root-layout" +
-                                      std::string(voyemu::os::executable_suffix);
-        const auto helper = install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
-        check(helper == scratch / ".local/toolchains/e2fs-helpers" / sha / installed &&
-                      text(helper) == bytes,
-              "helper installed from the verified download");
+        int transfers = 0;
+        const auto helper = install_e2fs_helper(scratch, fixture, "api30-root-layout", false, 0,
+                                                [&](const DownloadPin &, const DownloadSink &sink) {
+                                                    ++transfers;
+                                                    sink(bytes);
+                                                });
+        check(helper == scratch / ".local/toolchains" /
+                                      ("e2fs-" + sha + std::string(os::executable_suffix)) &&
+                      transfers == 1 && text(helper) == bytes &&
+                      std::filesystem::hard_link_count(helper) == 1 &&
+                      !std::filesystem::exists(tool_file(scratch, sha)) &&
+                      !std::filesystem::exists(scratch / ".local/toolchains/downloads"),
+              "one executable per helper pin");
 
         // Windows has no executable permission bit.
         if (!voyemu::os::host_windows) {
             check((std::filesystem::status(helper).permissions() &
                    std::filesystem::perms::owner_exec) == std::filesystem::perms::owner_exec,
                   "installed helper is executable");
+            std::filesystem::permissions(helper, std::filesystem::perms::all);
+            check(!failure([&] {
+                       install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
+                   }).empty() &&
+                          std::filesystem::status(helper).permissions() ==
+                                  std::filesystem::perms::all,
+                  "unsafe helper rejected without repair");
+            std::filesystem::permissions(helper, std::filesystem::perms::owner_all);
         }
 
         check(install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0) == helper,
@@ -103,13 +115,14 @@ int main(int argc, char **argv) {
               }).starts_with("E2FS_HELPER:"),
               "changed installed helper rejected");
         std::filesystem::remove(helper);
-        write(cache / (sha + ".blob"), bytes + "changed");
         check(failure([&] {
-                  install_e2fs_helper(scratch, fixture, "api30-root-layout", true, 0);
+                  install_e2fs_helper(scratch, fixture, "api30-root-layout", false, 0,
+                                      [&](const DownloadPin &, const DownloadSink &sink) {
+                                          sink(bytes + "changed");
+                                      });
               }).starts_with("DOWNLOAD_"),
               "changed download rejected");
         check(!std::filesystem::exists(helper), "rejected download installs nothing");
-        std::filesystem::remove(cache / (sha + ".blob"));
         check(failure([&] {
                   install_e2fs_helper(scratch, fixture, "api30-root-layout", false, 0, missing);
               }).starts_with("ASSET_MISSING:") &&

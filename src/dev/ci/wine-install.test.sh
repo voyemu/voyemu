@@ -59,10 +59,10 @@ sha1=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 sha2=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 url1=https://example.invalid/pool/alpha.deb
 url2=https://example.invalid/pool/beta.deb
-directory='.local/downloads with space'
+directory='.local/toolchains'
 write_pins() {
     printf '{"developerTools":{"linuxBuild":{"wine":{"version":"%s","directory":"%s","packages":[%s]}}}}\n' \
-        "$WINE_FIXTURE_VERSION" "$directory" "$1" > src/app/toolchain.json
+        "$WINE_FIXTURE_VERSION" ".local/unused path" "$1" > src/app/toolchain.json
 }
 first="{\"name\":\"alpha\",\"url\":\"$url1\",\"sha256\":\"$sha1\"}"
 second="{\"name\":\"beta\",\"url\":\"$url2\",\"sha256\":\"$sha2\"}"
@@ -88,10 +88,10 @@ run complete
 cat > expected <<EOF
 uname <-s>
 uname <-m>
-download <$url1> <$sha1> <$directory/alpha.deb>
-download <$url2> <$sha2> <$directory/beta.deb>
+download <$url1> <$sha1> <$directory/archive-$sha1.deb>
+download <$url2> <$sha2> <$directory/archive-$sha2.deb>
 sudo <apt-get> <update>
-sudo <apt-get> <install> <-y> <--no-install-recommends> <$directory/alpha.deb> <$directory/beta.deb>
+sudo <apt-get> <install> <-y> <--no-install-recommends> <$directory/archive-$sha1.deb> <$directory/archive-$sha2.deb>
 dpkg-query <--show> <--showformat=\${Version}> <alpha>
 dpkg-query <--show> <--showformat=\${Version}> <beta>
 wine <--version>
@@ -101,7 +101,7 @@ printf 'wine-fixture-version\n' | cmp - stdout
 test ! -s stderr
 printf 'PASS pinned downloads, checksums, APT and package versions\n'
 reject bad-host 1 'uname <-s>'
-reject download-fails 1 "download <$url1> <$sha1> <$directory/alpha.deb>"
+reject download-fails 1 "download <$url1> <$sha1> <$directory/archive-$sha1.deb>"
 reject apt-fails 19 'sudo <apt-get> <update>'
 reject wrong-version 1 'dpkg-query <--show> <--showformat=${Version}> <alpha>'
 reject wine-fails 71 'wine <--version>'
@@ -111,3 +111,5 @@ write_pins "$first,{\"name\":\"beta\",\"url\":false,\"sha256\":\"$sha2\"}"
 reject malformed-tail 1 'uname <-m>'
 write_pins "$first,{\"name\":\"be\\tta\",\"url\":\"$url2\",\"sha256\":\"$sha2\"}"
 reject escaped-tab-in-package 1 'uname <-m>'
+write_pins "${first/$sha1/abcd}"
+reject short-digest 1 'uname <-m>'

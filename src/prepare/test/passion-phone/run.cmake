@@ -43,7 +43,7 @@ check("provider compile" ${COMPILE} --release 25 -d "${WORK}/provider" ${PROVIDE
     "${COMMON}/org/json/JSONObject.java"
     "${SOURCE}/com/voyemu/input/PhoneControlProvider.java" "${TEST}/com/voyemu/input/PhoneControlProviderTest.java")
 check("provider" ${RUN} -cp "${WORK}/provider" com.voyemu.input.PhoneControlProviderTest)
-set(PLATFORM "${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar")
+prepare_android_platform(PLATFORM)
 if(NOT EXISTS "${PLATFORM}")
     message(FATAL_ERROR "Prepared SDK required: ${PLATFORM}; retained ${JOB}")
 endif()

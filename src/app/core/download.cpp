@@ -6,6 +6,7 @@
 #include "model.hpp"
 #include "os/fs.hpp"
 #include "os/https.hpp"
+#include "os/platform.hpp"
 #include "process.hpp"
 #include "progress.hpp"
 #include "quickboot.hpp"
@@ -20,8 +21,7 @@
 #include <thread>
 #include <vector>
 namespace voyemu {
-namespace {
-void validate(const DownloadPin &pin) {
+void validate_download_pin(const DownloadPin &pin) {
     if (!pin.url.starts_with("https://") ||
         (pin.encoding != DownloadEncoding::raw && pin.encoding != DownloadEncoding::base64) ||
         (pin.encoding == DownloadEncoding::base64 && pin.maximum_bytes > 1024 * 1024)) {
@@ -40,6 +40,7 @@ void validate(const DownloadPin &pin) {
     }
 }
 
+namespace {
 // A received file that differs from its pin is the console error that names the download; the
 // caller removes it.
 std::uint64_t verify(const std::filesystem::path &file, const DownloadPin &pin,
@@ -202,14 +203,25 @@ progress::Arguments download_names(const DownloadPin &pin) {
 DownloadedBlob download_pinned(const DownloadPin &pin, const std::filesystem::path &cache,
                                bool offline, std::uint64_t reserve,
                                const DownloadTransport &transport) {
-    validate(pin);
+    return download_asset_file(pin, cache / (pin.sha256 + ".blob"), cache, offline, reserve,
+                               transport, {});
+}
 
-    if (!cache.is_absolute() || cache.lexically_normal() != cache) {
+DownloadedBlob download_asset_file(const DownloadPin &pin, const std::filesystem::path &destination,
+                                   const std::filesystem::path &cache, bool offline,
+                                   std::uint64_t reserve, const DownloadTransport &transport,
+                                   const std::function<void(const std::filesystem::path &)> &check,
+                                   bool executable) {
+    validate_download_pin(pin);
+
+    if (!cache.is_absolute() || cache.lexically_normal() != cache || !destination.is_absolute() ||
+        destination.lexically_normal() != destination) {
         throw VoyemuError("DOWNLOAD_PATH", "absolute normalized cache required");
     }
 
-    ensure_private_directory(cache);
-    const auto destination = cache / (pin.sha256 + ".blob");
+    if (!check) {
+        ensure_private_directory(cache);
+    }
 
     if (std::filesystem::exists(destination) || std::filesystem::is_symlink(destination)) {
         if (first_report(destination) && !pin.quiet) {
@@ -219,7 +231,13 @@ DownloadedBlob download_pinned(const DownloadPin &pin, const std::filesystem::pa
                            {{"file", destination.string()}});
         }
 
-        return {destination, verify(destination, pin), true};
+        const auto bytes = verify(destination, pin);
+
+        if (check) {
+            check(destination);
+        }
+
+        return {destination, bytes, true};
     }
 
     if (offline) {
@@ -378,14 +396,42 @@ DownloadedBlob download_pinned(const DownloadPin &pin, const std::filesystem::pa
     cleanup.stream = nullptr;
     const auto bytes = verify(temporary, pin, true);
 
+    if (executable && !os::host_windows) {
+        if (!same_file_object(cache_file_identity(temporary), initial) ||
+            std::filesystem::hard_link_count(temporary) != 1) {
+            throw VoyemuError("DOWNLOAD_CHANGED", "temporary executable replaced");
+        }
+
+        std::filesystem::permissions(temporary, std::filesystem::perms::owner_all,
+                                     std::filesystem::perm_options::replace |
+                                             std::filesystem::perm_options::nofollow);
+        verify(temporary, pin, true);
+    }
+
+    const auto verified = cache_file_identity(temporary);
+
     if (meter) {
         meter->finish();
+    }
+
+    if (check) {
+        check(temporary);
+
+        if (!same_file_object(verified, initial) || cache_file_identity(temporary) != verified) {
+            throw VoyemuError("DOWNLOAD_CHANGED", "temporary file replaced");
+        }
     }
 
     first_report(destination);
 
     // A second link, even briefly, makes the verified blob unusable if the process stops.
     if (!os::rename_exclusive(temporary, destination)) {
+        if (check && std::filesystem::exists(destination)) {
+            check(destination);
+
+            return {destination, verify(destination, pin), true};
+        }
+
         throw VoyemuError("DOWNLOAD_PUBLISH", "fresh cache destination required");
     }
 

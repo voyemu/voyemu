@@ -6,7 +6,7 @@
 #include "native_ndk_inventory.hpp"
 #include "os/fs.hpp"
 #include "os/platform.hpp"
-#include "owner_lock.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "progress.hpp"
 #include "quickboot.hpp"
@@ -159,8 +159,11 @@ void verify_generated_platform_tools_metadata(const std::filesystem::path &root,
 }
 
 Json tree_manifest(const std::filesystem::path &root, bool sdk_metadata = true,
-                   const std::filesystem::path &separate_ndk = {}) {
+                   const std::filesystem::path &separate_ndk = {}, bool fresh = false) {
     Json files = Json::array();
+    const auto egl = "emulator/lib64/gles_angle/libEGL" + std::string(os::shared_library_suffix);
+    const auto gles = "emulator/lib64/gles_angle/libGLESv2" +
+                      std::string(os::shared_library_suffix);
 
     for (std::filesystem::recursive_directory_iterator it(root), end; it != end; ++it) {
         const auto &item = *it;
@@ -203,7 +206,27 @@ Json tree_manifest(const std::filesystem::path &root, bool sdk_metadata = true,
             continue;
         }
 
+        const bool angle = relative == egl || relative == gles;
+
+        if (angle && fresh && !os::host_windows) {
+            // Extraction honors umask. Close shared writes only in our new private stage.
+            if (!os::state_stamp(item.path())) {
+                throw VoyemuError("DEPS_TREE", "ordinary staged ANGLE library required");
+            }
+
+            std::filesystem::permissions(item.path(),
+                                         std::filesystem::perms::group_write |
+                                                 std::filesystem::perms::others_write,
+                                         std::filesystem::perm_options::remove |
+                                                 std::filesystem::perm_options::nofollow);
+        }
+
         const auto before = cache_file_identity(item.path());
+
+        if (angle) {
+            (void)checked_tool_stamp(item.path(), ToolMode::sdk_library);
+        }
+
         const auto hash = sha256_file(item.path());
 
         if (cache_file_identity(item.path()) != before) {
@@ -509,6 +532,18 @@ bool native_dependency_receipt_matches(const Json &receipt, std::string_view hos
     return true;
 }
 
+static Json sdk_receipt(const std::filesystem::path &sdk) {
+    const auto path = sdk / "native-deps.json";
+    const auto stamp = checked_tool_stamp(path, ToolMode::private_data);
+    const auto receipt = read_private_json(path, 8 * 1024 * 1024);
+
+    if (checked_tool_stamp(path, ToolMode::private_data) != stamp) {
+        throw VoyemuError("DEPS_CHANGED", "SDK receipt changed");
+    }
+
+    return receipt;
+}
+
 Json verified_native_sdk_files(const std::filesystem::path &sdk) {
     for (const auto &at : os::ancestors(sdk)) {
         if (std::filesystem::is_symlink(std::filesystem::symlink_status(at)) ||
@@ -519,7 +554,7 @@ Json verified_native_sdk_files(const std::filesystem::path &sdk) {
 
     const auto host = native_dependency_host();
     const auto components = native_dependencies(host);
-    const auto receipt = read_private_json(sdk / "native-deps.json", 8 * 1024 * 1024);
+    const auto receipt = sdk_receipt(sdk);
     auto installed_components = components;
     std::filesystem::path separate_ndk;
 
@@ -573,7 +608,7 @@ Json identity(const Path &directory) {
         throw VoyemuError("DEPS_OUTPUT", "ordinary SDK directory required");
     }
 
-    const auto receipt = read_private_json(directory / "native-deps.json", 8 * 1024 * 1024);
+    const auto receipt = sdk_receipt(directory);
 
     return {{"volume", object->volume},
             {"index", object->index},
@@ -586,7 +621,7 @@ static void confirm(const Path &directory, const Json &expected) {
         throw VoyemuError("DEPS_CHANGED", "SDK instance changed");
     }
 
-    const auto receipt = read_private_json(directory / "native-deps.json", 8 * 1024 * 1024);
+    const auto receipt = sdk_receipt(directory);
     const auto files = tree_manifest(directory);
 
     if (!receipt.is_object() || !receipt.contains("schema") || receipt.at("schema") != 1 ||
@@ -626,7 +661,8 @@ static std::string inventory(const Path &root) {
 // guesses which directory to restore from a name or timestamp.
 static std::string recover(const Path &sdk, const Move &move = move_exclusive,
                            const Json &expected = nullptr,
-                           Cleanup cleanup = std::filesystem::remove_all) {
+                           Cleanup cleanup = std::filesystem::remove_all,
+                           const InstallationLocks *locks = nullptr) {
     const auto journal = sdk.parent_path() / "native-sdk.replace.json";
     const auto backup = sdk.parent_path() / "native-sdk.previous";
 
@@ -695,6 +731,10 @@ static std::string recover(const Path &sdk, const Move &move = move_exclusive,
                     throw VoyemuError("DEPS_CHANGED", "preserved detached SDK " + retired.string());
                 }
 
+                if (locks) {
+                    locks->before_publish();
+                }
+
                 cleanup(retired);
             }
         } else {
@@ -705,6 +745,10 @@ static std::string recover(const Path &sdk, const Move &move = move_exclusive,
             } else if (current != next || verified_native_sdk_files(sdk).is_null()) {
                 throw VoyemuError("DEPS_CHANGED", "unexpected SDK destination");
             }
+        }
+
+        if (locks) {
+            locks->before_publish();
         }
 
         if (read_private_json(journal) != record || !std::filesystem::remove(journal)) {
@@ -719,7 +763,7 @@ static std::string recover(const Path &sdk, const Move &move = move_exclusive,
 }
 
 void publish(const Path &sdk, const Path &stage, const Json &expected, const Move &move,
-             Cleanup cleanup) {
+             Cleanup cleanup, const InstallationLocks *locks) {
     const auto journal = sdk.parent_path() / "native-sdk.replace.json";
     const auto backup = sdk.parent_path() / "native-sdk.previous";
     const auto pending = stage / ".replace.json";
@@ -729,6 +773,10 @@ void publish(const Path &sdk, const Path &stage, const Json &expected, const Mov
     const Json record = {
             {"schema", 1}, {"old", expected}, {"next", next}, {"inventory", inventory(sdk)}};
     write_private_json(pending, record);
+
+    if (locks) {
+        locks->before_publish();
+    }
 
     if (present(backup) || !os::rename_exclusive(pending, journal)) {
         throw VoyemuError("DEPS_OUTPUT", "SDK replacement path occupied; check " + backup.string());
@@ -744,16 +792,16 @@ void publish(const Path &sdk, const Path &stage, const Json &expected, const Mov
             throw VoyemuError("DEPS_OUTPUT", "cannot publish staged SDK");
         }
     } catch (...) {
-        recover(sdk, move, record, cleanup);
+        recover(sdk, move, record, cleanup, locks);
         throw;
     }
 
-    recover(sdk, move, record, cleanup);
+    recover(sdk, move, record, cleanup, locks);
 }
 } // namespace sdk_replace
 
 Json install_native_dependencies(const std::filesystem::path &root, bool offline,
-                                 std::uint64_t reserve) {
+                                 std::uint64_t reserve, const InstallationLocks *held) {
     if (!root.is_absolute() || std::filesystem::canonical(root) != root) {
         throw VoyemuError("DEPS_ROOT", "ordinary canonical project root required");
     }
@@ -776,15 +824,14 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                     {"scope", "native SDK dependencies"}};
     };
 
-    const auto parent = root / ".local/toolchains";
-    ensure_private_directory(parent);
-    const auto lock = owner_lock(parent / "native-sdk.lock");
+    const InstallationLocks lock(root, InstallationLocks::Scope::sdk, held);
+    const auto move = [&](const auto &from, const auto &to) {
+        lock.before_publish();
 
-    if (!lock->held()) {
-        throw VoyemuError("DEPS_LOCK", "installation already owned by another process");
-    }
-
-    const auto warning = sdk_replace::recover(sdk);
+        return os::rename_exclusive(from, to);
+    };
+    const auto warning = sdk_replace::recover(sdk, move, nullptr, std::filesystem::remove_all,
+                                              &lock);
     Json previous;
 
     if (sdk_replace::present(sdk)) {
@@ -798,6 +845,8 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                 cached["warning"] = warning;
                 progress::report("sdk_backup_retained");
             }
+
+            lock.verify();
 
             return cached;
         }
@@ -827,25 +876,7 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
     Json installed = Json::array();
 
     for (const auto &component : components) {
-        // A retained archive is only an input cache, never a prepared SDK/VM shortcut.
-        const auto legacy = root / ".local/toolchains/downloads/sdk" /
-                            (component.pin.sha256 + ".zip");
-        std::filesystem::path archive;
-
-        if (std::filesystem::exists(legacy) || std::filesystem::is_symlink(legacy)) {
-            if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(legacy)) ||
-                std::filesystem::hard_link_count(legacy) != 1 ||
-                sha256_file(legacy) != component.pin.sha256) {
-                throw VoyemuError("DEPS_SHA", "retained archive differs from pin");
-            }
-
-            archive = legacy;
-        } else {
-            archive = download_pinned(component.pin, root / ".local/toolchains/downloads/native",
-                                      offline, reserve)
-                              .file;
-        }
-
+        const auto archive = download_tool(component.pin, root, offline, reserve).file;
         progress::report("extract", download_names(component.pin));
         const auto extraction = extract_sdk_archive(archive, component.pin.sha256,
                                                     staging / component.target, reserve);
@@ -856,7 +887,7 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                              {"extraction", extraction}});
     }
 
-    const auto files = tree_manifest(staging);
+    const auto files = tree_manifest(staging, true, {}, true);
     write_private_json(staging / "native-deps.json", {{"schema", 1},
                                                       {"host", host},
                                                       {"manifest_sha256", manifest_pin},
@@ -865,10 +896,12 @@ Json install_native_dependencies(const std::filesystem::path &root, bool offline
                                                       {"tree_sha256", sha256_bytes(files.dump())}});
 
     if (!previous.is_null()) {
-        sdk_replace::publish(sdk, staging, previous);
-    } else if (!os::rename_exclusive(staging, sdk)) {
+        sdk_replace::publish(sdk, staging, previous, move, std::filesystem::remove_all, &lock);
+    } else if (!move(staging, sdk)) {
         throw VoyemuError("DEPS_OUTPUT", "cannot publish staged SDK exclusively");
     }
+
+    lock.verify();
 
     if (read_private_json(sdk / ".owner.json").at("token") == token) {
         std::filesystem::remove(sdk / ".owner.json");

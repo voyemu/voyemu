@@ -48,9 +48,10 @@ inline constexpr std::uint64_t qnx_qinggan09_oem_capacity = 176ULL << 10;
 // undefined for the QNX runtime linker, and the Free A9 front module reserves its OEM section.
 Json build_qnx_guest_recipe(const std::filesystem::path &root, const std::filesystem::path &zig,
                             const std::filesystem::path &fresh_directory, bool offline,
-                            QnxGuestAdapter adapter, const Json &initial_native_state);
+                            QnxGuestAdapter adapter, const Json &initial_native_state,
+                            const std::filesystem::path &header_input = {});
 // Installs the module set of the adapter pinned in pins (its qnxGuestModules entry) into
-// .local/toolchains/qnx-guest/<digest> and returns that directory. install_pinned_asset provides
+// shared files and returns the verified manifest path. install_pinned_asset provides
 // the CI-built release assets; an installed set is checked against the pins on every call.
 std::filesystem::path install_qnx_guest_modules(const std::filesystem::path &root,
                                                 QnxGuestAdapter adapter, const Json &pins,

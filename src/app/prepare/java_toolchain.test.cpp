@@ -3,6 +3,7 @@
 #include "java_runtime.hpp"
 #include "os/https.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "project_files.hpp"
 #include "quickboot.hpp"
@@ -49,16 +50,22 @@ std::string zip(const std::map<std::string, std::string> &entries) {
     return result;
 }
 
+void put(const std::filesystem::path &p, const std::string &value) {
+    ensure_private_directory(p.parent_path());
+    std::ofstream out(p, std::ios::binary);
+    out << value;
+    out.close();
+    check(bool(out));
+
+    if (!os::host_windows && p.extension() == ".jar") {
+        using P = std::filesystem::perms;
+        std::filesystem::permissions(p, P::owner_read | P::owner_write);
+    }
+}
+
 // A fixture checkout with one helper source and one library and the java-helper.zip of its pins.
 void helper_installation_checks(const std::filesystem::path &scratch) {
     const auto root = scratch / "checkout";
-    auto put = [](const std::filesystem::path &p, const std::string &value) {
-        ensure_private_directory(p.parent_path());
-        std::ofstream out(p, std::ios::binary);
-        out << value;
-        out.close();
-        check(bool(out));
-    };
 
     ensure_private_directory(root / "profiles");
     ensure_private_directory(root / "src/app");
@@ -73,8 +80,8 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
                        {{"libraries",
                          {{"d8", {{"sha256", sha256_bytes(d8)}}},
                           {"apksigner", {{"sha256", sha256_bytes(apksigner)}}}}}});
-    put(root / ".local/toolchains/java-sdk/build-tools/36.1.0/lib/d8.jar", d8);
-    put(root / ".local/toolchains/java-sdk/build-tools/36.1.0/lib/apksigner.jar", apksigner);
+    put(tool_file(root, sha256_bytes(d8), ToolFile::jar), d8);
+    put(tool_file(root, sha256_bytes(apksigner), ToolFile::jar), apksigner);
     const auto jar = zip({{"com/voyemu/prepare/PreparationMain.class", "class"}});
     const auto inputs = java_helper_source_inputs(root);
     check(!inputs.contains("sources") && inputs.contains("asset_sha256"));
@@ -104,7 +111,9 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
     const Json pin = {{"url", "https://github.com/voyemu/voyemu/releases/download/java-helper-0/"
                               "java-helper.zip"},
                       {"sha256", sha256_bytes(asset)}};
-    const auto folder = root / ".local/toolchains/java-helper" / sha256_bytes(inputs.dump());
+    auto selected = inputs;
+    selected["asset_sha256"] = sha256_bytes(asset);
+    const auto folder = java_helper_directory(root, sha256_bytes(selected.dump()));
     int served = 0;
     auto serve = [&](const std::string &bytes) {
         return DownloadTransport([&served, bytes](const DownloadPin &, const DownloadSink &sink) {
@@ -116,8 +125,8 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
         throw os::HttpsFailure(os::HttpsFailure::Kind::status, 404, "fixture");
     };
     auto clear = [&] {
-        std::filesystem::remove_all(root / ".local/toolchains/java-helper");
-        std::filesystem::remove_all(root / ".local/toolchains/downloads");
+        std::filesystem::remove_all(folder);
+        std::filesystem::remove(tool_file(root, sha256_bytes(asset)));
         served = 0;
     };
     auto failure = [](const std::function<void()> &action) {
@@ -130,13 +139,62 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
         return std::string();
     };
 
+    // A rejected shared writer must not even create the per-helper build lock.
+    const auto writer = pinned_asset_cache(root) / "download.lock";
+    check(!std::filesystem::exists(writer));
+    put(writer, "foreign");
+    const auto rejected_writer = [&] {
+        const auto before = cache_file_identity(writer);
+        check(!failure([&] {
+                   install_java_helper(root, pin, false, 0, serve(asset));
+               }).empty() &&
+              cache_file_identity(writer) == before && read(writer) == "foreign");
+    };
+    rejected_writer();
+    check(served == 0 && !std::filesystem::exists(folder) &&
+          !std::filesystem::exists(folder.string() + ".lock"));
+    std::filesystem::remove(writer);
+
     // A checkout installs the pinned asset and adds the SDK JARs; nothing is compiled.
     check(install_java_helper(root, pin, false, 0, serve(asset)) == folder && served == 1);
-    check(read(folder / "lib/d8.jar") == d8 && read(folder / "lib/apksigner.jar") == apksigner &&
+    check(checked_tool_stamp(writer, ToolMode::private_data).bytes == 0);
+    put(writer, "foreign");
+    rejected_writer();
+    check(served == 1);
+    std::filesystem::resize_file(writer, 0);
+    check(read(tool_file(root, sha256_bytes(d8), ToolFile::jar)) == d8 &&
+          read(tool_file(root, sha256_bytes(apksigner), ToolFile::jar)) == apksigner &&
           read(folder / "voyemu-java-helper.jar") == jar &&
           !read_private_json(folder / "toolchain-receipt.json").contains("inputs") &&
           !read_private_json(folder / "build-receipt.json").contains("sources"));
     check(install_java_helper(root, pin, true, 0, missing) == folder && served == 1);
+    check(!std::filesystem::exists(folder / "lib") &&
+          !std::filesystem::exists(root / ".local/toolchains/downloads"));
+    const auto shared = tool_file(root, sha256_bytes(library), ToolFile::jar);
+    const auto identity = cache_file_identity(shared);
+    check(install_java_helper(root, pin, true, 0, missing) == folder &&
+          cache_file_identity(shared) == identity);
+    const auto platform = tool_file(root, sha256_bytes(library), ToolFile::platform);
+    publish_tool_bytes(root, platform, library, sha256_bytes(library));
+    check(platform == shared && cache_file_identity(shared) == identity);
+
+    if (!os::host_windows) {
+        std::filesystem::permissions(shared, std::filesystem::perms::all);
+        const auto changed = cache_file_identity(shared);
+        check(!failure([&] {
+                   install_java_helper(root, pin, true, 0, missing);
+               }).empty() &&
+              cache_file_identity(shared) == changed);
+        std::filesystem::permissions(shared, std::filesystem::perms::owner_read |
+                                                     std::filesystem::perms::owner_write);
+    }
+
+    std::filesystem::create_hard_link(shared, root / "second-link");
+    check(!failure([&] {
+               install_java_helper(root, pin, true, 0, missing);
+           }).empty());
+    std::filesystem::remove(root / "second-link");
+    check(read(shared) == library && std::filesystem::hard_link_count(shared) == 1);
     // An unpublished asset is missing, and offline nothing is installed without a cached asset.
     clear();
     check(failure([&] {
@@ -154,11 +212,11 @@ void helper_installation_checks(const std::filesystem::path &scratch) {
                install_java_helper(root, pin, true, 0, missing);
            }).empty());
     put(folder / "voyemu-java-helper.jar", jar);
-    put(folder / "lib/fixture.jar", "changed dependency");
+    put(tool_file(root, sha256_bytes(library), ToolFile::jar), "changed dependency");
     check(!failure([&] {
                install_java_helper(root, pin, true, 0, missing);
            }).empty());
-    put(folder / "lib/fixture.jar", library);
+    put(tool_file(root, sha256_bytes(library), ToolFile::jar), library);
     const auto ownership = read_private_json(folder / "toolchain-receipt.json");
     auto foreign = ownership;
     foreign["fingerprint"] = std::string(64, '0');
@@ -211,7 +269,7 @@ void installed_helper_checks(const std::filesystem::path &source_root) {
                 {{"file", "lib/" + name}, {"sha256", expected}, {"bytes", value.size()}});
 
         if (sdk) {
-            const auto copy = root / ".local/toolchains/java-sdk/build-tools/36.1.0/lib" / name;
+            const auto copy = tool_file(root, expected, ToolFile::jar);
             ensure_private_directory(copy.parent_path());
             std::filesystem::copy_file(file, copy);
         } else {
@@ -221,7 +279,7 @@ void installed_helper_checks(const std::filesystem::path &source_root) {
 
     for (const auto &library : project_file_json(root, "src/prepare/libraries.json", 256 * 1024)) {
         const auto name = library.at("filename").get<std::string>();
-        add(name, source_root / ".local/toolchains/java/libraries" / name,
+        add(name, tool_file(source_root, library.at("sha256").get<std::string>(), ToolFile::jar),
             library.at("sha256").get<std::string>(), false);
     }
 
@@ -229,7 +287,9 @@ void installed_helper_checks(const std::filesystem::path &source_root) {
 
     for (const auto *name : {"d8", "apksigner"}) {
         const auto file = std::string(name) + ".jar";
-        add(file, source_root / ".local/toolchains/java-sdk/build-tools/36.1.0/lib" / file,
+        add(file,
+            tool_file(source_root, tools.at("libraries").at(name).at("sha256").get<std::string>(),
+                      ToolFile::jar),
             tools.at("libraries").at(name).at("sha256").get<std::string>(), true);
     }
 
@@ -275,11 +335,11 @@ void installed_helper_checks(const std::filesystem::path &source_root) {
     }
     check(project_source_checkout(root));
     check(java_helper_source_inputs(root).contains("asset_sha256"));
-    std::filesystem::remove_all(root / ".local/toolchains/java-helper");
+    std::filesystem::remove_all(folder);
     const auto checkout_folder = install_java_helper(root, pin, false, 0, serve);
     check(checkout_folder == folder && downloads == 1);
-    std::filesystem::remove_all(root / ".local/toolchains/java-helper");
-    std::filesystem::remove_all(root / ".local/toolchains/downloads");
+    std::filesystem::remove_all(folder);
+    std::filesystem::remove(tool_file(root, sha256_bytes(asset)));
     const DownloadTransport missing = [](const DownloadPin &, const DownloadSink &) {
         throw os::HttpsFailure(os::HttpsFailure::Kind::status, 404, "fixture");
     };
@@ -424,12 +484,6 @@ int main(int argc, char **argv) {
         });
         const auto stage = temporary / "stage", destination = temporary / "published";
         ensure_private_directory(stage);
-        auto put = [](const std::filesystem::path &p, const std::string &value) {
-            std::ofstream out(p, std::ios::binary);
-            out << value;
-            out.close();
-            check(bool(out));
-        };
         put(stage / "voyemu-java-helper.jar", "bounded test payload");
         put(stage / "build-receipt.json", "{}\n");
         const Json owner = {{"helper_sha256", sha256_file(stage / "voyemu-java-helper.jar")},

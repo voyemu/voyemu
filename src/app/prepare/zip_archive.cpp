@@ -17,6 +17,7 @@
 #include <map>
 #include <miniz.h>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <stdexcept>
 namespace voyemu {
@@ -694,13 +695,20 @@ void extract_pinned_zip_tree(const std::filesystem::path &source, const std::str
             throw VoyemuError("ZIP_OUTPUT", "unique fresh absolute output required");
         }
 
-        std::ofstream result(item.output, std::ios::binary | std::ios::trunc);
+        std::optional<os::ExclusiveFile> private_file;
+        std::ofstream result;
 
-        if (!result) {
+        if (item.private_output) {
+            private_file.emplace(item.output, false, os::ExclusiveFile::Owner::current_user);
+        } else {
+            result.open(item.output, std::ios::binary | std::ios::trunc);
+        }
+
+        if (private_file ? !private_file->open() : !result) {
             throw VoyemuError("ZIP_OUTPUT", "file create failed");
         }
 
-        if (item.bytes) {
+        if (!private_file && item.bytes) {
             result.seekp(static_cast<std::streamoff>(item.bytes - 1));
             result.put('\0');
         }
@@ -723,9 +731,13 @@ void extract_pinned_zip_tree(const std::filesystem::path &source, const std::str
         stream_zip_member(
                 input, member,
                 [&](const char *block, std::size_t count, std::uint64_t offset) {
-                    if (!std::all_of(block, block + count, [](char byte) {
-                            return byte == 0;
-                        })) {
+                    if (private_file) {
+                        if (!private_file->write(block, count)) {
+                            throw VoyemuError("ZIP_OUTPUT", "private member write failed");
+                        }
+                    } else if (!std::all_of(block, block + count, [](char byte) {
+                                   return byte == 0;
+                               })) {
                         result.seekp(static_cast<std::streamoff>(offset));
                         result.write(block, static_cast<std::streamsize>(count));
 
@@ -741,10 +753,17 @@ void extract_pinned_zip_tree(const std::filesystem::path &source, const std::str
                     }
                 },
                 progress);
-        result.close();
 
-        if (!result) {
-            throw VoyemuError("ZIP_OUTPUT", "file close failed");
+        if (private_file) {
+            if (!private_file->sync() || !private_file->close()) {
+                throw VoyemuError("ZIP_OUTPUT", "private member close failed");
+            }
+        } else {
+            result.close();
+
+            if (!result) {
+                throw VoyemuError("ZIP_OUTPUT", "file close failed");
+            }
         }
     }
 

@@ -125,7 +125,8 @@ run_java("${WORK}/cluster" com.qinggan.canbus.service.ClusterThemeTest)
 run_java("${WORK}/cluster" com.qinggan.canbus.service.ClusterInfoBinderTest)
 run_java("${WORK}/cluster" com.qinggan.canbus.service.IpkSyncBinderTest)
 # Compile the actual history producer, not the component fixture's binder double.
-set(HISTORY_CP "${WORK}/component-qinggan11${CP_SEPARATOR}${WORK}/cluster${CP_SEPARATOR}${ROOT}/.local/toolchains/java-sdk/platforms/android-34/android.jar")
+prepare_android_platform(PLATFORM)
+set(HISTORY_CP "${WORK}/component-qinggan11${CP_SEPARATOR}${WORK}/cluster${CP_SEPARATOR}${PLATFORM}")
 set(JSON_FIXTURE "${ROOT}/src/prepare/test/fixtures/phone-peer-process/org/json")
 compile("${WORK}/history" CLASSPATH "${HISTORY_CP}"
     "${ROOT}/profiles/common-qinggan-11/components/canbus/src/compile-only/com/qinggan/canbus/ICanBusService.java"

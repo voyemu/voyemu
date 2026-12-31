@@ -16,6 +16,7 @@
 #include "passion_presentation.hpp"
 #include "passion_wheel.hpp"
 #include "phone_control.hpp"
+#include "pinned_asset.hpp"
 #include "portable_runtime_internal.hpp"
 #include "process.hpp"
 #include "profile_catalog.hpp"
@@ -882,7 +883,7 @@ void observer_configuration_checks(const std::filesystem::path &stage, bool a9 =
                              {"manifest_sha256", sha256_file(seed / "runtime.json")},
                              {"integrity_audited", false}};
     write_private_json(scoped / "activation.json", activation);
-    const auto dex = root / ".local/toolchains/ui-observer/source/classes.dex";
+    const auto dex = tool_file(root, sha256_bytes("source DEX fixture"), ToolFile::observer);
     put(dex, "source DEX fixture");
     const Json descriptor = {{"dex", dex.string()}, {"sha256", sha256_file(dex)}};
     const Json launch = {
@@ -1136,7 +1137,8 @@ void observer_build_snapshot_checks(const std::filesystem::path &stage) {
             write_private_json(seed / "runtime.json", manifest);
             const auto scoped = root / ".local/machines" / (named ? machine : profile);
             ensure_private_directory(scoped);
-            const auto dex = root / ".local/toolchains/ui-observer/current/classes.dex";
+            const auto dex = tool_file(root, sha256_bytes("new source-built observer"),
+                                       ToolFile::observer);
             put(dex, "new source-built observer");
             const Json observer = {{"dex", dex.string()}, {"sha256", sha256_file(dex)}};
             unsigned prepares = 0;
@@ -3247,7 +3249,8 @@ void passion_system_upgrade_checks(const std::filesystem::path &stage,
     check(read_private_json(parent_file) == updated,
           "second generation lost its exact parent manifest");
     // The observer is a separately published portable component, not a system/app-disk generation.
-    const auto observer_dex = root / ".local/toolchains/ui-observer/new/classes.dex";
+    const auto observer_dex = tool_file(root, sha256_bytes("fresh source-built observer"),
+                                        ToolFile::observer);
     put(observer_dex, "fresh source-built observer");
     const Json observer = {{"dex", observer_dex.string()}, {"sha256", sha256_file(observer_dex)}};
     const auto parent_before = read_private_json_bytes(parent_file);
@@ -4384,8 +4387,8 @@ int main(int argc, char **argv) {
 
             check(portable_development_kernel_file(
                           "/root", definition.at("android").at("development_kernel")) ==
-                          std::filesystem::path("/root/.local/toolchains/downloads/assets") /
-                                  (sha + ".blob"),
+                          std::filesystem::path("/root/.local/toolchains") /
+                                  ("archive-" + sha + ".blob"),
                   "development kernel download path differs");
             bool duplicate = false;
             try {
@@ -6302,8 +6305,8 @@ int main(int argc, char **argv) {
                                               {"bytes", std::filesystem::file_size(portable_dex)},
                                               {"sha256", sha256_file(portable_dex)}};
             write_private_json(seed30 / "runtime.json", seed_metadata30);
-            const auto observer_cache = app / ".local/toolchains/portable-ui-observer" /
-                                        sha256_file(portable_dex);
+            const auto observer_cache = tool_file(app, sha256_file(portable_dex),
+                                                  ToolFile::observer);
             write_private_json(seed30 / "profile.json", {{"tampered", true}});
             bool snapshot_denied = false;
             try {
@@ -6322,8 +6325,8 @@ int main(int argc, char **argv) {
                                                             program, true, false);
             std::filesystem::rename(profile30.parent_path() / "moved-profile.json", profile30);
             const auto launch30 = read_private_json(bound30 / "android-launch.json");
-            const Json observer_binding = {{"dex", (observer_cache / "classes.dex").string()},
-                                           {"sha256", sha256_file(observer_cache / "classes.dex")},
+            const Json observer_binding = {{"dex", observer_cache.string()},
+                                           {"sha256", sha256_file(observer_cache)},
                                            {"profile", free30}};
             check(launch30.at("ui_observer") == observer_binding,
                   "normal Free A11 7.3.1 start lost source-built observer binding");
@@ -6411,7 +6414,7 @@ int main(int argc, char **argv) {
             }
 
             write_private_json(seed30 / "runtime.json", seed_metadata30);
-            put(observer_cache / "classes.dex", "changed host observer");
+            put(observer_cache, "changed host observer");
             bool changed_cache = false;
             try {
                 bind_machine_configuration(app, free30, api30_machine, seed30, program, true,
@@ -6421,7 +6424,7 @@ int main(int argc, char **argv) {
             }
 
             check(changed_cache, "changed host observer DEX accepted");
-            put(observer_cache / "classes.dex", "portable source-built observer fixture");
+            put(observer_cache, "portable source-built observer fixture");
             check(!std::filesystem::exists(app / "src/guest/android/api") &&
                           !std::filesystem::exists(app / ".local/toolchains/ui-observer"),
                   "portable observer start required source/compiler cache");

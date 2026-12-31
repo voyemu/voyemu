@@ -752,8 +752,8 @@ int main(int argc, char **argv) {
                   "fresh root must start without cache, SDK or archive");
             const auto selected = native_ndk_directory(root);
             const auto &spec = native_ndk_archive();
-            const auto receipt = root / ".local/toolchains/ndk-audits" /
-                                 (spec.at("sha256").get<std::string>() + ".json");
+            const auto receipt = root / ".local/toolchains" /
+                                 ("ndk-audit-" + spec.at("sha256").get<std::string>() + ".json");
             const auto audit = read_private_json(receipt, 8 << 20);
             check(sha256_bytes(audit.dump()) == spec.at("inventory_sha256").get<std::string>() &&
                           audit.at("archive_bytes") == spec.at("archive_bytes"),

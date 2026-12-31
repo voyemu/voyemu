@@ -11,6 +11,7 @@
 #include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "passion_generated_helper.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_build.hpp"
 #include "profile_catalog.hpp"
@@ -62,6 +63,11 @@ void relative(const std::string &name) {
 void pinned(const std::filesystem::path &p, const std::string &hash,
             std::uint64_t maximum = 4ULL << 30) {
     path(p);
+
+    if (p.extension() == ".jar") {
+        check_tool_jar(p);
+    }
+
     need(sha256_text(hash) && std::filesystem::is_regular_file(p) &&
                  std::filesystem::file_size(p) <= maximum,
          "bounded pinned file required");
@@ -123,8 +129,7 @@ std::string classpath(const std::filesystem::path &root, const JavaPreparationRu
     need(owner.value("schema", 0) == 1 &&
                  owner.value("kind", std::string{}) == "java-preparation-toolchain" &&
                  sha256_text(fingerprint) && owner.at("fingerprint") == fingerprint &&
-                 runtime.helper.parent_path() ==
-                         root / ".local/toolchains/java-helper" / fingerprint &&
+                 runtime.helper.parent_path() == java_helper_directory(root, fingerprint) &&
                  owner.at("helper_sha256") == runtime.helper_sha256 &&
                  owner.at("build_receipt_sha256") == runtime.receipt_sha256,
          "helper ownership mismatch");
@@ -171,7 +176,7 @@ std::string classpath(const std::filesystem::path &root, const JavaPreparationRu
              "unique helper library required");
         need(expected_libraries.contains(name) && d.at("sha256") == expected_libraries.at(name),
              "helper library differs from dependency specification");
-        const auto file = runtime.helper.parent_path() / name;
+        const auto file = tool_file(root, expected_libraries.at(name), ToolFile::jar);
         pinned(file, d.at("sha256").get<std::string>(), 256ULL << 20);
         need(d.at("bytes") == std::filesystem::file_size(file), "helper library extent mismatch");
         result += separator;
@@ -488,7 +493,7 @@ static Json request_document(const std::filesystem::path &root,
     Json platform = Json::object();
 
     if (!b.platform.empty()) {
-        need(inside(b.platform, root / ".local") && b.platform.filename() == "android.jar",
+        need(b.platform == tool_file(root, b.platform_sha256, ToolFile::platform),
              "owned public Android platform JAR required");
         pinned(b.platform, b.platform_sha256, 128ULL << 20);
         platform = {{"file", path_utf8(b.platform)}, {"sha256", b.platform_sha256}};
@@ -620,8 +625,7 @@ static Json request_document(const std::filesystem::path &root,
     // The helper takes every guest Java unit and component resource from the android-java asset
     // and stops with ANDROID_JAVA_MISSING without it.
     if (!b.guest_java.empty()) {
-        need(inside(b.guest_java, root / ".local/toolchains/android-java") &&
-                     b.guest_java.filename() == "android-java.zip",
+        need(b.guest_java == selected_android_asset(root, b.guest_java_sha256),
              "installed android-java asset required");
         pinned(b.guest_java, b.guest_java_sha256, 256ULL << 20);
         result["tools"]["guest_java"] = {{"file", path_utf8(b.guest_java)},

@@ -1,8 +1,12 @@
 #pragma once
 #include "error.hpp"
+#include "host_refresh.hpp"
 #include "model.hpp"
+#include "ordinary_path.hpp"
 #include "os/path_encoding.hpp"
 #include "owner_lock.hpp"
+#include "qnx_host.hpp"
+#include "qnx_host_internal.hpp"
 #include "qnx_host_prebuilt.hpp"
 #include "quickboot.hpp"
 namespace voyemu {
@@ -12,135 +16,164 @@ namespace voyemu {
 // machine.
 inline Json install_cached_windows_qnx_host(const std::filesystem::path &root,
                                             const Json &component, std::uint64_t reserve,
-                                            const Json &prebuilt, bool offline) {
-    const auto require = [](bool ok, const char *message) {
-        if (!ok) {
-            throw VoyemuError("QNX_HOST", message);
-        }
-    };
+                                            const Json &prebuilt, bool offline,
+                                            const InstallationLocks *held = nullptr) {
+    const Check require{"QNX_HOST"};
 
-    require(root.is_absolute() && std::filesystem::canonical(root) == root,
-            "canonical Windows engine project root required");
-    const auto &runtime = component.at("verified_runtime");
-    const auto &files = runtime.at("files");
-    const auto pin = qnx_host_recipe_identity(component),
-               version = component.at("version").get<std::string>();
-    require(prebuilt.is_object() && prebuilt.contains("sha256") &&
-                    prebuilt.at("sha256").is_string() &&
-                    sha256_text(prebuilt.at("sha256").get_ref<const std::string &>()),
+    require(prebuilt.is_object() && sha256_text(prebuilt.value("sha256", std::string{})),
             "published Windows engine asset pin required");
-    const auto archive = prebuilt.at("sha256").get<std::string>();
-    const auto parent = root / ".local/toolchains",
-               target = parent /
-                        ("qnx-host-windows-" + version + "-" + qnx_host_cache_key(pin, archive));
-    const auto capability = runtime.at("qnx_file_backend");
-    require(capability == Json{{"schema", 1},
-                               {"version", version},
-                               {"engine_sha256", files.at("qemu-system-aarch64.exe").at("sha256")}},
-            "Windows file backend recipe differs");
-    const auto verify = [&](const std::filesystem::path &directory) {
-        const auto relative_root = directory.lexically_relative(root);
-        require(!relative_root.empty() && !relative_root.is_absolute(),
-                "engine directory escapes root");
-        auto ancestor = root;
 
-        for (const auto &part : relative_root) {
-            require(part != "..", "engine directory escapes root");
-            ancestor /= part;
-            require(!std::filesystem::is_symlink(std::filesystem::symlink_status(ancestor)),
-                    "linked Windows engine directory rejected");
-        }
+    return install_qnx_bundle(root, component, prebuilt, "windows", offline, reserve, held);
+}
 
-        for (const auto &[relative, spec] : files.items()) {
-            const std::filesystem::path name(relative);
-            require(!name.empty() && !name.is_absolute() && name.lexically_normal() == name,
-                    "runtime path is not relative");
+// Never follow paths supplied by installed.json. Reconstruct the four bindings from
+// the verified archive, the local worker and the pinned ANGLE members instead.
+struct WindowsFactory {
+    std::filesystem::path root, graphics;
+    Json component, prebuilt, angle_pins;
 
-            for (const auto &part : name) {
-                require(part != "..", "runtime path escapes cache");
-            }
+    Json current(QnxToolSet &inputs) const {
+        const Check need{"QNX_HOST"};
+        const auto plan = qnx_host_files(root, component, "windows",
+                                         prebuilt.at("sha256").get<std::string>());
+        verify_qnx_installation(root, plan, inputs);
+        const auto qemu = plan.engine / plan.binary;
+        const auto angle = root / ".local/toolchains/native-sdk/emulator/lib64/gles_angle";
+        const auto pins = qnx_factory_pins(plan, graphics, angle, ".dll", angle_pins, inputs);
 
-            auto path = directory;
+        Json section{{"schema", 1},
+                     {"qnx_qemu", path_utf8(qemu)},
+                     {"graphics", path_utf8(graphics)},
+                     {"angle", path_utf8(angle)},
+                     {"pins", pins},
+                     {"qnx_file_backend", plan.receipt.at("qnx_file_backend")}};
+        need(qnx_host_managed_windows_bindings(section), "prepared Windows binding differs");
 
-            for (const auto &part : name) {
-                path /= part;
-                require(!std::filesystem::is_symlink(std::filesystem::symlink_status(path)),
-                        "linked Windows engine payload rejected");
-            }
-
-            require(std::filesystem::is_regular_file(std::filesystem::symlink_status(path)) &&
-                            std::filesystem::hard_link_count(path) == 1 &&
-                            std::filesystem::file_size(path) ==
-                                    spec.at("bytes").get<std::uint64_t>(),
-                    "Windows engine payload extent differs");
-            const auto identity = cache_file_identity(path);
-            require(sha256_file(path) == spec.at("sha256").get<std::string>() &&
-                            cache_file_identity(path) == identity,
-                    "Windows engine payload SHA differs");
-        }
-
-        for (const auto &entry : std::filesystem::recursive_directory_iterator(directory)) {
-            require(!entry.is_symlink(), "linked Windows engine entry rejected");
-
-            if (entry.is_directory()) {
-                continue;
-            }
-
-            const auto relative = entry.path().lexically_relative(directory).generic_string();
-            require(files.contains(relative) || relative == "qnx-host.json",
-                    "unexpected Windows engine payload");
-        }
-    };
-    const auto result = [&](bool cached) {
-        return Json{{"schema", 1},
-                    {"ready", true},
-                    {"cached", cached},
-                    {"directory", path_utf8(target)},
-                    {"executable", path_utf8(target / "qemu-system-aarch64.exe")},
-                    {"version", version},
-                    {"qnx_file_backend", capability},
-                    {"guest_verified", false}};
-    };
-
-    if (std::filesystem::exists(target)) {
-        const auto receipt = read_private_json(target / "qnx-host.json", 128 * 1024);
-        require(qnx_host_receipt_names(receipt, component) &&
-                        receipt.at("qnx_file_backend") == capability &&
-                        receipt.contains("archive_sha256") &&
-                        receipt.at("archive_sha256") == archive,
-                "installed Windows engine receipt differs");
-        verify(target);
-        record_local_asset_use(root, archive);
-
-        return result(true);
+        return section;
     }
 
-    require(std::filesystem::space(root).available >= reserve + (64ULL << 20),
-            "insufficient Windows engine install reserve");
-    ensure_private_directory(parent);
-    const auto lock = owner_lock(parent / "qnx-host.lock");
-    require(lock->held(), "installation already owned");
-    const auto stage = root / ".local/work/tmp" / ("qnx-host-windows-" + random_token());
-    struct Stage {
-        std::filesystem::path path;
+    // The six-key section is also used for explicit bindings. Its shape alone
+    // never authorizes a refresh; require the independent factory proof.
+    void proof(const Json &section, bool create, QnxToolSet &inputs) const {
+        const Check need{"QNX_HOST"};
+        const auto pin = sha256_bytes(section.dump());
+        const auto target = pinned_asset_cache(root) / ("windows-factory-" + pin + ".json");
+        const Json receipt{{"schema", 1},
+                           {"kind", "windows-qnx-factory"},
+                           {"section_sha256", pin},
+                           {"archive_sha256", prebuilt.at("sha256")},
+                           {"recipe_sha256", qnx_host_recipe_identity(component)}};
+        const auto bytes = receipt.dump() + "\n";
 
-        ~Stage() {
-            std::error_code error;
-            std::filesystem::remove_all(path, error);
+        if (create) {
+            publish_tool_bytes(root, target, bytes, sha256_bytes(bytes));
         }
-    } owned{stage};
 
-    extract_prebuilt_qnx_host(root, prebuilt, stage, offline, reserve, "windows-x64");
-    verify(stage);
-    write_private_json(stage / "qnx-host.json",
-                       {{"schema", 1},
-                        {"component_sha256", sha256_bytes(component.dump())},
-                        {"recipe", component},
-                        {"qnx_file_backend", capability},
-                        {"archive_sha256", archive}});
-    require(!std::filesystem::exists(target), "Windows engine destination appeared");
-    std::filesystem::rename(stage, target);
+        need(inputs.capture(target, ToolMode::private_data) == bytes.size() &&
+                     read_qnx_host_binding_file(target).bytes == bytes,
+             "unproven Windows factory binding");
+    }
 
-    return result(false);
-}
+    Json view(const Json &shared) const {
+        const Check need{"QNX_HOST"};
+        need(shared.is_object() && shared.contains("windows") &&
+                     qnx_host_managed_windows_bindings(shared.at("windows")),
+             "unknown Windows binding");
+        const auto &section = shared.at("windows");
+        QnxToolSet inputs;
+        proof(section, false, inputs);
+        inputs.capture(qnx_host_bindings_path(root), ToolMode::private_data);
+        need(current(inputs) == section, "Windows binding differs from local tools");
+
+        return section;
+    }
+
+    Json prepare(QnxEngineMode mode, std::uint64_t reserve,
+                 const InstallationLocks *held = nullptr) const {
+        return prepare_checked(mode, reserve, [] {}, held);
+    }
+
+    template <class CheckPublication>
+    Json prepare_checked(QnxEngineMode mode, std::uint64_t reserve,
+                         CheckPublication check_publication,
+                         const InstallationLocks *held = nullptr) const {
+        const Check need{"QNX_HOST"};
+        const auto file = qnx_host_bindings_path(root);
+        const InstallationLocks lock(root,
+                                     mode == QnxEngineMode::Installed
+                                             ? InstallationLocks::Scope::installed
+                                             : InstallationLocks::Scope::factory,
+                                     held);
+        const auto exists = std::filesystem::exists(std::filesystem::symlink_status(file));
+        QnxHostBindingFile initial;
+        QnxToolSet inputs;
+
+        if (exists) {
+            const auto stamp = checked_tool_stamp(file, ToolMode::private_data);
+            initial = read_qnx_host_binding_file(file);
+            need(checked_tool_stamp(file, ToolMode::private_data) == stamp,
+                 "Windows binding changed");
+            need(initial.document.is_object() && initial.document.contains("windows") &&
+                         qnx_host_managed_windows_bindings(initial.document.at("windows")),
+                 "unknown Windows binding");
+            proof(initial.document.at("windows"), false, inputs);
+        }
+
+        if (mode != QnxEngineMode::Installed) {
+            install_cached_windows_qnx_host(root, component, reserve, prebuilt,
+                                            mode == QnxEngineMode::Offline, &lock);
+        }
+
+        const auto section = current(inputs);
+        lock.verify();
+
+        if (!exists) {
+            proof(section, true, inputs);
+            inputs.verify();
+            lock.before_publish();
+            const auto bytes = Json{{"schema", 1}, {"windows", section}}.dump() + "\n";
+            publish_tool_bytes(root, file, bytes, sha256_bytes(bytes), &lock);
+
+            return view(read_qnx_host_binding_file(file).document);
+        }
+
+        auto updated = initial.document;
+        updated["windows"] = section;
+        need(cache_file_identity(file) == initial.identity && sha256_file(file) == initial.pin,
+             "Windows binding changed");
+
+        if (updated == initial.document) {
+            return section;
+        }
+
+        const auto saved = file.parent_path() / ("portable-host-" + initial.pin + ".previous.json");
+        inputs.verify();
+        lock.before_publish();
+        publish_tool_bytes(root, saved, initial.bytes, initial.pin, &lock);
+        inputs.capture(saved, ToolMode::private_data);
+        proof(section, true, inputs);
+        auto identity = initial.identity;
+        const auto read = [&](const auto &path) {
+            const auto state = read_qnx_host_binding_file(path);
+            need(state.identity == identity, "Windows factory file replaced");
+
+            return state.bytes;
+        };
+        const auto write = [&](const auto &path, const auto &bytes) {
+            write_private_json_bytes(path, bytes, 128 * 1024);
+            identity = cache_file_identity(path);
+        };
+        publish_host_refresh(
+                std::array<HostRefreshRecord, 3>{
+                        {{file, initial.bytes, updated.dump() + "\n"}, {}, {}}},
+                read, write, [&] {
+                    need(view(updated) == section, "Windows factory inputs changed");
+                    check_publication();
+                    inputs.verify();
+                    lock.verify();
+                });
+
+        return section;
+    }
+};
 } // namespace voyemu

@@ -69,14 +69,39 @@ final class KernelSource {
                                 StandardOpenOption.WRITE,
                                 LinkOption.NOFOLLOW_LINKS);
                 var ignored = channel.lock()) {
-            Path archive = Storage.confined(project, Json.str(source, "archive_file"));
+            // Gitiles timestamps vary: the tree content pin identifies this archive, not a URL
+            // basename.
+            String content = Json.str(source, "content_sha256");
+            Failure.require(
+                    content.matches("[0-9a-f]{64}"),
+                    "KERNEL_SOURCE",
+                    "Full kernel content pin required",
+                    3);
+            Path archive =
+                    Storage.confined(
+                            project, ".local/toolchains/kernel-source-" + content + ".tar.gz");
             // The kernel workspace may be on a separate case-sensitive volume.
             Path stage =
                     Files.createTempDirectory(destination.toAbsolutePath().getParent(), ".source-");
 
             try {
                 Path tree = stage.resolve("tree");
-                prepare(source, archive, tree, lock.getParent());
+                String mounted = KernelHostTools.mountedSources(project);
+
+                if (mounted == null) {
+                    prepare(source, archive, tree, KernelHostTools.scratch(project));
+                } else {
+                    Path input = Storage.confined(project, Json.str(source, "archive_file"));
+                    Failure.require(
+                            input.getParent().equals(Path.of(mounted))
+                                    && input.toRealPath().equals(input)
+                                    && Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS),
+                            "KERNEL_SOURCE",
+                            "Invalid mounted input",
+                            3);
+                    verify(source, input, tree);
+                }
+
                 Files.delete(destination);
                 Files.move(tree, destination, StandardCopyOption.ATOMIC_MOVE);
             } finally {
@@ -85,9 +110,16 @@ final class KernelSource {
         }
     }
 
-    private static void prepare(Map<String, Object> source, Path archive, Path tree, Path tools)
+    private static void prepare(Map<String, Object> source, Path archive, Path tree, Path scratch)
             throws Exception {
         boolean cached = Files.isRegularFile(archive, LinkOption.NOFOLLOW_LINKS);
+
+        Failure.require(
+                Files.notExists(archive, LinkOption.NOFOLLOW_LINKS)
+                        || (cached && Files.getAttribute(archive, "unix:nlink").equals(1)),
+                "KERNEL_SOURCE",
+                "Ordinary kernel archive required",
+                3);
 
         if (cached) {
             try {
@@ -103,7 +135,13 @@ final class KernelSource {
             }
         }
 
-        Path job = Files.createTempDirectory(tools, ".kernel-source-");
+        Files.createDirectories(scratch);
+        Failure.require(
+                Files.getFileStore(scratch).equals(Files.getFileStore(archive.getParent())),
+                "KERNEL_SOURCE",
+                "Same volume required for archive staging",
+                3);
+        Path job = Files.createTempDirectory(scratch, ".kernel-source-");
 
         try {
             Path candidate = download(source, job);
@@ -119,14 +157,10 @@ final class KernelSource {
                                         + "."
                                         + UUID.randomUUID()
                                         + ".rejected");
-                Files.createLink(rejected, archive);
+                Files.move(archive, rejected);
             }
 
-            Files.move(
-                    candidate,
-                    archive,
-                    StandardCopyOption.ATOMIC_MOVE,
-                    StandardCopyOption.REPLACE_EXISTING);
+            Files.move(candidate, archive);
         } finally {
             FilesSupport.removeOwnedTree(job);
         }

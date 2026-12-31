@@ -13,7 +13,13 @@ commit=$(git rev-parse --verify "$2^{commit}")
 project=$(git rev-parse --show-toplevel)
 mkdir -p "$3"
 out=$(cd "$3" && pwd -P)
-cache=${4:-$project/.local/toolchains/downloads/qnx-host}
+cache=$project/.local/toolchains
+prefix=archive-
+if (( $# == 4 )); then
+    # Explicit corresponding-source input from the reviewed sandbox. Never populate this mount.
+    cache=${4:?source cache required}
+    prefix=
+fi
 source "$(dirname "$0")/../scratch.sh"
 work=$(mktemp -d "$scratch/qnx-host-sources.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -37,16 +43,14 @@ sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
 while IFS=$'\t' read -r name sha url; do
     base=${url##*/}
     [[ "$base" =~ ^[A-Za-z0-9._+-]+$ ]] || { echo "Unsupported source filename: $base" >&2; exit 1; }
-    input=
-    if [[ ! -f "$cache/$sha.blob" && ${QNX_SOURCE_DOWNLOAD:-0} == 1 ]]; then
-        # The shared pinned download retries transient failures and checks the SHA-256.
-        cmake "-DURL=$url" "-DSHA256=$sha" "-DFILE=$cache/$sha.blob" \
+    input=$cache/$prefix$sha.blob
+    if [[ -n $prefix ]]; then
+        verify=ON
+        if [[ ! -e $input && ! -L $input && ${QNX_SOURCE_DOWNLOAD:-0} == 1 ]]; then verify=OFF; fi
+        cmake "-DVERIFY_ONLY=$verify" "-DURL=$url" "-DSHA256=$sha" "-DFILE=$input" \
             -P "$project/src/dev/toolchains/pinned-download.cmake"
     fi
-    for candidate in "$cache/$sha.blob" "$cache/$sha" "$cache/$sha-$base" "$cache/$sha.${base#*.}" "$cache/$base"; do
-        if [[ -f "$candidate" && ! -L "$candidate" ]]; then input=$candidate; break; fi
-    done
-    [[ -n "$input" ]] || { echo "Missing source input: $name $sha ($base)" >&2; exit 1; }
+    [[ -f $input && ! -L $input && ! -L $cache ]] || { echo "Missing source input: $name $sha ($base)" >&2; exit 1; }
     [[ $(sha256 "$input") == "$sha" ]] || { echo "Source SHA-256 mismatch: $name" >&2; exit 1; }
     cp "$input" "$payload/inputs/$sha-$base"
 done < "$payload/SOURCES.tsv"
@@ -87,7 +91,7 @@ src/app/qnx-host.json names their inputs and patches.
 From the same checkout, follow the Build the engine from the recipe step to
 export a fresh source root with git archive HEAD. Before running the recipe,
 copy each inputs/SHA256-filename from this companion to
-.local/toolchains/downloads/qnx-host/SHA256.blob under the fresh source root.
+.local/toolchains/archive-SHA256.blob under the fresh source root.
 The recipe also uses the host tools and any binary dependency inputs pinned
 by that checkout. Those are separate from this corresponding-source archive.
 For macOS, dependencies use the exact pinned Homebrew bottles. The source lock

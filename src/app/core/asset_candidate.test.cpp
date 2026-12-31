@@ -3,11 +3,13 @@
 #include "java_runtime.hpp"
 #include "java_toolchain.hpp"
 #include "native_component.hpp"
+#include "pinned_asset.hpp"
 #include "profile_catalog.hpp"
 #include "qnx_guest_build.hpp"
 #include "qnx_host_windows_cache.hpp"
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <set>
 using namespace voyemu;
 namespace {
@@ -57,6 +59,37 @@ void check_native(const fs::path &root, const Json &pins) {
     need(installed.size() == pins.size());
 }
 
+// Only the two SDK dependencies are absent from the helper ZIP. Validate
+// both inputs before publishing either in this fresh private job. A prior
+// flat cache hit must never substitute for a missing or corrupt mount.
+void mounted_sdk(const fs::path &root, const Json &pins) {
+    need(pins.at("sdk").at("buildTools") == "36.1.0");
+    const auto tools = pinned_asset_cache(root);
+    const auto libraries = read_private_json(root / "src/prepare/toolchain.json", 256 << 10);
+    std::map<std::string, std::string> members;
+
+    for (const std::string name : {"d8", "apksigner"}) {
+        const auto &spec = libraries.at("libraries").at(name);
+        const auto sha = spec.at("sha256").get<std::string>();
+        const auto file = tools / "java-sdk/build-tools/36.1.0/lib" / (name + ".jar");
+        need(spec.at("version") == "build-tools-36.1.0" &&
+             spec.at("file") == file.lexically_relative(root).generic_string() &&
+             fs::canonical(file) == file && fs::hard_link_count(file) == 1 &&
+             java_toolchain_input_sha256(file, 64ULL << 20) == sha);
+        const auto size = fs::file_size(file);
+        need(size > 0 && size <= (64ULL << 20));
+        std::string bytes(size, '\0');
+        std::ifstream input(file, std::ios::binary);
+        need(input.read(bytes.data(), static_cast<std::streamsize>(size)) &&
+             input.peek() == std::char_traits<char>::eof() && sha256_bytes(bytes) == sha);
+        members.emplace(sha, std::move(bytes));
+    }
+
+    for (const auto &[sha, bytes] : members) {
+        publish_tool_bytes(root, tool_file(root, sha, ToolFile::jar), bytes, sha);
+    }
+}
+
 void install(const fs::path &root, const std::string &kind, const Json &pins) {
     if (kind == "android-java") {
         install_android_java(root, pins.at("androidJava"), true, 0, {});
@@ -91,35 +124,46 @@ void install(const fs::path &root, const std::string &kind, const Json &pins) {
 
 int main(int argc, char **argv) {
     try {
-        need(argc == 4);
+        need(argc == 4 || (argc == 5 && std::string_view(argv[4]) == "--mounted-sdk"));
         const auto root = fs::canonical(argv[1]), input = fs::canonical(argv[3]);
         const std::string kind = argv[2];
         const auto pins = read_private_json(root / "src/app/toolchain.json", 16 << 20);
         const auto selected = read_private_json(input.parent_path() / "selected.json", 4 << 20);
         need(!selected.empty());
+        const bool android = kind == "android-native" || kind == "android-java";
+        const auto role = kind == "qnx-guest"      ? ToolFile::module
+                          : kind == "e2fs-helpers" ? ToolFile::e2fs
+                                                   : ToolFile::archive;
         const auto cache = pinned_asset_cache(root);
-        need(!fs::exists(cache));
-        ensure_private_directory(cache);
-        const auto native = root / ".local/toolchains/downloads/android-native";
+        need(!fs::exists(root / ".local/toolchains/downloads/assets"));
 
-        if (kind == "android-native") {
-            need(!fs::exists(native));
-            ensure_private_directory(native);
+        if (argc == 5) {
+            need(kind == "java-helper" && input == root / ".local/work/java-helper/asset");
+            mounted_sdk(root, pins);
         }
+
+        ensure_private_directory(cache);
 
         for (const auto &entry : selected) {
             const auto url = entry.at("url").get<std::string>(),
                        sha = entry.at("sha256").get<std::string>();
             const auto file = input / url.substr(url.rfind('/') + 1);
             need(sha256_file(file) == sha);
-            const auto blob = cache / (sha + ".blob");
+            const auto output = kind == "android-native" ? "candidate" : "";
+            const auto blob = android ? android_asset_path(root, sha, output)
+                                      : tool_file(root, sha, role);
             const DownloadPin pin{url, sha, 1ULL << 30};
+
+            const auto verify = [&] {
+                return android ? selected_android_asset(root, sha, output)
+                               : install_pinned_asset(root, pin, true, 0, {}, role);
+            };
 
             if (!fs::exists(blob)) {
                 std::ofstream(blob) << "corrupt";
                 bool rejected = false;
                 try {
-                    install_pinned_asset(root, pin, true, 0);
+                    verify();
                 } catch (const VoyemuError &) {
                     rejected = true;
                 }
@@ -127,13 +171,15 @@ int main(int argc, char **argv) {
                 need(rejected);
                 fs::copy_file(file, blob, fs::copy_options::overwrite_existing);
 
-                if (kind == "android-native") {
-                    fs::copy_file(file, native / blob.filename());
+                if (role == ToolFile::e2fs) {
+                    fs::permissions(blob, fs::perms::owner_all);
+                } else if (android) {
+                    fs::permissions(blob, fs::perms::owner_read | fs::perms::owner_write);
                 }
             }
 
             for (int i = 0; i < 2; ++i) {
-                need(sha256_file(install_pinned_asset(root, pin, true, 0)) == sha);
+                need(sha256_file(verify()) == sha);
             }
         }
 

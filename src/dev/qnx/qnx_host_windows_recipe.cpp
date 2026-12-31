@@ -222,8 +222,10 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
 
     const auto &recipe = qnx_host_catalog().at("windows_file_backend");
     const auto pin = sha256_bytes(recipe.dump()), version = recipe.at("version").get<std::string>();
-    const auto parent = root / ".local/toolchains",
-               target = parent / ("qnx-host-windows-source-" + version + "-" + pin.substr(0, 12));
+    const auto parent = pinned_asset_cache(root);
+    // This is the recipe output tree for the packer, not an installed launcher runtime.
+    const auto target = root / ".local/work/tmp" /
+                        ("qnx-host-windows-source-" + version + "-" + pin);
     auto result = [&](bool cached) {
         const auto exe = target / "qemu-system-aarch64.exe";
         require(std::filesystem::is_regular_file(std::filesystem::symlink_status(exe)) &&
@@ -257,14 +259,13 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
     const auto stage = root / ".local/work/tmp" / ("qw-" + token);
     ensure_private_directory(stage);
     QnxHostBuildStage cleanup{stage, root / ".local/work" / ("qnx-windows-source-" + token)};
-    const auto cache = root / ".local/toolchains/downloads/qnx-host";
-    ensure_private_directory(cache);
+    const auto cache = parent;
     auto get = [&](const Json &spec) {
         const auto url = spec.at("url").get<std::string>();
 
         try {
-            return download_pinned({url, spec.at("sha256").get<std::string>(), 512ULL << 20}, cache,
-                                   offline, reserve)
+            return download_tool({url, spec.at("sha256").get<std::string>(), 512ULL << 20}, root,
+                                 offline, reserve)
                     .file;
         } catch (const VoyemuError &error) {
             const auto code = std::string(error.code());
@@ -301,7 +302,7 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
         require(std::filesystem::is_regular_file(patches.back()), "source patch missing");
     }
 
-    const auto boot = parent / ("qnx-windows-build-" + pin.substr(0, 12));
+    const auto boot = stage / "host-tools";
     extract_qnx_unpacker(msi, stage / "unpacker");
     unsigned step = 0;
     auto run = [&](const std::filesystem::path &exe, std::vector<std::string> args,
@@ -445,19 +446,7 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
         return records;
     };
 
-    if (std::filesystem::exists(boot)) {
-        const auto receipt = read_private_json(boot / "qnx-host.json", 16 << 20);
-        require(receipt.at("component_sha256") == pin, "build tools recipe differs");
-
-        for (const auto &[relative, pinned] : receipt.at("files").items()) {
-            const auto file = boot / relative;
-            require(std::filesystem::is_regular_file(std::filesystem::symlink_status(file)) &&
-                            std::filesystem::file_size(file) ==
-                                    pinned.at("bytes").get<std::uint64_t>() &&
-                            sha256_file(file) == pinned.at("sha256").get<std::string>(),
-                    "installed build payload differs: " + relative);
-        }
-    } else {
+    {
         const auto payload = stage / "bootstrap";
         ensure_private_directory(payload);
         const auto base_extraction = unpack_recorded(base, payload, "msys64");
@@ -488,7 +477,7 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
             sha256_bytes(recipe.at("source").dump() + recipe.at("patched_sources").dump());
     const auto msys = boot / "msys64", bash = msys / "usr/bin/bash.exe",
                zig = boot / "zig-x86_64-windows-0.15.2/zig.exe",
-               sources = cache / ("win-src-" + source_key.substr(0, 12));
+               sources = cache / ("source-tree-" + source_key);
     // Zig keeps its cache in the build stage instead of the user profile.
     const auto zig_cache = (stage / "zig-cache").string();
     std::map<std::string, std::string> env{{"MSYSTEM", "MSYS"},
@@ -725,7 +714,7 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
                         {"executable_sha256", sha256_file(payload / exe.filename())},
                         {"guest_verified", false}});
     require(!std::filesystem::exists(target), "source engine destination appeared");
-    std::filesystem::rename(payload, target);
+    require(os::rename_exclusive(payload, target), "source engine destination appeared");
     validate_installed_windows_source(target, root, recipe);
 
     return result(false);

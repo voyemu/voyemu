@@ -4,6 +4,7 @@
 #include "os/platform.hpp"
 #include "process.hpp"
 #include "qnx_host_build_diagnostics.hpp"
+#include "qnx_host_internal.hpp"
 #include "qnx_host_package.hpp"
 #include "qnx_host_prebuilt.hpp"
 #include "qnx_host_windows.hpp"
@@ -38,7 +39,7 @@ static std::string failure(const std::function<void()> &action) {
 
 // Developer packaging only: unlike --source-root this verifies an existing installation and
 // never compiles QEMU. Two identical packages are not evidence of two independent builds.
-static Json pack_installed(const Json &catalog, const std::string &section,
+static Json pack_installed(const Json &catalog, const std::string &section, const Json &prebuilt,
                            const std::filesystem::path &directory,
                            const std::filesystem::path &output) {
     check(section == "macos_arm64" || section == "linux_x64" || section == "windows_file_backend",
@@ -49,17 +50,20 @@ static Json pack_installed(const Json &catalog, const std::string &section,
     check(output.is_absolute() && !std::filesystem::exists(std::filesystem::symlink_status(output)),
           "new absolute engine archive path required");
     const auto &component = catalog.at(section);
-    const auto pin = sha256_bytes(component.dump()), identity = qnx_host_recipe_identity(component);
-    const auto prefix = section == "macos_arm64" ? "qnx-host-macos-11.1.2-"
-                        : section == "linux_x64" ? "qnx-host-linux-11.1.2-"
-                                                 : "qnx-host-windows-11.1.2-";
-    const bool windows_source = section == "windows_file_backend" &&
-                                directory.filename() ==
-                                        "qnx-host-windows-source-11.1.2-" + pin.substr(0, 12);
+    const auto pin = sha256_bytes(component.dump());
     const auto receipt = read_private_json(directory / "qnx-host.json", 128 * 1024);
     const auto archive = receipt.value("archive_sha256", std::string{});
-    check(windows_source ? archive.empty()
-                         : directory.filename() == prefix + qnx_host_cache_key(identity, archive),
+    const bool windows_source = section == "windows_file_backend" && archive.empty();
+    const auto base = directory.parent_path().parent_path().parent_path();
+    const auto root = windows_source ? base.parent_path() : base;
+    check(windows_source ? directory.parent_path() == root / ".local/work/tmp"
+                         : prebuilt.is_object() && prebuilt.at("sha256") == archive,
+          "source product or independently selected asset required");
+    const std::string system = section == "macos_arm64" ? "macos"
+                               : section == "linux_x64" ? "linux"
+                                                        : "windows";
+    check(windows_source ? directory.filename() == "qnx-host-windows-source-11.1.2-" + pin
+                         : directory == prebuilt_qnx_directory(root, component, system, archive),
           "installed engine directory does not name its recipe");
     Json identities = Json::object();
 
@@ -78,42 +82,45 @@ static Json pack_installed(const Json &catalog, const std::string &section,
           "installed engine recipe differs");
     const bool windows = section == "windows_file_backend";
 
-    if (windows) {
-        const auto root = directory.parent_path().parent_path().parent_path();
-
-        if (windows_source) {
-            check(directory.parent_path().filename() == "toolchains" &&
-                          directory.parent_path().parent_path().filename() == ".local",
-                  "installed Windows source directory differs");
-            validate_installed_windows_source(directory, root, component);
-        } else {
-            const auto verified = install_cached_windows_qnx_host(root, component, 0,
-                                                                  Json{{"sha256", archive}}, false);
-            check(verified.at("cached") == true && verified.at("directory") == directory.string(),
-                  "existing pinned Windows installation required");
-        }
+    if (windows_source) {
+        validate_installed_windows_source(directory, root, component);
+        write_qnx_host_asset(directory, output, false, "windows-x64");
     } else {
-        check(identities.contains("COPYING") && identities.contains("licenses/LGPL-2.1.txt") &&
-                      (section != "macos_arm64" || component.at("system_only_runtime") == true) &&
-                      receipt.at("system_only_runtime") == true &&
-                      receipt.at("executable_sha256") ==
-                              sha256_file(directory / "qemu-system-aarch64"),
-              "installed engine payload differs");
+        const auto plan = qnx_host_files(root, component, system, archive);
+        verify_qnx_installation(root, plan);
 
-        if (section == "linux_x64") {
-            const auto &allowed = component.at("system_libraries");
+        if (!windows) {
+            check(plan.files.contains("COPYING") && plan.files.contains("licenses/LGPL-2.1.txt") &&
+                          (section != "macos_arm64" ||
+                           component.at("system_only_runtime") == true) &&
+                          receipt.at("system_only_runtime") == true,
+                  "installed engine payload differs");
 
-            for (const auto &name : qnx_host_elf_needed(directory / "qemu-system-aarch64")) {
-                check(std::find(allowed.begin(), allowed.end(), name) != allowed.end(),
-                      "non-system installed engine dependency rejected");
+            if (section == "linux_x64") {
+                const auto &allowed = component.at("system_libraries");
+
+                for (const auto &name : qnx_host_elf_needed(plan.engine / plan.binary)) {
+                    check(std::find(allowed.begin(), allowed.end(), name) != allowed.end(),
+                          "non-system installed engine dependency rejected");
+                }
             }
         }
+
+        struct Stage {
+            std::filesystem::path path;
+
+            ~Stage() {
+                std::error_code error;
+                std::filesystem::remove_all(path, error);
+            }
+        } stage{tool_stage(root)};
+        const auto tree = stage.path / "tree";
+        export_qnx_host_tree(root, component, system, archive, tree);
+        std::filesystem::remove(tree / "SOURCE-INFO.txt");
+        write_qnx_host_asset(tree, output, !windows, qnx_asset_host(system));
+        verify_qnx_installation(root, plan);
     }
 
-    const auto host = section == "macos_arm64" ? "macos-arm64"
-                      : section == "linux_x64" ? "linux-x64"
-                                               : "windows-x64";
-    write_qnx_host_asset(directory, output, !windows, host);
     try {
         Json after = Json::object();
 
@@ -144,24 +151,43 @@ static Json pack_installed(const Json &catalog, const std::string &section,
 static void pack_installed_tests(const std::filesystem::path &root) {
     const Json recipe{{"version", "11.1.2"}, {"system_only_runtime", true}};
     const Json catalog{{"macos_arm64", recipe}};
-    const auto directory = root /
-                           ("qnx-host-macos-11.1.2-" + sha256_bytes(recipe.dump()).substr(0, 12));
+    const auto payload = root / "posix-payload";
 
-    ensure_private_directory(directory / "licenses");
+    ensure_private_directory(payload / "licenses");
 
     for (const auto &name : {"qemu-system-aarch64", "COPYING", "licenses/LGPL-2.1.txt"}) {
-        std::ofstream file(directory / name, std::ios::binary);
+        std::ofstream file(payload / name, std::ios::binary);
         file << name << '\n';
     }
 
-    const Json receipt{{"schema", 1},
-                       {"recipe", recipe},
-                       {"component_sha256", sha256_bytes(recipe.dump())},
-                       {"executable_sha256", sha256_file(directory / "qemu-system-aarch64")},
-                       {"system_only_runtime", true}};
-    write_private_json(directory / "qnx-host.json", receipt);
-    const auto first = pack_installed(catalog, "macos_arm64", directory, root / "first.zip");
-    const auto again = pack_installed(catalog, "macos_arm64", directory, root / "again.zip");
+    write_private_json(payload / "qnx-host.json",
+                       {{"schema", 1},
+                        {"recipe", recipe},
+                        {"component_sha256", sha256_bytes(recipe.dump())},
+                        {"executable_sha256", sha256_file(payload / "qemu-system-aarch64")},
+                        {"system_only_runtime", true}});
+    const auto asset = root / "posix.zip";
+    write_qnx_host_asset(payload, asset, true, "macos-arm64");
+    const auto archive = sha256_file(asset);
+    ensure_private_directory(pinned_asset_cache(root));
+    std::filesystem::copy_file(asset, tool_file(root, archive));
+    const Json pin{{"sha256", archive}, {"url", "https://example.invalid/posix.zip"}};
+    install_prebuilt_qnx_host(root, recipe, pin, "macos", true, 0);
+    const auto plan = qnx_host_files(root, recipe, "macos", archive);
+    const auto directory = plan.record;
+    const auto receipt = plan.receipt;
+    bool refused = false;
+    try {
+        pack_installed(catalog, "macos_arm64", Json{{"sha256", sha256_bytes("wrong pin")}},
+                       directory, root / "wrong.zip");
+    } catch (const std::exception &) {
+        refused = true;
+    }
+
+    check(refused && !std::filesystem::exists(root / "wrong.zip"),
+          "local receipt selected its own archive");
+    const auto first = pack_installed(catalog, "macos_arm64", pin, directory, root / "first.zip");
+    const auto again = pack_installed(catalog, "macos_arm64", pin, directory, root / "again.zip");
     check(first.at("sha256") == again.at("sha256") &&
                   first.at("independent_builds_verified") == false,
           "installed engine packaging is deterministic, not a source rebuild");
@@ -169,7 +195,7 @@ static void pack_installed_tests(const std::filesystem::path &root) {
         alter();
         bool failed = false;
         try {
-            pack_installed(catalog, "macos_arm64", directory, root / "rejected.zip");
+            pack_installed(catalog, "macos_arm64", pin, directory, root / "rejected.zip");
         } catch (const std::exception &) {
             failed = true;
         }
@@ -189,23 +215,25 @@ static void pack_installed_tests(const std::filesystem::path &root) {
             });
     reject(
             [&] {
-                std::ofstream file(directory / "qemu-system-aarch64", std::ios::app);
+                std::ofstream file(plan.engine / "qemu-system-aarch64", std::ios::app);
                 file << "changed";
             },
             [&] {
-                std::ofstream file(directory / "qemu-system-aarch64", std::ios::trunc);
+                std::ofstream file(plan.engine / "qemu-system-aarch64", std::ios::trunc);
                 file << "qemu-system-aarch64\n";
             });
     reject(
             [&] {
-                std::filesystem::create_hard_link(directory / "COPYING", root / "alias");
+                std::filesystem::create_hard_link(qnx_host_member(root, plan, "COPYING"),
+                                                  root / "alias");
             },
             [&] {
                 std::filesystem::remove(root / "alias");
             });
     reject(
             [&] {
-                std::filesystem::create_symlink(directory / "COPYING", directory / "link");
+                std::filesystem::create_symlink(qnx_host_member(root, plan, "COPYING"),
+                                                directory / "link");
             },
             [&] {
                 std::filesystem::remove(directory / "link");
@@ -229,8 +257,7 @@ static void pack_windows_source_tests(const std::filesystem::path &root) {
 
     const auto pin = sha256_bytes(recipe.dump());
     const Json catalog{{"windows_file_backend", recipe}};
-    const auto directory = root / ".local/toolchains" /
-                           ("qnx-host-windows-source-11.1.2-" + pin.substr(0, 12));
+    const auto directory = root / ".local/work/tmp" / ("qnx-host-windows-source-11.1.2-" + pin);
     const auto write = [&](const std::string &name, const std::string &bytes) {
         ensure_private_directory((directory / name).parent_path());
         std::ofstream file(directory / name, std::ios::binary | std::ios::trunc);
@@ -247,9 +274,9 @@ static void pack_windows_source_tests(const std::filesystem::path &root) {
                        {"files", actual},
                        {"executable_sha256", actual.at("qemu-system-aarch64.exe").at("sha256")}};
     write_private_json(directory / "qnx-host.json", receipt);
-    const auto first = pack_installed(catalog, "windows_file_backend", directory,
+    const auto first = pack_installed(catalog, "windows_file_backend", nullptr, directory,
                                       root / "windows-source-first.zip");
-    const auto again = pack_installed(catalog, "windows_file_backend", directory,
+    const auto again = pack_installed(catalog, "windows_file_backend", nullptr, directory,
                                       root / "windows-source-again.zip");
     const auto asset = root / "windows-source-first.zip";
     const auto sha = sha256_file(asset);
@@ -270,7 +297,7 @@ static void pack_windows_source_tests(const std::filesystem::path &root) {
         alter();
         bool failed = false;
         try {
-            pack_installed(catalog, "windows_file_backend", directory,
+            pack_installed(catalog, "windows_file_backend", nullptr, directory,
                            root / "windows-source-rejected.zip");
         } catch (const std::exception &) {
             failed = true;
@@ -341,6 +368,42 @@ static void pack_windows_source_tests(const std::filesystem::path &root) {
             });
 }
 
+static Json fixture_asset(const std::filesystem::path &root, const Json &recipe) {
+    const auto payload = root / "fixture-asset";
+
+    ensure_private_directory(payload);
+    write_private_json(payload / "qemu-system-aarch64", {{"fixture", true}});
+    write_private_json(payload / "qnx-host.json",
+                       {{"schema", 1},
+                        {"recipe", recipe},
+                        {"component_sha256", sha256_bytes(recipe.dump())},
+                        {"executable_sha256", sha256_file(payload / "qemu-system-aarch64")}});
+    const auto zip = root / "fixture.zip";
+    write_qnx_host_asset(payload, zip, true,
+                         os::platform_name == "macOS" ? "macos-arm64" : "linux-x64");
+    const auto sha = sha256_file(zip);
+    ensure_private_directory(pinned_asset_cache(root));
+    std::filesystem::copy_file(zip, tool_file(root, sha));
+
+    return {{"sha256", sha}, {"url", "https://example.invalid/fixture.zip"}};
+}
+
+static Json fixture_factory(const std::filesystem::path &root, const Json &pin) {
+    if constexpr (!os::host_windows) {
+        Json angle_pins = Json::object();
+
+        for (const auto *name : {"libEGL", "libGLESv2"}) {
+            const auto path = std::string("emulator/lib64/gles_angle/") + name +
+                              std::string(os::shared_library_suffix);
+            angle_pins[path] = sha256_file(root / ".local/toolchains/native-sdk" / path);
+        }
+
+        return prepare_posix_factory(root, QnxEngineMode::Offline, pin, angle_pins);
+    }
+
+    throw std::logic_error("POSIX fixture");
+}
+
 static void posix_factory_version_transition(const std::filesystem::path &root,
                                              const Json &catalog) {
     const bool macos = os::platform_name == "macOS";
@@ -361,7 +424,8 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
                                  const std::string &identity) {
         const auto version = recipe.at("version").get<std::string>();
         const auto directory = toolchains /
-                               (prefix + version + "-" + qnx_host_cache_key(identity, archive));
+                               (prefix + version + "-" +
+                                qnx_host_cache_key(identity, archive, macos ? "macos" : "linux"));
         ensure_private_directory(directory);
         const auto engine = directory / "qemu-system-aarch64";
         write_private_json(engine, {{"engine", version}});
@@ -375,10 +439,12 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
         return engine;
     };
     const auto &current = catalog.at(section);
-    const auto archive = qnx_host_prebuilt_pin(section).at("sha256").get<std::string>();
-    const auto selected = materialize(current, archive, qnx_host_recipe_identity(current));
+    const auto fixture_pin = fixture_asset(root, current);
+    const auto archive = fixture_pin.at("sha256").get<std::string>();
+    const auto plan = qnx_host_files(root, current, macos ? "macos" : "linux", archive);
+    const auto selected = plan.engine / plan.binary;
     const auto bindings = qnx_host_bindings_path(root);
-    const auto current_binding = ensure_qnx_host_bindings(root, true);
+    const auto current_binding = fixture_factory(root, fixture_pin);
     check(current_binding.at("qnx_qemu") == selected.string(), "fixture engine selection differs");
 
     // Verify both moving forward and selecting the earlier installed release after rollback.
@@ -398,7 +464,7 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
         write_private_json(bindings, prior);
         const auto prior_sha = sha256_file(bindings);
 
-        const auto switched = ensure_qnx_host_bindings(root, true);
+        const auto switched = fixture_factory(root, fixture_pin);
         check(switched == current_binding && read_private_json(bindings) == switched,
               "factory binding did not switch to the selected installed recipe");
         check(sha256_file(toolchains / ("portable-host-" + prior_sha + ".previous.json")) ==
@@ -406,7 +472,7 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
                       sha256_file(previous) == engine_sha && sha256_file(receipt) == receipt_sha,
               "factory switch did not preserve the previous receipt and engine");
         const auto current_identity = cache_file_identity(bindings);
-        check(ensure_qnx_host_bindings(root, true) == switched &&
+        check(fixture_factory(root, fixture_pin) == switched &&
                       cache_file_identity(bindings) == current_identity,
               "repeated recipe selection rewrote the factory binding");
     }
@@ -423,7 +489,7 @@ static void posix_factory_version_transition(const std::filesystem::path &root,
             sha256_file(earlier.parent_path() / "qnx-host.json");
     write_private_json(bindings, earlier_binding);
     const auto earlier_sha = sha256_file(bindings);
-    check(ensure_qnx_host_bindings(root, true) == current_binding &&
+    check(fixture_factory(root, fixture_pin) == current_binding &&
                   read_private_json(bindings) == current_binding &&
                   sha256_file(toolchains / ("portable-host-" + earlier_sha + ".previous.json")) ==
                           earlier_sha,
@@ -453,7 +519,8 @@ int main(int argc, char **argv) {
         }
 
         if (argc == 5 && std::string_view(argv[1]) == "--pack-installed") {
-            std::cout << pack_installed(c, argv[2], std::filesystem::absolute(argv[3]),
+            std::cout << pack_installed(c, argv[2], qnx_host_prebuilt_pin(argv[2]),
+                                        std::filesystem::absolute(argv[3]),
                                         std::filesystem::absolute(argv[4]))
                                  .dump()
                       << '\n';
@@ -556,9 +623,7 @@ int main(int argc, char **argv) {
             const Json pin{{"url", "https://example.invalid/" + name + ".zip"},
                            {"sha256", sha256_file(asset)}};
             ensure_private_directory(pinned_asset_cache(root));
-            std::filesystem::copy_file(asset,
-                                       pinned_asset_cache(root) /
-                                               (pin.at("sha256").get<std::string>() + ".blob"));
+            std::filesystem::copy_file(asset, tool_file(root, pin.at("sha256").get<std::string>()));
 
             return pin;
         };
@@ -577,12 +642,16 @@ int main(int argc, char **argv) {
               "Windows installed engine validates without reinstall");
         const std::filesystem::path installed_directory =
                 installed_windows.at("directory").get<std::string>();
-        write_private_json(installed_directory / "zlib1.dll", Json{{"foreign", true}});
+        const auto windows_engine =
+                std::filesystem::path(installed_windows.at("executable").get<std::string>())
+                        .parent_path();
+        write_private_json(windows_engine / "zlib1.dll", Json{{"foreign", true}});
         check(!failure([&] {
                    install_cached_windows_qnx_host(root, fixture, 0, asset, true);
                }).empty(),
               "changed installed DLL rejected");
         std::filesystem::remove_all(installed_directory);
+        std::filesystem::remove_all(windows_engine);
         write_private_json(payload / "foreign.dll", Json{{"foreign", true}});
         const auto foreign = windows_asset("foreign");
         check(!failure([&] {
@@ -614,10 +683,11 @@ int main(int argc, char **argv) {
         const auto installed_upgrade = install_cached_windows_qnx_host(root, upgraded, 0, asset,
                                                                        true);
         check(installed_upgrade.at("version") == "11.2.0" &&
-                      std::filesystem::path(installed_upgrade.at("directory").get<std::string>())
+                      std::filesystem::path(installed_upgrade.at("executable").get<std::string>())
+                              .parent_path()
                               .filename()
                               .string()
-                              .starts_with("qnx-host-windows-11.2.0-"),
+                              .starts_with("qnx-engine-windows-11.2.0-"),
               "Windows engine version comes from its recipe");
         std::filesystem::remove_all(installed_upgrade.at("directory").get<std::string>());
         const auto windows_binding = [&](const std::filesystem::path &base) {
@@ -672,25 +742,21 @@ int main(int argc, char **argv) {
 
             check(refused && read_private_json(binding) == flat,
                   "flat shared binding without a Windows section is refused");
-            {
-                const auto section = windows_binding(root / "windows-toolchains");
-                write_private_json(binding, {{"schema", 1}, {"windows", section}});
-                check(ensure_qnx_host_bindings(root, true) == section,
-                      "Windows host binding section is read from the shared file");
-            }
-            {
-                const Json plain{{"schema", 1},
-                                 {"qnx_qemu", "macos-engine"},
-                                 {"graphics", "macos-self"},
-                                 {"angle", "macos-angle"},
-                                 {"pins", Json::array()}};
-                check(qnx_host_binding_view(root,
-                                            Json{{"schema", 1}, {"windows", windows_section}}) ==
-                              windows_section,
-                      "Windows binding view returns the shared windows section");
-                check(qnx_host_binding_view(root, plain) == plain,
-                      "Windows binding view falls back to the flat document");
-            }
+            const Json unmanaged{{"schema", 1}, {"windows", windows_section}};
+            write_private_json(binding, unmanaged);
+            const auto epoch = cache_file_identity(binding);
+            check(!failure([&] {
+                       ensure_qnx_host_bindings(root, true);
+                   }).empty() &&
+                          !failure([&] {
+                               qnx_host_binding_view(root, unmanaged);
+                           }).empty() &&
+                          !failure([&] {
+                               qnx_host_binding_view(root, flat);
+                           }).empty() &&
+                          read_private_json(binding) == unmanaged &&
+                          cache_file_identity(binding) == epoch,
+                  "unproven Windows bindings stay unchanged; no flat fallback");
         } else {
             write_private_json(binding, explicit_binding);
             check(ensure_qnx_host_bindings(root, true) == explicit_binding &&
@@ -802,13 +868,11 @@ int main(int argc, char **argv) {
                           read_private_json(external).at("private") == true,
                   "nested symlink cannot copy or remove external diagnostic");
             const auto component_pin = qnx_host_recipe_identity(mac);
-            const auto legacy = root / ".local/toolchains/qnx-host-macos-11.1.2",
-                       current = root / ".local/toolchains" /
-                                 ("qnx-host-macos-11.1.2-" +
-                                  qnx_host_cache_key(component_pin,
-                                                     qnx_host_prebuilt_pin("macos_arm64")
-                                                             .at("sha256")
-                                                             .get<std::string>()));
+            const auto legacy = root / ".local/toolchains/qnx-host-macos-11.1.2";
+            const auto fixture_pin = fixture_asset(root, mac);
+            const auto plan = qnx_host_files(root, mac, "macos",
+                                             fixture_pin.at("sha256").get<std::string>());
+            const auto current = plan.record;
             ensure_private_directory(legacy);
             const Json old_receipt{{"component_sha256", "old-recipe"},
                                    {"executable_sha256", "old-binary"}};
@@ -826,28 +890,19 @@ int main(int argc, char **argv) {
                           read_private_json(legacy / "qnx-host.json") == old_receipt &&
                           sha256_file(legacy / "qemu-system-aarch64") == old_binary_pin,
                   "new recipe cannot overwrite legacy installation");
-            ensure_private_directory(current);
-            write_private_json(current / "qemu-system-aarch64", Json{{"fixture", true}});
-            const auto binary_pin = sha256_file(current / "qemu-system-aarch64");
+            install_prebuilt_qnx_host(root, mac, fixture_pin, "macos", true, 0);
             auto colliding_pin = component_pin;
             colliding_pin.back() = colliding_pin.back() == '0' ? '1' : '0';
-            write_private_json(current / "qnx-host.json", Json{{"component_sha256", colliding_pin},
-                                                               {"executable_sha256", binary_pin}});
-            failed = false;
-            try {
-                install_qnx_host(root, true, 0);
-            } catch (const std::exception &) {
-                failed = true;
-            }
-
-            check(failed, "matching path prefix cannot bypass full recipe SHA");
-            write_private_json(
-                    current / "qnx-host.json",
-                    Json{{"component_sha256", sha256_bytes(mac.dump())},
-                         {"executable_sha256", binary_pin},
-                         {"recipe", mac},
-                         {"archive_sha256", qnx_host_prebuilt_pin("macos_arm64").at("sha256")}});
-            const auto installed_fixture = install_qnx_host(root, true, 0);
+            auto bad_receipt = plan.receipt;
+            bad_receipt["component_sha256"] = colliding_pin;
+            write_private_json(current / "qnx-host.json", bad_receipt);
+            check(!failure([&] {
+                       install_prebuilt_qnx_host(root, mac, fixture_pin, "macos", true, 0);
+                   }).empty(),
+                  "matching path prefix cannot bypass full recipe SHA");
+            write_private_json(current / "qnx-host.json", plan.receipt);
+            const auto installed_fixture = install_prebuilt_qnx_host(root, mac, fixture_pin,
+                                                                     "macos", true, 0);
             check(installed_fixture.at("cached") == true &&
                           installed_fixture.at("directory") == current.string() &&
                           current != legacy,
@@ -865,18 +920,18 @@ int main(int argc, char **argv) {
             write_private_json(angle / "libEGL.dylib", Json{{"EGL", true}});
             write_private_json(angle / "libGLESv2.dylib", Json{{"GLES", true}});
             std::filesystem::remove(binding);
-            const auto created = ensure_qnx_host_bindings(root, true);
-            check(created.at("qnx_qemu") == (current / "qemu-system-aarch64").string() &&
+            const auto created = fixture_factory(root, fixture_pin);
+            check(created.at("qnx_qemu") == (plan.engine / plan.binary).string() &&
                           created.contains("factory") &&
                           created.at("pins").at(1).at("sha256") == sha256_file(program),
                   "managed factory did not name engine/current self");
             const auto created_identity = cache_file_identity(binding);
-            check(ensure_qnx_host_bindings(root, true) == created &&
+            check(fixture_factory(root, fixture_pin) == created &&
                           cache_file_identity(binding) == created_identity,
                   "current managed factory unexpectedly rewritten");
             const auto binding_pin = sha256_file(binding);
             write_private_json(program, Json{{"new-current-self", true}});
-            const auto self_refreshed = ensure_qnx_host_bindings(root, true);
+            const auto self_refreshed = fixture_factory(root, fixture_pin);
             check(self_refreshed.at("qnx_qemu") == created.at("qnx_qemu") &&
                           self_refreshed.at("pins").at(1).at("sha256") == sha256_file(program) &&
                           self_refreshed.at("pins").at(0) == created.at("pins").at(0),
@@ -889,7 +944,7 @@ int main(int argc, char **argv) {
                 const auto before = sha256_file(binding);
                 bool rejected = false;
                 try {
-                    ensure_qnx_host_bindings(root, true);
+                    fixture_factory(root, fixture_pin);
                 } catch (...) {
                     rejected = true;
                 }
@@ -906,7 +961,7 @@ int main(int argc, char **argv) {
                 (index < 0 ? stale["factory"] : stale["pins"][index])[field] = std::string(64, '0');
                 write_private_json(binding, stale);
                 const auto stale_pin = sha256_file(binding);
-                check(ensure_qnx_host_bindings(root, true) == self_refreshed &&
+                check(fixture_factory(root, fixture_pin) == self_refreshed &&
                               read_private_json(binding) == self_refreshed &&
                               sha256_file(binding.parent_path() / ("portable-host-" + stale_pin +
                                                                    ".previous.json")) == stale_pin,
@@ -927,7 +982,7 @@ int main(int argc, char **argv) {
             check(held->held(), "fixture factory lock");
             bool locked = false;
             try {
-                ensure_qnx_host_bindings(root, true);
+                fixture_factory(root, fixture_pin);
             } catch (const std::exception &error) {
                 locked = std::string(error.what()).find("already in preparation") !=
                          std::string::npos;
@@ -965,7 +1020,7 @@ int main(int argc, char **argv) {
             unified["windows"] = windows_section;
             write_private_json(binding, unified);
             const auto unified_bytes = read_private_json(binding);
-            check(ensure_qnx_host_bindings(root, true) == unified &&
+            check(fixture_factory(root, fixture_pin) == unified &&
                           read_private_json(binding) == unified_bytes,
                   "macOS refresh changed the shared Windows section");
             // A Windows section is read on macOS too; its path spelling is not a native POSIX path.
@@ -999,11 +1054,11 @@ int main(int argc, char **argv) {
                 auto shared = self_refreshed;
                 shared["windows"] = section;
                 write_private_json(binding, shared);
-                const auto joined = ensure_qnx_host_bindings(root, true);
+                const auto joined = fixture_factory(root, fixture_pin);
                 check(joined.at("windows") == section,
                       "foreign Windows paths lost their exact spelling");
                 const auto joined_identity = cache_file_identity(binding);
-                check(ensure_qnx_host_bindings(root, true) == joined &&
+                check(fixture_factory(root, fixture_pin) == joined &&
                               cache_file_identity(binding) == joined_identity,
                       "foreign Windows section refresh is not idempotent");
             }
@@ -1015,7 +1070,7 @@ int main(int argc, char **argv) {
                 const auto before = sha256_file(binding);
                 bool rejected = false;
                 try {
-                    ensure_qnx_host_bindings(root, true);
+                    fixture_factory(root, fixture_pin);
                 } catch (...) {
                     rejected = true;
                 }
@@ -1074,7 +1129,7 @@ int main(int argc, char **argv) {
                        pinned_gles = sha256_file(angle / "libGLESv2.dylib");
             write_private_json(angle / "libEGL.dylib", Json{{"installed", "later emulator"}});
             write_private_json(angle / "libGLESv2.dylib", Json{{"installed", "later emulator"}});
-            const auto installed_libraries = ensure_qnx_host_bindings(root, true);
+            const auto installed_libraries = fixture_factory(root, fixture_pin);
             check(installed_libraries.at("pins").at(2).at("sha256") ==
                                   sha256_file(angle / "libEGL.dylib") &&
                           installed_libraries.at("pins").at(3).at("sha256") ==
@@ -1088,7 +1143,7 @@ int main(int argc, char **argv) {
 
             write_private_json(binding, explicit_binding);
             const auto custom_identity = cache_file_identity(binding);
-            check(ensure_qnx_host_bindings(root, true) == explicit_binding &&
+            check(fixture_factory(root, fixture_pin) == explicit_binding &&
                           cache_file_identity(binding) == custom_identity,
                   "explicit custom binding was refreshed");
 
@@ -1112,34 +1167,21 @@ int main(int argc, char **argv) {
             const auto needed = qnx_host_elf_needed(std::filesystem::canonical("/proc/self/exe"));
             check(std::find(needed.begin(), needed.end(), "libc.so.6") != needed.end(),
                   "ELF dependencies of a dynamic executable");
-            const auto linux_pin = qnx_host_recipe_identity(linux_recipe);
-            const auto engine_directory =
-                    root / ".local/toolchains" /
-                    ("qnx-host-linux-11.1.2-" +
-                     qnx_host_cache_key(
-                             linux_pin,
-                             qnx_host_prebuilt_pin("linux_x64").at("sha256").get<std::string>()));
-            ensure_private_directory(engine_directory);
-            write_private_json(engine_directory / "qemu-system-aarch64", Json{{"engine", true}});
-            const auto engine_pin = sha256_file(engine_directory / "qemu-system-aarch64");
-            write_private_json(engine_directory / "qnx-host.json",
-                               Json{{"component_sha256", std::string(64, '0')},
-                                    {"executable_sha256", engine_pin}});
-            bool linux_failed = false;
-            try {
-                install_qnx_host(root, true, 0);
-            } catch (const std::exception &) {
-                linux_failed = true;
-            }
-
-            check(linux_failed, "installed Linux engine of another recipe accepted");
-            write_private_json(
-                    engine_directory / "qnx-host.json",
-                    Json{{"component_sha256", sha256_bytes(linux_recipe.dump())},
-                         {"executable_sha256", engine_pin},
-                         {"recipe", linux_recipe},
-                         {"archive_sha256", qnx_host_prebuilt_pin("linux_x64").at("sha256")}});
-            const auto linux_installed = install_qnx_host(root, true, 0);
+            const auto fixture_pin = fixture_asset(root, linux_recipe);
+            const auto plan = qnx_host_files(root, linux_recipe, "linux",
+                                             fixture_pin.at("sha256").get<std::string>());
+            const auto engine_directory = plan.engine;
+            install_prebuilt_qnx_host(root, linux_recipe, fixture_pin, "linux", true, 0);
+            auto invalid = plan.receipt;
+            invalid["component_sha256"] = std::string(64, '0');
+            write_private_json(plan.record / "qnx-host.json", invalid);
+            check(!failure([&] {
+                       install_prebuilt_qnx_host(root, linux_recipe, fixture_pin, "linux", true, 0);
+                   }).empty(),
+                  "installed Linux engine of another recipe accepted");
+            write_private_json(plan.record / "qnx-host.json", plan.receipt);
+            const auto linux_installed = install_prebuilt_qnx_host(root, linux_recipe, fixture_pin,
+                                                                   "linux", true, 0);
             check(linux_installed.at("cached") == true &&
                           linux_installed.at("executable") ==
                                   (engine_directory / "qemu-system-aarch64").string(),
@@ -1152,7 +1194,7 @@ int main(int argc, char **argv) {
             write_private_json(angle / "libEGL.so", Json{{"EGL", true}});
             write_private_json(angle / "libGLESv2.so", Json{{"GLES", true}});
             std::filesystem::remove(binding);
-            const auto factory = ensure_qnx_host_bindings(root, true);
+            const auto factory = fixture_factory(root, fixture_pin);
             check(factory.at("qnx_qemu") == (engine_directory / "qemu-system-aarch64").string() &&
                           factory.at("angle") == angle.string() &&
                           factory.at("factory").at("kind") == "voyemu-linux-qnx-host" &&
@@ -1161,11 +1203,11 @@ int main(int argc, char **argv) {
                           read_private_json(binding) == factory,
                   "Linux factory binding");
             const auto factory_identity = cache_file_identity(binding);
-            check(ensure_qnx_host_bindings(root, true) == factory &&
+            check(fixture_factory(root, fixture_pin) == factory &&
                           cache_file_identity(binding) == factory_identity,
                   "current Linux factory binding rewritten");
             write_private_json(program, Json{{"new-self", true}});
-            const auto refreshed = ensure_qnx_host_bindings(root, true);
+            const auto refreshed = fixture_factory(root, fixture_pin);
             check(refreshed.at("pins").at(1).at("sha256") == sha256_file(program) &&
                           refreshed.at("pins").at(0) == factory.at("pins").at(0),
                   "Linux factory self refresh");
@@ -1174,7 +1216,7 @@ int main(int argc, char **argv) {
             stale["pins"][2]["sha256"] = std::string(64, '0');
             write_private_json(binding, stale);
             const auto stale_pin = sha256_file(binding);
-            check(ensure_qnx_host_bindings(root, true) == refreshed &&
+            check(fixture_factory(root, fixture_pin) == refreshed &&
                           read_private_json(binding) == refreshed &&
                           sha256_file(binding.parent_path() / ("portable-host-" + stale_pin +
                                                                ".previous.json")) == stale_pin,

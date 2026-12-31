@@ -44,6 +44,11 @@ void relative(const std::string &name) {
 
 std::string hash(const std::filesystem::path &p, std::uint64_t maximum = 256ULL << 20) {
     ordinary(p);
+
+    if (p.extension() == ".jar") {
+        check_tool_jar(p);
+    }
+
     need(std::filesystem::is_regular_file(p) && std::filesystem::file_size(p) <= maximum,
          "bounded file required");
     const auto epoch = cache_file_identity(p);
@@ -140,8 +145,9 @@ Json verify_helper(const std::filesystem::path &root, const std::filesystem::pat
         relative(file);
         need(actual.insert(file).second && expected.contains(file) &&
                      d.at("sha256") == expected.at(file) &&
-                     java_toolchain_input_sha256(folder / file) == expected.at(file) &&
-                     d.at("bytes") == std::filesystem::file_size(folder / file),
+                     hash(tool_file(root, expected.at(file), ToolFile::jar)) == expected.at(file) &&
+                     d.at("bytes") == std::filesystem::file_size(
+                                              tool_file(root, expected.at(file), ToolFile::jar)),
              "helper library differs from pin");
     }
 
@@ -166,16 +172,16 @@ void install_sdk_jar(const std::filesystem::path &root, const Json &archive,
                      const std::filesystem::path &target, const std::string &sha256, bool offline,
                      std::uint64_t reserve, const DownloadTransport &transport) {
     if (std::filesystem::exists(std::filesystem::symlink_status(target))) {
-        need(java_toolchain_input_sha256(target) == sha256, "existing Java SDK JAR differs");
+        check_tool_address(root, sha256, target);
+        need(hash(target) == sha256, "existing Java SDK JAR differs");
 
         return;
     }
 
     const auto archive_sha = archive.at("sha256").get<std::string>();
-    const auto file = download_pinned({archive.at("url").get<std::string>(), archive_sha,
-                                       3ULL << 30, DownloadEncoding::raw, product, label, version},
-                                      root / ".local/toolchains/downloads/native", offline, reserve,
-                                      transport)
+    const auto file = download_tool({archive.at("url").get<std::string>(), archive_sha, 3ULL << 30,
+                                     DownloadEncoding::raw, product, label, version},
+                                    root, offline, reserve, transport)
                               .file;
     std::string selected;
     std::uint64_t bytes = 0;
@@ -188,25 +194,16 @@ void install_sdk_jar(const std::filesystem::path &root, const Json &archive,
         }
     }
 
-    need(!selected.empty() && bytes <= 128ULL << 20, "Java SDK JAR entry missing");
-    ensure_private_directory(target.parent_path());
-    const auto part = target.parent_path() /
-                      ("." + target.filename().string() + ".part-" + random_token());
-
-    try {
-        extract_pinned_zip_tree(file, archive_sha, {{selected, part, bytes}}, reserve,
-                                ZipNamePolicy::exact);
-        need(sha256_file(part) == sha256, "extracted Java SDK JAR differs from its pin");
-        std::filesystem::rename(part, target);
-    } catch (...) {
-        std::error_code ignored;
-        std::filesystem::remove(part, ignored);
-        throw;
-    }
+    need(!selected.empty() && bytes <= 64ULL << 20, "Java SDK JAR entry missing");
+    require_disk_space("JAVA_TOOLCHAIN", root, bytes, reserve);
+    const auto data = read_pinned_zip_entry(file, archive_sha, selected, 64ULL << 20,
+                                            ZipNamePolicy::exact);
+    need(data.size() == bytes, "Java SDK JAR extent differs");
+    publish_tool_bytes(root, target, data, sha256);
 }
 
 // d8.jar and apksigner.jar of the pinned build tools and android.jar of the pinned platform in
-// .local/toolchains/java-sdk, extracted from the archives that deps downloads for the native SDK.
+// the shared store, extracted from the archives that deps downloads for the native SDK.
 void install_java_sdk(const std::filesystem::path &root, bool offline, std::uint64_t reserve,
                       const DownloadTransport &transport) {
     const auto manifest = project_file_json(root, "src/app/toolchain.json", 256 * 1024),
@@ -217,17 +214,19 @@ void install_java_sdk(const std::filesystem::path &root, bool offline, std::uint
          "registered Java SDK34 required");
     const std::string host = e2fs_helper_host();
     const auto &archives = sdk.at("archives").at(host.substr(0, host.find('-')));
-    const auto java_sdk = root / ".local/toolchains/java-sdk";
 
     for (const auto &name : {"d8", "apksigner"}) {
         install_sdk_jar(root, archives.at("buildTools"), "Android SDK Build-Tools 36.1.0", {}, {},
                         std::string("lib/") + name + ".jar", false,
-                        java_sdk / "build-tools/36.1.0/lib" / (std::string(name) + ".jar"),
+                        tool_file(root,
+                                  tools.at("libraries").at(name).at("sha256").get<std::string>(),
+                                  ToolFile::jar),
                         tools.at("libraries").at(name).at("sha256").get<std::string>(), offline,
                         reserve, transport);
     }
 
-    const auto platform = java_sdk / "platforms/android-34/android.jar";
+    const auto platform = tool_file(root, sdk.at("platformJar").at("sha256").get<std::string>(),
+                                    ToolFile::platform);
     install_sdk_jar(root, archives.at("platform"), "Android SDK Platform 34", "java_platform", "34",
                     "android-34/android.jar", true, platform,
                     sdk.at("platformJar").at("sha256").get<std::string>(), offline, reserve,
@@ -236,32 +235,46 @@ void install_java_sdk(const std::filesystem::path &root, bool offline, std::uint
          "platform JAR extent differs");
 }
 
-// Extracts the java-helper asset into the fresh folder output and adds the SDK JARs of the
-// project, which the asset leaves out.
+// Keep the logical ZIP and receipt names; only the helper and receipts live under the key.
 void extract_java_helper(const std::filesystem::path &root, const std::filesystem::path &asset,
                          const std::string &sha256, const std::filesystem::path &output,
                          std::uint64_t reserve) {
     const auto expected = library_pins(root);
     std::vector<ZipTreeEntry> members;
+    std::set<std::string> libraries;
 
     for (const auto &e : pinned_zip_inventory(asset, sha256)) {
-        need(!e.directory &&
-                     (e.name == "voyemu-java-helper.jar" || e.name == "build-receipt.json" ||
-                      (expected.contains(e.name) && e.name != "lib/d8.jar" &&
-                       e.name != "lib/apksigner.jar")) &&
-                     members.size() < expected.size(),
-             "unexpected java-helper asset entry");
-        members.push_back({e.name, output / e.name, e.bytes});
+        need(!e.directory, "unexpected java-helper directory");
+
+        if (e.name == "voyemu-java-helper.jar" || e.name == "build-receipt.json") {
+            const auto limit = e.name == "build-receipt.json" ? 256ULL << 10 : 128ULL << 20;
+            need(e.bytes > 0 && e.bytes <= limit, "helper member extent differs");
+            members.push_back({e.name, output / e.name, e.bytes, true});
+        } else {
+            need(expected.contains(e.name) && e.name != "lib/d8.jar" &&
+                         e.name != "lib/apksigner.jar" && e.bytes <= (64ULL << 20) &&
+                         libraries.insert(e.name).second,
+                 "unexpected java-helper asset entry");
+        }
     }
 
-    ensure_private_directory(output / "lib");
+    need(members.size() == 2 && libraries.size() + 2 == expected.size(),
+         "incomplete java-helper asset");
+    ensure_private_directory(output);
     extract_pinned_zip_tree(asset, sha256, members, reserve);
 
-    for (const auto &name : {"d8", "apksigner"}) {
-        const auto file = std::string("lib/") + name + ".jar";
-        const auto source = root / ".local/toolchains/java-sdk/build-tools/36.1.0" / file;
-        need(java_toolchain_input_sha256(source) == expected.at(file), "Java SDK JAR differs");
-        std::filesystem::copy_file(source, output / file);
+    for (const auto &name : libraries) {
+        const auto &pin = expected.at(name);
+        const auto target = tool_file(root, pin, ToolFile::jar);
+
+        if (std::filesystem::exists(std::filesystem::symlink_status(target))) {
+            need(hash(target) == pin, "shared library differs from pin");
+            continue;
+        }
+
+        const auto bytes = read_pinned_zip_entry(asset, sha256, name, 64ULL << 20);
+        require_disk_space("JAVA_TOOLCHAIN", root, bytes.size(), reserve);
+        publish_tool_bytes(root, target, bytes, pin);
     }
 }
 } // namespace
@@ -333,6 +346,17 @@ void verify_published_helper(const std::filesystem::path &root, const std::files
     need(std::filesystem::exists(folder / "toolchain-receipt.json"),
          "incomplete helper ownership; retained without adoption");
 
+    std::set<std::string> names{"voyemu-java-helper.jar", "build-receipt.json",
+                                "toolchain-receipt.json"};
+
+    for (const auto &entry : std::filesystem::directory_iterator(folder)) {
+        need(names.erase(entry.path().filename().string()) == 1 &&
+                     std::filesystem::is_regular_file(entry.symlink_status()) &&
+                     std::filesystem::hard_link_count(entry.path()) == 1,
+             "unexpected helper file");
+    }
+
+    need(names.empty(), "incomplete helper installation");
     const auto owner = read_private_json(folder / "toolchain-receipt.json", 512 * 1024);
     need(owner.value("schema", 0) == 1 &&
                  owner.value("kind", std::string{}) == "java-preparation-toolchain" &&
@@ -346,13 +370,25 @@ void verify_published_helper(const std::filesystem::path &root, const std::files
 }
 } // namespace
 
+std::filesystem::path java_helper_directory(const std::filesystem::path &root,
+                                            const std::string &key) {
+    need(sha256_text(key), "full helper key required");
+
+    return pinned_asset_cache(root) / ("java-helper-" + key);
+}
+
 std::filesystem::path install_java_helper(const std::filesystem::path &root, const Json &pin,
                                           bool offline, std::uint64_t reserve,
                                           const DownloadTransport &transport) {
     ordinary(root);
-    const auto inputs = java_helper_source_inputs(root);
+    auto inputs = java_helper_source_inputs(root);
+    const auto sha = pin.at("sha256").get<std::string>();
+    need(sha256_text(sha), "helper archive pin required");
+    inputs["asset_sha256"] = sha;
     const auto fingerprint = sha256_bytes(inputs.dump());
-    const auto cache = root / ".local/toolchains/java-helper", folder = cache / fingerprint;
+    const auto cache = pinned_asset_cache(root), folder = java_helper_directory(root, fingerprint);
+    // Reject a bad shared writer before creating the helper's own lock, even on reuse.
+    check_tool_address(root, sha, tool_file(root, sha));
 
     if (std::filesystem::exists(folder)) {
         verify_published_helper(root, folder, inputs);
@@ -362,7 +398,7 @@ std::filesystem::path install_java_helper(const std::filesystem::path &root, con
     }
 
     ensure_private_directory(cache);
-    HelperLock build_guard(cache / (fingerprint + ".lock"));
+    HelperLock build_guard(cache / ("java-helper-" + fingerprint + ".lock"));
 
     if (std::filesystem::exists(folder)) {
         verify_published_helper(root, folder, inputs);
@@ -371,7 +407,6 @@ std::filesystem::path install_java_helper(const std::filesystem::path &root, con
         return folder;
     }
 
-    const auto sha = pin.at("sha256").get<std::string>();
     // A missing or unreachable asset keeps the error of the asset installer.
     const auto asset = install_pinned_asset(root,
                                             {pin.at("url").get<std::string>(),
@@ -381,8 +416,7 @@ std::filesystem::path install_java_helper(const std::filesystem::path &root, con
                                              {},
                                              "java_helper"},
                                             offline, reserve, transport);
-    const auto stage = root / ".local/work/tmp" / ("java-toolchain-" + random_token());
-    ensure_private_directory(stage);
+    const auto stage = tool_stage(root);
     const auto token = random_token();
     write_private_json(stage / ".owner.json", {{"token", token}});
     const auto output = stage / "helper";
@@ -438,8 +472,7 @@ JavaPreparationToolchain ensure_java_preparation_tools(const std::filesystem::pa
     const auto java_sha256 = java_toolchain_input_sha256(java);
     const auto inputs = java_helper_source_inputs(root);
     const auto fingerprint = sha256_bytes(inputs.dump());
-    const bool reused =
-            std::filesystem::exists(root / ".local/toolchains/java-helper" / fingerprint);
+    const bool reused = std::filesystem::exists(java_helper_directory(root, fingerprint));
 
     if (!reused) {
         require_disk_space("JAVA_TOOLCHAIN", root, 512ULL << 20, reserve);
@@ -448,7 +481,8 @@ JavaPreparationToolchain ensure_java_preparation_tools(const std::filesystem::pa
     install_java_sdk(root, offline, reserve, {});
     const auto folder = install_java_helper(root, embedded_toolchain_manifest().at("javaHelper"),
                                             offline, reserve, {});
-    need(folder.filename() == fingerprint, "helper pins changed during preparation");
+    need(folder == java_helper_directory(root, fingerprint),
+         "helper pins changed during preparation");
     need(java_toolchain_input_sha256(java) == java_sha256, "Java changed during preparation");
     const auto built = verify_helper(root, folder);
     JavaPreparationToolchain result;
@@ -460,8 +494,16 @@ JavaPreparationToolchain ensure_java_preparation_tools(const std::filesystem::pa
     result.runtime.receipt_sha256 = hash(result.runtime.receipt, 256 * 1024);
     result.runtime.helper_cache_key = fingerprint;
     result.sdk = root / ".local/toolchains/native-sdk";
-    result.platform = root / ".local/toolchains/java-sdk/platforms/android-34/android.jar";
-    result.platform_sha256 = java_toolchain_input_sha256(result.platform);
+    result.platform = tool_file(root,
+                                project_file_json(root, "src/app/toolchain.json", 256 * 1024)
+                                        .at("sdk")
+                                        .at("platformJar")
+                                        .at("sha256")
+                                        .get<std::string>(),
+                                ToolFile::platform);
+    result.platform_sha256 = hash(result.platform);
+    need(result.platform == tool_file(root, result.platform_sha256, ToolFile::platform),
+         "platform changed during preparation");
     result.reused = reused;
     result.receipt = {{"schema", 1},
                       {"kind", "java-preparation-tools"},

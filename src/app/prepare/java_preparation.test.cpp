@@ -2,8 +2,10 @@
 #include "../platform/startup_animation_fixture.hpp"
 #include "ext4_image.hpp"
 #include "file_patch.hpp"
+#include "java_toolchain.hpp"
 #include "original_navi_candidate.hpp"
 #include "os/platform.hpp"
+#include "pinned_asset.hpp"
 #include "process.hpp"
 #include "profile_build.hpp"
 #include "profile_catalog.hpp"
@@ -117,20 +119,19 @@ int main(int argc, char **argv) {
                                {"resource_snapshot", resources},
                                {"libraries_spec_sha256", sha256_file(spec)},
                                {"tool_pins_sha256", sha256_file(tools)}};
-                const auto folder = root / ".local/toolchains/java-helper" /
-                                    sha256_bytes(inputs.dump());
-                ensure_private_directory(folder / "lib");
+                const auto folder = java_helper_directory(root, sha256_bytes(inputs.dump()));
+                ensure_private_directory(folder);
                 std::filesystem::copy_file(binary, folder / "voyemu-java-helper.jar");
                 Json dependencies = Json::array();
 
                 for (const auto *name : {"fixture.jar", "d8.jar", "apksigner.jar"}) {
                     const auto relative = std::string("lib/") + name;
-                    check(put(folder / relative, "dependency") == dep);
+                    check(put(tool_file(root, dep, ToolFile::jar), "dependency") == dep);
                     dependencies.push_back({{"file", relative}, {"sha256", dep}, {"bytes", 10}});
                 }
 
                 JavaPreparationRuntime r;
-                r.helper_cache_key = folder.filename().string();
+                r.helper_cache_key = sha256_bytes(inputs.dump());
                 r.helper = folder / "voyemu-java-helper.jar";
                 r.helper_sha256 = sha256_file(r.helper);
                 r.receipt = folder / "build-receipt.json";
@@ -149,7 +150,7 @@ int main(int argc, char **argv) {
                 write_private_json(folder / "toolchain-receipt.json",
                                    {{"schema", 1},
                                     {"kind", "java-preparation-toolchain"},
-                                    {"fingerprint", folder.filename().string()},
+                                    {"fingerprint", sha256_bytes(inputs.dump())},
                                     {"inputs", inputs},
                                     {"helper_sha256", r.helper_sha256},
                                     {"build_receipt_sha256", r.receipt_sha256}});
@@ -214,10 +215,10 @@ int main(int argc, char **argv) {
             bad = first;
             bad.receipt_sha256 = std::string(64, '0');
             reject(bad);
-            put(first.helper.parent_path() / "lib/d8.jar", "corrupt");
+            put(tool_file(root, dep, ToolFile::jar), "corrupt");
             reject(first);
-            check(java_preparation_classpath(root, second) == cp2);
-            put(first.helper.parent_path() / "lib/d8.jar", "dependency");
+            reject(second);
+            put(tool_file(root, dep, ToolFile::jar), "dependency");
             check(java_preparation_classpath(root, first) == cp1);
             put(first.helper.parent_path() / "toolchain-receipt.json", "{}");
             reject(first);
@@ -581,7 +582,10 @@ int main(int argc, char **argv) {
             runtime.jdk = std::filesystem::absolute(argv[3]);
             runtime.java_sha256 = argv[4];
             runtime.helper = std::filesystem::absolute(argv[5]);
-            runtime.helper_cache_key = runtime.helper.parent_path().filename().string();
+            runtime.helper_cache_key =
+                    read_private_json(runtime.helper.parent_path() / "toolchain-receipt.json")
+                            .at("fingerprint")
+                            .get<std::string>();
             runtime.helper_sha256 = argv[6];
             runtime.receipt = runtime.helper.parent_path() / "build-receipt.json";
             runtime.receipt_sha256 = argv[7];
@@ -739,7 +743,8 @@ int main(int argc, char **argv) {
         const auto zipalign = "build-tools/" + tools + "/zipalign" + exe;
         b.tool_files[zipalign] = file(b.sdk / zipalign, "pinned fixture SDK file");
 
-        b.platform = overlay_root / ".local/java-sdk/platforms/android-34/android.jar";
+        b.platform = tool_file(overlay_root, sha256_bytes("pinned fixture platform JAR"),
+                               ToolFile::platform);
         b.platform_sha256 = file(b.platform, "pinned fixture platform JAR");
         const auto overlay = java_preparation_request(overlay_root, build);
         check(overlay.at("tools").at("platform").at("file") == b.platform.string() &&
@@ -758,9 +763,12 @@ int main(int argc, char **argv) {
 
         // The installed android-java asset reaches the helper with its pin; another path does not.
         auto guest = build;
-        guest.build->guest_java = overlay_root / ".local/toolchains/android-java" /
-                                  std::string(64, 'b') / "android-java.zip";
+        guest.build->guest_java = overlay_root / ".local/toolchains" /
+                                  ("android-java-" + sha256_bytes("guest java fixture") + ".zip");
         guest.build->guest_java_sha256 = file(guest.build->guest_java, "guest java fixture");
+        std::filesystem::permissions(guest.build->guest_java,
+                                     std::filesystem::perms::owner_read |
+                                             std::filesystem::perms::owner_write);
         const auto guest_request = java_preparation_request(overlay_root, guest);
         check(guest_request.at("tools").at("guest_java").at("file") ==
                       guest.build->guest_java.string() &&
@@ -1125,7 +1133,8 @@ int main(int argc, char **argv) {
             file(a11build.build->sdk / name, "pinned fixture SDK file");
         }
 
-        a11build.build->platform = receipt_root / ".local/android.jar";
+        a11build.build->platform = tool_file(
+                receipt_root, sha256_bytes("pinned fixture platform JAR"), ToolFile::platform);
         a11build.build->platform_sha256 = file(a11build.build->platform,
                                                "pinned fixture platform JAR");
         const auto extracted = receipt_root / ".local/extracted/system/own";

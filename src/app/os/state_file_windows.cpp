@@ -38,11 +38,21 @@ bool trusted_owner(HANDLE file) {
 }
 } // namespace
 
+bool create_private_directory_exclusive(const std::filesystem::path &path) {
+    detail::PrivateStateSecurity security;
+
+    return CreateDirectoryW(win32_file_path(path).c_str(), &security.attributes);
+}
+
 bool create_private_directory(const std::filesystem::path &path) {
     detail::PrivateStateSecurity security;
 
     return CreateDirectoryW(win32_file_path(path).c_str(), &security.attributes) ||
            GetLastError() == ERROR_ALREADY_EXISTS;
+}
+
+bool trusted_directory(const std::filesystem::path &path) {
+    return restrict_private_directory(path) == PrivateDirectory::restricted;
 }
 
 PrivateDirectory restrict_private_directory(const std::filesystem::path &path) {
