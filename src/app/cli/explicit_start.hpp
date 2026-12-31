@@ -35,26 +35,34 @@ inline fs::path scope(const Arguments &args) {
                          {{"path", path_utf8(args.machine_path)}});
 }
 
+inline const MachinePathPin &required_pin(const Arguments &args) {
+    if (!args.launch_pin) {
+        busy(args);
+    }
+
+    return *args.launch_pin;
+}
+
 inline void unchanged(const Arguments &args) {
     MachinePathPin current;
     const auto selected = inspect_machine_path(args.machine_path, &current);
 
     if (selected.profile != args.profile || selected.seed != args.machine_path ||
         machine_path_name(args.root, selected) != args.machine.name ||
-        current != *args.launch_pin) {
+        current != required_pin(args)) {
         throw LocalizedError("MACHINE_SOURCE", "error.machine_changed",
                              {{"path", path_utf8(args.machine_path)}});
     }
 }
 
 inline bool matches(const Arguments &args, const Json &record) {
-    const auto &object = args.launch_pin->object;
+    const auto &object = required_pin(args).object;
 
     return (!record.contains("machine_object") ||
             record.at("machine_object") == Json::array({object.volume, object.index})) &&
            record.at("machine") == args.machine.selector() &&
            record.at("seed") == path_utf8(args.machine_path) &&
-           record.at("manifest_sha256") == args.launch_pin->manifest;
+           record.at("manifest_sha256") == required_pin(args).manifest;
 }
 
 inline bool bound(const Arguments &args) {
@@ -370,8 +378,8 @@ inline Json disks(const Arguments &args, const Json &before = Json::object(),
 }
 
 inline std::string storage_pin(const Arguments &args, const Json &storage) {
-    const auto &object = args.launch_pin->object;
-    Json inputs = Json::array({object.volume, object.index, args.launch_pin->manifest,
+    const auto &object = required_pin(args).object;
+    Json inputs = Json::array({object.volume, object.index, required_pin(args).manifest,
                                args.multimedia, args.cluster, storage});
 
     for (const auto *name : {"activation.json", "android-launch.json", "cluster-launch.json"}) {
@@ -456,7 +464,7 @@ inline void verify_live(const Arguments &args, const Json &active, const Json *r
          response->at("session_id") != id || response->at("endpoint") != active.at("endpoint") ||
          response->at("machine") != args.machine.selector() ||
          response->at("machine_seed") != path_utf8(args.machine_path) ||
-         response->at("machine_manifest_sha256") != args.launch_pin->manifest)) {
+         response->at("machine_manifest_sha256") != required_pin(args).manifest)) {
         busy(args);
     }
 }
