@@ -1406,7 +1406,11 @@ int main(int argc, char **argv) try {
         require(ready.exit_code != 0 && ready.output.starts_with("Voyemu:"),
                 "explicit check accepted incomplete portable fixture metadata");
 
-        if (api_first_bind || check_portable || snapshot_flow) {
+        // A stopped SDK can lose its port tuple. Keep the cached first launch, but supply
+        // the same complete image manifest and host inputs as a fresh bind for the next one.
+        const bool rebind_after_stop = argc == 3 && !os::host_windows;
+
+        if (api_first_bind || check_portable || snapshot_flow || rebind_after_stop) {
             // These flows check a POSIX-prepared machine and its Wine alias; Windows skips them.
             if (os::host_windows) {
                 remove_fixture_tree(root);
@@ -1416,7 +1420,7 @@ int main(int argc, char **argv) try {
 
             constexpr auto archive =
                     "86844d2edf6ba7c7f11261f6be3fb37788c985cfcf3b8924cfe9f57a1ccbc0a9";
-            const auto sdk = root / ".local/toolchains/native-sdk",
+            const auto sdk = rebind_after_stop ? root : root / ".local/toolchains/native-sdk",
                        data = selected_machine / "android", clean = data;
             ensure_private_directory(data);
             ensure_private_directory(clean);
@@ -1522,11 +1526,19 @@ int main(int argc, char **argv) try {
             ensure_private_directory(root / "src/app");
             write_private_json(root / "src/app/android-wheel-routes.json",
                                {{"routes", Json::array()}});
-            std::filesystem::remove(launch_directory / "android-launch.json");
 
-            // The snapshot supervisor reuses the prepared launch below, including its template.
-            if (!snapshot_flow) {
-                std::filesystem::remove(config_template);
+            if (rebind_after_stop) {
+                const auto activation_file = launch_directory / "activation.json";
+                auto activation = read_private_json(activation_file);
+                activation["manifest_sha256"] = sha256_file(selected_machine / "runtime.json");
+                write_private_json(activation_file, activation);
+            } else {
+                std::filesystem::remove(launch_directory / "android-launch.json");
+
+                // The snapshot supervisor reuses the prepared template below.
+                if (!snapshot_flow) {
+                    std::filesystem::remove(config_template);
+                }
             }
 
             if (snapshot_flow) {
@@ -2381,9 +2393,10 @@ int main(int argc, char **argv) try {
                 return 0;
             }
 
-            require(!std::filesystem::exists(configuration / qinggan09_profile() /
-                                             "activation.json"),
-                    "fresh API fixture unexpectedly has a cached activation");
+            if (api_first_bind) {
+                require(!std::filesystem::exists(launch_directory / "activation.json"),
+                        "fresh API fixture unexpectedly has a cached activation");
+            }
         }
 
         if (canonical_api || api_first_bind || warm_reboot || secondary_wake || display_geometry ||
@@ -6458,11 +6471,30 @@ int main(int argc, char **argv) try {
             std::filesystem::remove(root / "window-exit");
             require(sha256_file(saved_scenario_path) == saved_scenario_sha,
                     "working changes overwrote saved scenario");
+            const auto cached = launch_directory / "android-launch.json";
+
+            if (rebind_after_stop) {
+                require(!machine_epoch_pending(selected_machine),
+                        "window exit left an active epoch");
+                auto stale = read_private_json(cached);
+                stale["sdk_control"]["grpc_port"] = port + 30002;
+                write_private_json(cached, stale);
+            }
+
             auto resumed = json({"start", "--resume"});
             auto current = json({"status"});
+
+            if (rebind_after_stop) {
+                const auto rebound = read_private_json(cached);
+                require(rebound.at("sdk_control").at("grpc_port") ==
+                                rebound.at("port").get<unsigned>() + 30000,
+                        "resume did not refresh the stale SDK port tuple");
+            }
+
             require(current["state"]["raw_oem"] == saved_scenario["raw_oem"],
                     "explicit resume did not preserve saved driving scenario");
             json({"stop"});
+            require_disks();
             require(sha256_file(saved_scenario_path) == saved_scenario_sha,
                     "resume changed saved scenario");
         }
