@@ -266,7 +266,80 @@ echo end
                        prepare_qnx_qinggan11_runtime(qnx_native_mcu_async_runtime(runtime),
                                                      std::string(64, '0')),
                        read(guest / "persistent-runtime.sh")));
-    same_parse(qinggan09, prepare_qnx_guest_shell(qinggan09), "A9 runtime");
+    const auto installed09 = prepare_qnx_guest_shell(qinggan09);
+
+    if (!os::host_windows) {
+        const auto start = installed09.find("qm_wait_ram_driver() {"),
+                   end = installed09.find("qm_wait_oem_mount() {", start);
+        need(start < end && end != installed09.npos, "RAM driver wait");
+        auto wait = installed09.substr(start, end - start);
+        constexpr std::string_view driver = "/proc/boot/bin/devb-ram", delay = "/bin/sleep 0.1";
+        wait.replace(wait.find(driver), driver.size(), "/bin/sh");
+        wait.replace(wait.find(delay), delay.size(), "advance");
+        wait += R"SH(
+advance() { polls=$((polls+1)); }
+kill() { [ "$1" = -0 ] && [ "$2" = 473 ] && [ "$polls" -lt "$busy" ]; }
+polls=0; busy=3
+qm_wait_ram_driver 473 && [ "$polls" = 3 ] || exit 1
+polls=0; busy=200
+if qm_wait_ram_driver 473; then exit 2; fi
+[ "$polls" = 160 ] || exit 3
+polls=0
+qm_wait_ram_driver 1 && [ "$polls" = 0 ] || exit 4
+if qm_wait_ram_driver ''; then exit 5; fi
+if qm_wait_ram_driver 0; then exit 6; fi
+)SH";
+
+        const auto pid = installed09.find("qm_pid_matches() {"),
+                   owner = installed09.find("qm_owner_pid() {", pid);
+        need(pid < owner && owner != installed09.npos, "A9 PID and readiness checks");
+        auto ready = installed09.substr(pid, owner - pid);
+        ready.replace(ready.find("/bin/grep"), std::string_view("/bin/grep").size(), "grep");
+        const ScratchDirectory scratch("voyemu-hmi-wait");
+        // Run the installed function as a background command, just as qm_bounded does.
+        // Observe its own timer via the trap, including when the watchdog sends TERM.
+        ready += R"SH(
+cd "$1" || exit 10
+wait() { command wait "$1"; rc=$?; echo "$1" >collected; return "$rc"; }
+check() {
+    : >collected
+    qm_ready_child "$$" "$2" "${3-console}" pid file &
+    waiter=$!
+    if [ "${4-}" = cancel ]; then
+        /bin/sleep .2
+        kill -TERM "$waiter" || return 1
+    fi
+    command wait "$waiter"; rc=$?
+    read timer <collected && [ "$rc" = "$1" ] && ! kill -0 "$timer" 2>/dev/null
+}
+printf %s "$$" >file
+: >console
+check 0 3 || exit 11
+echo FATAL: >console
+check 1 3 || exit 12
+check 1 3 missing || exit 13
+: >console
+echo "$$" >file
+check 1 1 || exit 14
+check 1 3 console cancel || exit 15
+)SH";
+
+        for (const auto &executable : host_shells()) {
+            need(shell(executable, {"-c", wait}).exit_code == 0,
+                 "driver readiness alone cannot publish the A9 root under a live startupmgr");
+            const auto result = shell(executable, {"-c", ready, "hmi", scratch.path().string()});
+            need(result.exit_code == 0,
+                 "HMI checks and timer collection, case " + std::to_string(result.exit_code));
+        }
+    }
+
+    need(installed09.find("qm_wait_ram_driver \"${PPID-}\" || exit 1") != installed09.npos &&
+                 installed09.find("qm_bounded themmgr-ready ") <
+                         installed09.find("/usr/bin/hmimgr >") &&
+                 installed09.find("qm_bounded hmi-ready qm_ready_child ") != installed09.npos &&
+                 qinggan11.find("qm_wait_ram_driver \"${PPID-}\"") == qinggan11.npos,
+         "A9 manager handoff, theme and HMI order");
+    same_parse(qinggan09, installed09, "A9 runtime");
     same_parse(qinggan11, prepare_qnx_guest_shell(qinggan11), "A11 runtime");
     struct Install {
         std::string profile, bytes;

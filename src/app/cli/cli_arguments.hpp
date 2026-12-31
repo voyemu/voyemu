@@ -30,6 +30,8 @@ struct Arguments {
     // Normalized at the end of parse; a positional machine directory, a build destination or the
     // internal --machine selects it.
     voyemu::MachineIdentity machine;
+    // Physical launch identity is independent of permission to select a new execution scope.
+    std::optional<MachinePathPin> launch_pin;
     bool refresh_host = false, profile_explicit = false, private_start = false;
     bool exclusive = false, offline = false, verbose = false;
     // build --force: the build updates an existing machine instead of refusing it.
@@ -497,7 +499,8 @@ inline Arguments parse(int argc, char **argv, const std::filesystem::path &execu
             throw VoyemuError("MACHINE_PATH", "positional machine excludes --machine");
         }
 
-        const auto selected = voyemu::inspect_machine_path(result.machine_path);
+        const auto selected = voyemu::inspect_machine_path(
+                result.machine_path, !internal && launch ? &result.launch_pin.emplace() : nullptr);
 
         if (result.profile_explicit && result.profile != selected.profile) {
             throw VoyemuError("MACHINE_PATH", "explicit profile differs from machine manifest");

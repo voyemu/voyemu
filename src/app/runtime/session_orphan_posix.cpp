@@ -76,15 +76,10 @@ Json socket_identity(const std::filesystem::path &endpoint) {
             {"ctime_ns", os::changed_time(status).tv_nsec}};
 }
 
-void retire_endpoint(const std::filesystem::path &directory, const std::string &session_id,
-                     const std::filesystem::path &endpoint) {
-    const auto identity = socket_identity(endpoint);
-
-    if (identity.is_null()) {
-        return;
-    }
-
-    if (endpoint != session_detail::session_control_endpoint(directory, session_id)) {
+void verify_socket(const std::filesystem::path &directory, const std::string &session_id,
+                   const std::filesystem::path &endpoint, const Json &identity) {
+    if (identity.is_null() ||
+        endpoint != session_detail::session_control_endpoint(directory, session_id)) {
         throw VoyemuError("SESSION_ENDPOINT_OWNER", "control socket path differs");
     }
 
@@ -96,7 +91,17 @@ void retire_endpoint(const std::filesystem::path &directory, const std::string &
         receipt.value("identity", Json()) != identity) {
         throw VoyemuError("SESSION_ENDPOINT_OWNER", "control socket identity changed");
     }
+}
 
+void retire_endpoint(const std::filesystem::path &directory, const std::string &session_id,
+                     const std::filesystem::path &endpoint) {
+    const auto identity = socket_identity(endpoint);
+
+    if (identity.is_null()) {
+        return;
+    }
+
+    verify_socket(directory, session_id, endpoint, identity);
     ensure_private_directory(endpoint.parent_path());
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -131,6 +136,23 @@ void retire_endpoint(const std::filesystem::path &directory, const std::string &
     }
 }
 } // namespace
+
+void session_detail::verify_control_endpoint(const std::filesystem::path &directory,
+                                             const std::string &session_id,
+                                             const std::filesystem::path &endpoint) {
+    if (endpoint != session_control_endpoint(directory, session_id)) {
+        throw VoyemuError("SESSION_ENDPOINT_OWNER", "control socket path differs");
+    }
+
+    const auto identity = socket_identity(endpoint);
+
+    if (identity.is_null()) {
+        // A terminal publication racing this read can still satisfy a status request.
+        throw VoyemuError("IPC_CONNECT", "control socket absent");
+    }
+
+    verify_socket(directory, session_id, endpoint, identity);
+}
 
 Json session_detail::read_launch_process_identity(std::int64_t pid,
                                                   const ProcessIdentityReader &reader,

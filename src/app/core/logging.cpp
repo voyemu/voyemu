@@ -52,7 +52,7 @@ bool command_event(std::string_view component, std::string_view event) {
                           "fonts.exported"})) ||
            (component == "android" && among(event, {"adb.completed", "clock.caller"})) ||
            (component == "progress" && cli::progress_message(event)) ||
-           (component == "qnx" && event == "checkpoint.selected");
+           (component == "qnx" && among(event, {"checkpoint.selected", "qmp.cont"}));
 }
 
 Json command_fields(std::string_view event, const Json &fields) {
@@ -61,7 +61,8 @@ Json command_fields(std::string_view event, const Json &fields) {
     for (const auto &[key, value] : fields.items()) {
         const bool allowed_integer =
                 value.is_number_integer() &&
-                (among(key, {"boot", "attempt", "count", "files", "bytes", "free", "needed",
+                ((event == "qmp.cont" && key == "generation") ||
+                 among(key, {"boot", "attempt", "count", "files", "bytes", "free", "needed",
                              "margin"}) ||
                  among(key,
                        {"retained", "released_bytes", "exit_code", "elapsed_ms", "timeout_ms"}) ||
@@ -98,6 +99,8 @@ Json command_fields(std::string_view event, const Json &fields) {
                                "launcher-art-verify", "cold-verification", "rich-ui-observation",
                                "native-frame-capture", "portable-export", "complete-stopped"}))) ||
                 (key == "status" && among(text, {"ok", "failed", "timeout", "exception"})) ||
+                (event == "qmp.cont" && key == "result" &&
+                 among(text, {"acknowledged", "running_observed", "unknown", "rejected"})) ||
                 (key == "mode" && among(text, {"cold", "restore"})) ||
                 (key == "code" && event == "rich UI observation rejected" &&
                  among(text, {"window_changed", "snapshot_busy"})) ||

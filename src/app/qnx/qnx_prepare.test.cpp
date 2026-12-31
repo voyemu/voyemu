@@ -646,9 +646,18 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
         }
 
         const std::string persistent_fixture =
-                "automount=hd0:/:qnx6:ro,after &\n" + mount + monitor +
+                "qm_wait_ram_driver() {\n"
+                "qm_driver_attempt=0\n"
+                "if [ -x /proc/boot/bin/devb-ram ]; then\n"
+                ":;\n"
+                "fi\n"
+                "}\n"
+                "qm_wait_ram_driver || exit 1\n"
+                "automount=hd0:/:qnx6:ro,after &\n" +
+                mount + monitor +
                 "qm_bounded vardirs old-volatile-alias\n/bin/pps -m /var/pps -p /var/pps_persist\n" +
                 launch +
+                "LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb /usr/bin/ivcd &\nqm_ivcd=$!\n"
                 "/usr/bin/setting &\nqm_setting=$!\n"
                 "qm_observer_hash=$(/bin/openssl dgst -sha256 /proc/boot/bin/qditest)\n"
                 "echo 'QIP OBSERVER IFS-loader-probe-passed'\n"
@@ -662,7 +671,18 @@ function /bin/sleep { qm_test_steps=$((qm_test_steps+1)); }
                 "for qm_service in \"$qm_background\" \"$qm_point\" \"$qm_light\" \"$qm_ivcd\"; do wait \"$qm_service\"; done\n";
         const auto persistent = qnx_qinggan09_runtime(
                 persistent_fixture,
-                "echo persistent-stage\nqm_render_preload=extensions:render\nqm_observer_preload=extensions:observer\n");
+                "echo persistent-stage\nqm_render_preload=extensions:render\nqm_observer_preload=extensions:observer\n"
+                "qm_ready() (\n"
+                "qm_end=$!\n"
+                "while kill -0 \"$1\" && kill -0 \"$qm_end\"; do\n"
+                "/bin/grep -q FATAL: \"$3\" && return 1\n"
+                "/bin/sleep .05 || return 1\n"
+                "done 2>/dev/null\n"
+                "return 1\n"
+                ")\n"
+                "qm_owner_pid() {\n"
+                "echo 1\n"
+                "}\n");
 
         if (persistent.find("ro,after qnx6 sync=optional &") == persistent.npos ||
             persistent.find("old-volatile-alias") != persistent.npos ||

@@ -19,6 +19,7 @@
 #include "qnx_host.hpp"
 #include "qnx_process_ram.hpp"
 #include "qnx_runtime_layout.hpp"
+#include "quickboot.hpp"
 #include "session.hpp"
 #include "start_host_pins.hpp"
 #include "supervisor_failure.hpp"
@@ -299,7 +300,10 @@ int main(int argc, char **argv) try {
                 "explicit ordinary fixture scratch required");
     }
 
-    const auto root = fixture_base / ("voyemu-native-cli-fixture-" + random_token());
+    // Exercise the source diagnostic with an adb substring in the generated path every time.
+    const auto root = fixture_base /
+                      ("voyemu-native-cli-fixture-" +
+                       (arguments_only ? "adb" + random_token().substr(3) : random_token()));
     ensure_private_directory(root / ".local/machines");
     const auto installed_cli = root / ("voyemu" + std::string(os::executable_suffix));
     std::filesystem::copy_file(cli, installed_cli);
@@ -311,10 +315,10 @@ int main(int argc, char **argv) try {
 
     if (control_latency || cluster_lifecycle) {
         Json qnx = {{"guest_arch", "aarch64"},
-                    {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                    {"hardware_adapter", qinggan09_profile()},
                     {"images", Json::object()}};
 
-        for (const auto &name : qnx_runtime_layout("free-09-chinese-20260106-6.0.3").images) {
+        for (const auto &name : qnx_runtime_layout(qinggan09_profile()).images) {
             qnx["images"][name] = {
                     {"file", "qnx/" + name}, {"bytes", 1}, {"sha256", std::string(64, '0')}};
         }
@@ -719,9 +723,21 @@ int main(int argc, char **argv) try {
 
             // A local archive that matches no pin stays a local source error, without adb.
             auto accepted = run({"build", "--offline", source});
+            const auto mentions_adb = [&](std::string output) {
+                const auto basename = root.filename().string();
+
+                for (auto pos = output.find(basename); pos != std::string::npos;
+                     pos = output.find(basename, pos + 1)) {
+                    output.replace(pos, basename.size(), "_");
+                }
+
+                return output.find("adb") != std::string::npos;
+            };
+            require(mentions_adb(archive + "/adb") && mentions_adb("adb: " + archive),
+                    "source diagnostic hid an adb operation");
             require(accepted.exit_code != 0 &&
                             accepted.output.find("SOURCE_") != std::string::npos &&
-                            accepted.output.find("adb") == std::string::npos,
+                            !mentions_adb(accepted.output),
                     "missing local archive did not fail as a local source: " + accepted.output);
             auto incomplete = read_private_json(profile / "profile.json");
             incomplete["status"] = "incomplete";
@@ -996,9 +1012,10 @@ int main(int argc, char **argv) try {
         auto invalid = run({"check", "--profile", "../outside"});
         require(invalid.exit_code != 0 && invalid.output.find("CLI_ARGUMENT") != std::string::npos,
                 "CLI accepted traversal");
-        auto machine = root / "machines" / qinggan09_profile();
+        const auto machine = selected_machine / "android";
         ensure_private_directory(machine);
-        write_private_json(machine / "machine.json", {{"schema", 1}});
+        write_private_json(machine / "machine.json",
+                           {{"schema", 1}, {"profile", qinggan09_profile()}});
         {
             std::ofstream(machine / "config.ini", std::ios::binary)
                     << "AvdId=VoyemuFixture\nhw.ramSize=1\nhw.sdCard=no\n";
@@ -1017,7 +1034,9 @@ int main(int argc, char **argv) try {
 
         { std::ofstream(machine / "build.prop") << "ro.build.version.incremental=9767327\n"; }
         const auto prepared_config_sha256 = sha256_file(machine / "config.ini");
-        auto config_template = machine / "config-template.ini";
+        const auto config_template = root / ".local/machines" / qinggan09_profile() /
+                                     "config-template.ini";
+        ensure_private_directory(config_template.parent_path());
         std::filesystem::copy_file(machine / "config.ini", config_template);
         std::map<std::filesystem::path, std::string> disk_hashes;
 
@@ -1126,6 +1145,7 @@ int main(int argc, char **argv) try {
                             {"adb_transport", "direct"},
                             {"avd_name", "VoyemuFixture"},
                             {"machine", machine.string()},
+                            {"args", Json::array()},
                             {"base", machine.string()},
                             {"port", port},
                             {"android_sdk_root", root.string()},
@@ -1163,16 +1183,7 @@ int main(int argc, char **argv) try {
         write_private_json(selected_machine / "profile.json",
                            read_private_json(profile / "profile.json"));
         fixture_manifest["profile_sha256"] = sha256_file(selected_machine / "profile.json");
-        ensure_private_directory(selected_machine / "android");
-
-        // A cached activation must include every writable layer in the installed seed.
-        for (const auto *role : {"system.img.qcow2", "vendor.img.qcow2", "userdata-qemu.img.qcow2",
-                                 "encryptionkey.img.qcow2"}) {
-            std::filesystem::copy_file(machine / role, selected_machine / "android" / role);
-        }
-
-        const auto system_fixture = selected_machine / "android/system.img";
-        std::filesystem::copy_file(machine / "system.img", system_fixture);
+        const auto system_fixture = machine / "system.img";
         fixture_manifest["android"] = {
                 {"api", 28},
                 {"abi", "arm64-v8a"},
@@ -1241,7 +1252,7 @@ int main(int argc, char **argv) try {
                 {"source_root", root.string()},
                 {"grpc_port", port + 30000},
                 {"discovery_root", (root / "fixture-sdk-discovery").string()},
-                {"state", (root / "placement.json").string()},
+                {"state", (launch_directory / "state/placement.json").string()},
                 {"assets", (selected_machine / "ui/wheel").string()},
                 {"fonts", (selected_machine / "ui/fonts").string()},
                 {"splash", (selected_machine / "ui/splash.png").string()}};
@@ -1410,7 +1421,11 @@ int main(int argc, char **argv) try {
         require(ready.exit_code != 0 && ready.output.starts_with("Voyemu:"),
                 "explicit check accepted incomplete portable fixture metadata");
 
-        if (api_first_bind || check_portable || snapshot_flow) {
+        // A stopped SDK can lose its port tuple. Keep the cached first launch, but supply
+        // the same complete image manifest and host inputs as a fresh bind for the next one.
+        const bool rebind_after_stop = argc == 3 && !os::host_windows;
+
+        if (api_first_bind || check_portable || snapshot_flow || rebind_after_stop) {
             // These flows check a POSIX-prepared machine and its Wine alias; Windows skips them.
             if (os::host_windows) {
                 remove_fixture_tree(root);
@@ -1420,7 +1435,7 @@ int main(int argc, char **argv) try {
 
             constexpr auto archive =
                     "86844d2edf6ba7c7f11261f6be3fb37788c985cfcf3b8924cfe9f57a1ccbc0a9";
-            const auto sdk = root / ".local/toolchains/native-sdk",
+            const auto sdk = rebind_after_stop ? root : root / ".local/toolchains/native-sdk",
                        data = selected_machine / "android", clean = data;
             ensure_private_directory(data);
             ensure_private_directory(clean);
@@ -1459,6 +1474,8 @@ int main(int argc, char **argv) try {
                                 {"bytes", std::filesystem::file_size(file)},
                                 {"sha256", sha256_file(file)}};
                 disk_hashes[file] = sha256_file(file);
+                const auto overlay = data / (std::string(name) + ".qcow2");
+                disk_hashes[overlay] = sha256_file(overlay);
             }
 
             write_private_json(selected_machine / "runtime.json",
@@ -1524,7 +1541,20 @@ int main(int argc, char **argv) try {
             ensure_private_directory(root / "src/app");
             write_private_json(root / "src/app/android-wheel-routes.json",
                                {{"routes", Json::array()}});
-            std::filesystem::remove(launch_directory / "android-launch.json");
+
+            if (rebind_after_stop) {
+                const auto activation_file = launch_directory / "activation.json";
+                auto activation = read_private_json(activation_file);
+                activation["manifest_sha256"] = sha256_file(selected_machine / "runtime.json");
+                write_private_json(activation_file, activation);
+            } else {
+                std::filesystem::remove(launch_directory / "android-launch.json");
+
+                // The snapshot supervisor reuses the prepared template below.
+                if (!snapshot_flow) {
+                    std::filesystem::remove(config_template);
+                }
+            }
 
             if (snapshot_flow) {
                 const auto machine_path = selected_machine.string();
@@ -2268,6 +2298,17 @@ int main(int argc, char **argv) try {
                                     {"session_id", previous_id},
                                     {"endpoint", previous_endpoint},
                                     {"stopped", false}});
+                const auto marker = selected_machine / ".voyemu-epoch.json";
+                write_private_json(marker, read_private_json(pristine_record));
+                const auto marker_sha = sha256_file(marker);
+                const auto marked = run({"start", "--cluster=off"});
+                require(marked.exit_code != 0 &&
+                                marked.output.find("stop the session on the other host first") !=
+                                        std::string::npos &&
+                                sha256_file(marker) == marker_sha &&
+                                sha256_file(activation_file) == foreign_activation_sha,
+                        "host switch ignored an unfinished Wine epoch: " + marked.output);
+                std::filesystem::remove(marker);
                 const auto busy = run({"start", "--cluster=off"});
                 require(busy.exit_code != 0 &&
                                 busy.output.find("stop the session on the other host first") !=
@@ -2367,9 +2408,10 @@ int main(int argc, char **argv) try {
                 return 0;
             }
 
-            require(!std::filesystem::exists(configuration / qinggan09_profile() /
-                                             "activation.json"),
-                    "fresh API fixture unexpectedly has a cached activation");
+            if (api_first_bind) {
+                require(!std::filesystem::exists(launch_directory / "activation.json"),
+                        "fresh API fixture unexpectedly has a cached activation");
+            }
         }
 
         if (canonical_api || api_first_bind || warm_reboot || secondary_wake || display_geometry ||
@@ -2782,6 +2824,21 @@ int main(int argc, char **argv) try {
                                     observed.at("machine_seed") == selected_machine.string() &&
                                     observed.at("android_pid").get<int>() > 0,
                             "public path did not select the API-owned canonical machine");
+                    const auto session = named / "sessions" /
+                                         observed.at("session_id").get<std::string>();
+                    const auto selection = read_private_json(session / "machine-selection.json");
+                    const auto object = os::owned_file_object(selected_machine, true).object;
+                    require(object &&
+                                    selection.at("machine_object") ==
+                                            Json::array({object->volume, object->index}) &&
+                                    selection.at("launch_multimedia") == true &&
+                                    selection.at("launch_cluster") == false &&
+                                    selection.at("launch_disks")
+                                            .contains("android/userdata-qemu.img") &&
+                                    selection.at("launch_storage") ==
+                                            read_private_json(session / "machine-claimed.json")
+                                                    .at("launch_storage"),
+                            "API launch did not claim the selected machine and disks");
                     const auto attached = run({"start", "--cluster=off"});
                     require(attached.exit_code == 0,
                             "public canonical path could not attach the same API machine: " +
@@ -3349,6 +3406,8 @@ int main(int argc, char **argv) try {
                 metadata["qnx"] = fixture_manifest.at("qnx");
                 write_private_json(selected_machine / "runtime.json", metadata);
                 std::filesystem::remove(root / "emulator-arguments.json");
+                const auto cached_cluster = launch_directory / "cluster-launch.json";
+                const auto cached_identity = cache_file_identity(cached_cluster);
                 const auto cluster_only = run({"start", "--multimedia=off", "--cluster=on",
                                                "--seconds", "10", "--background"});
                 // start names the cluster window of the new session and how to stop it.
@@ -3362,6 +3421,12 @@ int main(int argc, char **argv) try {
                                            '\n') == 2,
                         "public QNX-only launch failed or emitted unsolicited output: " +
                                 cluster_only.output);
+                const auto reused = read_private_json(cached_cluster);
+                require(cache_file_identity(cached_cluster) == cached_identity &&
+                                reused.at("qemu").at("executable") == fixture.string() &&
+                                reused.at("graphics").at("angle") ==
+                                        (root / "fixture-angle").string(),
+                        "cluster-only launch replaced the machine QEMU or ANGLE binding");
                 const auto only_status = json({"status"});
                 require(only_status.at("android_pid") == 0 &&
                                 only_status.at("qnx_pid").get<int>() > 0 &&
@@ -3786,6 +3851,8 @@ int main(int argc, char **argv) try {
 
         auto first = slow_startup ? json({"start", "--exclusive", "--ownership-id", slow_owner})
                                   : json(std::move(first_arguments));
+        require(std::filesystem::is_regular_file(selected_machine / ".voyemu-launch.lock"),
+                "successful start did not take the physical admission lock");
         auto first_id = first.at("session_id").get<std::string>();
         require(first["runtime"] == "native C++" && first["with_cluster"] == control_latency,
                 "start selected the wrong cluster scope");
@@ -6419,11 +6486,33 @@ int main(int argc, char **argv) try {
             std::filesystem::remove(root / "window-exit");
             require(sha256_file(saved_scenario_path) == saved_scenario_sha,
                     "working changes overwrote saved scenario");
+            const auto cached = launch_directory / "android-launch.json";
+
+            if (rebind_after_stop) {
+                require(!machine_epoch_pending(selected_machine),
+                        "window exit left an active epoch");
+                auto stale = read_private_json(cached);
+                const auto expected_grpc = stale.at("port").get<unsigned>() + 30000;
+                require(stale.at("sdk_control").at("grpc_port") == expected_grpc,
+                        "unexpected SDK port tuple before invalidation");
+                stale["sdk_control"]["grpc_port"] = expected_grpc + 2;
+                write_private_json(cached, stale);
+            }
+
             auto resumed = json({"start", "--resume"});
             auto current = json({"status"});
+
+            if (rebind_after_stop) {
+                const auto rebound = read_private_json(cached);
+                require(rebound.at("sdk_control").at("grpc_port") ==
+                                rebound.at("port").get<unsigned>() + 30000,
+                        "resume did not refresh the stale SDK port tuple");
+            }
+
             require(current["state"]["raw_oem"] == saved_scenario["raw_oem"],
                     "explicit resume did not preserve saved driving scenario");
             json({"stop"});
+            require_disks();
             require(sha256_file(saved_scenario_path) == saved_scenario_sha,
                     "resume changed saved scenario");
         }

@@ -199,6 +199,28 @@ std::string qnx_qinggan09_runtime(std::string_view source, std::string_view pers
             runtime.replace(pos, from.size(), to);
         };
 
+        // Only A9 runs this script as a direct child of startupmgr. Its last launch
+        // attempts must finish before the read-only OEM root becomes visible.
+        replace_startup("qm_wait_ram_driver || exit 1\n",
+                        "qm_wait_ram_driver \"${PPID-}\" || exit 1\n");
+        replace_startup("qm_driver_attempt=0\n",
+                        "case \"$1\" in ''|0*|*[!0-9]*) return 125;; esac\n"
+                        "qm_driver_attempt=0\n");
+        replace_startup("if [ -x /proc/boot/bin/devb-ram ]; then\n",
+                        "if [ -x /proc/boot/bin/devb-ram ] && "
+                        "{ [ \"$1\" = 1 ] || ! kill -0 \"$1\" 2>/dev/null; }; then\n");
+        // A9 only calls the waiter through qm_bounded, which already isolates its traps.
+        // Keep the timer in that direct child, not in a second ksh left behind on TERM.
+        // An implicit return from an asynchronous shell function need not run trap 0.
+        replace_startup("qm_ready() (\n", "qm_ready_child() { qm_ready \"$@\"; exit $?; }\n"
+                                          "qm_ready() {\n");
+        replace_startup("while kill -0 \"$1\" && kill -0 \"$qm_end\"; do\n",
+                        "trap 'exit 1' TERM HUP INT\n"
+                        "while kill -0 \"$1\" && kill -0 \"$qm_end\"; do\n");
+        // Only grep's no-match result proves the console was checked and was clean.
+        replace_startup("/bin/grep -q FATAL: \"$3\" && return 1\n",
+                        "/bin/grep -q FATAL: \"$3\"\n[ $? = 1 ] || return 1\n");
+        replace_startup(")\nqm_owner_pid() {\n", "}\nqm_owner_pid() {\n");
         constexpr auto setting = "/usr/bin/setting &\nqm_setting=$!\n";
         const std::string observer_probe_start =
                 "qm_observer_hash=$(/bin/openssl dgst -sha256 /proc/boot/bin/qditest)\n";
@@ -221,17 +243,23 @@ std::string qnx_qinggan09_runtime(std::string_view source, std::string_view pers
                         "qm_mode=$(qm_setting_state \"$qm_mark\" /var/voyemu-mcu/settings.bin) || exit 1\n"
                         "VOYEMU_QNX_SETTING_READY=1 LD_PRELOAD=\"/proc/boot/bin/qditest\" /usr/bin/setting 2>/log/setting.log &\n"
                         "qm_setting=$!\n"
-                        "qm_bounded setting-ready qm_ready \"$qm_setting\" 4 /log/setting.log \"$qm_mode\" /log/run/setting.pid \"$qm_mark\" || exit 1\n"
+                        "qm_bounded setting-ready qm_ready_child \"$qm_setting\" 4 /log/setting.log \"$qm_mode\" /log/run/setting.pid \"$qm_mark\" || exit 1\n"
                         "echo \"QIP SETTING READY mode=$qm_mode pid=$qm_setting\"\n");
+        // Do not spend HMI's three seconds starting the theme manager in parallel.
+        // Recheck the same theme owner after HMI, before launching any renderer.
+        replace_startup(
+                "qm_ivcd=$!\n",
+                "qm_ivcd=$!\n"
+                "qm_bounded themmgr-ready qm_ready_child \"$qm_theme\" 3 /dev/null pid /log/run/themmgr.pid || exit 1\n");
         replace_startup(
                 "qm_hmi=$!\n/bin/sleep 3\n/bin/cat /log/hmi-console.log\n"
                 "if ! kill -0 \"$qm_hmi\" 2>/dev/null || /bin/grep -q 'FATAL:' /log/hmi-console.log; then echo 'QIP FAIL hmi-startup'; exit 1; fi\n",
                 "qm_hmi=$!\n"
-                "qm_bounded hmi-ready qm_ready \"$qm_hmi\" 3 /log/hmi-console.log pid /log/run/hmimgr.pid || { /bin/cat /log/hmi-console.log; exit 1; }\n");
+                "qm_bounded hmi-ready qm_ready_child \"$qm_hmi\" 3 /log/hmi-console.log pid /log/run/hmimgr.pid || { /bin/cat /log/hmi-console.log; exit 1; }\n");
         replace_startup(
                 "echo \"QIP HMI startup-alive=$qm_hmi\"\n",
                 "echo \"QIP HMI startup-alive=$qm_hmi\"\n"
-                "qm_bounded themmgr-ready qm_ready \"$qm_theme\" 3 /dev/null pid /log/run/themmgr.pid || exit 1\n");
+                "qm_bounded themmgr-owner qm_pid_matches \"$qm_theme\" /log/run/themmgr.pid && kill -0 \"$qm_theme\" || exit 1\n");
         const auto applications = runtime.find("/bin/pps -m /var/pps ");
         const std::string preload = "LD_PRELOAD=/proc/boot/bin/Snapdragon.rgb";
 

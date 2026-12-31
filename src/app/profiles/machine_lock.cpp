@@ -96,12 +96,17 @@ void MachineSupervisorLock::reserve(const fs::path &directory) const {
     publish(seed_ / marker, epoch(seed_, directory));
 }
 
-void authorize_machine_supervisor(const fs::path &seed, const fs::path &directory,
-                                  std::int64_t pid) {
-    write_private_json(directory / "machine-handoff.json",
-                       {{"seed", path_utf8(seed)},
-                        {"parent", process(os::current_process())},
-                        {"child", process(pid)}});
+void authorize_machine_supervisor(const fs::path &seed, const fs::path &directory, std::int64_t pid,
+                                  const std::string &launch_storage) {
+    Json proof{{"seed", path_utf8(seed)},
+               {"parent", process(os::current_process())},
+               {"child", process(pid)}};
+
+    if (!launch_storage.empty()) {
+        proof["launch_storage"] = launch_storage;
+    }
+
+    write_private_json(directory / "machine-handoff.json", proof);
 }
 
 void require_machine_epoch(const fs::path &seed, const fs::path &directory) {
