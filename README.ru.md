@@ -29,7 +29,7 @@ Voyemu работает на macOS 15+ с Apple Silicon, на Windows x64 и н�
 
 ## Установка
 
-[Voyemu 1.0.0-beta7](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta7) — предварительный релиз с архивами для macOS arm64 и Linux x64 (`.tar.xz`), а также Windows x64 (`.zip`).
+[Voyemu 1.0.0-beta8](https://github.com/voyemu/voyemu/releases/tag/v1.0.0-beta8) — предварительный релиз с архивами для macOS arm64 и Linux x64 (`.tar.xz`), а также Windows x64 (`.zip`).
 
 Сверить SHA-256 архива с `SHA256SUMS` того же релиза. Распаковать весь архив в доступный для записи каталог и перейти в папку с лаунчером и `profiles/`. В PowerShell вместо `./voyemu` использовать `.\voyemu.exe`.
 
