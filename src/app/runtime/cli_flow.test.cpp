@@ -1523,7 +1523,11 @@ int main(int argc, char **argv) try {
             write_private_json(root / "src/app/android-wheel-routes.json",
                                {{"routes", Json::array()}});
             std::filesystem::remove(launch_directory / "android-launch.json");
-            std::filesystem::remove(config_template);
+
+            // The snapshot supervisor reuses the prepared launch below, including its template.
+            if (!snapshot_flow) {
+                std::filesystem::remove(config_template);
+            }
 
             if (snapshot_flow) {
                 const auto machine_path = selected_machine.string();
