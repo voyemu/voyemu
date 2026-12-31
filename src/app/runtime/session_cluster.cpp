@@ -402,6 +402,10 @@ void Session::retire_graphics_worker(std::size_t index, bool unclean, const char
                     {"producer_address", address}, {"generation", cluster_generation_},
                     {"guest_pid", owner.pid},      {"producer_incarnation", owner.incarnation},
                     {"unclean", unclean},          {"retirement", reason}};
+            // A successor can acknowledge the same revision. Its first frame must be newer
+            // than its own receipt; keep the previous receipt only in last_acknowledged.
+            deliveries_["qnx"]["presentation"] = {{"status", "awaiting_vehicle_ack"},
+                                                  {"generation", cluster_generation_}};
         }
 
         archive(claim);

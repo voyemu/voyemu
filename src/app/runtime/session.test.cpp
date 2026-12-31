@@ -683,10 +683,16 @@ struct SessionPersistenceFixture {
         std::filesystem::remove_all(root);
     }
 
-    // The MCU receiver of a generation dies (Screen ESRCH retirement): the vehicle delivery
-    // reports the unavailable receiver with the last receipt instead of an endless queue, a
-    // successor owes a receipt of its own and no receipt of the dead receiver is accepted.
+    // Both guest death and channel invalidation retire the current MCU receiver. A successor
+    // owes its own receipt and presentation fence even for the same model revision.
     static void vehicle_receiver_lifecycle() {
+        for (const auto *reason : {"guest_pid_esrch", "rpc_channel_invalidated"}) {
+            vehicle_receiver_lifecycle(reason, false);
+            vehicle_receiver_lifecycle(reason, true);
+        }
+    }
+
+    static void vehicle_receiver_lifecycle(const char *reason, bool new_revision) {
         const auto root = std::filesystem::canonical(std::filesystem::temp_directory_path()) /
                           vehicle_receiver_root_name();
         ensure_private_directory(root);
@@ -731,35 +737,68 @@ struct SessionPersistenceFixture {
             };
             const Session::GraphicsOwner first{11, 978978, 0x91}, second{12, 1011, 0x92};
             own(dead, first);
+            // The OEM Screen producer is independent of the MCU control worker. Its stream
+            // can keep advancing through an unclean receiver retirement in this generation.
+            constexpr std::uint64_t screen = 0x9de11000;
+            session.graphics_.emplace_back();
+            session.producers_.push_back(screen);
+            session.graphics_owners_.push_back({13, 1012, 0x93});
+            const auto claim = root / "frame-owner.json";
+            write_private_json(claim, {{"schema", 1},
+                                       {"source", "original-OEM-Screen-BMP"},
+                                       {"producer_address", screen}});
+            frames::Writer stream(root / "frame.bgra");
+            frames::Reader visible(root / "frame.bgra");
+            std::vector<std::byte> pixels(frames::pixel_bytes, std::byte{32});
+            stream.publish(pixels, 1, 10);
+            const auto before = visible.read_latest();
+            assert(before && before->sequence == 1);
             revise(1);
             receipt(dead, first, 2);
             session.observe_qnx_vehicle();
             const auto acknowledged = session.body_.state().at("sequence");
             assert(session.deliveries_["qnx"]["vehicle"]["status"] == "guest_acknowledged");
-            session.retire_graphics_worker(0, true, "guest_pid_esrch", false);
+            const auto presentation = [&] {
+                return session.deliveries_.at("qnx").at("presentation");
+            };
+            assert(presentation().at("status") == "vehicle_acknowledged");
+            session.deliveries_["qnx"]["presentation"]["after_timestamp_ns"] = 1u;
+            session.retire_graphics_worker(0, true, reason, false);
             const auto history = root / "producer-history/2/11";
             assert(read_private_json(history / "control-owner.json").at("producer_address") ==
                            dead &&
                    read_private_json(history / "retirement.json").at("nonce") == first.nonce &&
                    !std::filesystem::exists(history / "retirement.json.pending"));
+            pixels.front() = std::byte{64};
+            stream.publish(pixels, 2, 20);
+            const auto after = visible.read_latest();
+            assert(after && after->sequence == 2 && after->bgra.front() == std::byte{64});
+            assert(read_private_json(claim).at("producer_address") == screen &&
+                   session.producers_.size() == 1 && session.producers_.front() == screen);
+            session.observe_qnx_vehicle();
             const auto &lost = session.deliveries_["qnx"]["vehicle"];
             assert(lost["status"] == "unavailable" && lost["reason"] == "receiver_retired" &&
                    lost["receiver"]["producer_address"] == dead &&
                    lost["receiver"]["guest_pid"] == 978978 &&
                    lost["receiver"]["producer_incarnation"] == 0x91 &&
                    lost["receiver"]["generation"] == 2 &&
-                   lost["receiver"]["retirement"] == "guest_pid_esrch" &&
+                   lost["receiver"]["retirement"] == reason &&
                    lost["last_acknowledged"]["sequence"] == acknowledged &&
                    lost["last_acknowledged"]["producer_address"] == dead);
             assert(!std::filesystem::exists(root / "control-owner.json") &&
                    !std::filesystem::exists(root / "vehicle-ack.json"));
-            // A new revision without a receiver stays unavailable, also across polls.
-            revise(0);
+            const auto awaiting = Json{{"generation", 2}, {"status", "awaiting_vehicle_ack"}};
+            assert(presentation() == awaiting);
+
+            if (new_revision) {
+                revise(0);
+            }
+
             session.observe_qnx_vehicle();
             assert(session.deliveries_["qnx"]["vehicle"]["status"] == "unavailable" &&
                    session.deliveries_["qnx"]["vehicle"]["sequence"] ==
                            session.model_.state().at("sequence"));
-            // The receipt of the dead receiver for the old revision is replayed under the
+            // The receipt of the dead receiver for the original revision is replayed under the
             // successor: the successor is queued and nothing old is accepted.
             own(successor, second);
             const auto current = session.body_.state().at("sequence");
@@ -781,8 +820,14 @@ struct SessionPersistenceFixture {
             receipt(successor, first, 2);
             session.observe_qnx_vehicle();
             assert(session.deliveries_["qnx"]["vehicle"]["status"] == "queued");
+            assert(presentation() == awaiting);
             receipt(successor, second, 2);
             session.observe_qnx_vehicle();
+            const auto fence = presentation();
+            assert(fence.at("status") == "vehicle_acknowledged" &&
+                   fence.at("after_timestamp_ns") > 1u);
+            session.observe_qnx_vehicle();
+            assert(presentation() == fence);
             const auto &fresh = session.deliveries_["qnx"]["vehicle"];
             assert(fresh["status"] == "guest_acknowledged" && fresh["sequence"] == current &&
                    fresh["source_sequence"] == session.model_.state().at("sequence") &&
