@@ -6,9 +6,9 @@ English | [Русский](CHANGELOG.ru.md) | [README](README.md)
 
 ### Highlights in beta8
 
+- One command prepares a new machine. You can save the OEM files as a separate kit and reuse it on another computer.
 - Voyemu prevents two installations from writing to the same machine at once and no longer replaces missing disks with empty ones.
 - Android apps have internet access by default, even after a checkpoint restore.
-- One command prepares a new machine. You can save the OEM files as a separate kit and reuse it on another computer.
 - On Linux, multimedia can now run in the background without a graphical session.
 
 #### What works
@@ -52,25 +52,29 @@ For a new machine, choose one command instead of running `fetch` followed by `bu
 - Before saving an Android checkpoint, Voyemu checks free space on the destination volume, even if the machine disks are on a different volume.
 - If the connection to the supervisor closes during `stop`, Voyemu checks the final session record and resource release instead of resending the command. On macOS and Linux, `session.stop` checks ownership and process records with both locks held once the supervisor can no longer change them.
 
-### Multimedia and cluster navigation
-
-#### USB and cluster startup
+### Multimedia
 
 - If Voyemu cannot confirm a USB drive connection or removal, the button shows `?`. Pressing it checks the state instead of blindly toggling it. Stale events and events from other devices no longer change the drive state.
-- During QNX cold boot verification, Voyemu reports an IFS2 load failure without waiting for a timeout. After a cluster restart, a frame from the previous boot no longer counts as evidence of readiness.
 
 #### Free 6.11.1 and 7.3.1
 
-- During preparation, Voyemu reads the navigation video input from `hmimgr.conf` in the pinned QNX image. Preparation stops if the required surface is missing. Frames come from a private Android display, not a screenshot of the primary screen.
 - Free 7.3.1: the initial synthetic VIN in NVRAM has been corrected. If the emulator cannot provide 4× MSAA for the map, Android retries without multisampling. The original Baidu Navi APK stays unchanged.
 - Free 6.11.1: Baidu Maps gets the vehicle type from NVRAM key 43 through `QGAPI.jar` and the `qg.canbus` service. This fixes that read alone, not application startup as a whole.
 - Ivoka silences the first service notification during Android boot and updates to that notification. When the service starts again after boot, it uses the usual notification settings.
-- Voyemu discards incomplete frames and checks that the cluster request and Android session are still current. A duplicate readiness reply invalidates the confirmation, but a delayed close without data from the old port no longer cancels the new request.
 
 #### Passion 2.1.4.80
 
 - Duplicate class names in separate original MonzaDVR DEX files no longer cause `DEX_CLASS_COLLISION` during multimedia preparation. Voyemu still rejects conflicts involving added classes ([#53](https://github.com/voyemu/voyemu/pull/53)).
 - When several back cameras qualify for the DVR, it reports no camera instead of picking one arbitrarily. The ordinary virtual camera works as before.
+
+### Instrument cluster
+
+- During QNX cold boot verification, Voyemu reports an IFS2 load failure without waiting for a timeout. After a cluster restart, a frame from the previous boot no longer counts as evidence of readiness.
+
+#### Free 6.11.1 and 7.3.1
+
+- During preparation, Voyemu reads the navigation video input from `hmimgr.conf` in the pinned QNX image. Preparation stops if the required surface is missing. Frames come from a private Android display, not a screenshot of the primary screen.
+- Voyemu discards incomplete frames and checks that the cluster request and Android session are still current. A duplicate readiness reply invalidates the confirmation, but a delayed close without data from the old port no longer cancels the new request.
 
 ### Automation and diagnostics
 
