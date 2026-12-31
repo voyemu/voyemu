@@ -139,7 +139,7 @@ Json receipts(const fs::path &scope) {
 }
 } // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv) try {
     if (argc != 4) {
         return 2;
     }
@@ -851,4 +851,8 @@ int main(int argc, char **argv) {
 
         return 1;
     }
+} catch (const std::exception &error) {
+    std::cerr << error.what() << '\n';
+
+    return 1;
 }
