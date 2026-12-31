@@ -1,6 +1,7 @@
 #include "cli_commands.hpp"
 #include "cli_session_host.hpp"
 #include "cluster_window.hpp"
+#include "explicit_start.hpp"
 #include "machine_lock.hpp"
 #include "os/android_offscreen.hpp"
 #include "os/path_encoding.hpp"
@@ -34,6 +35,82 @@ void require_selected_activation(const Arguments &args, const voyemu::Json &acti
     }
 }
 } // namespace
+
+// False means only the local hint is malformed. An unresolved lease always throws.
+static bool try_resolve_execution(Arguments &args) {
+    args.machine.execution.clear();
+
+    if (machine_epoch_pending(args.machine_path)) {
+        // Never fall through to a different scope on a partial reservation. Reconstruct the
+        // expected directory locally before checking the lease and both filesystem objects.
+        try {
+            const auto file = os::read_owned_file(args.machine_path / ".voyemu-epoch.json", 16384);
+
+            if (file.status != os::OwnedFile::Status::read) {
+                explicit_start::busy(args);
+            }
+
+            const auto marker = Json::parse(file.bytes);
+            const auto id = marker.at("session_id").get<std::string>();
+            const auto directory = path_from_utf8(marker.at("directory").get<std::string>());
+            const auto scope = path_utf8(directory.parent_path().parent_path().filename());
+
+            if (scope.starts_with(".run-")) {
+                args.machine.execution = scope.substr(5);
+            }
+
+            if (!hex_text(id, 32) || !args.machine.valid_for(args.profile) ||
+                directory != native_session_directory(args.root, args.profile, args.machine, id)) {
+                explicit_start::busy(args);
+            }
+
+            require_machine_epoch(args.machine_path, directory);
+
+            if (active_record(args).at("session_id") != id) {
+                explicit_start::busy(args);
+            }
+        } catch (const Json::exception &) {
+            explicit_start::busy(args);
+        } catch (const VoyemuError &) {
+            explicit_start::busy(args);
+        }
+
+        return true;
+    }
+
+    const auto route = explicit_start::route(args);
+
+    if (explicit_start::present(route)) {
+        try {
+            const auto record = read_private_json(route, 4096);
+            const auto nonce = record.value("nonce", std::string{});
+
+            if (record.value("schema", 0) != 1 || !hex_text(nonce, 32)) {
+                return false;
+            }
+
+            args.machine.execution = explicit_start::execution_key(args, nonce);
+        } catch (const Json::exception &) {
+            return false;
+        } catch (const VoyemuError &failure) {
+            // Only a hint unreadable by format or size is stale data, never a verdict. The
+            // read limit stays unchanged and path or ownership failures still reject.
+            if (failure.code() != "STATE_EXTENT") {
+                throw;
+            }
+
+            return false;
+        }
+    }
+
+    return true;
+}
+
+void resolve_execution(Arguments &args) {
+    if (!try_resolve_execution(args)) {
+        explicit_start::busy(args);
+    }
+}
 
 voyemu::Json active_record(const Arguments &args) {
     return voyemu::read_private_json(
@@ -225,6 +302,8 @@ voyemu::Json active_request(const Arguments &args, const voyemu::Json &op,
     };
     auto invoke = [&](voyemu::Json operation) {
         verify();
+        session_detail::verify_control_endpoint(
+                directory, id, path_from_utf8(record.at("endpoint").get<std::string>()));
         operation["schema"] = 1;
         operation["session_id"] = id;
         auto response = voyemu::request(record.at("endpoint").get<std::string>(), operation,
@@ -455,6 +534,12 @@ static void run_supervisor(Arguments &args, const std::filesystem::path &current
                            std::string &endpoint);
 
 int supervise(Arguments args, const std::filesystem::path &current_program) {
+    const auto scope_name = path_utf8(args.session.parent_path().parent_path().filename());
+
+    if (args.machine.selected && scope_name.starts_with(".run-")) {
+        args.machine.execution = scope_name.substr(5);
+    }
+
     if (args.root.empty() || args.session.empty() || !hex_text(args.token, 32) ||
         args.session !=
                 native_session_directory(args.root, args.profile, args.machine, args.token)) {
@@ -573,6 +658,7 @@ static void run_supervisor(Arguments &args, const std::filesystem::path &current
     }
 
     bool cluster_available = true;
+    std::function<void(Session::StoragePhase)> verify_storage;
 
     if (args.machine.selected) {
         const auto pin = voyemu::read_private_json(args.session / "machine-selection.json");
@@ -589,6 +675,32 @@ static void run_supervisor(Arguments &args, const std::filesystem::path &current
                     args.machine.name ||
             activation.at("manifest_sha256") != pin.at("manifest_sha256")) {
             throw VoyemuError("MACHINE_SOURCE", "selected seed changed before supervisor launch");
+        }
+
+        const auto proof = read_private_json(args.session / "machine-claimed.json", 4096);
+
+        if (proof.contains("launch_storage") || pin.contains("launch_storage")) {
+            const auto object = os::owned_file_object(selected.seed, true).object;
+
+            if (!object) {
+                explicit_start::busy(args);
+            }
+
+            args.launch_pin = MachinePathPin{*object, pin.at("manifest_sha256").get<std::string>()};
+            verify_storage = [&args, selection, pin, proof](Session::StoragePhase phase) {
+                require_machine_epoch(args.machine_path, args.session);
+
+                if (pin != read_private_json(selection, 4096) ||
+                    proof != read_private_json(args.session / "machine-handoff.json", 4096) ||
+                    proof != read_private_json(args.session / "machine-claimed.json", 4096)) {
+                    explicit_start::busy(args);
+                }
+
+                explicit_start::verify_storage(
+                        args, pin, proof.at("launch_storage").get<std::string>(), phase);
+            };
+            verify_storage(Session::StoragePhase::selected);
+            session.set_storage_guard(verify_storage);
         }
 
         cluster_available = voyemu::read_private_json(selected.seed / "runtime.json", 128 * 1024)
@@ -683,6 +795,10 @@ static void run_supervisor(Arguments &args, const std::filesystem::path &current
         if (cold) {
             consume_machine_restore_cold(args.machine_path, MachineGuest::qnx);
         }
+    }
+
+    if (verify_storage) {
+        verify_storage(Session::StoragePhase::running);
     }
 
     voyemu::write_private_json(
@@ -884,9 +1000,15 @@ int machine_snapshot_command(const Arguments &args, const Emit &emit) {
 }
 
 int start_command(Arguments &args, const Emit &emit) {
-    OperationLock lock(
-            voyemu::native_current_active_directory(args.root, args.profile, args.machine) /
-            (args.profile + ".launch.lock"));
+    std::optional<OperationLock> lock;
+    const auto lock_scope = [&] {
+        lock.emplace(native_current_active_directory(args.root, args.profile, args.machine) /
+                     (args.profile + ".launch.lock"));
+    };
+
+    if (args.private_start || args.machine_path.empty()) {
+        lock_scope();
+    }
 
     // Resolve implicit installed machines before checking the previous epoch. Sources
     // have no portable manifest and keep the authoring selector.
@@ -906,11 +1028,74 @@ int start_command(Arguments &args, const Emit &emit) {
         }
     }
 
-    if (args.resume && (args.multimedia || args.cluster)) {
-        (void)startup_vehicle_state(args);
+    std::optional<MachineLaunchLock> launch;
+    std::optional<MachineSupervisorLock> guests;
+    bool live = false;
+    Json storage = Json::object();
+    std::string route_nonce;
+    // Capture policy before restart_command changes the verb. A pin alone grants no authority.
+    const bool select_scope = args.launch_pin && args.command == "start" && !args.refresh_host;
+    try {
+        launch.emplace(args.machine_path);
+        const bool resolved = lock || try_resolve_execution(args);
+
+        if (!resolved && !select_scope) {
+            explicit_start::busy(args);
+        }
+
+        if (args.launch_pin) {
+            explicit_start::unchanged(args);
+        }
+
+        if (select_scope) {
+            live = machine_epoch_pending(args.machine_path);
+
+            if (!live) {
+                guests.emplace(args.machine_path);
+                guests->require_idle();
+                require_machine_restore_complete(args.machine_path);
+                auto history = resolved ? explicit_start::history(args)
+                                        : explicit_start::History::isolate;
+
+                if (history == explicit_start::History::isolate) {
+                    route_nonce = random_token();
+                    args.machine.execution = explicit_start::execution_key(args, route_nonce);
+
+                    if (explicit_start::present(explicit_start::scope(args))) {
+                        explicit_start::busy(args);
+                    }
+
+                    history = explicit_start::History::fresh;
+                }
+
+                storage = explicit_start::disks(args);
+                lock_scope();
+
+                // Another path with the same basename may have won its local scope.
+                if (explicit_start::history(args) != history) {
+                    explicit_start::busy(args);
+                }
+
+                if (history == explicit_start::History::stopped) {
+                    guests.reset(); // the normal terminal fence takes this lease itself
+                }
+            }
+        }
+    } catch (const VoyemuError &failure) {
+        if (args.launch_pin && failure.code() == "SESSION_LOCK") {
+            explicit_start::busy(args);
+        }
+
+        throw;
     }
 
-    const MachineLaunchLock launch(args.machine_path);
+    if (!lock && !live) {
+        lock_scope();
+    }
+
+    if (!select_scope && args.resume && (args.multimedia || args.cluster)) {
+        (void)startup_vehicle_state(args);
+    }
 
     if (args.command == "restart") {
         require_machine_restore_complete(args.machine_path);
@@ -924,7 +1109,26 @@ int start_command(Arguments &args, const Emit &emit) {
                   (args.profile + ".json");
     Json existing = Json::object();
 
-    if (std::filesystem::exists(std::filesystem::symlink_status(record))) {
+    if (live) {
+        // An unfinished epoch is never a reason to fall through to a second launch.
+        try {
+            const auto active = active_record(args);
+            explicit_start::verify_live(args, active);
+            existing = request(
+                    active.at("endpoint").get<std::string>(),
+                    {{"schema", 1}, {"op", "status"}, {"session_id", active.at("session_id")}},
+                    10000);
+            explicit_start::verify_live(args, active, &existing);
+        } catch (const Json::exception &) {
+            explicit_start::busy(args);
+        } catch (const VoyemuError &failure) {
+            if (failure.code() == "MACHINE_DISK_CONFLICT") {
+                throw;
+            }
+
+            explicit_start::busy(args);
+        }
+    } else if (!select_scope && std::filesystem::exists(std::filesystem::symlink_status(record))) {
         // Do not race the supervisor retiring its marker after a window close. The live
         // request checks the epoch before IPC; a stopped predecessor must release both
         // supervisor leases and its marker in wait_stopped_epoch below.
@@ -1028,8 +1232,11 @@ int start_command(Arguments &args, const Emit &emit) {
     }
 
     { const OperationLock stopped(record.parent_path() / (args.profile + ".supervisor.lock")); }
-    std::optional<MachineSupervisorLock> guests;
-    guests.emplace(args.machine_path);
+
+    if (!guests) {
+        guests.emplace(args.machine_path);
+    }
+
     guests->require_idle();
 
     // Reject an invalid explicit scenario before binding can rewrite host configuration.
@@ -1037,10 +1244,28 @@ int start_command(Arguments &args, const Emit &emit) {
         (void)startup_vehicle_state(args);
     }
 
-    if (!args.machine_path.empty()) {
+    const auto bind = [&] {
+        if (args.launch_pin) {
+            explicit_start::unchanged(args);
+            storage = explicit_start::disks(args, storage);
+        }
+
         voyemu::bind_machine_configuration(args.root, args.profile, args.machine, args.machine_path,
                                            voyemu::os::executable_path(), args.multimedia,
                                            args.cluster);
+
+        if (args.launch_pin) {
+            explicit_start::unchanged(args);
+            storage = explicit_start::disks(args, storage);
+
+            if (!explicit_start::configuration(args)) {
+                explicit_start::busy(args);
+            }
+        }
+    };
+
+    if (!args.machine_path.empty()) {
+        bind();
     }
 
     const auto scoped = voyemu::profile_launch_directory(args.root, args.profile, args.machine);
@@ -1092,16 +1317,27 @@ int start_command(Arguments &args, const Emit &emit) {
         auto session = voyemu::native_session_directory(args.root, args.profile, args.machine,
                                                         token);
         voyemu::ensure_private_directory(session);
+        std::string reserved;
 
         if (args.machine.selected) {
             const auto activation = voyemu::read_private_json(prepared / "activation.json");
-            voyemu::write_private_json(
-                    session / "machine-selection.json",
-                    {{"machine", args.machine.selector()},
+            Json pin{{"machine", args.machine.selector()},
                      {"seed", path_utf8((args.machine_path.empty()
                                                  ? args.root / "machines" / args.machine.name
                                                  : args.machine_path))},
-                     {"manifest_sha256", activation.at("manifest_sha256")}});
+                     {"manifest_sha256", activation.at("manifest_sha256")}};
+
+            if (args.launch_pin) {
+                const auto &object = args.launch_pin->object;
+                pin["machine_object"] = Json::array({object.volume, object.index});
+                reserved = explicit_start::storage_pin(args, storage);
+                pin["launch_storage"] = reserved;
+                pin["launch_multimedia"] = args.multimedia;
+                pin["launch_cluster"] = args.cluster;
+                pin["launch_disks"] = storage;
+            }
+
+            write_private_json(session / "machine-selection.json", pin);
         }
 
         if (!args.providers.empty()) {
@@ -1161,12 +1397,23 @@ int start_command(Arguments &args, const Emit &emit) {
         spec.detached = true;
 
         if (!args.machine_path.empty()) {
+            if (args.launch_pin) {
+                const auto pin = read_private_json(session / "machine-selection.json", 4096);
+                explicit_start::verify_storage(args, pin, reserved,
+                                               Session::StoragePhase::selected);
+
+                if (!route_nonce.empty()) {
+                    write_private_json(explicit_start::route(args),
+                                       {{"schema", 1}, {"nonce", route_nonce}});
+                }
+            }
+
             guests->reserve(session);
             guests.reset();
         }
 
         auto child = voyemu::ChildProcess::launch(spec);
-        authorize_machine_supervisor(args.machine_path, session, child.pid());
+        authorize_machine_supervisor(args.machine_path, session, child.pid(), reserved);
         auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(90);
         bool leased = false;
 
@@ -1185,15 +1432,32 @@ int start_command(Arguments &args, const Emit &emit) {
 
             if (std::filesystem::exists(record)) {
                 bool ready = false;
+                bool checking_owner = false;
                 try {
                     auto active = active_record(args);
 
                     if (active.at("session_id").get<std::string>() == token &&
                         active.at("schema") == 1 && active.at("profile") == args.profile &&
                         path_from_utf8(active.at("directory").get<std::string>()) == session) {
+                        checking_owner = true;
+
+                        if (args.launch_pin) {
+                            explicit_start::verify_live(args, active, nullptr, reserved);
+                        } else {
+                            session_detail::verify_control_endpoint(
+                                    session, token,
+                                    path_from_utf8(active.at("endpoint").get<std::string>()));
+                        }
+
+                        checking_owner = false;
                         auto response = voyemu::request(active.at("endpoint").get<std::string>(),
                                                         {{"op", "status"}, {"session_id", token}},
                                                         500);
+
+                        if (args.launch_pin && response.value("ok", false)) {
+                            checking_owner = true;
+                            explicit_start::verify_live(args, active, &response, reserved);
+                        }
 
                         if (response.value("ok", false) && !response.value("stopped", true) &&
                             response.at("session_id") == token &&
@@ -1234,7 +1498,12 @@ int start_command(Arguments &args, const Emit &emit) {
                     }
                 } catch (const std::exception &) {
                     // Only retry an unreachable session, never a failed ownership transfer.
-                    if (ready) {
+                    if (checking_owner && !ready && args.launch_pin) {
+                        require_machine_epoch(args.machine_path, session);
+                        stop_starting_supervisor(child, session, std::chrono::seconds(60));
+                    }
+
+                    if (ready || checking_owner) {
                         throw;
                     }
                 }
@@ -1259,9 +1528,7 @@ int start_command(Arguments &args, const Emit &emit) {
 
         guests.emplace(args.machine_path);
         guests->require_idle();
-        voyemu::bind_machine_configuration(args.root, args.profile, args.machine, args.machine_path,
-                                           voyemu::os::executable_path(), args.multimedia,
-                                           args.cluster);
+        bind();
     }
 }
 } // namespace voyemu::cli

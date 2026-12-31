@@ -143,9 +143,8 @@ int voyemu::cli::dispatch(int argc, char **argv) {
             std::cerr << voyemu::cli::message(language, "output.qnx_host_unavailable") << '\n';
         }
 
-        if (args.command == "start" || args.command == "restart") {
-            voyemu::ensure_private_directory(
-                    voyemu::native_current_active_directory(args.root, args.profile, args.machine));
+        if (!args.machine_path.empty() && args.command != "start" && args.command != "restart") {
+            voyemu::cli::resolve_execution(args);
         }
 
         if (args.command == "snapshot" || args.command == "restore") {

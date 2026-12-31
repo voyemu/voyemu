@@ -4285,6 +4285,7 @@ int main(int argc, char **argv) try {
         ControlServer server(session.endpoint(), [&](const Json &op) {
             return session.handle(op);
         });
+        record_session_endpoint(directory, id, session.endpoint());
         std::thread thread([&] {
             server.serve(server_stop);
         });

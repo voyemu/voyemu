@@ -10,6 +10,17 @@ constexpr std::array<const char *, 8> android_disk_files{
         {"userdata-qemu.img", "cache.img", "encryptionkey.img", "userdata-qemu.img.qcow2",
          "cache.img.qcow2", "encryptionkey.img.qcow2", "system.img.qcow2", "vendor.img.qcow2"}};
 
+std::filesystem::path android_avd_home(const std::filesystem::path &session,
+                                       std::uint64_t generation) {
+    return session / (generation == 1 ? "avd-home" : "avd-home-g" + std::to_string(generation));
+}
+
+std::string android_avd_locator(const std::filesystem::path &content, bool diagnostic_native,
+                                unsigned api) {
+    return "avd.ini.encoding=UTF-8\npath=" + native_backend_path(content, diagnostic_native) +
+           "\ntarget=android-" + std::to_string(api) + '\n';
+}
+
 void android_regular_input(const std::filesystem::path &path) {
     if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(path))) {
         throw VoyemuError("ANDROID_AVD_IMAGE", "prepared regular file required");
@@ -329,7 +340,7 @@ std::filesystem::path session_detail::prepare_android_avd_impl(
     auto text = android_quickboot_config(std::string{std::istreambuf_iterator<char>(input), {}});
     text = native_backend_avd_config(std::move(text), diagnostic_native,
                                      base.empty() ? machine / "base" : base);
-    const auto locator_machine = native_backend_path(content, diagnostic_native);
+    const auto locator_text = android_avd_locator(content, diagnostic_native, api);
     auto pending = legacy_pending;
     pending += "-" + random_token();
     os::ExclusiveFile file(pending);
@@ -482,8 +493,7 @@ std::filesystem::path session_detail::prepare_android_avd_impl(
     // data.
     {
         std::ofstream file(locator, std::ios::binary);
-        file << "avd.ini.encoding=UTF-8\npath=" << locator_machine << "\ntarget=android-" << api
-             << '\n';
+        file << locator_text;
 
         if (!file) {
             throw VoyemuError("ANDROID_AVD", "locator write failed");

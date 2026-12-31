@@ -10,16 +10,35 @@ struct MachinePathSelection {
     std::string profile;
 };
 
-inline MachinePathSelection inspect_machine_path(const std::filesystem::path &value) {
-    const auto seed = std::filesystem::absolute(value).lexically_normal();
+struct MachinePathPin {
+    os::FileObject object;
+    std::string manifest;
+    bool operator==(const MachinePathPin &) const = default;
+};
 
-    for (const auto &path : os::ancestors(seed)) {
-        if (std::filesystem::is_symlink(std::filesystem::symlink_status(path))) {
+inline MachinePathSelection inspect_machine_path(const std::filesystem::path &value,
+                                                 MachinePathPin *pin = nullptr) {
+    // Inspect the spelling before folding parent components: link/.. need not be its parent.
+    const auto spelled = value.is_absolute() ? value : std::filesystem::current_path() / value;
+    auto path = spelled.root_path();
+
+    for (const auto &part : spelled.relative_path()) {
+        path /= part;
+        const auto status = std::filesystem::symlink_status(path);
+
+        if (std::filesystem::is_symlink(status) ||
+            (std::filesystem::exists(status) && os::reparse_point(path))) {
             throw cli::LocalizedError("MACHINE_PATH", "error.machine_linked");
+        }
+
+        if (!std::filesystem::is_directory(status)) {
+            throw cli::LocalizedError("MACHINE_PATH", "error.machine_missing");
         }
     }
 
-    if (!std::filesystem::is_directory(seed) || std::filesystem::canonical(seed) != seed) {
+    const auto seed = spelled.lexically_normal();
+
+    if (std::filesystem::canonical(spelled) != seed) {
         throw cli::LocalizedError("MACHINE_PATH", "error.machine_missing");
     }
 
@@ -30,7 +49,19 @@ inline MachinePathSelection inspect_machine_path(const std::filesystem::path &va
         throw cli::LocalizedError("MACHINE_PATH", "error.machine_runtime");
     }
 
-    const auto manifest = read_private_json(file, 128 * 1024);
+    const auto object = pin ? os::owned_file_object(seed, true).object : std::nullopt;
+    const auto bytes = pin ? read_private_json_bytes(file, 128 * 1024) : std::string{};
+    const auto manifest = pin ? Json::parse(bytes) : read_private_json(file, 128 * 1024);
+
+    if (pin) {
+        if (!object || object != os::owned_file_object(seed, true).object) {
+            throw cli::LocalizedError("MACHINE_SOURCE", "error.machine_changed",
+                                      {{"path", path_utf8(seed)}});
+        }
+
+        *pin = {*object, sha256_bytes(bytes)};
+    }
+
     const auto profile = manifest.value("profile", std::string{});
 
     if (!valid_profile_name(profile) ||

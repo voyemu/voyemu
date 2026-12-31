@@ -65,6 +65,8 @@ int deps_command(const Arguments &args, const Emit &emit);
 int build_command(const Arguments &args, const Emit &emit);
 int check_command(const Arguments &args, const Emit &emit);
 int machine_snapshot_command(const Arguments &args, const Emit &emit);
+// Resolve the installation-local scope of an explicit machine path, without creating it.
+void resolve_execution(Arguments &args);
 // status, stop and patch of the running session.
 int session_command(const Arguments &args, const Emit &emit);
 int start_command(Arguments &args, const Emit &emit);

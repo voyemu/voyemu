@@ -134,6 +134,9 @@ Json control_exchange(const std::filesystem::path &endpoint, const std::string &
 // The control endpoint of a session: a private Unix-domain socket, a named pipe on Windows.
 std::filesystem::path session_control_endpoint(const std::filesystem::path &directory,
                                                const std::string &session_id);
+// Validate the endpoint for an owned live session without sending any operation.
+void verify_control_endpoint(const std::filesystem::path &directory, const std::string &session_id,
+                             const std::filesystem::path &endpoint);
 // The directory of ${RUNTIME} in launch paths; IPC_PATH on Windows, which has no runtime sockets.
 std::filesystem::path session_runtime_root();
 // The QMP stream of the SDK process: a Unix-domain socket path on macOS and Linux, {host, port} on
@@ -155,6 +158,10 @@ std::chrono::milliseconds source_collector_budget(const std::string &id);
 // The path and AVD configuration as the Android Emulator sees them: unchanged, or through the Wine
 // mapping of the native diagnostic backend on Windows.
 std::string native_backend_path(const std::filesystem::path &path, bool diagnostic_native);
+std::filesystem::path android_avd_home(const std::filesystem::path &session,
+                                       std::uint64_t generation);
+std::string android_avd_locator(const std::filesystem::path &content, bool diagnostic_native,
+                                unsigned api);
 std::string native_backend_avd_config(std::string text, bool diagnostic_native,
                                       const std::filesystem::path &base);
 bool native_backend_same_file(const std::filesystem::path &a, const std::filesystem::path &b);

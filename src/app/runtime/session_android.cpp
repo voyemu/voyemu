@@ -306,6 +306,10 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
     }
 
     if (machine_start_) {
+        if (storage_guard_) {
+            storage_guard_(android_generation_ ? StoragePhase::running : StoragePhase::selected);
+        }
+
         normalize_android_disk_backings(
                 machine,
                 path_from_utf8(specification.at("android_sdk_root").get<std::string>()) /
@@ -347,8 +351,7 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
     // stale disks.
     quickboot->begin();
     const auto generation = android_generation_ + 1;
-    const auto home = directory_ /
-                      (generation == 1 ? "avd-home" : "avd-home-g" + std::to_string(generation));
+    const auto home = android_avd_home(directory_, generation);
     prepare_android_avd_impl(
             home, machine, avd, config_template, config_sha256, base, machine_start_,
             specification.value("api", 28u), diagnostic_native, content,
@@ -605,6 +608,10 @@ void Session::attach_android_impl(const Json &input, bool explicit_cold_boot,
 
     record_android_processes(true);
     try {
+        if (storage_guard_) {
+            storage_guard_(generation == 1 ? StoragePhase::prepared : StoragePhase::running);
+        }
+
         android_ = ChildProcess::launch_bound(spec);
         record_android_processes(false);
 

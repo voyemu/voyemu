@@ -55,7 +55,8 @@ private:
 // Only the child started for this reservation may consume it. An interrupted handoff, like an
 // interrupted guest, leaves the machine fenced. A free kernel lock is not evidence of shutdown.
 void authorize_machine_supervisor(const std::filesystem::path &seed,
-                                  const std::filesystem::path &directory, std::int64_t pid);
+                                  const std::filesystem::path &directory, std::int64_t pid,
+                                  const std::string &launch_storage = {});
 void require_machine_epoch(const std::filesystem::path &seed,
                            const std::filesystem::path &directory);
 bool machine_epoch_pending(const std::filesystem::path &seed);

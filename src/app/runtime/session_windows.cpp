@@ -861,6 +861,14 @@ ChildProcess launch_session_child(const ProcessSpec &spec, const std::filesystem
 void advance_android_launch_generation(const std::filesystem::path &, const std::string &,
                                        std::int64_t, std::uint64_t) {}
 
+void session_detail::verify_control_endpoint(const std::filesystem::path &directory,
+                                             const std::string &session_id,
+                                             const std::filesystem::path &endpoint) {
+    if (endpoint != session_control_endpoint(directory, session_id)) {
+        throw VoyemuError("SESSION_ENDPOINT_OWNER", "control pipe path differs");
+    }
+}
+
 // The named pipe of a Windows session derives from its id, so no endpoint record is kept.
 void record_session_endpoint(const std::filesystem::path &, const std::string &,
                              const std::filesystem::path &) {}

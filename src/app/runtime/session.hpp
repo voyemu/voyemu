@@ -358,6 +358,17 @@ public:
     void pull_navigation();
     // Bounded physical reads from this Session's retained live Windows QEMU RAM capability.
     bool read_owned_qnx_ram(std::uint64_t physical, std::span<std::byte> output);
+    // A supervisor's storage guard covers every guest incarnation in the same epoch.
+    enum class StoragePhase {
+        selected,
+        prepared,
+        running
+    };
+
+    void set_storage_guard(std::function<void(StoragePhase)> guard) {
+        storage_guard_ = std::move(guard);
+    }
+
     void attach_android(const Json &specification, bool explicit_cold_boot = false);
     void configure_cluster(const Json &specification,
                            std::optional<unsigned> seconds = std::nullopt);
@@ -386,6 +397,7 @@ private:
     Session(std::filesystem::path directory, std::string session_id, MachineStart);
     bool machine_start_ = false;
     std::filesystem::path machine_program_;
+    std::function<void(StoragePhase)> storage_guard_;
     void attach_android_impl(const Json &input, bool explicit_cold_boot, bool &effects_started);
     std::vector<std::string> diagnostic_secrets() const;
     Json snapshot() const;

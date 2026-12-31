@@ -4,6 +4,7 @@
 #include "os/path_encoding.hpp"
 #include "os/platform.hpp"
 #include "passion_native_power.hpp"
+#include "session_internal.hpp"
 #include "session_terminal.hpp"
 #include "version.hpp"
 #include <algorithm>
@@ -1208,12 +1209,6 @@ Api::Api(std::filesystem::path root, std::filesystem::path executable, Transport
         throw VoyemuError("TEST_ROOT", "explicit absolute runtime root required");
     }
 
-    if (!transports_.control) {
-        transports_.control = [](const auto &endpoint, const auto &op, int timeout) {
-            return voyemu::request(endpoint, op, timeout);
-        };
-    }
-
     if (!transports_.qnx || !transports_.android) {
         const SupervisorControl control = [this](const Json &request, const Json &operation,
                                                  bool mutation, int timeout_ms) {
@@ -1302,14 +1297,29 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
     auto machine = machine_identity(name, request.value("machine", std::string{}));
     auto directory = native_session_directory(root_, name, machine, id);
 
-    if (!request.contains("machine")) {
-        const auto machines = root_ / ".local/machines";
+    std::string execution;
+
+    if (!request.contains("machine") || (!mutation && !retained)) {
+        const auto machines = native_runtime_directory(root_);
         bool found = false;
 
         if (std::filesystem::is_directory(machines) && !std::filesystem::is_symlink(machines)) {
             for (const auto &entry : std::filesystem::directory_iterator(machines)) {
-                if (entry.is_symlink() || !entry.is_directory() ||
-                    !valid_profile_name(path_utf8(entry.path().filename()))) {
+                if (entry.is_symlink() || !entry.is_directory()) {
+                    continue;
+                }
+
+                const auto key = path_utf8(entry.path().filename());
+                const bool isolated = key.starts_with(".run-");
+
+                if (isolated) {
+                    // Isolated public starts never grant automation ownership. A scope key
+                    // is not a selector; only an exact SID and a validated selection can attach.
+                    if (mutation || retained || !sha256_text(key.substr(5))) {
+                        continue;
+                    }
+                } else if (!valid_profile_name(key) ||
+                           (request.contains("machine") && key != machine.name)) {
                     continue;
                 }
 
@@ -1318,12 +1328,20 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
                     continue;
                 }
 
-                const auto candidate = native_session_directory(
-                        root_, name,
-                        voyemu::machine_identity(name, path_utf8(entry.path().filename())), id);
+                const auto candidate =
+                        isolated ? entry.path() / "sessions" / id
+                                 : native_session_directory(root_, name,
+                                                            machine_identity(name, key), id);
+                const auto selection = candidate / "machine-selection.json";
 
-                if (!ordinary_native_launch_file(candidate / "automation-owner.json") &&
-                    !ordinary_native_launch_file(candidate / "machine-selection.json")) {
+                if (isolated) {
+                    if (!ordinary_native_launch_file(selection) ||
+                        (request.contains("machine") &&
+                         read_private_json(selection, 4096).at("machine") != machine.name)) {
+                        continue;
+                    }
+                } else if (!ordinary_native_launch_file(candidate / "automation-owner.json") &&
+                           !ordinary_native_launch_file(selection)) {
                     continue;
                 }
 
@@ -1332,6 +1350,7 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
                 }
 
                 directory = candidate;
+                execution = isolated ? key.substr(5) : std::string{};
                 found = true;
             }
         }
@@ -1358,6 +1377,27 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
         }
 
         machine = machine_identity(name, selector);
+
+        if (!execution.empty()) {
+            machine.execution = execution;
+
+            if (!machine.valid_for(name) ||
+                native_session_directory(root_, name, machine, id) != directory) {
+                throw VoyemuError("TEST_SESSION", "isolated session directory differs");
+            }
+
+            const auto activation =
+                    read_private_json(directory.parent_path().parent_path() / "activation.json");
+
+            if (activation.at("schema") != 1 || activation.at("kind") != "runtime-configuration" ||
+                activation.at("profile") != name || activation.at("machine") != selector ||
+                activation.at("seed") != selection.at("seed") ||
+                activation.at("manifest_sha256") != digest) {
+                throw VoyemuError("TEST_SESSION", "isolated machine activation differs");
+            }
+        }
+    } else if (!execution.empty()) {
+        throw VoyemuError("TEST_SESSION", "isolated machine selection missing");
     }
 
     if (request.contains("machine") &&
@@ -1377,7 +1417,8 @@ Json Api::session_record(const Json &request, bool mutation, SessionRecordScope 
         record = read_private_json(
                 session_active_directory(root_, name, machine) / (name + ".json"), 4096);
 
-        if (record.at("session_id") != id) {
+        if (record.at("session_id") != id ||
+            (!execution.empty() && (record.at("profile") != name || record.at("schema") != 1))) {
             throw VoyemuError("TEST_SESSION", "stale session epoch");
         }
 
@@ -1480,13 +1521,20 @@ Json Api::control(const Json &request, const Json &operation, bool mutation, int
     const auto endpoint = record.at("endpoint").get<std::string>();
     try {
         const auto send = [&] {
+            if (!transports_.control) {
+                session_detail::verify_control_endpoint(
+                        path_from_utf8(record.at("directory").get<std::string>()),
+                        record.at("session_id").get<std::string>(), path_from_utf8(endpoint));
+            }
+
             contacted_ = true;
 
             if (mutation) {
                 dispatched_ = true;
             }
 
-            return transports_.control(endpoint, op, timeout_ms);
+            return transports_.control ? transports_.control(endpoint, op, timeout_ms)
+                                       : voyemu::request(endpoint, op, timeout_ms);
         };
         auto response = name == "status" && !mutation ? session_status(terminal_status, send)
                                                       : send();

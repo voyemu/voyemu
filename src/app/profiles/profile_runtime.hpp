@@ -24,10 +24,15 @@ struct MachineIdentity {
     std::string profile;
     std::string name;
     bool selected = false;
+    // Installation-local execution scope, never a machine selector or a guest name.
+    std::string execution{};
 
     bool valid_for(std::string_view profile_name) const {
         return profile == profile_name && valid_profile_name(profile) && valid_profile_name(name) &&
-               (selected || name == profile);
+               (selected || name == profile) &&
+               (execution.empty() ||
+                (selected && execution.size() == 64 &&
+                 execution.find_first_not_of("0123456789abcdef") == std::string::npos));
     }
 
     std::string selector() const {
@@ -46,7 +51,8 @@ inline std::filesystem::path native_machine_directory(const std::filesystem::pat
         throw VoyemuError("MACHINE_NAME", "unsafe runtime selection");
     }
 
-    const auto result = native_runtime_directory(root) / machine.name;
+    const auto result = native_runtime_directory(root) /
+                        (machine.execution.empty() ? machine.name : ".run-" + machine.execution);
 
     for (auto path = result; path != root && !path.empty(); path = path.parent_path()) {
         if (std::filesystem::is_symlink(path)) {

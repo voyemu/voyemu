@@ -735,6 +735,10 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
             throw VoyemuError("QNX_PERSISTENCE", "guest flush relay required");
         }
 
+        if (storage_guard_) {
+            storage_guard_(StoragePhase::running);
+        }
+
         qnx_persistent_storage_ = std::make_unique<QnxPersistentStorage>(specification);
     }
 
@@ -775,6 +779,10 @@ void Session::attach_cluster(const Json &input, std::optional<unsigned> seconds,
                                                    ? "verified_checkpoint_clone_before_owned_qemu"
                                                    : "exclusive_sparse_before_owned_qemu";
             write_private_json(directory_ / "session-owner.json", owner);
+        }
+
+        if (storage_guard_) {
+            storage_guard_(StoragePhase::running);
         }
 
         qnx_ = launch_session_child(qemu, directory_, session_id_);
