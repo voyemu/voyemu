@@ -147,6 +147,7 @@ int main(int argc, char **argv) {
     const auto root = fs::canonical(argv[3]) / ("start-" + random_token());
     auto seed = root / "machines/mock-car-suffix";
     const auto other = root / "outside" / seed.filename();
+    const auto fresh = root / "machines/mock-car-route";
     const auto sdk = root / ".local/toolchains/native-sdk";
     const auto cli = root / ("voyemu" + std::string(os::executable_suffix));
     const auto run = [&](const std::string &op, const fs::path &target) {
@@ -794,7 +795,6 @@ int main(int argc, char **argv) {
                 "unreadable route damaged history");
         // The same boundary applies to a machine with no execution area yet.
         {
-            const auto fresh = root / "machines/mock-car-route";
             publish(fresh, "A");
             args.machine_path = fresh;
             const auto fresh_hint = cli::explicit_start::route(args);
@@ -816,13 +816,25 @@ int main(int argc, char **argv) {
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
 
-        for (const auto &target : {seed, other}) {
-            if (machine_epoch_pending(target)) {
-                (void)run("stop", target);
+        bool idle = true;
+
+        for (const auto &target : {seed, other, fresh}) {
+            try {
+                if (machine_epoch_pending(target)) {
+                    const auto stopped = run("stop", target);
+
+                    if (stopped.timed_out || stopped.exit_code != 0 ||
+                        machine_epoch_pending(target)) {
+                        idle = false;
+                    }
+                }
+            } catch (const std::exception &failure) {
+                std::cerr << failure.what() << '\n';
+                idle = false;
             }
         }
 
-        if (!machine_epoch_pending(seed) && !machine_epoch_pending(other)) {
+        if (idle) {
             fs::remove_all(root);
         }
 
