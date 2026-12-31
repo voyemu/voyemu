@@ -140,7 +140,9 @@ Json receipts(const fs::path &scope) {
 } // namespace
 
 int main(int argc, char **argv) try {
-    if (argc != 4) {
+    const std::string mode = argc == 5 ? argv[4] : "";
+
+    if (argc != 4 && mode != "resume-hint") {
         return 2;
     }
 
@@ -214,6 +216,59 @@ int main(int argc, char **argv) try {
 
             return directory;
         };
+
+        if (mode == "resume-hint") {
+            cli::Arguments preview;
+            preview.root = root;
+            preview.profile = profile;
+            preview.machine_path = seed;
+            preview.machine = machine_identity(profile, path_utf8(seed.filename()));
+            const auto hint = cli::explicit_start::route(preview);
+            write_private_json(hint, {{"schema", 1}});
+            const auto launch = seed / ".voyemu-launch.lock";
+            const auto supervisor = seed / ".voyemu-supervisor.lock";
+            const auto reject = [&] {
+                const auto denied = run("start", seed, true);
+                require(denied.exit_code == 4 &&
+                                denied.output.find("VEHICLE_STARTUP") != std::string::npos &&
+                                !machine_epoch_pending(seed) &&
+                                read_private_json(hint) == Json{{"schema", 1}},
+                        "malformed hint did not reject resume: " + denied.output);
+
+                for (const auto &entry : fs::directory_iterator(hint.parent_path())) {
+                    require(!path_utf8(entry.path().filename()).starts_with(".run-"),
+                            "rejected resume left an execution scope");
+                }
+            };
+            reject();
+            require(!fs::exists(launch) && !fs::exists(supervisor), "resume created shared locks");
+            {
+                const MachineLaunchLock held(seed);
+                const MachineSupervisorLock guests(seed);
+                const auto l = os::owned_file_object(launch, false).object;
+                const auto s = os::owned_file_object(supervisor, false).object;
+                reject();
+                require(l && s && os::owned_file_object(launch, false).object == l &&
+                                os::owned_file_object(supervisor, false).object == s,
+                        "rejected restore replaced a shared lock");
+            }
+            command("start", seed);
+            const auto session = epoch(seed);
+            write_private_json(hint, {{"schema", 1}});
+            require(run("start", seed, true).exit_code == 0 && epoch(seed) == session,
+                    "malformed hint superseded the live epoch");
+            const auto restart = run("restart", seed, true);
+            require(restart.exit_code == 4 &&
+                            restart.output.find("VEHICLE_STARTUP") != std::string::npos &&
+                            epoch(seed) == session,
+                    "invalid resume retired the running session: " + restart.output);
+            command("stop", seed);
+            require(!machine_epoch_pending(seed), "stop left a physical epoch");
+            fs::remove_all(root);
+
+            return 0;
+        }
+
         bool failed = false;
         const auto check = [&](bool ok, const std::string &label) {
             if (!ok) {

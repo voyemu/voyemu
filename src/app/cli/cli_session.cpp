@@ -1106,9 +1106,14 @@ int start_command(Arguments &args, const Emit &emit) {
         } else if (!select_scope || !machine_epoch_pending(args.machine_path)) {
             auto preview = args;
 
-            if (try_resolve_execution(preview)) {
-                (void)startup_vehicle_state(preview);
+            if (!try_resolve_execution(preview)) {
+                // A malformed hint would force a new, empty execution. Never borrow the
+                // canonical scenario or create shared lock files just to reject that restore.
+                throw VoyemuError("VEHICLE_STARTUP",
+                                  "saved scenario missing: invalid execution hint");
             }
+
+            (void)startup_vehicle_state(preview);
         }
     }
 
