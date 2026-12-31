@@ -2,10 +2,12 @@
 #include "profile_runtime.hpp"
 #include <cctype>
 #include <chrono>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 namespace {
@@ -19,15 +21,51 @@ constexpr std::string_view operation = "in-place system upgrade";
 // modification.
 constexpr auto aged = -std::chrono::hours(336);
 
+struct CheckFailed final : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 void expect(bool ok, const char *message) {
     if (!ok) {
-        std::cerr << message << '\n';
-        throw std::runtime_error(message);
+        throw CheckFailed(message);
+    }
+}
+
+// Only the fixture's own diagnostics use static labels and sanitized snapshot summaries.
+// Filesystem and operation exceptions can include arbitrary paths and contents.
+void report_failure(std::ostream &output, std::string_view label, std::string_view step,
+                    const std::exception_ptr &failure) {
+    output << "upgrade_fixture FAIL; case=" << label;
+
+    if (!step.empty()) {
+        output << "; step=" << step;
+    }
+
+    output << "; ";
+    try {
+        std::rethrow_exception(failure);
+    } catch (const CheckFailed &error) {
+        output << error.what();
+    } catch (const upgrade_fixture::SnapshotError &error) {
+        output << error.what();
+    } catch (const upgrade_fixture::MachineChanged &error) {
+        output << error.what();
+    } catch (const std::system_error &error) {
+        output << "system error; code=" << error.code().value();
+    } catch (const VoyemuError &) {
+        output << "unexpected VoyemuError";
+    } catch (...) {
+        output << "unexpected exception";
     }
 }
 
 void write(const fs::path &path, std::string_view content) {
-    std::ofstream(path, std::ios::binary) << content;
+    std::ofstream stream(path, std::ios::binary);
+
+    expect(stream.is_open(), "fixture open failed");
+    stream << content;
+    stream.close();
+    expect(stream.good(), "fixture write or close failed");
 }
 
 // An exact reported kind: the token "bytes" never also matches an entry reported as
@@ -77,16 +115,15 @@ std::string refused_modification(const fs::path &root, const std::function<void(
     try {
         upgrade_fixture::expect_refusal(root / "seed", root / scope, operation,
                                         modify_reusing(modify), probe);
-    } catch (const std::runtime_error &error) {
-        const std::string message(error.what());
-
-        expect(message.find("refused after modifying the machine") != std::string::npos,
+    } catch (const upgrade_fixture::MachineChanged &error) {
+        expect(std::string_view(error.what()).find("refused after modifying the machine") !=
+                       std::string_view::npos,
                "expected a refusal after modification");
 
-        return message;
+        return error.what();
     }
 
-    throw std::runtime_error("modified machine refusal not reported");
+    throw CheckFailed("modified machine refusal not reported");
 }
 
 bool carries_no_hex_digest(const std::string &message) {
@@ -105,7 +142,7 @@ bool carries_no_hex_digest(const std::string &message) {
     return true;
 }
 
-void lock_checks(const fs::path &root, const std::string &selector) {
+void lock_checks(const fs::path &root, const std::string &selector, std::string_view &step) {
     const auto machine = machine_identity("probe", selector);
     const auto scoped = profile_launch_directory(root, "probe", machine);
     const auto active = native_current_active_directory(root, "probe", machine);
@@ -120,12 +157,15 @@ void lock_checks(const fs::path &root, const std::string &selector) {
     write(scoped / "configuration.lock", "");
     const upgrade_fixture::RefusalCase probe{"probe-locks", selector.empty() ? "default" : "named",
                                              nullptr, "probe"};
-    const auto clean = [&] {
+    const auto clean = [&](std::string_view phase) {
+        step = phase;
         upgrade_fixture::expect_refusal(root / "seed", scoped, operation, clean_refusal(), probe);
     };
-    clean();
+    clean("initial");
     expect(!fs::exists(config), "observation created a lock");
-    const auto change = [&](const fs::path &path, bool add, std::string_view expected) {
+    const auto change = [&](std::string_view phase, const fs::path &path, bool add,
+                            std::string_view expected) {
+        step = phase;
         const auto parent = path.parent_path();
         const auto stamp = fs::last_write_time(parent);
         const auto message = refused_modification(
@@ -134,7 +174,7 @@ void lock_checks(const fs::path &root, const std::string &selector) {
                     if (add) {
                         write(path, "");
                     } else {
-                        fs::remove(path);
+                        expect(fs::remove(path), "fixture removal found no entry");
                     }
 
                     fs::last_write_time(parent, stamp);
@@ -145,18 +185,19 @@ void lock_checks(const fs::path &root, const std::string &selector) {
                                 : "created=0; removed=1; changed=0") != std::string::npos,
                "lock change not isolated");
     };
-    change(config, true,
+    change("add-configuration", config, true,
            "launch=absent/absent supervisor=absent/absent configuration=absent/present");
-    clean();
-    change(active / "probe.launch.lock", true,
+    clean("with-configuration");
+    change("add-launch", active / "probe.launch.lock", true,
            "launch=absent/present supervisor=absent/absent configuration=present/present");
-    change(active / "probe.supervisor.lock", true,
+    change("add-supervisor", active / "probe.supervisor.lock", true,
            "launch=present/present supervisor=absent/present");
-    change(config, false, "configuration=present/absent");
-    change(active / "probe.launch.lock", false, "launch=present/absent supervisor=present/present");
-    change(active / "probe.supervisor.lock", false,
+    change("remove-configuration", config, false, "configuration=present/absent");
+    change("remove-launch", active / "probe.launch.lock", false,
+           "launch=present/absent supervisor=present/present");
+    change("remove-supervisor", active / "probe.supervisor.lock", false,
            "supervisor=present/absent configuration=absent/absent");
-    clean();
+    clean("final");
     expect(!fs::exists(config), "observation restored a removed lock");
 }
 
@@ -180,8 +221,11 @@ void collection_failure(const fs::path &root, bool before, bool configuration) {
                                             called = true;
                                             invalidate();
                                         }));
-    } catch (const std::runtime_error &error) {
-        const std::string message(error.what());
+    } catch (const upgrade_fixture::SnapshotError &error) {
+        std::ostringstream report;
+        report_failure(report, "collection", {}, std::current_exception());
+        const auto message = report.str();
+        expect(message.ends_with(error.what()), "snapshot diagnostic lost");
         expect(called != before &&
                        message.find(before ? "stage=before" : "stage=after") != std::string::npos,
                "wrong snapshot stage");
@@ -197,22 +241,31 @@ void collection_failure(const fs::path &root, bool before, bool configuration) {
         return;
     }
 
-    throw std::runtime_error("unreadable snapshot accepted");
+    throw CheckFailed("unreadable snapshot accepted");
 }
 } // namespace
 
 int main() {
     fs::path base;
+    std::string_view label = "setup", step;
+    const auto start = [&](std::string_view name) {
+        label = name;
+        step = {};
+
+        return base / name;
+    };
 
     try {
-        base = fs::canonical(fs::temp_directory_path()) / ("upgrade-fixture-" + random_token());
-        fs::create_directory(base);
+        const auto candidate = fs::canonical(fs::temp_directory_path()) /
+                               ("upgrade-fixture-" + random_token());
+        expect(fs::create_directory(candidate), "fixture directory already exists");
+        base = candidate;
 
         // Controls: a refusal that changes nothing passes without and with lock roles, and aging
         // both a file and a directory before the snapshot is no modification. A clean refusal also
         // never creates the production configuration lock.
         for (const bool locks : {false, true}) {
-            const auto root = base / (locks ? "baseline-locked" : "baseline-unlocked");
+            const auto root = start(locks ? "baseline-locked" : "baseline-unlocked");
             const auto launch = stage_machine(root, locks);
 
             fs::last_write_time(root / "seed" / "android" / "system.img",
@@ -226,7 +279,7 @@ int main() {
 
         {
             // A probe that succeeds accepts unpublished assets.
-            const auto root = base / "accepted";
+            const auto root = start("accepted");
 
             fs::create_directories(root);
             stage_machine(root, false);
@@ -245,7 +298,7 @@ int main() {
         {
             // A refusal by another exact code is rethrown: the fixture checks the reason, not any
             // refusal in flight.
-            const auto root = base / "other-reason";
+            const auto root = start("other-reason");
 
             fs::create_directories(root);
             stage_machine(root, false);
@@ -267,7 +320,7 @@ int main() {
         {
             // Byte changes stay detected when the time is restored: an exact kind, so a report of
             // "bytes-and-time" can never satisfy the bytes check.
-            const auto root = base / "restored-bytes";
+            const auto root = start("restored-bytes");
 
             fs::create_directories(root);
             stage_machine(root, true);
@@ -302,7 +355,7 @@ int main() {
         {
             // A simultaneous byte and time change is reported as its own kind, and the exact
             // bytes check never accepts it.
-            const auto root = base / "changed-bytes-and-time";
+            const auto root = start("changed-bytes-and-time");
 
             fs::create_directories(root);
             stage_machine(root, false);
@@ -324,19 +377,21 @@ int main() {
         }
         {
             // The path set alone must catch changes even with the parent time restored.
-            const auto root = base / "path-only";
+            const auto root = start("path-only");
             stage_machine(root, false);
             const auto directory = root / "seed/android";
             const auto stamp = fs::last_write_time(directory);
 
             for (const bool add : {true, false}) {
+                step = add ? "add" : "remove";
                 const auto message = refused_modification(
                         root,
                         [&] {
                             if (add) {
                                 write(directory / "private-token", "private-content");
                             } else {
-                                fs::remove(directory / "private-token");
+                                expect(fs::remove(directory / "private-token"),
+                                       "fixture removal found no entry");
                             }
 
                             fs::last_write_time(directory, stamp);
@@ -353,7 +408,7 @@ int main() {
         }
         {
             // A pure time change of a file and a directory stays detected.
-            const auto root = base / "touched";
+            const auto root = start("touched");
 
             fs::create_directories(root);
             stage_machine(root, false);
@@ -383,7 +438,7 @@ int main() {
         {
             // Added and removed entries stay detected, including creating a lock role during the
             // refusal: the locks are then reported per side.
-            const auto root = base / "added-removed";
+            const auto root = start("added-removed");
 
             fs::create_directories(root);
             stage_machine(root, false);
@@ -392,7 +447,8 @@ int main() {
                     root,
                     [&] {
                         write(root / "launch" / "active" / "probe.launch.lock", "");
-                        fs::remove(root / "seed" / "android" / "system.img");
+                        expect(fs::remove(root / "seed" / "android" / "system.img"),
+                               "fixture removal found no entry");
                     },
                     {"probe-added-removed", "unlocked", &verify_source});
 
@@ -409,20 +465,21 @@ int main() {
             // Staging with full rollback inside a directory aged before the snapshot stays
             // detected through the directory time: a temporary publication followed by a
             // rollback is still a modification, and the aged baseline alone is not.
-            const auto root = base / "staged";
+            const auto root = start("staged");
 
             fs::create_directories(root);
             stage_machine(root, false);
             const auto directory = root / "seed" / "android";
 
             fs::last_write_time(directory, fs::file_time_type::clock::now() + aged);
-            const auto message = refused_modification(root,
-                                                      [&] {
-                                                          write(directory / "staged.img",
-                                                                "temporary bytes");
-                                                          fs::remove(directory / "staged.img");
-                                                      },
-                                                      {"probe-staged", "unlocked"});
+            const auto message =
+                    refused_modification(root,
+                                         [&] {
+                                             write(directory / "staged.img", "temporary bytes");
+                                             expect(fs::remove(directory / "staged.img"),
+                                                    "fixture removal found no entry");
+                                         },
+                                         {"probe-staged", "unlocked"});
 
             expect(message.find("created=0; removed=0; changed=1 ") != std::string::npos,
                    "staged rollback changed another entry count");
@@ -434,7 +491,7 @@ int main() {
         {
             // Five changed entries keep the fifth visible behind an explicit more marker: the
             // files exist before the snapshot and only their times move.
-            const auto root = base / "summarized";
+            const auto root = start("summarized");
 
             fs::create_directories(root);
             stage_machine(root, false);
@@ -459,7 +516,7 @@ int main() {
         }
         {
             // The reported diagnostics carry no raw names, digests or contents.
-            const auto root = base / "hygiene";
+            const auto root = start("hygiene");
 
             fs::create_directories(root);
             stage_machine(root, true);
@@ -483,7 +540,7 @@ int main() {
         {
             // Both time observations of one snapshot agree on an untouched local tree, so a
             // reported divergence distinguishes the observation method from a real change.
-            const auto root = base / "observed";
+            const auto root = start("observed");
 
             fs::create_directories(root);
             stage_machine(root, true);
@@ -505,17 +562,20 @@ int main() {
                    "path query interval missing");
             expect(message.find("role=") == std::string::npos, "unexpected role field");
         }
-        lock_checks(base / "named", "current");
-        lock_checks(base / "default", "");
+        lock_checks(start("named"), "current", step);
+        lock_checks(start("default"), "", step);
 
         for (const bool before : {true, false}) {
-            const auto root = base / (before ? "private-token-before" : "private-token-after");
+            const auto root = start(before ? "collection-before" : "collection-after") /
+                              "private-token";
+            step = "missing";
             collection_failure(root / "missing", before, false);
+            step = "invalid-lock";
             collection_failure(root / "invalid-lock", before, true);
         }
 
         {
-            const auto root = base / "root-time";
+            const auto root = start("root-time");
             stage_machine(root, false);
             const auto message = refused_modification(
                     root,
@@ -529,7 +589,7 @@ int main() {
         }
         {
             // Model disagreement on either side independently of the host's directory cache.
-            const upgrade_fixture::LockPaths locks(base / "launch", "probe");
+            const upgrade_fixture::LockPaths locks(start("disagreement"), "probe");
             const auto now = fs::file_time_type::clock::now();
             const upgrade_fixture::Snapshot same{{"entry", {now, now, ""}}};
             const upgrade_fixture::Snapshot different{{"entry", {now + aged, now, ""}}};
@@ -540,9 +600,78 @@ int main() {
                                    .find("observed=diverging/consistent") != std::string::npos,
                    "before disagreement not identified");
         }
+        {
+            const auto root = start("diagnostics");
+            stage_machine(root, false);
+            const auto failure = [&](std::string_view phase, const std::function<void()> &call) {
+                step = phase;
+                try {
+                    call();
+                } catch (...) {
+                    std::ostringstream report;
+                    report_failure(report, label, step, std::current_exception());
+
+                    return report.str();
+                }
+
+                throw CheckFailed("expected fixture failure was not reported");
+            };
+            const auto missing = root / "missing" / "private-token";
+            expect(failure("write",
+                           [&] {
+                               write(missing, "private-content");
+                           }) ==
+                           "upgrade_fixture FAIL; case=diagnostics; step=write; fixture open failed",
+                   "failed write not identified");
+            const auto code = std::make_error_code(std::errc::permission_denied);
+            expect(failure("filesystem",
+                           [&] {
+                               throw fs::filesystem_error("private-content", missing, code);
+                           }) ==
+                           "upgrade_fixture FAIL; case=diagnostics; step=filesystem; system error; code=" +
+                                   std::to_string(code.value()),
+                   "unsafe filesystem diagnostic");
+            int calls = 0;
+            const auto forged = failure("callback", [&] {
+                refused_modification(
+                        root,
+                        [&] {
+                            ++calls;
+                            throw std::runtime_error(
+                                    "private-token refused after modifying the machine");
+                        },
+                        {"probe-callback", "unlocked"});
+            });
+            expect(calls == 1 &&
+                           forged ==
+                                   "upgrade_fixture FAIL; case=diagnostics; step=callback; unexpected exception",
+                   "callback error mistaken for a snapshot difference");
+            expect(failure("unchanged",
+                           [&] {
+                               refused_modification(root, [] {}, {"probe-unchanged", "unlocked"});
+                           })
+                           .ends_with("step=unchanged; modified machine refusal not reported"),
+                   "undetected change not distinguished from a callback failure");
+            const auto changed = failure("unexpected-change", [&] {
+                upgrade_fixture::expect_refusal(
+                        root / "seed", root / "launch", operation, modify_reusing([&] {
+                            write(root / "seed/private-token", "private-content");
+                        }),
+                        {"probe-diagnostic", "unlocked"});
+            });
+            expect(changed.find("case=probe-diagnostic/unlocked; created=1;") !=
+                                   std::string::npos &&
+                           changed.find("private-") == std::string::npos &&
+                           changed.find(root.string()) == std::string::npos &&
+                           carries_no_hex_digest(changed),
+                   "unsafe or missing snapshot difference");
+        }
+        label = "reset";
+        step = {};
         upgrade_fixture::published_only(false);
-    } catch (const std::exception &) {
-        std::cerr << "upgrade_fixture FAIL\n";
+    } catch (...) {
+        report_failure(std::cerr, label, step, std::current_exception());
+        std::cerr << '\n';
         std::error_code ignored;
         fs::remove_all(base, ignored);
 

@@ -77,13 +77,22 @@ struct EntryState {
 
 using Snapshot = std::map<std::filesystem::path, EntryState>;
 
+// Keep collection and comparison failures distinct from exceptions thrown by the operation.
+struct SnapshotError final : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+struct MachineChanged final : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
 inline Snapshot snapshot(const std::filesystem::path &seed, const std::filesystem::path &scoped,
                          const LockPaths &locks, std::string_view stage) {
     Snapshot tree;
     std::string_view role = "tree-root";
     const auto failure = [&](const std::string &code) {
-        return std::runtime_error("unreadable upgrade snapshot; stage=" + std::string(stage) +
-                                  "; role=" + std::string(role) + "; code=" + code);
+        return SnapshotError("unreadable upgrade snapshot; stage=" + std::string(stage) +
+                             "; role=" + std::string(role) + "; code=" + code);
     };
 
     try {
@@ -249,9 +258,8 @@ inline void expect_refusal(const std::filesystem::path &seed, const std::filesys
         const auto after = snapshot(seed, launch, locks, "after");
 
         if (before != after) {
-            throw std::runtime_error(std::string(operation) +
-                                     " refused after modifying the machine" +
-                                     describe_refusal(probe, before, after, locks));
+            throw MachineChanged(std::string(operation) + " refused after modifying the machine" +
+                                 describe_refusal(probe, before, after, locks));
         }
 
         return;
