@@ -5518,6 +5518,19 @@ int main(int argc, char **argv) {
                           cache_file_identity(default_cache / "cluster-launch.json") ==
                                   clock_identity,
                   "current QNX clock policy rebuilt its launch cache");
+            auto isolated = machine_identity(profile, profile);
+            isolated.execution = sha256_bytes(random_token());
+            const auto isolated_cache = bind_machine_configuration(app, profile, isolated,
+                                                                   canonical, program, false, true);
+            const auto isolated_launch = read_private_json(isolated_cache / "cluster-launch.json");
+            check(isolated_cache == native_machine_directory(app, profile, isolated) &&
+                          isolated_cache != default_cache &&
+                          isolated_launch.at("qemu").at("executable") ==
+                                  canonical_engine.string() &&
+                          isolated_launch.at("graphics").at("angle") == canonical_angle.string() &&
+                          cache_file_identity(default_cache / "cluster-launch.json") ==
+                                  clock_identity,
+                  "isolated cluster did not bind its own launch from the installed engine and ANGLE");
             auto stale_graphics = clock_launch;
             const auto diagnostic_program = app / ".local/work/tmp/diagnostics-epoch/diag-host";
             put(diagnostic_program, "old diagnostic host");

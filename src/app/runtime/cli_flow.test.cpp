@@ -19,6 +19,7 @@
 #include "qnx_host.hpp"
 #include "qnx_process_ram.hpp"
 #include "qnx_runtime_layout.hpp"
+#include "quickboot.hpp"
 #include "session.hpp"
 #include "start_host_pins.hpp"
 #include "supervisor_failure.hpp"
@@ -311,10 +312,10 @@ int main(int argc, char **argv) try {
 
     if (control_latency || cluster_lifecycle) {
         Json qnx = {{"guest_arch", "aarch64"},
-                    {"hardware_adapter", "free-09-chinese-20260106-6.0.3"},
+                    {"hardware_adapter", qinggan09_profile()},
                     {"images", Json::object()}};
 
-        for (const auto &name : qnx_runtime_layout("free-09-chinese-20260106-6.0.3").images) {
+        for (const auto &name : qnx_runtime_layout(qinggan09_profile()).images) {
             qnx["images"][name] = {
                     {"file", "qnx/" + name}, {"bytes", 1}, {"sha256", std::string(64, '0')}};
         }
@@ -3373,6 +3374,8 @@ int main(int argc, char **argv) try {
                 metadata["qnx"] = fixture_manifest.at("qnx");
                 write_private_json(selected_machine / "runtime.json", metadata);
                 std::filesystem::remove(root / "emulator-arguments.json");
+                const auto cached_cluster = launch_directory / "cluster-launch.json";
+                const auto cached_identity = cache_file_identity(cached_cluster);
                 const auto cluster_only = run({"start", "--multimedia=off", "--cluster=on",
                                                "--seconds", "10", "--background"});
                 // start names the cluster window of the new session and how to stop it.
@@ -3386,6 +3389,12 @@ int main(int argc, char **argv) try {
                                            '\n') == 2,
                         "public QNX-only launch failed or emitted unsolicited output: " +
                                 cluster_only.output);
+                const auto reused = read_private_json(cached_cluster);
+                require(cache_file_identity(cached_cluster) == cached_identity &&
+                                reused.at("qemu").at("executable") == fixture.string() &&
+                                reused.at("graphics").at("angle") ==
+                                        (root / "fixture-angle").string(),
+                        "cluster-only launch replaced the machine QEMU or ANGLE binding");
                 const auto only_status = json({"status"});
                 require(only_status.at("android_pid") == 0 &&
                                 only_status.at("qnx_pid").get<int>() > 0 &&
