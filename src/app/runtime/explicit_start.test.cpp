@@ -142,12 +142,14 @@ Json receipts(const fs::path &scope) {
 int main(int argc, char **argv) try {
     const std::string mode = argc == 5 ? argv[4] : "";
 
-    if (argc != 4 && mode != "resume-hint") {
+    const bool wine = mode == "wine-route" || mode == "wine-old";
+
+    if (argc != 4 && mode != "resume-hint" && !wine) {
         return 2;
     }
 
     const auto root = fs::canonical(argv[3]) / ("start-" + random_token());
-    auto seed = root / "machines/mock-car-suffix";
+    auto seed = root / (wine ? "machines/mock-car" : "machines/mock-car-suffix");
     const auto other = root / "outside" / seed.filename();
     const auto fresh = root / "machines/mock-car-route";
     const auto sdk = root / ".local/toolchains/native-sdk";
@@ -189,7 +191,7 @@ int main(int argc, char **argv) try {
         write_private_json(
                 qnx_host_bindings_path(root),
                 {{"runtime_sdk", {{"sdk_root", path_utf8(sdk)}}}, {"android_port", 5660}});
-        publish(seed, "A");
+        publish(seed, wine ? "B" : "A");
         const auto refused = run("start", seed, true);
         require(refused.exit_code == 4 &&
                         refused.output.find("VEHICLE_STARTUP") != std::string::npos &&
@@ -216,6 +218,105 @@ int main(int argc, char **argv) try {
 
             return directory;
         };
+
+        if (wine) {
+            const auto alias = [](const fs::path &path) {
+                auto value = path_utf8(path);
+                std::replace(value.begin(), value.end(), '/', '\\');
+
+                return "Z:" + value;
+            };
+            const auto key = [&](std::string_view nonce) {
+                return sha256_bytes(Json::array({alias(seed), profile, nonce}).dump());
+            };
+            const auto runtime = native_runtime_directory(root);
+            const auto route = runtime / (".route-" + key("") + ".json");
+            const auto canonical = native_machine_directory(root, profile,
+                                                            machine_identity(profile, profile));
+            const bool routed = mode == "wine-route";
+            const auto nonce = random_token();
+            const auto base = routed ? runtime / (".run-" + key(nonce)) : canonical;
+
+            if (routed) {
+                write_private_json(route, {{"schema", 1}, {"nonce", nonce}});
+            } else {
+                publish(other, "A");
+            }
+
+            const auto digest = sha256_file((routed ? seed : other) / "runtime.json");
+            const auto manifest = sha256_file(seed / "runtime.json");
+            require((digest == manifest) == routed, "incorrect Wine build control");
+            const auto sid = random_token();
+            const auto session = base / "sessions" / sid;
+            const auto endpoint = "\\\\.\\pipe\\voyemu-" + sid;
+            const auto selection = session / "machine-selection.json";
+            const Json identity{
+                    {"machine", profile}, {"seed", alias(seed)}, {"manifest_sha256", digest}};
+            auto activation = identity;
+            activation.update(Json{{"schema", 1},
+                                   {"kind", "runtime-configuration"},
+                                   {"profile", profile},
+                                   {"integrity_audited", false}});
+            write_private_json(base / "activation.json", activation);
+            write_private_json(base / "active/mock-car.json", {{"schema", 1},
+                                                               {"profile", profile},
+                                                               {"session_id", sid},
+                                                               {"directory", alias(session)},
+                                                               {"endpoint", endpoint}});
+            write_private_json(selection, identity);
+            write_private_json(session / "session-owner.json",
+                               {{"schema", 1},
+                                {"session_id", sid},
+                                {"directory", alias(session)},
+                                {"origin", "voyemu-native-supervisor"},
+                                {"creator_pid", 1}});
+            Json terminal{{"schema", 1},
+                          {"session_id", sid},
+                          {"endpoint", endpoint},
+                          {"stopped", false},
+                          {"deliveries", {{"qnx", {{"status", "not_started"}}}}}};
+            write_private_json(session / "runtime.json", terminal);
+            const auto reject = [&] {
+                const auto before = receipts(runtime);
+                const auto denied = run("start", seed);
+                require(denied.exit_code == 4 &&
+                                denied.output.find("SESSION_LOCK") != std::string::npos &&
+                                !machine_epoch_pending(seed) && receipts(runtime) == before,
+                        "foreign history failed to fence start: " + denied.output);
+            };
+            reject();
+            terminal["stopped"] = true;
+            write_private_json(session / "runtime.json", terminal);
+            auto conflict = identity;
+            conflict["manifest_sha256"] = sha256_bytes("different build");
+            write_private_json(selection, conflict);
+            reject();
+            write_private_json(selection, identity);
+            {
+                const os::FileLock held(base / "active/mock-car.supervisor.lock", true);
+                reject();
+            }
+
+            {
+                const os::FileLock held(base / "active/mock-car.launch.lock", true);
+                reject();
+            }
+
+            const auto previous = receipts(base);
+            command("start", seed);
+            const auto chosen = epoch(seed).parent_path().parent_path();
+            require(chosen != base && (routed ? chosen == canonical
+                                              : path_utf8(chosen.filename()).starts_with(".run-")),
+                    "foreign history selected as a binding");
+            command("stop", seed);
+            require(!machine_epoch_pending(seed) && receipts(base) == previous &&
+                            sha256_file(seed / "runtime.json") == manifest &&
+                            (!routed || read_private_json(route).at("nonce") == nonce),
+                    "local start modified foreign history or manifest");
+            fs::remove_all(root);
+
+            return 0;
+        }
 
         if (mode == "resume-hint") {
             cli::Arguments preview;

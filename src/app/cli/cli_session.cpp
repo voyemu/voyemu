@@ -8,18 +8,25 @@
 #include "os/platform.hpp"
 #include "session_reply.hpp"
 #include "session_terminal.hpp"
+#ifdef _WIN32
+#include "wine_native_backend_windows.hpp"
+#endif
 
 namespace voyemu::cli {
 namespace {
 // The runtime configuration of the machine scope selects the machine directory of the command:
 // the same seed, or the same canonical machine prepared on another host of this installation.
-void require_selected_activation(const Arguments &args, const voyemu::Json &activation) {
+void require_activation_identity(const Arguments &args, const Json &activation) {
     if (activation.at("schema") != 1 || activation.at("kind") != "runtime-configuration" ||
         activation.value("profile", std::string{}) != args.profile ||
         canonical_machine_name(args.profile, activation.value("machine", std::string{})) !=
                 args.machine.name) {
         throw LocalizedError("MACHINE_SOURCE", "error.other_machine_stopped");
     }
+}
+
+void require_selected_activation(const Arguments &args, const Json &activation) {
+    require_activation_identity(args, activation);
 
     if (path_from_utf8(activation.at("seed").get<std::string>()) != args.machine_path) {
         const auto sha = sha256_file(args.machine_path / "runtime.json");
@@ -131,7 +138,8 @@ voyemu::Json active_record(const Arguments &args) {
 namespace {
 // A terminal record is not a lease. Check the local and physical leases without creating even
 // the first lock file in a copied, never-started machine. A live reply cannot prove shutdown.
-Json stopped_status(const Arguments &args, const Json &record, bool launch_held) {
+Json stopped_status(const Arguments &args, const Json &record, bool launch_held,
+                    const Json *isolated_predecessor = nullptr) {
     namespace fs = std::filesystem;
     const auto scoped = native_machine_directory(args.root, args.profile, args.machine);
     const auto active = scoped / "active";
@@ -176,7 +184,12 @@ Json stopped_status(const Arguments &args, const Json &record, bool launch_held)
         require_machine_restore_complete(args.machine_path);
         const auto activation = scoped / "activation.json";
 
-        if (!record.is_null() || fs::exists(fs::symlink_status(activation))) {
+        if (isolated_predecessor) {
+            // This record can prove shutdown only. It must never select the new binding.
+            if (read_private_json(activation) != *isolated_predecessor) {
+                busy();
+            }
+        } else if (!record.is_null() || fs::exists(fs::symlink_status(activation))) {
             require_selected_activation(args, read_private_json(activation));
         } else if (fs::exists(fs::symlink_status(scoped / "android"))) {
             busy();
@@ -1010,37 +1023,42 @@ int machine_snapshot_command(const Arguments &args, const Emit &emit) {
 
 // A local route is only a hint. It cannot supersede an unfinished Wine session of
 // the same physical installation, even if the other host left no usable epoch.
-static bool foreign_predecessor(const Arguments &args) {
+static bool foreign_predecessor(const Arguments &args, bool foreign_route = false) {
     const auto base = explicit_start::scope(args);
     Json prior;
+    std::string id;
+    std::optional<OperationLock> admission;
+    const auto ambiguous = [&] {
+        if (foreign_route) {
+            throw LocalizedError("SESSION_LOCK", "error.other_host_session");
+        }
+
+        return false;
+    };
 
     try {
+        if (!explicit_start::present(base)) {
+            return false;
+        }
+
         if (!os::owned_file_object(base, true).object ||
             !os::owned_file_object(base / "active", true).object) {
-            return false;
+            return ambiguous();
         }
 
         prior = active_record(args);
-        const auto id = prior.at("session_id").get<std::string>();
+        id = prior.at("session_id").get<std::string>();
 
-        if (!hex_text(id, 32) || prior.at("profile") != args.profile ||
-            !same_wine_host_path(prior.at("directory").get<std::string>(),
-                                 base / "sessions" / id)) {
-            return false;
-        }
-
-        const auto activation = read_private_json(base / "activation.json");
-        const auto seed = activation.at("seed").get<std::string>();
-
-        if (!same_wine_host_path(seed, args.machine_path) && seed != path_utf8(args.machine_path)) {
-            return false;
+        if (!hex_text(id, 32) || !same_wine_host_path(prior.at("directory").get<std::string>(),
+                                                      base / "sessions" / id)) {
+            return ambiguous();
         }
     } catch (const Json::exception &) {
-        return false;
+        return ambiguous();
     } catch (const VoyemuError &failure) {
         if (failure.code() == "STATE_EXTENT" || failure.code() == "STATE_PATH" ||
             failure.code() == "STATE_OWNER") {
-            return false;
+            return ambiguous();
         }
 
         throw;
@@ -1049,12 +1067,97 @@ static bool foreign_predecessor(const Arguments &args) {
     // Never contact a foreign endpoint. Only a consistent terminal, owner and idle
     // leases allow the normal host rebind to proceed.
     try {
-        (void)stopped_status(args, prior, true);
+        const auto activation = read_private_json(base / "activation.json");
+        const auto seed = activation.at("seed").get<std::string>();
+
+        if (!same_wine_host_path(seed, args.machine_path) && seed != path_utf8(args.machine_path)) {
+            return ambiguous();
+        }
+
+        require_activation_identity(args, activation);
+        const auto digest = activation.at("manifest_sha256").get<std::string>();
+
+        if (prior.at("schema") != 1 || prior.at("profile") != args.profile ||
+            prior.at("endpoint").get<std::string>().empty() || !hex_text(digest, 64)) {
+            explicit_start::busy(args);
+        }
+
+        const bool reusable = !foreign_route &&
+                              digest == explicit_start::required_pin(args).manifest;
+
+        if (!reusable) {
+            admission.emplace(base / "active" / (args.profile + ".launch.lock"), false);
+        }
+
+        const auto directory = base / "sessions" / id;
+
+        if (!os::owned_file_object(base / "sessions", true).object ||
+            !os::owned_file_object(directory, true).object) {
+            explicit_start::busy(args);
+        }
+
+        const auto selection = directory / "machine-selection.json";
+
+        // Legacy canonical same-build sessions can lack a selection. For an isolated
+        // predecessor require independent evidence of exactly which machine stopped.
+        if (!reusable || explicit_start::present(selection)) {
+            const auto selected = read_private_json(selection, 4096);
+
+            if (selected.at("seed") != seed || selected.at("machine") != args.machine.selector() ||
+                selected.at("manifest_sha256") != digest) {
+                explicit_start::busy(args);
+            }
+        }
+
+        (void)stopped_status(args, prior, true, reusable ? nullptr : &activation);
+
+        return reusable;
     } catch (const std::exception &) {
         throw LocalizedError("SESSION_LOCK", "error.other_host_session");
     }
+}
 
-    return true;
+// Older hosts hash their own spelling of the seed. Derive the other host's hint and
+// execution key locally, without scanning history, adopting its route or performing IPC.
+static void fence_foreign_route(const Arguments &args) {
+    const auto check = [&](const std::string &seed) {
+        const auto key = [&](std::string_view nonce) {
+            return explicit_start::execution_key(seed, args.profile, nonce);
+        };
+        const auto route = native_runtime_directory(args.root) / (".route-" + key({}) + ".json");
+
+        if (!explicit_start::present(route)) {
+            return;
+        }
+
+        try {
+            const auto record = read_private_json(route, 4096);
+            const auto nonce = record.at("nonce").get<std::string>();
+
+            if (record.at("schema") != 1 || !hex_text(nonce, 32)) {
+                explicit_start::busy(args);
+            }
+
+            auto other = args;
+            other.machine.execution = key(nonce);
+            (void)foreign_predecessor(other, true);
+        } catch (const std::exception &) {
+            throw LocalizedError("SESSION_LOCK", "error.other_host_session");
+        }
+    };
+
+#ifdef _WIN32
+    if (wine_native_host()) {
+        check(wine_native_unix_path(args.machine_path));
+    }
+#else
+    auto path = path_utf8(args.machine_path);
+    check("Z:" + path);
+    check("z:" + path);
+    std::replace(path.begin(), path.end(), '/', '\\');
+    check("Z:" + path);
+    check("z:" + path);
+#endif
 }
 
 int start_command(Arguments &args, const Emit &emit) {
@@ -1129,8 +1232,14 @@ int start_command(Arguments &args, const Emit &emit) {
             explicit_start::unchanged(args);
         }
 
+        const bool pending = args.launch_pin && machine_epoch_pending(args.machine_path);
+
+        if (args.launch_pin && !pending) {
+            fence_foreign_route(args);
+        }
+
         if (select_scope) {
-            live = machine_epoch_pending(args.machine_path);
+            live = pending;
 
             if (!live && !args.machine.execution.empty()) {
                 auto installation = args;

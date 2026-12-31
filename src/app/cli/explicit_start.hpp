@@ -18,8 +18,13 @@ inline bool present(const fs::path &path) {
 
 // Only a nonce is persisted, never a target path. A stopped machine's last execution can
 // be found without walking history. A live lease takes precedence over this local hint.
+inline std::string execution_key(std::string_view seed, std::string_view profile,
+                                 std::string_view nonce) {
+    return sha256_bytes(Json::array({seed, profile, nonce}).dump());
+}
+
 inline std::string execution_key(const Arguments &args, std::string_view nonce) {
-    return sha256_bytes(Json::array({path_utf8(args.machine_path), args.profile, nonce}).dump());
+    return execution_key(path_utf8(args.machine_path), args.profile, nonce);
 }
 
 inline fs::path route(const Arguments &args) {
