@@ -249,6 +249,10 @@ if(BUILD_TESTING)
     voyemu_add_test(workspace_isolation LABELS host TIMEOUT 30 COMMAND ${CMAKE_COMMAND}
         "-DNINJA=${CMAKE_MAKE_PROGRAM}" -P "${CMAKE_CURRENT_SOURCE_DIR}/workspace.test.cmake")
 endif()
+if(BUILD_TESTING AND WIN32 AND CMAKE_HOST_WIN32)
+    voyemu_add_test(windows_lto LABELS host TIMEOUT 30 COMMAND ${CMAKE_COMMAND}
+        "-DBUILD=${CMAKE_BINARY_DIR}" -P "${CMAKE_CURRENT_SOURCE_DIR}/../dev/ci/windows-lto.test.cmake")
+endif()
 if(BUILD_TESTING AND UNIX)
     voyemu_add_test(wine_ci_runner LABELS host TIMEOUT 60 COMMAND ${CMAKE_COMMAND} -P "${CMAKE_CURRENT_SOURCE_DIR}/../dev/ci/wine-tests.test.cmake")
 endif()

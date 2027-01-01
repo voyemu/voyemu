@@ -290,6 +290,11 @@ jobs:
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: windows
+            # Use the release graph for the launcher and its libraries, not for the test executables.
+            - run: cmake -S src/app -B .local/work/windows-lto -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+            - name: Verify full LTO for the Windows launcher and its inputs
+              run: cmake -DBUILD=.local/work/windows-lto -P src/dev/ci/windows-lto.cmake
+            - run: cmake --build .local/work/windows-lto --target voyemu --parallel 4
             - run: cmake -S src/app -B .local/work/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - id: build
               run: cmake --build .local/work/windows-native --parallel 4
@@ -299,7 +304,9 @@ jobs:
                   variant: windows
                   save: 'true'
             - run: .\.local\work\windows-native\voyemu.exe --help
-            - run: (Get-Item .local/work/windows-native/voyemu.exe).Length
+            - run: .\.local\work\windows-lto\voyemu.exe --help
+            - run: .\.local\work\windows-lto\voyemu.exe --version
+            - run: (Get-Item .local/work/windows-lto/voyemu.exe).Length
             # Host-only checks exclude dependency and OEM suites; missing inputs remain failures in strict suites.
             - name: Run native Windows host tests
               id: host-tests

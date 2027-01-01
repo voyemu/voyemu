@@ -24,7 +24,7 @@ The launcher is one static executable with the CLI, preparation, the Voyemu API,
 
 ## Argument
 
-Size is saved where speed does not matter, and speed is kept where the frames are. The per-frame list is short and names sources, so a change to it shows in review. Full LTO removes another 6 % of the launcher on Linux; it stays out of test builds, so the tests keep their link times, and LTO does not change what the launcher does.
+Size is saved where speed does not matter, and speed is kept where the frames are. The per-frame list is short and names sources, so a change to it shows in review. Full LTO removes another 6 % of the launcher on Linux. Native Windows CI builds the launcher with `BUILD_TESTING=OFF` and checks `-flto=full` in Ninja's commands for every C and C++ object and the final link. The test build compiles the libraries again without LTO to keep test link times short.
 
 ## Consequences
 
