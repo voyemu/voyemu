@@ -6,6 +6,7 @@
 #include "os/process.hpp"
 #include "process.hpp"
 #include "toolchain_manifest.hpp"
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -284,6 +285,54 @@ int main(int argc, char **) {
         check(fallback == installed && text(fallback) == bytes,
               "a list without the SHA-256 leaves the download");
         std::cout << "PASS local asset\n";
+
+        // Keep ordinary files short while both names of the claim marker exceed MAX_PATH.
+        {
+            const auto units = scratch.u16string().size();
+            const auto root = scratch / std::string(units < 135 ? 135 - units : 1, 'l');
+            ensure_private_directory(root);
+            const auto archive = tool_file(root, pin.sha256);
+            const auto published_claim = archive.parent_path() / (".publish-" + pin.sha256);
+            const auto tmp = root / ".local/work/tmp";
+            const auto *work = std::getenv("VOYEMU_WORK_DIR");
+            const std::string previous = work ? work : "";
+            check(os::set_environment_variable("VOYEMU_WORK_DIR", ""), "use local staging");
+            std::filesystem::path stage;
+            const DownloadTransport observe = [&](const DownloadPin &request,
+                                                  const DownloadSink &sink) {
+                const std::filesystem::directory_iterator end;
+                const auto staging = std::filesystem::directory_iterator(tmp);
+                check(staging != end, "missing asset stage");
+                stage = staging->path();
+                const auto entry = std::filesystem::directory_iterator(stage);
+                check(entry != end, "missing temporary download");
+                const auto part = entry->path();
+                check(part.filename().string().starts_with(".part-") &&
+                              part.u16string().size() < 260 && archive.u16string().size() < 260 &&
+                              published_claim.u16string().size() < 248 &&
+                              (stage / "claim").u16string().size() < 248 &&
+                              (published_claim / archive.filename()).u16string().size() > 260 &&
+                              (stage / "claim" / archive.filename()).u16string().size() > 260,
+                      "only claim markers should exceed MAX_PATH");
+                serve(request, sink);
+            };
+            const auto retired = [&] {
+                return !std::filesystem::exists(os::filesystem_call_path(published_claim)) &&
+                       !std::filesystem::exists(os::filesystem_call_path(stage / "claim")) &&
+                       std::filesystem::is_empty(tmp);
+            };
+            const auto before_served = served;
+            const auto published = download_tool(pin, root, false, 0, observe);
+            check(!published.cached && published.file == archive && text(archive) == bytes &&
+                          served == before_served + 1 && retired(),
+                  "long-path publication differs");
+            const auto again = download_tool(pin, root, true, 0, serve);
+            check(again.file == published.file && again.cached && served == before_served + 1 &&
+                          text(archive) == bytes && retired(),
+                  "cached long-path reuse recreated or redownloaded the claim");
+            check(os::set_environment_variable("VOYEMU_WORK_DIR", previous), "restore workspace");
+        }
+        std::cout << "PASS long-path claim retirement\n";
 
         write(list, sha256_bytes("other\n") + "  out/other\n" + pin.sha256 + "  out/asset\n");
         Json receipt = Json::object();

@@ -25,6 +25,7 @@
 #include "qinggan09_phone_package.hpp"
 #include "qinggan11_startup.hpp"
 #include "qnx_host.hpp"
+#include "qnx_host_internal.hpp"
 #include "qnx_process_ram.hpp"
 #include "qnx_runtime_layout.hpp"
 #include "quickboot.hpp"
@@ -5490,21 +5491,73 @@ int main(int argc, char **argv) {
             const std::filesystem::path canonical_engine =
                                                 section.at("qnx_qemu").get<std::string>(),
                                         canonical_angle = section.at("angle").get<std::string>();
-            canonical_host["runtime_sdk"] = {{"sdk_root", sdk.string()}};
+            canonical_host["runtime_sdk"] = {{"sdk_root", path_utf8(sdk)}};
             canonical_host["android_port"] =
                     read_private_json(default_cache / "android-launch.json").at("port");
+            write_private_json(qnx_host_bindings_path(app), canonical_host);
+            const auto windows_sdk = pinned_asset_cache(app) / "windows-sdk";
+            ensure_private_directory(windows_sdk);
+            check(sdk != windows_sdk && android_runtime_sdk_root(app, {}, true) == windows_sdk,
+                  "Windows SDK default missing");
+            const auto explicit_cache = bind_machine_configuration(
+                    app, profile, machine_identity(profile, "explicit-sdk"), canonical, program,
+                    true, true);
+            const auto explicit_launch = read_private_json(explicit_cache / "android-launch.json");
+            check(explicit_launch.at("android_sdk_root") == path_utf8(sdk) &&
+                          explicit_launch.at("executable") ==
+                                  path_utf8(android_sdk_program(sdk, true)) &&
+                          read_private_json(explicit_cache / "cluster-launch.json")
+                                          .at("graphics")
+                                          .at("executable") == program.string(),
+                  "explicit runtime SDK root was not recorded in the launch");
+            check(!read_private_json(explicit_cache / "cluster-launch.json")
+                           .contains("android_sdk_root"),
+                  "cluster launch recorded the Android SDK root");
+            std::filesystem::remove(windows_sdk);
             auto foreign = canonical_host;
-            foreign["windows"]["qnx_qemu"] = (app / "foreign.exe").string();
+            auto &other_section = foreign.at("windows");
+            const auto other_engine = app / "foreign/qemu-system-aarch64.exe";
+            ensure_private_directory(other_engine.parent_path());
+            std::filesystem::copy_file(canonical_engine, other_engine);
+
+            for (auto &pin : other_section.at("pins")) {
+                if (pin.at("path") == section.at("qnx_qemu")) {
+                    pin.at("path") = path_utf8(other_engine);
+                }
+            }
+
+            other_section.at("qnx_qemu") = path_utf8(other_engine);
+            const auto proof = pinned_asset_cache(app) /
+                               ("windows-factory-" + sha256_bytes(other_section.dump()) + ".json");
+            check(qnx_host_managed_windows_bindings(other_section) &&
+                          section.at("qnx_file_backend").at("engine_sha256") ==
+                                  sha256_file(other_engine) &&
+                          !std::filesystem::exists(proof),
+                  "expected a valid foreign section without a receipt");
             write_private_json(qnx_host_bindings_path(app), foreign);
+            const auto document = cache_file_identity(qnx_host_bindings_path(app));
+            const auto original = read_private_json_bytes(qnx_host_bindings_path(app));
+            std::string missing_proof;
+            try {
+                (void)checked_tool_stamp(proof, ToolMode::private_data);
+            } catch (const VoyemuError &error) {
+                check(error.code() == "DOWNLOAD_CACHE", "unexpected receipt error");
+                missing_proof = error.what();
+            }
+
+            check(missing_proof.ends_with(proof.string()), "missing receipt was not identified");
             bool unverified = false;
             try {
                 bind_machine_configuration(app, profile, default_machine, canonical, program, false,
                                            true);
-            } catch (const std::runtime_error &error) {
-                unverified = std::string_view(error.what()).starts_with("QNX_HOST:");
+            } catch (const VoyemuError &error) {
+                unverified = error.code() == "DOWNLOAD_CACHE" && error.what() == missing_proof;
             }
 
-            check(unverified && read_private_json(qnx_host_bindings_path(app)) == foreign,
+            check(unverified && cache_file_identity(qnx_host_bindings_path(app)) == document &&
+                          read_private_json_bytes(qnx_host_bindings_path(app)) == original &&
+                          read_private_json(qnx_host_bindings_path(app)) == foreign &&
+                          !std::filesystem::exists(proof),
                   "foreign Windows cluster section accepted or replaced");
 #else
             const auto canonical_engine = app / ".local/toolchains/fixture-qnx" /
@@ -6844,13 +6897,13 @@ int main(int argc, char **argv) {
                 put(angle / (name + std::string(os::shared_library_suffix)), "ANGLE fixture");
             }
 
-            Json qnx_host = {{"qnx_qemu", installed.qnx_qemu.string()}, {"angle", angle.string()}};
 #ifdef _WIN32
-            qnx_host["qnx_file_backend"] = {{"schema", 1},
-                                            {"version", "11.1.2"},
-                                            {"engine_sha256", sha256_file(installed.qnx_qemu)}};
-#endif
+            prepare_portable_windows_fixture(app, program);
+#else
+            const Json qnx_host = {{"qnx_qemu", installed.qnx_qemu.string()},
+                                   {"angle", angle.string()}};
             write_private_json(explicit_bindings, qnx_host);
+#endif
             const auto qnx_bound = bind_machine_configuration(app, free30, api30_qnx_machine,
                                                               seed30, program, false, true);
             const auto qnx_launch = read_private_json(qnx_bound / "cluster-launch.json");
