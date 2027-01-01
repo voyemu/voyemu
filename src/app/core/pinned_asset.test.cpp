@@ -1,5 +1,6 @@
 #include "pinned_asset.hpp"
 #include "model.hpp"
+#include "os/fs.hpp"
 #include "os/https.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
@@ -90,7 +91,10 @@ int main(int argc, char **) {
         std::cout << "PASS missing\n";
 
         // The cache is keyed by the SHA-256 of the asset and serves offline.
-        const auto downloaded = scratch / "downloaded";
+        const auto length = scratch.native().size();
+        const auto deep = scratch / std::string(length < 100 ? 100 - length : 1, 'c');
+        ensure_private_directory(deep);
+        const auto downloaded = deep / "downloaded";
         const auto blob = install_pinned_asset(downloaded, pin, false, 0, serve);
         check(blob == tool_file(downloaded, pin.sha256) && served == 1 && text(blob) == bytes,
               "the downloaded asset is cached by its SHA-256");
@@ -166,13 +170,32 @@ int main(int argc, char **) {
                   "unsafe archive mode rejected without repair");
         }
 
-        const auto claimed = scratch / "claimed";
+        const auto claimed = deep / "claimed";
         const auto store = pinned_asset_cache(claimed);
         const auto claim = store / (".publish-" + pin.sha256);
         ensure_private_directory(claim);
-        const auto marker = claim / blob.filename();
+        const auto name = claim / blob.filename();
+        check(name.native().size() >= 260, "exercise a marker beyond MAX_PATH");
+        const auto marker = os::filesystem_call_path(name);
         const auto calls = served;
         write(marker, "foreign");
+        const auto target = store / blob.filename();
+        check_tool_address(claimed, pin.sha256, target);
+        const auto alias = claimed / "alias";
+        std::filesystem::create_hard_link(marker, alias);
+        const auto reject_marker = [&] {
+            check(failure([&] {
+                      check_tool_address(claimed, pin.sha256, target);
+                  }).starts_with("DOWNLOAD_CACHE: conflicting publication") &&
+                          text(marker) == "foreign",
+                  "unsafe matching claim preserved and refused");
+        };
+        reject_marker();
+        std::filesystem::remove(alias);
+        write(claim / "extra", "extra");
+        reject_marker();
+        std::filesystem::remove(claim / "extra");
+        check_tool_address(claimed, pin.sha256, target);
         const auto refuse = [&] {
             check(failure([&] {
                       download_tool(pin, claimed, false, 0, serve, ToolFile::jar);

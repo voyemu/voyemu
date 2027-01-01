@@ -158,7 +158,7 @@ bool sync_stream(std::FILE *stream) {
 
 OwnedFileObject owned_file_object(const std::filesystem::path &path, bool directory) {
     const auto handle = CreateFileW(
-            path.c_str(), FILE_READ_ATTRIBUTES,
+            win32_file_path(path).c_str(), FILE_READ_ATTRIBUTES,
             FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
             FILE_FLAG_OPEN_REPARSE_POINT | (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0), nullptr);
 

@@ -578,17 +578,21 @@ void check_tool_address(const std::filesystem::path &root, const std::string &sh
     const auto claim = tools / (".publish-" + sha);
     asset_path(claim);
 
-    if (std::filesystem::exists(std::filesystem::symlink_status(claim))) {
+    const auto directory = os::filesystem_call_path(claim);
+
+    if (std::filesystem::exists(std::filesystem::symlink_status(directory))) {
         const auto marker = claim / file.filename();
         std::error_code error;
         const std::filesystem::directory_iterator end;
-        std::filesystem::directory_iterator entries(claim, error);
-        const bool matching = !error && entries != end && entries->path() == marker &&
-                              entries.increment(error) == end && !error &&
-                              os::owned_file_object(marker, false).object.has_value() &&
-                              std::filesystem::hard_link_count(marker, error) == 1 && !error;
+        std::filesystem::directory_iterator entries(directory, error);
+        const bool matching =
+                !error && entries != end && entries->path() == directory / file.filename() &&
+                entries.increment(error) == end && !error &&
+                os::owned_file_object(marker, false).object.has_value() &&
+                std::filesystem::hard_link_count(os::filesystem_call_path(marker), error) == 1 &&
+                !error;
         // A matching publisher may have retired the claim during inspection.
-        need(matching || !std::filesystem::exists(std::filesystem::symlink_status(claim)),
+        need(matching || !std::filesystem::exists(std::filesystem::symlink_status(directory)),
              "conflicting publication for " + sha);
     }
 }
@@ -619,9 +623,10 @@ struct ToolClaim {
         if (os::rename_exclusive(claim, path)) {
             identity = own;
         } else {
-            std::filesystem::remove(claim / file.filename());
-            std::filesystem::remove(claim);
-            need(std::filesystem::exists(path) || std::filesystem::exists(file),
+            std::filesystem::remove(os::filesystem_call_path(claim / file.filename()));
+            std::filesystem::remove(os::filesystem_call_path(claim));
+            need(std::filesystem::exists(os::filesystem_call_path(path)) ||
+                         std::filesystem::exists(file),
                  "cannot reserve publication for " + sha);
         }
 
@@ -632,8 +637,8 @@ struct ToolClaim {
         try {
             if (identity && os::owned_file_object(path, true).object == identity &&
                 os::rename_exclusive(path, claim)) {
-                std::filesystem::remove(claim / marker.filename());
-                std::filesystem::remove(claim);
+                std::filesystem::remove(os::filesystem_call_path(claim / marker.filename()));
+                std::filesystem::remove(os::filesystem_call_path(claim));
             }
         } catch (...) {
             // Ignored: a matching publisher can finish after interruption.

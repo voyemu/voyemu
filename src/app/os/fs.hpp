@@ -30,6 +30,16 @@ bool has_execute_permission(const std::filesystem::path &path);
 // Atomically exchanges two existing paths; Windows has no equivalent.
 bool exchange_paths(const std::filesystem::path &first, const std::filesystem::path &second);
 #endif
+
+// Keep extended syntax local to filesystem operations, never in stored paths or comparisons.
+inline std::filesystem::path filesystem_call_path(const std::filesystem::path &path) {
+#ifdef _WIN32
+    return win32_file_path(path);
+#else
+    return path;
+#endif
+}
+
 // Creates a new private file for writing; open() is false when path already exists or cannot be
 // created. The destructor closes a file that close() did not.
 class ExclusiveFile {
