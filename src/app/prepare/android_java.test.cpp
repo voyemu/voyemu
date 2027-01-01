@@ -2,6 +2,7 @@
 #include "os/https.hpp"
 #include "os/platform.hpp"
 #include "os/process.hpp"
+#include "os/state_file.hpp"
 #include "pinned_asset.hpp"
 #include "process.hpp"
 #include <algorithm>
@@ -292,8 +293,9 @@ int main(int argc, char **) {
 
         fs::remove(strict_work / "tmp");
         std::ofstream(strict_work / "tmp") << "not a directory";
-        check(refused_download_cache(strict, true) && refused_download_cache(strict, false) &&
-                      !fs::exists(strict / ".local") && names(strict_work) == listing &&
+        check(!os::trusted_directory(strict_work / "tmp") && refused_download_cache(strict, true) &&
+                      refused_download_cache(strict, false) && !fs::exists(strict / ".local") &&
+                      names(strict_work) == listing &&
                       sha256_file(strict_work / "tmp") == sha256_bytes("not a directory") &&
                       served == 1,
               "a stale tmp file refuses without writes");

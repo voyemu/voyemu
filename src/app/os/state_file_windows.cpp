@@ -56,14 +56,20 @@ bool trusted_directory(const std::filesystem::path &path) {
 }
 
 PrivateDirectory restrict_private_directory(const std::filesystem::path &path) {
-    const Handle directory{CreateFileW(win32_file_path(path).c_str(), READ_CONTROL,
-                                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                       nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS,
-                                       nullptr)};
+    const Handle directory{CreateFileW(
+            win32_file_path(path).c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr)};
 
     // CreateDirectoryW gave a new directory its private DACL; Wine ignores a later change of the
     // DACL, so an existing directory keeps its own.
-    return directory.value != INVALID_HANDLE_VALUE && trusted_owner(directory.value)
+    BY_HANDLE_FILE_INFORMATION info{};
+
+    return directory.value != INVALID_HANDLE_VALUE &&
+                           GetFileInformationByHandle(directory.value, &info) &&
+                           (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) &&
+                           !(info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) &&
+                           trusted_owner(directory.value)
                    ? PrivateDirectory::restricted
                    : PrivateDirectory::foreign;
 }
