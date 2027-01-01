@@ -66,6 +66,14 @@ struct EntryState {
 
     bool operator==(const EntryState &) const = default;
 
+    bool unchanged_after(const EntryState &after) const {
+        // NTFS directory enumeration can lag behind a direct query. Only accept it
+        // catching up to the time already observed before the refused operation.
+        return *this == after || (directory && after.directory && digest == after.digest &&
+                                  queried == after.queried && enumerated && *enumerated < queried &&
+                                  after.enumerated == queried);
+    }
+
     std::string observation() const {
         if (!enumerated) {
             return "path-only";
@@ -151,7 +159,7 @@ inline std::string describe_refusal(const RefusalCase &probe, const Snapshot &be
         if (prior == before.end()) {
             created.push_back(std::string(locks.role(path, state.directory)) +
                               " observed=" + state.observation());
-        } else if (prior->second != state) {
+        } else if (!prior->second.unchanged_after(state)) {
             const auto &old = prior->second;
             const bool bytes = old.digest != state.digest;
             const bool time = old.enumerated != state.enumerated || old.queried != state.queried;
@@ -184,6 +192,10 @@ inline std::string describe_refusal(const RefusalCase &probe, const Snapshot &be
             removed.push_back(std::string(locks.role(path, state.directory)) +
                               " observed=" + state.observation());
         }
+    }
+
+    if (created.empty() && removed.empty() && changed.empty()) {
+        return {};
     }
 
     std::string report = "; case=";
@@ -257,9 +269,11 @@ inline void expect_refusal(const std::filesystem::path &seed, const std::filesys
 
         const auto after = snapshot(seed, launch, locks, "after");
 
-        if (before != after) {
+        const auto changes = describe_refusal(probe, before, after, locks);
+
+        if (!changes.empty()) {
             throw MachineChanged(std::string(operation) + " refused after modifying the machine" +
-                                 describe_refusal(probe, before, after, locks));
+                                 changes);
         }
 
         return;

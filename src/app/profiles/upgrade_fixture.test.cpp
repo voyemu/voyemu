@@ -591,6 +591,21 @@ int main() {
             // Model disagreement on either side independently of the host's directory cache.
             const upgrade_fixture::LockPaths locks(start("disagreement"), "probe");
             const auto now = fs::file_time_type::clock::now();
+            const auto unchanged = [&](upgrade_fixture::EntryState before,
+                                       upgrade_fixture::EntryState after) {
+                return upgrade_fixture::describe_refusal({}, {{"entry", before}},
+                                                         {{"entry", after}}, locks)
+                        .empty();
+            };
+            const upgrade_fixture::EntryState stale{now + aged, now, "", true};
+            const upgrade_fixture::EntryState current{now, now, "", true};
+            expect(unchanged(stale, current), "directory enumeration caught up with path time");
+            expect(!unchanged(current, stale), "new enumeration discrepancy was ignored");
+            expect(!unchanged(stale, {now, now + aged, "", true}),
+                   "changed path time hidden by stale enumeration");
+            expect(!unchanged(stale, {now, now, "", false}), "directory replaced by file");
+            expect(!unchanged({now + aged, now, "abc"}, {now, now, "abc"}),
+                   "file enumeration change was ignored");
             const upgrade_fixture::Snapshot same{{"entry", {now, now, ""}}};
             const upgrade_fixture::Snapshot different{{"entry", {now + aged, now, ""}}};
             expect(upgrade_fixture::describe_refusal({}, same, different, locks)
