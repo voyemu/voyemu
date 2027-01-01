@@ -3399,10 +3399,10 @@ static void android_avd_config_guards() {
     }
     assert(sha256_file(runtime / "config.ini") != expected);
     assert_disks();
-    std::ifstream locator(home / "test.ini");
-    std::string text{std::istreambuf_iterator<char>(locator), {}};
-    locator.close();
-    assert(text.find("path=" + runtime.string() + "\n") != std::string::npos);
+    const auto locator = os::read_owned_file(home / "test.ini", 65536);
+    assert(locator.status == os::OwnedFile::Status::read);
+    assert(locator.bytes == session_detail::android_avd_locator(runtime, false, 28));
+    assert(locator.bytes.find("path=" + runtime.string() + "\n") != std::string::npos);
     { std::ofstream(runtime / "config.ini") << "hw.display1.flag = 1737\n"; }
     assert(sha256_file(source) == expected);
     verify_android_avd_storage(home, machine, "test");

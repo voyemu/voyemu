@@ -492,10 +492,11 @@ std::filesystem::path session_detail::prepare_android_avd_impl(
     // SDK configuration, locks and snapshots are session-local; image arguments retain installed
     // data.
     {
-        std::ofstream file(locator, std::ios::binary);
-        file << locator_text;
+        // The storage guard requires the token user even when the default owner is a group.
+        os::ExclusiveFile file(locator, false, os::ExclusiveFile::Owner::current_user);
 
-        if (!file) {
+        if (!file.open() || !file.write(locator_text.data(), locator_text.size()) ||
+            !file.close()) {
             throw VoyemuError("ANDROID_AVD", "locator write failed");
         }
     }
