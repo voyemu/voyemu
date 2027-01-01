@@ -15,8 +15,9 @@ WindowsFactory WindowsFactory::pinned(const std::filesystem::path &root) {
     return *fixture;
 }
 
-Json prepare_portable_windows_fixture(const std::filesystem::path &root,
-                                      const std::filesystem::path &program) {
+static Json prepare_windows_fixture(const std::filesystem::path &root,
+                                    const std::filesystem::path &program,
+                                    const std::filesystem::path &child) {
     if (!fixture || fixture->root != root) {
         const auto payload = root / "fixture-qnx-payload";
         const auto archive = root / "fixture-qnx.zip";
@@ -25,7 +26,13 @@ Json prepare_portable_windows_fixture(const std::filesystem::path &root,
 
         for (const auto *name : {"qemu-system-aarch64.exe", "zlib1.dll"}) {
             const auto file = payload / name;
-            write_private_json(file, {{"fixture", name}});
+
+            if (!child.empty() && std::string_view(name) == "qemu-system-aarch64.exe") {
+                std::filesystem::copy_file(child, file);
+            } else {
+                write_private_json(file, {{"fixture", name}});
+            }
+
             files[name] = {{"bytes", std::filesystem::file_size(file)},
                            {"sha256", sha256_file(file)}};
         }
@@ -56,5 +63,24 @@ Json prepare_portable_windows_fixture(const std::filesystem::path &root,
     fixture->prepare(QnxEngineMode::Offline, 0);
 
     return read_private_json(qnx_host_bindings_path(root));
+}
+
+Json prepare_portable_windows_fixture(const std::filesystem::path &root,
+                                      const std::filesystem::path &program) {
+    return prepare_windows_fixture(root, program, {});
+}
+
+Json prepare_control_windows_fixture(const std::filesystem::path &root,
+                                     const std::filesystem::path &program,
+                                     const std::filesystem::path &child) {
+    const auto host = prepare_windows_fixture(root, program, child);
+    // The separate test launcher needs the same recipe, independent of the installed binding.
+    const auto factory = WindowsFactory::pinned(root);
+
+    write_private_json(root / "control-catalog.json", {{"component", factory.component},
+                                                       {"archive", factory.prebuilt},
+                                                       {"angle", factory.angle_pins}});
+
+    return host;
 }
 } // namespace voyemu

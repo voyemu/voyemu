@@ -34,6 +34,12 @@
 #include <thread>
 using namespace voyemu;
 
+namespace voyemu {
+Json prepare_control_windows_fixture(const std::filesystem::path &root,
+                                     const std::filesystem::path &program,
+                                     const std::filesystem::path &child);
+} // namespace voyemu
+
 // The bundled Android 9 profile on the 8155 board, read from the catalog.
 static const std::string &qinggan09_profile() {
     static const auto id =
@@ -1060,8 +1066,27 @@ int main(int argc, char **argv) try {
         ensure_private_directory(bin);
         auto emulator = bin / ("emulator" + std::string(os::executable_suffix));
         std::filesystem::copy_file(fixture, emulator);
-        write_private_json(qnx_host_bindings_path(root),
-                           {{"runtime_sdk", {{"sdk_root", root.string()}}}});
+        Json bindings = Json::object();
+
+        if (os::host_windows && control_latency) {
+            // Staging and the installation must be on the same volume.
+            require(os::set_environment_variable("VOYEMU_WORK_DIR", root.string()),
+                    "control workspace");
+            bindings = prepare_control_windows_fixture(root, cli, fixture);
+            const auto sdk_only = Json{{"runtime_sdk", {{"sdk_root", root.string()}}}};
+            bool refused = false;
+            try {
+                (void)qnx_host_binding_view(root, sdk_only);
+            } catch (const VoyemuError &error) {
+                refused = error.code() == "QNX_HOST";
+            }
+
+            require(refused && read_private_json(qnx_host_bindings_path(root)) == bindings,
+                    "SDK-only binding cannot authorize a Windows cluster");
+        }
+
+        bindings["runtime_sdk"] = {{"sdk_root", root.string()}};
+        write_private_json(qnx_host_bindings_path(root), bindings);
         std::filesystem::permissions(emulator, std::filesystem::perms::owner_all);
         const auto bind_stop_probe = [stop_port_listening](unsigned adb_port) {
             const auto socket = os::open_stream_socket(AF_INET6);
@@ -1109,10 +1134,6 @@ int main(int argc, char **argv) try {
         const auto launch_directory = configuration / qinggan09_profile();
         ensure_private_directory(launch_directory);
         const auto write_cluster_fixture = [&](Json specification) {
-            // These synthetic QMP-less children never announce a graphics producer.
-            // Keep their prepared host-cache identity current without launching ANGLE.
-            const auto angle = root / "fixture-angle";
-            ensure_private_directory(angle);
             // Every host keeps the guest RAM in the session file, as a prepared launch records.
             specification["ram_backend"] = "file";
             specification["qemu"]["env"]["VOYEMU_FIXTURE_SESSION"] = "${SESSION}";
@@ -1121,6 +1142,23 @@ int main(int argc, char **argv) try {
                 specification["qemu"]["args"].push_back(option);
             }
 
+            if (bindings.contains("windows")) {
+                const auto &host = bindings.at("windows");
+                specification["qemu"]["executable"] = host.at("qnx_qemu");
+                specification["graphics"] = {{"executable", host.at("graphics")},
+                                             {"backend", "voyemu"},
+                                             {"angle", host.at("angle")}};
+                specification["pins"] = host.at("pins");
+                specification["qnx_file_backend"] = host.at("qnx_file_backend");
+                write_private_json(launch_directory / "cluster-launch.json", specification);
+
+                return;
+            }
+
+            // These synthetic QMP-less children never announce a graphics producer.
+            // Keep their prepared host-cache identity current without launching ANGLE.
+            const auto angle = root / "fixture-angle";
+            ensure_private_directory(angle);
             const std::string suffix(os::shared_library_suffix);
             const std::array<std::string, 2> libraries{"libEGL" + suffix, "libGLESv2" + suffix};
             specification["graphics"] = {
