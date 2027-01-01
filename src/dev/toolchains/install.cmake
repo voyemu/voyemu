@@ -62,9 +62,14 @@ endfunction()
 # require the in-tree origin that was published with the payload itself.
 function(check_record path sha256)
     check_tool_mode("${path}" "600|644")
-    string(SHA256 expected "${sha256}\n")
+    # CMake file(WRITE) ends the record with the platform line ending: a Windows
+    # host writes one carriage return more than a POSIX host over the same value.
+    # The three digests constrain the file to the exact value alone.
+    string(SHA256 expected "${sha256}")
+    string(SHA256 crlf "${sha256}\r\n")
+    string(SHA256 lf "${sha256}\n")
     download_digest("${path}" actual)
-    if(NOT actual STREQUAL expected)
+    if(NOT actual STREQUAL expected AND NOT actual STREQUAL crlf AND NOT actual STREQUAL lf)
         message(FATAL_ERROR "Conflicting installation record: ${path}")
     endif()
 endfunction()
@@ -184,12 +189,17 @@ function(unpack archive stage name destination)
             file(RENAME "${stage}/payload/${member}" "${content}/${leaf}")
         endforeach()
         executable("${content}/ksh93")
-    elseif(name MATCHES "^(clangFormat|ninja|ccache|sevenZip)$")
+    elseif(name STREQUAL "sevenZip")
+        # The release tarball holds 7zz and its texts without a top-level directory, and its
+        # manual repeats basenames across subdirectories: keep the archive layout as installed.
+        pin(binary developerTools linuxBuild sevenZip binary)
+        if(NOT CMAKE_HOST_WIN32)
+            executable("${content}/${binary}")
+        endif()
+    elseif(name MATCHES "^(clangFormat|ninja|ccache)$")
         flatten("${content}" "${stage}/flat")
         set(content "${stage}/flat")
-        if(name STREQUAL "sevenZip")
-            pin(binary developerTools linuxBuild sevenZip binary)
-        elseif(name STREQUAL "clangFormat")
+        if(name STREQUAL "clangFormat")
             pin(binary developerTools clangFormat binary)
             get_filename_component(binary "${binary}" NAME)
         else()
@@ -232,6 +242,13 @@ function(install_archive name directory)
         endif()
     endif()
     if(EXISTS "${target}")
+        # Without the record of its pin the tree is not this store's layout, and its
+        # bytes are unattributed. Never overwrite it; state what to remove instead.
+        if(NOT EXISTS "${target}/.voyemu-install" OR IS_SYMLINK "${target}/.voyemu-install"
+           OR IS_DIRECTORY "${target}/.voyemu-install")
+            message(FATAL_ERROR "Unattributed installation of ${name} at ${directory}: "
+                                "remove ${directory} to reinstall from its pin")
+        endif()
         check_record("${target}/.voyemu-install" "${origin}")
         if(NOT EXISTS "${file}")
             message(FATAL_ERROR "Missing pinned installation archive: ${name}")

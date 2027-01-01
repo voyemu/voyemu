@@ -29,13 +29,15 @@ runs:
           id: toolchains
           with:
               # Cache the direct Windows entries as a distinct path list: a prefix hit must not restore the nested SDK layout.
+              # The store2 segment versions the content-addressed tool store layout: its installers
+              # refuse trees of an earlier layout, so restore-keys matches no entry written before it.
               path: |
                   ${{ runner.os == 'Windows' && '.local/toolchains/*' || '.local/toolchains' }}
                   !.local/toolchains/kernel-host
                   !.local/toolchains/kernel-clang
                   .local/work/kernel/base
-              key: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-${{ hashFiles('src/app/toolchain.json', 'src/prepare/toolchain.json', 'src/prepare/libraries.json', 'src/app/dependencies.lock.json', 'src/app/platform/component.json', 'src/app/api/component.json', 'src/guest/qnx/component.json', 'profiles/common-*/components/kernel/component.json', 'src/dev/ci/toolchains.sh', 'src/dev/toolchains/install.cmake', 'src/dev/format/uncrustify.cmake', 'src/dev/ci/toolchain-pins.cmake', 'src/dev/ci/asset-pin-json.cmake', 'src/dev/toolchains/download.cmake', 'src/dev/toolchains/pinned-download.cmake', '.github/actions/toolchains/action.yml') }}${{ steps.kernel-base.outputs.suffix }}
-              restore-keys: toolchains-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-
+              key: toolchains-store2-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-${{ hashFiles('src/app/toolchain.json', 'src/prepare/toolchain.json', 'src/prepare/libraries.json', 'src/app/dependencies.lock.json', 'src/app/platform/component.json', 'src/app/api/component.json', 'src/guest/qnx/component.json', 'profiles/common-*/components/kernel/component.json', 'src/dev/ci/toolchains.sh', 'src/dev/toolchains/install.cmake', 'src/dev/format/uncrustify.cmake', 'src/dev/ci/toolchain-pins.cmake', 'src/dev/ci/asset-pin-json.cmake', 'src/dev/toolchains/download.cmake', 'src/dev/toolchains/pinned-download.cmake', '.github/actions/toolchains/action.yml') }}${{ steps.kernel-base.outputs.suffix }}
+              restore-keys: toolchains-store2-${{ inputs.set }}-fixtures-${{ inputs.fixture-inputs }}-${{ runner.os }}-
         - if: startsWith(inputs.set, 'kernel-')
           uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
           with:

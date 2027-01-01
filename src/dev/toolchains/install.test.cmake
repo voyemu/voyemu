@@ -131,6 +131,41 @@ install(TRUE)
 if(log MATCHES "Downloading|Installed")
     message(FATAL_ERROR "A repeated run installed again: ${log}")
 endif()
+
+# INCLUDE here flows check_tool_mode into the damaged-record scenario below.
+include("${root}/src/dev/toolchains/download.cmake")
+
+# A tree restored from an earlier store layout carries no installation record.
+# The installer never overwrites its unattributed bytes and names what to remove.
+file(REMOVE "${root}/.local/toolchains/zig/.voyemu-install")
+file(WRITE "${root}/.local/toolchains/zig/foreign" "old layout\n")
+install(FALSE)
+if(NOT log MATCHES "Unattributed installation of zig at .local/toolchains/zig")
+    message(FATAL_ERROR "An unattributed tree was not named: ${log}")
+endif()
+expect_file(.local/toolchains/zig/foreign "old layout\n")
+# A restored cache of the earlier layout carries no receipts either: with the
+# stale tree removed the pin installs from scratch.
+file(REMOVE_RECURSE "${root}/.local/toolchains/zig")
+file(REMOVE "${store}/install-zig-${sha_zig.tar.gz}.sha256")
+install(TRUE)
+expect_file(.local/toolchains/zig/bin/zig "zig\n")
+
+# A damaged record of the current layout stays a conflict, not a reinstall.
+file(WRITE "${root}/.local/toolchains/zig/.voyemu-install" "foreign")
+install(FALSE)
+if(NOT log MATCHES "Conflicting installation record" OR NOT log MATCHES "zig/[.]voyemu-install")
+    message(FATAL_ERROR "A damaged record was not refused: ${log}")
+endif()
+expect_file(.local/toolchains/zig/bin/zig "zig\n")
+string(SHA256 zig_origin "voyemu-install:zig:${sha_zig.tar.gz}")
+check_tool_mode("${root}/.local/toolchains/zig/.voyemu-install" "600")
+file(WRITE "${root}/.local/toolchains/zig/.voyemu-install" "${zig_origin}\n")
+file(CHMOD "${root}/.local/toolchains/zig/.voyemu-install" PERMISSIONS OWNER_READ OWNER_WRITE)
+install(TRUE)
+if(log MATCHES "Downloading|Installed")
+    message(FATAL_ERROR "A repaired record reinstalled: ${log}")
+endif()
 # A crash after directory publication leaves an authenticated payload but
 # no final receipt. Only the receipt may be completed.
 set(marker "${store}/install-ninja-${sha_ninja.zip}.sha256")
@@ -227,4 +262,36 @@ foreach(name pinned unchecked)
         message(FATAL_ERROR "Pinned download ${name} differs")
     endif()
 endforeach()
+# The 7-Zip release tarball holds 7zz and its manual without a top-level
+# directory, repeating one basename across manual subdirectories. Its layout
+# is installed as extracted, not flattened. The pin exists for Linux x64 alone.
+if(NOT CMAKE_HOST_APPLE AND NOT CMAKE_HOST_WIN32)
+    file(MAKE_DIRECTORY "${WORK}/inputs/sevenzip/MANUAL/cmdline" "${WORK}/inputs/sevenzip/MANUAL/gui")
+    file(WRITE "${WORK}/inputs/sevenzip/7zz" "7zz\n")
+    file(WRITE "${WORK}/inputs/sevenzip/MANUAL/cmdline/index.htm" "cmd\n")
+    file(WRITE "${WORK}/inputs/sevenzip/MANUAL/gui/index.htm" "gui\n")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E tar cf "${WORK}/inputs/7zip.tar.gz" --format=gnutar
+                            MANUAL 7zz WORKING_DIRECTORY "${WORK}/inputs/sevenzip"
+                    COMMAND_ERROR_IS_FATAL ANY)
+    file(SHA256 "${WORK}/inputs/7zip.tar.gz" sha_7zip.tar.gz)
+    file(READ "${root}/src/app/toolchain.json" pins)
+    string(JSON pins SET "${pins}" developerTools linuxBuild sevenZip
+           "{\"directory\":\".local/toolchains/7zip\",\"binary\":\"7zz\",\"url\":\"file://${WORK}/inputs/7zip.tar.gz\",\"sha256\":\"${sha_7zip.tar.gz}\"}")
+    file(WRITE "${root}/src/app/toolchain.json" "${pins}")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -DTOOLS=sevenZip -P "${root}/src/dev/toolchains/install.cmake"
+                    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT result EQUAL 0)
+        message(FATAL_ERROR "A 7-Zip manual with repeated basenames was not installed: ${output}${error}")
+    endif()
+    expect_file(.local/toolchains/7zip/7zz "7zz\n")
+    expect_file(.local/toolchains/7zip/MANUAL/cmdline/index.htm "cmd\n")
+    expect_file(.local/toolchains/7zip/MANUAL/gui/index.htm "gui\n")
+    check_tool_mode("${root}/.local/toolchains/7zip/7zz" "755")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -DTOOLS=sevenZip -P "${root}/src/dev/toolchains/install.cmake"
+                    RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(NOT result EQUAL 0 OR output MATCHES "Downloading|Installed")
+        message(FATAL_ERROR "A repeated 7-Zip run installed again: ${output}${error}")
+    endif()
+endif()
+
 message(STATUS "Developer tool installer passed")
