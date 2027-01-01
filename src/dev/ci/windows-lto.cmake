@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.22)
+if(NOT IS_DIRECTORY "${BUILD}")
+    message(FATAL_ERROR "Expected BUILD directory, got '${BUILD}'")
+endif()
 # Follow the executable's dependencies through static libraries. Unlike compile_commands.json,
 # Ninja's target database includes the link and can expand Windows response files.
 execute_process(COMMAND ninja -C "${BUILD}" -t compdb-targets -x voyemu.exe

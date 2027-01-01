@@ -293,7 +293,7 @@ jobs:
             # Use the release graph for the launcher and its libraries, not for the test executables.
             - run: cmake -S src/app -B .local/work/windows-lto -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - name: Verify full LTO for the Windows launcher and its inputs
-              run: cmake -DBUILD=.local/work/windows-lto -P src/dev/ci/windows-lto.cmake
+              run: cmake "-DBUILD=.local/work/windows-lto" -P src/dev/ci/windows-lto.cmake
             - run: cmake --build .local/work/windows-lto --target voyemu --parallel 4
             - run: cmake -S src/app -B .local/work/windows-native -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
             - id: build
@@ -337,12 +337,12 @@ jobs:
             - name: Check Windows packaging failures
               env:
                   REVISION: ${{ inputs.ref || github.sha }}
-              run: cmake -DSTAGE=.local/work/stage -DWORK=.local/work/package-test -P src/dev/release/windows.test.cmake
+              run: cmake "-DSTAGE=.local/work/stage" "-DWORK=.local/work/package-test" -P src/dev/release/windows.test.cmake
             - name: Pack twice and verify the Windows archive
               env:
                   REVISION: ${{ inputs.ref || github.sha }}
                   RELEASE_VERSION: ${{ inputs.release_version }}
-              run: cmake -DSTAGE=.local/work/stage -DOUTPUT=.local/work/windows-package -P src/dev/release/windows.cmake
+              run: cmake "-DSTAGE=.local/work/stage" "-DOUTPUT=.local/work/windows-package" -P src/dev/release/windows.cmake
             - name: Check SHA-256 and run the extracted Windows launcher
               run: |
                   $zip = Get-Item .local/work/windows-package/*.zip
