@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.22)
 get_filename_component(voyemu_root "${CMAKE_CURRENT_LIST_DIR}/../../.." REALPATH)
 set(voyemu_format_roots src/app src/dev src/guest)
 set(voyemu_format_extensions "\\.(c|h|cpp|hpp|mm|inc)$")
-set(voyemu_java_format_roots src/prepare src/guest profiles src/app/core/generator src/app/graphics/generator src/dev/checks src/dev/format)
+set(voyemu_java_format_roots src/prepare src/guest profiles src/app/core/generator src/app/graphics/generator src/dev/checks src/dev/format src/dev/release)
 set(voyemu_java_format_extensions "\\.java$")
 # Single list of excluded sources: pinned third-party bytes, generated tables and the formatter
 # fixtures, whose unformatted inputs format.test.cmake checks.

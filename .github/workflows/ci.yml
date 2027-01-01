@@ -16,6 +16,10 @@ on:
                 description: Commit to check; the commit of the run when empty
                 type: string
                 default: ""
+            release-build:
+                description: Verify the release revision with native execution and Windows cross-build lint
+                type: boolean
+                default: false
 
 permissions:
     contents: read
@@ -233,18 +237,21 @@ jobs:
             # Cross-built binaries run through Wine below; no PDB may be produced.
             - run: test -f .local/work/windows-cross/voyemu.exe && test -z "$(find .local/work/windows-cross -name '*.pdb' -print -quit)"
             - run: ls -l .local/work/windows-cross/voyemu.exe && objdump -h .local/work/windows-cross/voyemu.exe
-            - run: bash src/dev/ci/wine-install.sh
-            - run: |
+            - if: ${{ !inputs.release-build }}
+              run: bash src/dev/ci/wine-install.sh
+            - if: ${{ !inputs.release-build }}
+              run: |
                   mkdir -p "$WINEPREFIX"
                   xvfb-run -a wineboot -u
-            - run: xvfb-run -a cmake -DBUILD="$PWD/.local/work/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
+            - if: ${{ !inputs.release-build }}
+              run: xvfb-run -a cmake -DBUILD="$PWD/.local/work/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
             - name: Run clang-tidy
               if: ${{ !cancelled() && steps.build.outcome == 'success' }}
               env:
                   FULL: ${{ needs.lint.outputs.full }}
                   CHANGES: ${{ needs.lint.outputs.files }}
               run: bash src/dev/ci/tidy.sh .local/work/windows-cross
-            - if: always()
+            - if: ${{ always() && !inputs.release-build }}
               run: |
                   if [[ -d "$WINEPREFIX" ]]; then
                       kill_status=0

@@ -6,9 +6,8 @@
 # time is 00:00 UTC of the VOYEMU_RELEASE_DATE of src/app/CMakeLists.txt in HEAD, or SOURCE_DATE_EPOCH
 # when it is set, in the zip in the 2-second steps of a DOS time, so a rerun writes the same bytes.
 # OUTPUT receives voyemu-VERSION-HOST.tar.xz for macos-arm64 and linux-x64 or voyemu-VERSION-HOST.zip for
-# windows-x64 and its .sha256 file. Runs on Linux with git, GNU tar and xz; the ZIP packer
-# src/dev/package/zip.cmake packs the zip with the CMake in $CMAKE, by default cmake, and the pinned
-# 7-Zip of the package tools.
+# windows-x64 and its .sha256 file. The Windows ZIP uses the pinned JDK from PATH; the Unix
+# archives use GNU tar and xz on Linux.
 # Usage: archive.sh VERSION HOST STAGE OUTPUT
 set -euo pipefail
 version=${1:?version required}
@@ -22,6 +21,8 @@ case "$host" in
     *) echo "Unknown host $host" >&2; exit 1 ;;
 esac
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
+native_windows=false
+case "$(uname -s)" in MINGW* | MSYS*) native_windows=true ;; esac
 if [[ -n ${SOURCE_DATE_EPOCH:-} ]]; then
     [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || { echo "Invalid SOURCE_DATE_EPOCH" >&2; exit 1; }
     epoch=$((10#$SOURCE_DATE_EPOCH))
@@ -45,9 +46,11 @@ cp "$stage/$launcher" "$tree/$launcher"
 cp -R "$stage/notices" "$tree/notices"
 git -C "$project" archive --format=tar HEAD profiles README.md README.ru.md LICENSE CHANGELOG.md \
     CHANGELOG.ru.md SECURITY.md SECURITY.ru.md | tar -C "$tree" -xf -
-find "$tree" -type d -exec chmod 755 {} +
-find "$tree" -type f -exec chmod 644 {} +
-chmod 755 "$tree/$launcher"
+if ! "$native_windows"; then
+    find "$tree" -type d -exec chmod 755 {} +
+    find "$tree" -type f -exec chmod 644 {} +
+    chmod 755 "$tree/$launcher"
+fi
 cd "$work"
 archive="$output/$file"
 if [[ "$extension" == tar.xz ]]; then
@@ -58,8 +61,8 @@ else
     # The ZIP packer of every published ZIP writes file entries only, ordered by path components.
     mkdir zip
     mv "$name" zip/
-    "${CMAKE:-cmake}" "-DINPUT=$work/zip" "-DOUTPUT=$archive.part" "-DTIME=$((epoch - epoch % 2))" \
-        -P "$project/src/dev/package/zip.cmake"
+    java "$project/src/dev/release/WindowsReleaseZip.java" "$work/zip" "$archive.part" \
+        "$((epoch - epoch % 2))"
 fi
 mv "$archive.part" "$archive"
 (cd "$output" && sha256sum "$file" > "$file.sha256")
