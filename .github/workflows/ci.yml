@@ -9,17 +9,17 @@ on:
     schedule:
         - cron: "17 1 * * *"
     workflow_dispatch:
-    # The release workflow runs the same checks on its release commit before it builds the archives.
+    # Release uses the native checks and the finished Windows archive.
     workflow_call:
         inputs:
             ref:
                 description: Commit to check; the commit of the run when empty
                 type: string
                 default: ""
-            release-build:
-                description: Verify the release revision with native execution and Windows cross-build lint
-                type: boolean
-                default: false
+            release_version:
+                description: Require this version and upload the Windows archive for release
+                type: string
+                default: ""
 
 permissions:
     contents: read
@@ -206,6 +206,7 @@ jobs:
                   cmake -DRESULT="$PWD/.local/work/native-host/source-fixtures.xml" -P src/dev/ci/test-result.cmake
 
     windows-cross:
+        if: inputs.release_version == ''
         needs: lint
         name: Build WINE Linux
         runs-on: ubuntu-24.04
@@ -237,21 +238,12 @@ jobs:
             # Cross-built binaries run through Wine below; no PDB may be produced.
             - run: test -f .local/work/windows-cross/voyemu.exe && test -z "$(find .local/work/windows-cross -name '*.pdb' -print -quit)"
             - run: ls -l .local/work/windows-cross/voyemu.exe && objdump -h .local/work/windows-cross/voyemu.exe
-            - if: ${{ !inputs.release-build }}
-              run: bash src/dev/ci/wine-install.sh
-            - if: ${{ !inputs.release-build }}
-              run: |
+            - run: bash src/dev/ci/wine-install.sh
+            - run: |
                   mkdir -p "$WINEPREFIX"
                   xvfb-run -a wineboot -u
-            - if: ${{ !inputs.release-build }}
-              run: xvfb-run -a cmake -DBUILD="$PWD/.local/work/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
-            - name: Run clang-tidy
-              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-              env:
-                  FULL: ${{ needs.lint.outputs.full }}
-                  CHANGES: ${{ needs.lint.outputs.files }}
-              run: bash src/dev/ci/tidy.sh .local/work/windows-cross
-            - if: ${{ always() && !inputs.release-build }}
+            - run: xvfb-run -a cmake -DBUILD="$PWD/.local/work/windows-cross" -DWINE="$(command -v wine)" -P src/dev/ci/wine-tests.cmake
+            - if: always()
               run: |
                   if [[ -d "$WINEPREFIX" ]]; then
                       kill_status=0
@@ -294,6 +286,7 @@ jobs:
               with:
                   set: windows
                   fixture-inputs: 'true'
+            - run: cmake -DTOOLS=clangTidy -P src/dev/toolchains/install.cmake
             - uses: ./.github/actions/compiler-cache
               with:
                   variant: windows
@@ -330,6 +323,60 @@ jobs:
               run: |
                   ctest --test-dir .local/work/windows-native --label-regex '^source-fixture$' --label-exclude '^oem$' --no-tests=error --output-on-failure --parallel 1 --output-junit source-fixtures.xml
                   cmake -DRESULT="$PWD/.local/work/windows-native/source-fixtures.xml" -P src/dev/ci/test-result.cmake
+            - name: Run clang-tidy
+              if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+              shell: bash
+              env:
+                  FULL: ${{ needs.lint.outputs.full }}
+                  CHANGES: ${{ needs.lint.outputs.files }}
+              run: bash src/dev/ci/tidy.sh .local/work/windows-native
+            - name: Install the Windows release launcher and notices
+              run: |
+                  if (Get-ChildItem .local/work/windows-lto -Recurse -Force -Filter *.pdb) { throw 'Unexpected PDB' }
+                  cmake --install .local/work/windows-lto --component Runtime --prefix "$PWD/.local/work/stage"
+            - name: Check Windows packaging failures
+              env:
+                  REVISION: ${{ inputs.ref || github.sha }}
+              run: cmake -DSTAGE=.local/work/stage -DWORK=.local/work/package-test -P src/dev/release/windows.test.cmake
+            - name: Pack twice and verify the Windows archive
+              env:
+                  REVISION: ${{ inputs.ref || github.sha }}
+                  RELEASE_VERSION: ${{ inputs.release_version }}
+              run: cmake -DSTAGE=.local/work/stage -DOUTPUT=.local/work/windows-package -P src/dev/release/windows.cmake
+            - name: Check SHA-256 and run the extracted Windows launcher
+              run: |
+                  $zip = Get-Item .local/work/windows-package/*.zip
+                  $sum = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+                  if ((Get-Content -Raw -LiteralPath "$($zip.FullName).sha256") -cne "$sum  $($zip.Name)`n") {
+                      throw 'Windows archive checksum mismatch'
+                  }
+                  $name = $zip.BaseName -creplace '-windows-x64$', ''
+                  $archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
+                  try {
+                      foreach ($entry in $archive.Entries) {
+                          $mode = if ($entry.FullName -ceq "$name/voyemu.exe") { 493 } else { 420 } # 0755 or 0644
+                          if ((($entry.ExternalAttributes -shr 16) -band 511) -ne $mode) { throw "Wrong mode: $entry" }
+                      }
+                  } finally { $archive.Dispose() }
+                  Expand-Archive -LiteralPath $zip.FullName -DestinationPath .local/work/extracted
+                  $exe = ".local/work/extracted/$name/voyemu.exe"
+                  if ((Get-FileHash $exe).Hash -ne (Get-FileHash .local/work/windows-lto/voyemu.exe).Hash) {
+                      throw 'Extracted launcher differs from the LTO build'
+                  }
+                  $version = @(& $exe --version)
+                  if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1 -or $version[0] -cne "Voyemu $($name.Substring(7))") {
+                      throw "Unexpected Windows launcher version: $version"
+                  }
+                  Write-Host "$sum  $($zip.Name)"
+                  & $exe --help
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: inputs.release_version != ''
+              with:
+                  name: windows-package
+                  path: |
+                      .local/work/windows-package/voyemu-${{ inputs.release_version }}-windows-x64.zip
+                      .local/work/windows-package/voyemu-${{ inputs.release_version }}-windows-x64.zip.sha256
+                  if-no-files-found: error
             # Failed CLI fixtures retain supervisor logs and state; passing fixtures remove their roots.
             - name: Upload retained native fixture diagnostics
               if: failure() && steps.host-tests.outcome == 'failure'

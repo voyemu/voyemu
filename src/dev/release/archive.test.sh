@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the linux-x64 and windows-x64 release archives twice from the Runtime install of BUILD and
+# Builds the linux-x64 release archive twice from the Runtime install of BUILD and
 # checks that the runs match byte for byte, the layout, the order, owners and times; then runs the
 # launcher of the extracted Linux archive, which has no src/, from another directory: --version, the
 # info operation with the version and, for a released version, its release date, list, check of a
@@ -8,8 +8,7 @@
 # stable version.
 # Usage: archive.test.sh CMAKE BUILD
 set -euo pipefail
-export CMAKE=${1:?cmake required}
-cmake=$CMAKE
+cmake=${1:?cmake required}
 build=${2:?build directory required}
 project=$(cd "$(dirname "$0")/../../.." && pwd -P)
 script="$project/src/dev/release/archive.sh"
@@ -23,21 +22,19 @@ fail() {
 "$cmake" --install "$build" --component Runtime --prefix "$work/stage" > /dev/null
 version=$("$work/stage/voyemu" --version | sed -n 's/^Voyemu \([0-9A-Za-z.-]*\)$/\1/p')
 [[ -n "$version" ]] || fail "launcher version"
-# The zip layout is checked with the same bytes under the Windows name.
-cp "$work/stage/voyemu" "$work/stage/voyemu.exe"
 export SOURCE_DATE_EPOCH=1767225600
 for run in first second; do
-    for host in linux-x64 windows-x64; do
-        "$script" "$version" "$host" "$work/stage" "$work/$run" > /dev/null
-    done
+    "$script" "$version" linux-x64 "$work/stage" "$work/$run" > /dev/null
 done
 top="voyemu-$version"
 linux="voyemu-$version-linux-x64"
-windows="voyemu-$version-windows-x64"
-for file in "$linux.tar.xz" "$windows.zip"; do
-    cmp -s "$work/first/$file" "$work/second/$file" || fail "$file differs between runs"
-    (cd "$work/first" && sha256sum --quiet -c "$file.sha256") || fail "$file.sha256"
-done
+if "$script" "$version" windows-x64 "$work/stage" "$work/unsupported" 2> "$work/error"; then
+    fail "archive.sh accepted windows-x64"
+fi
+grep -qx 'Unknown host windows-x64' "$work/error" || fail "wrong Windows rejection"
+file="$linux.tar.xz"
+cmp -s "$work/first/$file" "$work/second/$file" || fail "$file differs between runs"
+(cd "$work/first" && sha256sum --quiet -c "$file.sha256") || fail "$file.sha256"
 expected=$(printf '%s\n' CHANGELOG.md CHANGELOG.ru.md LICENSE README.md README.ru.md SECURITY.md \
     SECURITY.ru.md notices profiles)
 tarball="$work/first/$linux.tar.xz"
@@ -54,15 +51,6 @@ grep -qx "$top/voyemu" "$work/entries" || fail "tar launcher"
 [[ "$(tar -tvJf "$tarball" --full-time --utc | awk '{print $4 " " $5}' | sort -u)" == "2026-01-01 00:00:00" ]] ||
     fail "tar times"
 [[ "$(tar -tvJf "$tarball" | grep " $top/voyemu$" | cut -c1-10)" == -rwxr-xr-x ]] || fail "launcher mode"
-unzip -Z1 "$work/first/$windows.zip" > "$work/zip-entries"
-# The ZIP packer orders the entries by path components: a directory before a sibling that extends its name.
-sed 's|/|\x01|g' "$work/zip-entries" | LC_ALL=C sort -c || fail "zip entries are not sorted"
-zipinfo -T "$work/first/$windows.zip" | grep '^-' > "$work/zip-listing"
-[[ "$(awk '{print $7}' "$work/zip-listing" | sort -u)" == 20260101.000000 ]] || fail "zip times"
-[[ "$(grep " $top/voyemu.exe$" "$work/zip-listing" | cut -c1-10)" == -rwxr-xr-x ]] || fail "zip launcher mode"
-listed=$(cut -d/ -f2 "$work/zip-entries" | grep -vx voyemu.exe | LC_ALL=C sort -u)
-[[ "$listed" == "$expected" ]] || fail "zip top level: $listed"
-grep -qx "$top/voyemu.exe" "$work/zip-entries" || fail "zip launcher"
 
 mkdir "$work/install" "$work/elsewhere"
 tar -xJf "$tarball" -C "$work/install"

@@ -11,6 +11,8 @@ else
     printf '%s\n' "${CHANGES:-}" > "$build/changes.txt"
     ninja -C "$build" -t deps > "$build/deps.txt"
     selection=$(java src/dev/ci/ChangeScope.java tidy "$build/changes.txt" "$build" "$build/deps.txt")
+    # Native Java writes CRLF even when invoked from Git Bash.
+    selection=${selection//$'\r'/}
     targets=()
     [[ -z "$selection" ]] || mapfile -t targets <<< "$selection"
 fi

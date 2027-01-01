@@ -2,9 +2,8 @@
 # CHANGELOG.ru.md must be "## <version> — YYYY-MM-DD". The workflow sets the version and the date in
 # src/app/CMakeLists.txt and the release link of README.md and README.ru.md with src/dev/release/version.sh,
 # and the bot of the voyemu organization commits them to main as "Release <version>". On that commit it runs
-# the ci checks, builds the launcher of macOS arm64, Linux x64 and Windows x64 on their native hosts from
-# the pinned toolchains, packs each with the tracked profiles/, the root texts and the notices through
-# src/dev/release/archive.sh, then tags the commit v<version> and creates a draft GitHub release with the
+# native checks, takes the verified Windows ZIP from ci and builds the Linux and macOS archives
+# with src/dev/release/archive.sh, then tags the commit v<version> and creates a draft GitHub release with the
 # archives, SHA256SUMS and the changelog section of the version. A version with a suffix, such as
 # 1.0.0-beta8, is a prerelease. The bot pushes Formula/voyemu.rb of the release to the branch
 # voyemu-<version> of voyemu/homebrew-tap. A maintainer publishes the draft and then merges that branch.
@@ -106,7 +105,7 @@ jobs:
         uses: ./.github/workflows/ci.yml
         with:
             ref: ${{ needs.prepare.outputs.sha }}
-            release-build: true
+            release_version: ${{ inputs.version }}
 
     build:
         name: Build ${{ matrix.host }}
@@ -146,71 +145,9 @@ jobs:
                       .local/work/stage/notices/
                   if-no-files-found: error
 
-    windows-archive:
-        name: Build and verify the Windows x64 archive
-        needs: prepare
-        runs-on: windows-2022
-        timeout-minutes: 60
-        env:
-            VERSION: ${{ inputs.version }}
-            TMP: ${{ github.workspace }}\.local\work\release-windows\tmp
-            TEMP: ${{ github.workspace }}\.local\work\release-windows\tmp
-        steps:
-            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-              with:
-                  ref: ${{ needs.prepare.outputs.sha }}
-                  persist-credentials: false
-            - run: New-Item -ItemType Directory -Force .local/work/release-windows/tmp | Out-Null
-            - uses: ./.github/actions/toolchains
-              with:
-                  set: windows
-            - run: cmake -S src/app -B .local/work/release-windows -G Ninja -DCMAKE_TOOLCHAIN_FILE="$PWD/src/dev/toolchains/zig-windows-x64.cmake" -DBUILD_TESTING=OFF
-            - run: cmake -DBUILD=.local/work/release-windows -P src/dev/ci/windows-lto.cmake
-            - run: cmake --build .local/work/release-windows --target voyemu --parallel 4
-            - name: Install the release files
-              run: |
-                  if (Get-ChildItem -LiteralPath .local/work/release-windows -Recurse -Filter '*.pdb') {
-                      throw "Unexpected Windows debug symbols"
-                  }
-                  cmake --install .local/work/release-windows --component Runtime --prefix "$PWD/.local/work/stage"
-            - name: Pack twice and compare
-              shell: bash
-              run: |
-                  export VOYEMU_WORK_DIR="$PWD/.local/work/release-windows"
-                  for output in archive repeat; do
-                      bash src/dev/release/archive.sh "$VERSION" windows-x64 .local/work/stage ".local/work/$output"
-                  done
-                  file="voyemu-$VERSION-windows-x64.zip"
-                  cmp ".local/work/archive/$file" ".local/work/repeat/$file"
-                  cd .local/work/archive
-                  sha256sum -c "$file.sha256"
-            - name: Extract and run the archived launcher
-              run: |
-                  $name = "voyemu-$env:VERSION"
-                  $file = "$name-windows-x64.zip"
-                  $archive = Join-Path .local/work/archive $file
-                  $line = Get-Content -LiteralPath "$archive.sha256" -Raw
-                  $expected = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-                  if ($line.TrimEnd() -cne "$expected  $file") { throw "Checksum mismatch for $file" }
-                  Expand-Archive -LiteralPath $archive -DestinationPath .local/work/extracted
-                  $launcher = Join-Path ".local/work/extracted/$name" voyemu.exe
-                  $version = & $launcher --version
-                  if ($LASTEXITCODE -ne 0 -or $version -cne "Voyemu $env:VERSION") {
-                      throw "Unexpected Windows launcher version: $version"
-                  }
-                  & $launcher --help
-                  if ($LASTEXITCODE -ne 0) { throw "Windows launcher help failed" }
-            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-              with:
-                  name: archive-windows-x64
-                  path: |
-                      .local/work/archive/*.zip
-                      .local/work/archive/*.zip.sha256
-                  if-no-files-found: error
-
     package:
         name: Package
-        needs: [prepare, checks, build, windows-archive]
+        needs: [prepare, checks, build]
         runs-on: ubuntu-24.04
         timeout-minutes: 30
         env:
@@ -220,21 +157,28 @@ jobs:
               with:
                   ref: ${{ needs.prepare.outputs.sha }}
                   persist-credentials: false
-            - uses: ./.github/actions/toolchains
-              with:
-                  set: linux
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   pattern: stage-*
                   path: .local/work/stages
             - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  name: archive-windows-x64
-                  path: .local/work/release
-            - name: Build the Unix archives and verify all sums
+                  name: windows-package
+                  path: .local/work/windows-package
+            - name: Verify the Windows pair and collect the archives
               run: |
                   chmod +x .local/work/stages/stage-linux-x64/voyemu
                   test "$(.local/work/stages/stage-linux-x64/voyemu --version)" = "Voyemu $VERSION"
+                  zip="voyemu-$VERSION-windows-x64.zip"
+                  mkdir .local/work/release
+                  (
+                      cd .local/work/windows-package
+                      set -o pipefail
+                      test "$(find . -mindepth 1 | wc -l)" -eq 2
+                      test -s "$zip" && test -s "$zip.sha256" || exit 1
+                      sha256sum "$zip" | cmp - "$zip.sha256"
+                      mv "$zip" "$zip.sha256" ../release/
+                  )
                   for host in macos-arm64 linux-x64; do
                       bash src/dev/release/archive.sh "$VERSION" "$host" ".local/work/stages/stage-$host" .local/work/release
                   done
@@ -256,9 +200,40 @@ jobs:
                       .local/work/notes.md
                   if-no-files-found: error
 
+    windows-archive:
+        name: Verify the Windows x64 archive on Windows
+        needs: package
+        runs-on: windows-2022
+        timeout-minutes: 10
+        env:
+            VERSION: ${{ inputs.version }}
+        steps:
+            - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: release
+                  path: release
+            - shell: pwsh
+              run: |
+                  $name = "voyemu-$env:VERSION"
+                  $file = "$name-windows-x64.zip"
+                  $archive = Join-Path release/release $file
+                  $lines = @(Get-Content -LiteralPath release/release/SHA256SUMS |
+                      Where-Object { ($_ -split '  ', 2)[-1] -ceq $file })
+                  if ($lines.Count -ne 1) { throw "Expected one checksum for $file" }
+                  $expected = ($lines[0] -split '  ', 2)[0]
+                  if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+                      throw "Checksum mismatch for $file"
+                  }
+                  Expand-Archive -LiteralPath $archive -DestinationPath extracted
+                  $launcher = Join-Path "extracted/$name" voyemu.exe
+                  $version = @(& $launcher --version)
+                  if ($LASTEXITCODE -ne 0 -or $version.Count -ne 1 -or $version[0] -cne "Voyemu $env:VERSION") {
+                      throw "Unexpected Windows launcher version: $version"
+                  }
+
     release:
         name: Draft release v${{ inputs.version }}
-        needs: [prepare, package]
+        needs: [prepare, package, windows-archive]
         runs-on: ubuntu-24.04
         timeout-minutes: 10
         permissions:
