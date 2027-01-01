@@ -647,36 +647,34 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
         const auto binding_file = qnx_host_bindings_path(root);
 
         if ((frontend_changed || graphics_changed) && std::filesystem::exists(binding_file)) {
-            // The CAS subject is the whole shared document, while the working keys are read and
-            // edited on its platform view: the "windows" section on Windows, the flat document
-            // elsewhere.
             const auto bytes = capture(binding_file);
             const auto document = Json::parse(bytes);
-            const auto before = qnx_host_binding_view(root, document);
-            need(before == host.refresh_source && before.at("schema") == 1,
+            need(document == host.refresh_source && document.at("schema") == 1,
                  "explicit frontend host source differs");
 
-            if (before.contains("frontend")) {
-                need(before.at("frontend") == original.at("frontend"),
+            if (document.contains("frontend")) {
+                need(document.at("frontend") == original.at("frontend"),
                      "explicit frontend host source differs");
             }
 
-            auto after = before;
+            auto after = document;
 
-            if (before.contains("frontend")) {
+            if (document.contains("frontend")) {
                 after["frontend"] = host.frontend;
             }
 
             if (!cluster.path.empty()) {
+                const auto before = qnx_host_binding_view(root, document);
                 need(before.at("graphics") == path_utf8(program) &&
                              before.at("qnx_qemu") == path_utf8(host.qnx_qemu) &&
                              before.at("angle") == path_utf8(host.angle) &&
-                             after.at("pins").is_array(),
+                             before.at("pins").is_array(),
                      "explicit shared graphics host source differs");
+                auto pins = before.at("pins");
                 unsigned replacements = 0;
                 std::set<std::filesystem::path> unique;
 
-                for (auto &item : after["pins"]) {
+                for (auto &item : pins) {
                     need(item.is_object() && item.size() == 2, "exact graphics host pin required");
                     const std::filesystem::path file =
                             path_from_utf8(item.at("path").get<std::string>());
@@ -684,8 +682,13 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
                     const auto sha = item.at("sha256").get<std::string>();
 
                     if (file == program) {
+#ifdef _WIN32
+                        // Preparation owns this section and its proof. Refresh only the launch.
+                        need(sha == new_program_sha, "current Windows graphics host pin differs");
+#else
                         need(sha == old_program_sha, "old graphics host pin differs");
                         item["sha256"] = new_program_sha;
+#endif
                         ++replacements;
                     } else {
                         need(tool_pin(root, host, file, file == host.qnx_qemu) == sha,
@@ -697,16 +700,12 @@ Json refresh_observer(const std::filesystem::path &root, const std::filesystem::
                              unique.contains(host.angle / ("libEGL" + library_suffix)) &&
                              unique.contains(host.angle / ("libGLESv2" + library_suffix)),
                      "exact graphics host dependency inventory required");
+#ifndef _WIN32
+                after["pins"] = std::move(pins);
+#endif
             }
 
-            // The updated view is merged back into the whole document, so the rest of the shared
-            // file is never dropped or rewritten.
-            auto published = after;
-#ifdef _WIN32
-            published = document;
-            published["windows"] = after;
-#endif
-            binding = {binding_file, bytes, published.dump() + "\n"};
+            binding = {binding_file, bytes, after == document ? bytes : after.dump() + "\n"};
         }
 
         const auto read = [&](const auto &file) {

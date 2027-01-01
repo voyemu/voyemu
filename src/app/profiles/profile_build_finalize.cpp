@@ -1321,18 +1321,18 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 
         return value;
     };
-    const auto shared_bindings = read_bindings();
-    Json bindings = qnx_host_binding_view(root, shared_bindings);
+    auto shared_bindings = read_bindings();
     PortableRuntimeHostBindings host;
     host.seed = seed;
     const auto scoped = native_machine_directory(root, profile, machine);
 
-    if (bindings.contains("runtime_sdk")) {
+    if (shared_bindings.contains("runtime_sdk")) {
 #ifdef _WIN32
-        host.sdk = path_from_utf8(bindings.at("runtime_sdk").at("sdk_root").get<std::string>());
+        const auto &runtime_sdk = shared_bindings.at("runtime_sdk");
+        host.sdk = path_from_utf8(runtime_sdk.at("sdk_root").get<std::string>());
         inside(root, host.sdk);
-        const auto runtime = verify_native_runtime_dependencies(
-                host.sdk, bindings.at("runtime_sdk"), {}, RuntimeSdkUse::launch);
+        const auto runtime = verify_native_runtime_dependencies(host.sdk, runtime_sdk, {},
+                                                                RuntimeSdkUse::launch);
         host.pins = runtime.at("pins").get<std::map<std::string, std::string>>();
 #else
         throw VoyemuError("PROFILE_BUILD", "Windows runtime SDK binding requires its native host");
@@ -1345,14 +1345,8 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 
     host.clean_base = (seed.empty() ? build_target(root, profile, machine) : seed) / "android";
     host.android_port = 5574;
-    // The refresh parses the shared document and CASes its platform view, so the snapshot is that
-    // same view of the shared document.
     host.require_cluster = require_cluster;
     host.refresh_host = refresh_host;
-
-    if (refresh_host) {
-        host.refresh_source = qnx_host_binding_view(root, shared_bindings);
-    }
 
     if (root_program_only) {
         need(refresh_host, "root program refresh requires stopped host migration");
@@ -1381,16 +1375,20 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 #if defined(_WIN32) || defined(__APPLE__)
     if (require_cluster && manifest.contains("qnx") && !std::filesystem::exists(binding_file)) {
         ensure_qnx_host_bindings(root, true);
-        bindings = qnx_host_binding_view(root, read_bindings());
+        shared_bindings = read_bindings();
     }
 #endif
+
+    if (refresh_host) {
+        host.refresh_source = shared_bindings;
+    }
+
     const bool passion = record_declares(portable_profile_definition(root, profile, machine, seed),
                                          ProfilePlatform::passion, ProfileBoard::sa8155);
-    host.android_port = passion ? 5590u : bindings.value("android_port", 5574u);
-    host.qmp_port = bindings.value("qmp_port", 45995u);
+    host.android_port = passion ? 5590u : shared_bindings.value("android_port", 5574u);
 
-    if (bindings.contains("frontend") && !passion) {
-        auto frontend = bindings.at("frontend");
+    if (shared_bindings.contains("frontend") && !passion) {
+        auto frontend = shared_bindings.at("frontend");
 #if defined(_WIN32) || defined(__APPLE__)
         if (refresh_host) {
             const auto program = root / ("voyemu" + exe());
@@ -1428,7 +1426,9 @@ Json activate_built_profile(const std::filesystem::path &root, std::string_view 
 #endif
 
     if ((require_cluster || refresh_cluster) && manifest.contains("qnx")) {
+        const auto bindings = qnx_host_binding_view(root, shared_bindings);
         need(!bindings.empty(), "explicit local QNX host bindings required");
+        host.qmp_port = bindings.value("qmp_port", 45995u);
         host.qnx_qemu = path_from_utf8(bindings.at("qnx_qemu").get<std::string>());
         host.graphics = path_from_utf8(bindings.at("graphics").get<std::string>());
         host.angle = path_from_utf8(bindings.at("angle").get<std::string>());

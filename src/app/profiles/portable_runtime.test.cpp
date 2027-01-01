@@ -52,6 +52,13 @@
 #endif
 using namespace voyemu;
 
+#ifdef _WIN32
+namespace voyemu {
+Json prepare_portable_windows_fixture(const std::filesystem::path &root,
+                                      const std::filesystem::path &program);
+}
+#endif
+
 // The bundled Android 9 profile on the 8155 board, read from the catalog.
 static const std::string &qinggan09_profile() {
     static const auto id =
@@ -5477,6 +5484,29 @@ int main(int argc, char **argv) {
             }
 
             check(legacy_history, "legacy activation provenance was not preserved");
+#ifdef _WIN32
+            auto canonical_host = prepare_portable_windows_fixture(app, program);
+            const auto &section = canonical_host.at("windows");
+            const std::filesystem::path canonical_engine =
+                                                section.at("qnx_qemu").get<std::string>(),
+                                        canonical_angle = section.at("angle").get<std::string>();
+            canonical_host["runtime_sdk"] = {{"sdk_root", sdk.string()}};
+            canonical_host["android_port"] =
+                    read_private_json(default_cache / "android-launch.json").at("port");
+            auto foreign = canonical_host;
+            foreign["windows"]["qnx_qemu"] = (app / "foreign.exe").string();
+            write_private_json(qnx_host_bindings_path(app), foreign);
+            bool unverified = false;
+            try {
+                bind_machine_configuration(app, profile, default_machine, canonical, program, false,
+                                           true);
+            } catch (const std::runtime_error &error) {
+                unverified = std::string_view(error.what()).starts_with("QNX_HOST:");
+            }
+
+            check(unverified && read_private_json(qnx_host_bindings_path(app)) == foreign,
+                  "foreign Windows cluster section accepted or replaced");
+#else
             const auto canonical_engine = app / ".local/toolchains/fixture-qnx" /
                                           ("qemu-system-aarch64" + tool_suffix),
                        canonical_angle = app / ".local/toolchains/fixture-angle";
@@ -5489,22 +5519,6 @@ int main(int argc, char **argv) {
 
             Json canonical_host = {{"qnx_qemu", canonical_engine.string()},
                                    {"angle", canonical_angle.string()}};
-#ifdef _WIN32
-            // Every Windows cluster launch, persistent or not, needs the verified file backend.
-            write_private_json(qnx_host_bindings_path(app), canonical_host);
-            bool unverified = false;
-            try {
-                bind_machine_configuration(app, profile, default_machine, canonical, program, false,
-                                           true);
-            } catch (const std::runtime_error &error) {
-                unverified =
-                        std::string_view(error.what()).starts_with("QNX_FILE_BACKEND_UNSUPPORTED:");
-            }
-
-            check(unverified, "Windows cluster bound without a verified file backend");
-            canonical_host["qnx_file_backend"] = {{"schema", 1},
-                                                  {"version", "11.1.2"},
-                                                  {"engine_sha256", sha256_file(canonical_engine)}};
 #endif
             write_private_json(qnx_host_bindings_path(app), canonical_host);
             check(bind_machine_configuration(app, profile, default_machine, canonical, program,
@@ -5513,7 +5527,7 @@ int main(int argc, char **argv) {
                   "Android-only migration reused the old cluster on a later cluster start");
 #ifdef _WIN32
             check(read_private_json(default_cache / "cluster-launch.json").at("qnx_file_backend") ==
-                          canonical_host.at("qnx_file_backend"),
+                          section.at("qnx_file_backend"),
                   "nonpersistent Windows cluster launch lost its file backend capability");
 #endif
             const auto clock_launch = read_private_json(default_cache / "cluster-launch.json");
@@ -8536,7 +8550,7 @@ int main(int argc, char **argv) {
                                 {"frontend", old_frontend},
                                 {"immutable_sdk_marker", "unchanged"}};
             write_private_json(qnx_host_bindings_path(root), old_host);
-            host.refresh_source = qnx_host_binding_view(root, old_host);
+            host.refresh_source = old_host;
             const auto sdk_pin = root / "sdk-unchanged.exe";
             put(sdk_pin, "unchanged SDK bytes");
             auto previous = observer_only_launch;
@@ -8604,7 +8618,7 @@ int main(int argc, char **argv) {
             auto expected_host = old_host;
             expected_host["frontend"] = expected_frontend;
             const auto refreshed_host = read_private_json(qnx_host_bindings_path(root));
-            check(qnx_host_binding_view(root, refreshed_host) == expected_host &&
+            check(refreshed_host == expected_host &&
                           refreshed_host.at("immutable_sdk_marker") == "unchanged",
                   "explicit host source pin not refreshed atomically");
             // The refresh edits the platform view, so a host-specific section is covered by the
@@ -8613,7 +8627,7 @@ int main(int argc, char **argv) {
                 // The portable top-level frontend is optional: a shared document that carries only
                 // a host section still refreshes as its own CAS subject.
                 const Json section_only{{"schema", 1}, {"windows", windows_marker}};
-                host.refresh_source = qnx_host_binding_view(root, section_only);
+                host.refresh_source = section_only;
                 write_private_json(qnx_host_bindings_path(root), section_only);
                 write_private_json(scoped / "android-launch.json", previous);
                 auto section_record = observer_only_record;
@@ -8627,6 +8641,7 @@ int main(int argc, char **argv) {
                 write_private_json(scoped / "android-launch.json", previous);
                 write_private_json(scoped / "activation.json", previous_record);
             }
+#ifndef _WIN32
             {
                 const auto qemu = root / ("qemu-system-aarch64" + program_suffix),
                            angle = root / "angle",
@@ -8789,17 +8804,15 @@ int main(int argc, char **argv) {
                 std::filesystem::remove(scoped / "cluster-launch.json");
                 host.require_cluster = false;
             }
-#ifdef _WIN32
+#else
             {
-                // A current Windows host document carries its working keys only in the "windows"
-                // section, so the cluster refresh must read and rewrite that section and leave the
-                // rest of the document alone.
-                const auto qemu = root / ("qemu-system-aarch64" + program_suffix),
-                           angle = root / "angle",
-                           qnx_disk = recorded_runtime / "qnx/host-native-lzo.bin";
-                put(qemu, "unchanged QNX engine");
-                put(angle / ("libEGL" + library_suffix), "unchanged EGL");
-                put(angle / ("libGLESv2" + library_suffix), "unchanged GLES");
+                // The factory publishes the current program pin before launch refresh.
+                std::filesystem::remove(qnx_host_bindings_path(root));
+                auto shared_host = prepare_portable_windows_fixture(root, program);
+                const auto &section = shared_host.at("windows");
+                const std::filesystem::path qemu = section.at("qnx_qemu").get<std::string>(),
+                                            angle = section.at("angle").get<std::string>();
+                const auto qnx_disk = recorded_runtime / "qnx/host-native-lzo.bin";
                 put(qnx_disk, "unchanged QNX guest image");
                 Json cluster_pins = Json::array({old_frontend.at("pins").at(0)});
 
@@ -8817,21 +8830,9 @@ int main(int argc, char **argv) {
                           {"args", Json::array({"unchanged-owned-args"})}}},
                         {"graphics", {{"executable", program.string()}, {"angle", angle.string()}}},
                         {"pins", cluster_pins}};
-                auto section_pins = cluster_pins;
-                section_pins.erase(section_pins.size() - 1);
-                const Json section{{"schema", 1},
-                                   {"qnx_qemu", qemu.string()},
-                                   {"graphics", program.string()},
-                                   {"angle", angle.string()},
-                                   {"pins", section_pins},
-                                   {"qnx_file_backend",
-                                    {{"schema", 1},
-                                     {"version", "11.1.2"},
-                                     {"engine_sha256", sha256_file(qemu)}}}};
-                const Json shared_host{
-                        {"schema", 1}, {"immutable_sdk_marker", "unchanged"}, {"windows", section}};
+                shared_host["immutable_sdk_marker"] = "unchanged";
                 write_private_json(qnx_host_bindings_path(root), shared_host);
-                host.refresh_source = qnx_host_binding_view(root, shared_host);
+                host.refresh_source = shared_host;
                 host.graphics = program;
                 host.qnx_qemu = qemu;
                 host.angle = angle;
@@ -8854,15 +8855,9 @@ int main(int argc, char **argv) {
                                               .at(0)
                                               .at("sha256") == sha256_file(program),
                       "Windows host section cluster pin was not refreshed");
-                check(qnx_host_binding_view(root, shared_written).at("pins").at(0).at("sha256") ==
-                                      sha256_file(program) &&
-                              qnx_host_binding_view(root, shared_written).at("qnx_qemu") ==
-                                      qemu.string(),
-                      "Windows host section graphics source was not refreshed");
-                check(shared_written.at("immutable_sdk_marker") == "unchanged" &&
-                              shared_written.at("windows").at("qnx_file_backend") ==
-                                      section.at("qnx_file_backend"),
-                      "Windows host section refresh changed the rest of the shared document");
+                check(shared_written == shared_host &&
+                              qnx_host_binding_view(root, shared_written) == section,
+                      "Windows launch refresh changed the proven shared document");
                 std::filesystem::remove(scoped / "cluster-launch.json");
                 host.require_cluster = false;
             }

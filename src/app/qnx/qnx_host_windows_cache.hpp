@@ -32,6 +32,8 @@ struct WindowsFactory {
     std::filesystem::path root, graphics;
     Json component, prebuilt, angle_pins;
 
+    static WindowsFactory pinned(const std::filesystem::path &root);
+
     Json current(QnxToolSet &inputs) const {
         const Check need{"QNX_HOST"};
         const auto plan = qnx_host_files(root, component, "windows",

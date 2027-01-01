@@ -249,20 +249,24 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
          "audio diagnostic differs from the selected machine profile");
     Json desired_qnx_storage = Json::object(), desired_qnx_file_backend = Json::object();
     std::filesystem::path desired_qnx_engine;
+    const auto binding_file = qnx_host_bindings_path(root);
+    const auto shared = std::filesystem::exists(binding_file)
+                                ? read_private_json(binding_file, 128 * 1024)
+                                : Json::object();
+    // Android consumes the shared settings. Only a cluster launch resolves the QNX host view.
+    const auto bindings = cluster ? qnx_host_binding_view(root, shared) : Json::object();
 
 #ifdef _WIN32
     // Every Windows launch maps its guest RAM file through the file backend of the pinned engine;
     // a launch records the verified capability of the installed engine.
     const bool windows_file_backend = cluster && !desired_diagnostic.contains("qnx");
 
-    if (windows_file_backend && std::filesystem::exists(qnx_host_bindings_path(root))) {
-        const auto local_host = qnx_host_binding_view(
-                root, read_private_json(qnx_host_bindings_path(root), 128 * 1024));
-        desired_qnx_file_backend = local_host.value("qnx_file_backend", Json::object());
+    if (windows_file_backend) {
+        desired_qnx_file_backend = bindings.value("qnx_file_backend", Json::object());
 
         if (!desired_qnx_file_backend.empty()) {
-            need(local_host.contains("qnx_qemu"), "installed QNX engine configuration required");
-            desired_qnx_engine = path_from_utf8(local_host.at("qnx_qemu").get<std::string>());
+            need(bindings.contains("qnx_qemu"), "installed QNX engine configuration required");
+            desired_qnx_engine = path_from_utf8(bindings.at("qnx_qemu").get<std::string>());
 
             if (!qnx_file_backend_supported(desired_qnx_file_backend,
                                             sha256_file(desired_qnx_engine))) {
@@ -411,14 +415,6 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
                                          ? Json::object()
                                          : Json{{"schema", 1},
                                                 {"authority", "com.voyemu.output.audio.startup"}};
-    const auto binding_file = qnx_host_bindings_path(root);
-    const auto shared = std::filesystem::exists(binding_file)
-                                ? read_private_json(binding_file, 128 * 1024)
-                                : Json::object();
-    // Android alone needs no POSIX cluster tools, even after moving the installation.
-    const auto bindings = cluster || os::host_windows ? qnx_host_binding_view(root, shared)
-                                                      : shared;
-
     const bool relocated_factory = cluster && bindings.contains("factory") && bindings != shared;
 
     if (relocated_factory) {
@@ -427,8 +423,8 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
     }
 
     const std::filesystem::path bound_runtime_sdk =
-            bindings.contains("runtime_sdk")
-                    ? path_from_utf8(bindings.at("runtime_sdk").at("sdk_root").get<std::string>())
+            shared.contains("runtime_sdk")
+                    ? path_from_utf8(shared.at("runtime_sdk").at("sdk_root").get<std::string>())
                     : std::filesystem::path{};
 #ifdef _WIN32
     const bool windows_runtime_sdk = true;
@@ -994,7 +990,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
     PortableRuntimeHostBindings host;
     host.seed = seed;
     host.sdk = runtime_sdk;
-    host.android_port = bindings.value("android_port", 5574u);
+    host.android_port = shared.value("android_port", 5574u);
     host.qmp_port = bindings.value("qmp_port", 45995u);
     host.ui_observer = prepared_observer;
 
@@ -1279,7 +1275,7 @@ std::filesystem::path bind_machine_configuration(const std::filesystem::path &ro
 
             if (record_declares(definition, ProfilePlatform::passion, ProfileBoard::sa8155)) {
                 host.android_port = 5590;
-            } else if (!bindings.contains("android_port")) {
+            } else if (!shared.contains("android_port")) {
                 host.android_port =
                         definition.value("emulator", Json::object()).value("port", 5574u);
 

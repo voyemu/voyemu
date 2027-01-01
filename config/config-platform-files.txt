@@ -32,6 +32,7 @@ src/app/prepare/java_toolchain_identity_posix.cpp thin backend: lstat identity o
 src/app/prepare/java_toolchain_identity_windows.cpp thin backend: handle identity of a Java toolchain input
 src/app/profiles/inactive_profile_posix.cpp thin backend: mode check of an inactive profile file
 src/app/profiles/inactive_profile_windows.cpp thin backend: DACL check of an inactive profile file
+src/app/qnx/qnx_host_factory_windows.cpp thin backend: pinned Windows QNX factory inputs
 src/app/qnx/qnx_host_posix.cpp TODO unify: QNX host engine binding per host
 src/app/qnx/qnx_host_windows.cpp TODO unify: QNX host engine binding per host
 src/app/qnx/qnx_host_windows.hpp TODO unify: QNX host engine binding per host
