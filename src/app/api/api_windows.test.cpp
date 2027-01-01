@@ -52,9 +52,11 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
     ensure_private_directory(root);
     const std::string profile = qinggan09_profile(), id = random_token(),
                       ownership = random_token();
-    const auto directory = root / ".local/machines" / profile / "sessions" / id,
-               active = root / ".local/machines" / profile / "active" / (profile + ".json"),
-               scoped = root / ".local/machines" / profile;
+    const auto identity = machine_identity(profile, {});
+    const auto scoped = native_machine_directory(root, profile, identity);
+    const auto directory = native_session_directory(root, profile, identity, id);
+    const auto active = native_current_active_directory(root, profile, identity) /
+                        (profile + ".json");
     ensure_private_directory(directory);
     ensure_private_directory(scoped);
     auto put = [](const auto &file) {
@@ -82,8 +84,7 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
                           {"origin", "voyemu-native-supervisor"},
                           {"creator_pid", 0xfffffff0u}};
     const std::string source_pin(64, 'f');
-    const auto runtime_root = root / ".local/machines" / profile / "portable" /
-                              ("portable-" + source_pin);
+    const auto runtime_root = scoped / "portable" / ("portable-" + source_pin);
     ensure_private_directory(runtime_root / "android-machine/base");
     const Json launch{
             {"machine", (runtime_root / "android-machine").string()},
@@ -268,6 +269,7 @@ void owned_recovery_tests(const std::filesystem::path &base, const std::filesyst
     const auto interrupted_stop = [&](const std::filesystem::path &seed) {
         // The absent supervisor left a claimed physical machine, not just an SDK lease.
         MachineSupervisorLock(seed).reserve(directory);
+        require_machine_epoch(seed, native_session_directory(root, profile, identity, id));
         const Json handoff{
                 {"seed", seed.string()},
                 {"parent", {{"pid", GetCurrentProcessId()}, {"start", "fixture"}}},

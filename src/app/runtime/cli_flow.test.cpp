@@ -1040,9 +1040,10 @@ int main(int argc, char **argv) try {
 
         { std::ofstream(machine / "build.prop") << "ro.build.version.incremental=9767327\n"; }
         const auto prepared_config_sha256 = sha256_file(machine / "config.ini");
-        const auto config_template = root / ".local/machines" / qinggan09_profile() /
-                                     "config-template.ini";
-        ensure_private_directory(config_template.parent_path());
+        const auto configuration = native_runtime_directory(root);
+        const auto launch_directory = configuration / qinggan09_profile();
+        const auto config_template = launch_directory / "config-template.ini";
+        ensure_private_directory(launch_directory);
         std::filesystem::copy_file(machine / "config.ini", config_template);
         std::map<std::filesystem::path, std::string> disk_hashes;
 
@@ -1129,10 +1130,6 @@ int main(int argc, char **argv) try {
         }
 
         require(port <= 5682, "no isolated fixture console port available");
-        auto configuration = root / ".local/machines";
-        ensure_private_directory(configuration);
-        const auto launch_directory = configuration / qinggan09_profile();
-        ensure_private_directory(launch_directory);
         const auto write_cluster_fixture = [&](Json specification) {
             // Every host keeps the guest RAM in the session file, as a prepared launch records.
             specification["ram_backend"] = "file";
@@ -1294,6 +1291,11 @@ int main(int argc, char **argv) try {
                 {"assets", (selected_machine / "ui/wheel").string()},
                 {"fonts", (selected_machine / "ui/fonts").string()},
                 {"splash", (selected_machine / "ui/splash.png").string()}};
+
+        const auto scope = native_machine_directory(root, qinggan09_profile(),
+                                                    machine_identity(qinggan09_profile(), {}));
+        require(launch.at("frontend").at("state") == path_utf8(scope / "state/placement.json"),
+                "fixture placement path differs from the launch scope");
 
         if (!gpu_mode.empty()) {
             launch["gpuMode"] = gpu_mode;
@@ -2872,7 +2874,8 @@ int main(int argc, char **argv) try {
                                     selection.at("launch_multimedia") == true &&
                                     selection.at("launch_cluster") == false &&
                                     selection.at("launch_disks")
-                                            .contains("android/userdata-qemu.img") &&
+                                            .contains(path_utf8(std::filesystem::path("android") /
+                                                                "userdata-qemu.img")) &&
                                     selection.at("launch_storage") ==
                                             read_private_json(session / "machine-claimed.json")
                                                     .at("launch_storage"),
