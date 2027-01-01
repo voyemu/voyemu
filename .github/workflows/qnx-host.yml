@@ -29,7 +29,26 @@ permissions:
     contents: read
 
 jobs:
+    # Restore once: matrix legs can disagree after eviction. Keep the bytes for this run.
+    restore:
+        name: Restore ${{ inputs.host }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        outputs:
+            route: ${{ steps.select.outputs.route }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - id: select
+              uses: ./.github/actions/restore-asset
+              with:
+                  kind: qnx-host-${{ inputs.host }}
+                  key: ${{ inputs.key }}
+
     build:
+        needs: restore
+        if: needs.restore.outputs.route == 'build'
         name: Build ${{ inputs.host }} (${{ matrix.copy }})
         strategy:
             fail-fast: false
@@ -37,8 +56,6 @@ jobs:
                 copy: [asset, repeat]
         runs-on: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].runner }}
         timeout-minutes: 180
-        outputs:
-            cached: ${{ steps.cache.outputs.cache-hit }}
         defaults:
             run:
                 shell: bash
@@ -46,22 +63,13 @@ jobs:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - id: cache
-              if: inputs.key != ''
-              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: .local/work/qnx-host-${{ inputs.host }}/asset
-                  key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
-                  lookup-only: true
             # The set of the runner: Zig, CMake, Ninja and the JDK; the recipe runs that Ninja.
             - uses: ./.github/actions/toolchains
-              if: steps.cache.outputs.cache-hit != 'true'
               with:
                   set: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].set }}
-            - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+            - if: runner.os == 'macOS'
               run: sudo xcode-select --switch /Library/Developer/CommandLineTools
             - name: Build the recipe runner
-              if: steps.cache.outputs.cache-hit != 'true'
               env:
                   TOOLCHAIN: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].toolchain }}
                   TEST: ${{ fromJSON('{"macos-arm64":{"runner":"macos-15","set":"macos","toolchain":"zig-macos-arm64","test":"qnx_host_test"},"linux-x64":{"runner":"ubuntu-24.04","set":"linux","toolchain":"zig-linux-x64","test":"qnx_host_test"},"windows-x64":{"runner":"windows-2022","set":"windows","toolchain":"zig-windows-x64","test":"qnx_host_windows_test"}}')[inputs.host].test }}
@@ -73,7 +81,6 @@ jobs:
             # macOS and Linux build with the CMake recipe, and qnx_host_test checks its payload and
             # writes the asset tree; Windows still builds with the C++ recipe of qnx_host_windows_test.
             - name: Build the engine from the recipe
-              if: steps.cache.outputs.cache-hit != 'true'
               env:
                   COPY: ${{ matrix.copy }}
                   HOST: ${{ inputs.host }}
@@ -118,7 +125,6 @@ jobs:
             # the Windows recipe pins all its tools.
             # The pack job adds the archive and its SHA-256 to these runner fields of build.json.
             - name: Record the build
-              if: steps.cache.outputs.cache-hit != 'true'
               run: |
                   if [[ "$RUNNER_OS" == macOS ]]; then
                       tools="\"macOS $(sw_vers --productVersion)\", \"$(xcrun clang --version | sed -n 1p)\", \"$(/usr/bin/python3 --version)\""
@@ -130,8 +136,7 @@ jobs:
                   printf '"runner": "%s %s", "tools": [%s]\n' "$ImageOS" "$ImageVersion" "$tools" \
                       > .local/work/qnx-host/out/runner.txt
                   cat .local/work/qnx-host/out/runner.txt
-            - if: steps.cache.outputs.cache-hit != 'true'
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-${{ matrix.copy }}-tree
                   path: .local/work/qnx-host/out/
@@ -142,7 +147,6 @@ jobs:
     pack:
         name: Pack ${{ inputs.host }} (${{ matrix.copy }})
         needs: build
-        if: needs.build.outputs.cached != 'true'
         strategy:
             fail-fast: false
             matrix:
@@ -194,7 +198,6 @@ jobs:
     sources:
         name: Sources ${{ inputs.host }}
         needs: build
-        if: needs.build.outputs.cached != 'true'
         runs-on: ubuntu-24.04
         timeout-minutes: 30
         steps:
@@ -216,63 +219,42 @@ jobs:
 
     asset:
         name: Compare ${{ inputs.host }}
-        needs: [build, pack, sources]
+        needs: [restore, build, pack, sources]
         if: >-
-            ${{ !cancelled() && needs.build.result == 'success' && (needs.build.outputs.cached == 'true' ||
-                (needs.pack.result == 'success' && needs.sources.result == 'success')) }}
+            ${{ !cancelled() && needs.restore.result == 'success' && (needs.restore.outputs.route == 'cached' ||
+                (needs.build.result == 'success' && needs.pack.result == 'success' && needs.sources.result == 'success')) }}
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - id: cache
-              if: inputs.key != ''
-              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            - if: needs.restore.outputs.route == 'cached'
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
+                  name: qnx-host-${{ inputs.host }}-cached
                   path: .local/work/qnx-host-${{ inputs.host }}/asset
-                  key: asset-qnx-host-${{ inputs.host }}-${{ inputs.key }}
-            - if: steps.cache.outputs.cache-hit != 'true'
+            - if: needs.restore.outputs.route == 'build'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-asset
                   path: .local/work/qnx-host-${{ inputs.host }}/asset
-            - if: steps.cache.outputs.cache-hit != 'true'
+            - if: needs.restore.outputs.route == 'build'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-repeat
                   path: .local/work/qnx-host-${{ inputs.host }}/repeat
-            - if: steps.cache.outputs.cache-hit != 'true'
+            - if: needs.restore.outputs.route == 'build'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
                   name: qnx-host-${{ inputs.host }}-sources
                   path: .local/work/qnx-host-${{ inputs.host }}/asset
-            # The Windows engine inside the archive must be the executable that qnx-host.json pins.
-            - name: Compare both engines and list the files
-              if: steps.cache.outputs.cache-hit != 'true'
+            - name: Verify the restored files or compare both builds
               env:
-                  HOST: ${{ inputs.host }}
-              run: |
-                  ASSET="qnx-host-$HOST.zip"
-                  cd ".local/work/qnx-host-$HOST"
-                  cmp "asset/$ASSET" "repeat/$ASSET" || { echo "The two builds differ" >&2; exit 1; }
-                  cd asset
-                  sha256sum -c "qnx-host-$HOST-sources.tar.sha256"
-                  if [[ "$HOST" == windows-x64 ]]; then
-                      engine=qemu-system-aarch64.exe
-                      expected=$(cd "$GITHUB_WORKSPACE" && cmake -DMODE=windows-engine -P src/dev/ci/qnx-host-json.cmake)
-                      IFS=$'\t' read -r sha bytes <<< "$expected"
-                      [[ $(unzip -p "$ASSET" "$engine" | sha256sum | cut -d' ' -f1) == "$sha" ]] || {
-                          echo "Windows QNX engine differs from the pinned SHA-256" >&2
-                          exit 1
-                      }
-                      [[ $(unzip -p "$ASSET" "$engine" | wc -c) -eq "$bytes" ]] || {
-                          echo "Windows QNX engine differs from the pinned byte extent" >&2
-                          exit 1
-                      }
-                  fi
-                  bash "$GITHUB_WORKSPACE/src/dev/ci/asset-sums.sh" "qnx-host-$HOST" .
-            - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+                  KIND: qnx-host-${{ inputs.host }}
+                  ROUTE: ${{ needs.restore.outputs.route }}
+              run: bash src/dev/ci/matrix-asset.sh "$KIND" "$ROUTE"
+            - if: inputs.key != '' && needs.restore.outputs.route == 'build'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: .local/work/qnx-host-${{ inputs.host }}/asset

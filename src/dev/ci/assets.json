@@ -79,6 +79,8 @@
             "kernel": "passion",
             "inputs": [
                 ".github/workflows/kernels.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "profiles/common-passion/components/kernel",
                 "profiles/common-qinggan-11/components/kernel",
                 "src/prepare/kernel",
@@ -97,6 +99,8 @@
             "kernel": "passion",
             "inputs": [
                 ".github/workflows/kernels.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "profiles/common-passion/components/kernel",
                 "profiles/common-qinggan-11/components/kernel",
                 "src/prepare/kernel",
@@ -115,6 +119,8 @@
             "kernel": "qinggan-09",
             "inputs": [
                 ".github/workflows/kernels.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "profiles/common-qinggan-09/components/kernel",
                 "src/prepare/kernel",
                 "src/prepare/java/com/voyemu/prepare/Downloads.java",
@@ -132,6 +138,8 @@
             "kernel": "qinggan-11",
             "inputs": [
                 ".github/workflows/kernels.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "profiles/common-qinggan-11/components/kernel",
                 "src/prepare/kernel",
                 "src/prepare/java/com/voyemu/prepare/Downloads.java",
@@ -149,6 +157,8 @@
             "kernel": "qinggan-11",
             "inputs": [
                 ".github/workflows/kernels.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "profiles/common-qinggan-11/components/kernel",
                 "src/prepare/kernel",
                 "src/prepare/java/com/voyemu/prepare/Downloads.java",
@@ -175,6 +185,8 @@
             "extra": ["build.json", "qnx-host-linux-x64-sources.tar", "qnx-host-linux-x64-sources.tar.sha256"],
             "inputs": [
                 ".github/workflows/qnx-host.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "src/app/qnx-host*.json",
                 "src/app/qnx/qnx_host*",
                 "src/dev/qnx",
@@ -189,6 +201,8 @@
             "extra": ["build.json", "qnx-host-macos-arm64-sources.tar", "qnx-host-macos-arm64-sources.tar.sha256"],
             "inputs": [
                 ".github/workflows/qnx-host.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "src/app/qnx-host*.json",
                 "src/app/qnx/qnx_host*",
                 "src/dev/qnx",
@@ -205,6 +219,8 @@
                 ".github/workflows/assets-windows.yml",
                 "src/dev/ci/windows-tools.cmake",
                 ".github/workflows/qnx-host.yml",
+                ".github/actions/restore-asset",
+                "src/dev/ci/matrix-asset.sh",
                 "src/app/qnx-host*.json",
                 "src/app/qnx/qnx_host*",
                 "src/dev/qnx",

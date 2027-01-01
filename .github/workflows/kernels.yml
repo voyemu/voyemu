@@ -29,7 +29,26 @@ permissions:
     contents: read
 
 jobs:
+    # Restore once: matrix legs can disagree after eviction. Keep the bytes for this run.
+    restore:
+        name: Restore ${{ inputs.kind }}
+        runs-on: ubuntu-24.04
+        timeout-minutes: 15
+        outputs:
+            route: ${{ steps.select.outputs.route }}
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+              with:
+                  persist-credentials: false
+            - id: select
+              uses: ./.github/actions/restore-asset
+              with:
+                  kind: ${{ inputs.kind }}
+                  key: ${{ inputs.key }}
+
     build:
+        needs: restore
+        if: needs.restore.outputs.route == 'build'
         name: Build ${{ inputs.kind }} (${{ matrix.copy }})
         runs-on: ubuntu-24.04
         timeout-minutes: 300
@@ -37,30 +56,18 @@ jobs:
             fail-fast: false
             matrix:
                 copy: [asset, repeat]
-        outputs:
-            cached: ${{ steps.cache.outputs.cache-hit }}
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
                   persist-credentials: false
-            - id: cache
-              if: inputs.key != ''
-              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-              with:
-                  path: .local/work/${{ inputs.kind }}/asset
-                  key: asset-${{ inputs.kind }}-${{ inputs.key }}
-                  lookup-only: true
             - name: Check the toolchain cache key fixtures
-              if: steps.cache.outputs.cache-hit != 'true'
               run: bash src/dev/ci/toolchains-cache-key.test.sh
             # Restores or installs the JDK, Zig, the NDK host toolchain, the kernel source and the API 30 emulator
             # images of the ABI, and restores the host tools and clang that the build stage installs.
             - uses: ./.github/actions/toolchains
-              if: steps.cache.outputs.cache-hit != 'true'
               with:
                   set: ${{ inputs.kind }}
             - name: Build the kernel
-              if: steps.cache.outputs.cache-hit != 'true'
               env:
                   KIND: ${{ inputs.kind }}
                   COPY: ${{ matrix.copy }}
@@ -69,13 +76,11 @@ jobs:
                   for tool in bash perl bc cpio; do command -v "$tool"; done
                   cmake "-DKIND=$KIND" "-DOUTPUT=$PWD/.local/work/$KIND/$COPY" -DPARALLEL=4 -P src/dev/ci/asset-build.cmake
             - name: List the built files
-              if: steps.cache.outputs.cache-hit != 'true'
               env:
                   KIND: ${{ inputs.kind }}
                   COPY: ${{ matrix.copy }}
               run: bash src/dev/ci/asset-sums.sh "$KIND" ".local/work/$KIND/$COPY"
-            - if: steps.cache.outputs.cache-hit != 'true'
-              uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
                   name: ${{ inputs.kind }}-${{ matrix.copy }}
                   path: .local/work/${{ inputs.kind }}/${{ matrix.copy }}/
@@ -83,32 +88,37 @@ jobs:
 
     asset:
         name: Compare ${{ inputs.kind }}
-        needs: build
+        needs: [restore, build]
+        if: >-
+            ${{ !cancelled() && needs.restore.result == 'success' && (needs.restore.outputs.route == 'cached' ||
+                needs.build.result == 'success') }}
         runs-on: ubuntu-24.04
         timeout-minutes: 15
         steps:
-            - id: cache
-              if: inputs.key != ''
-              uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
               with:
-                  path: .local/work/${{ inputs.kind }}/asset
-                  key: asset-${{ inputs.kind }}-${{ inputs.key }}
-            - if: steps.cache.outputs.cache-hit != 'true'
+                  persist-credentials: false
+            - if: needs.restore.outputs.route == 'cached'
               uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
               with:
-                  pattern: ${{ inputs.kind }}-*
-                  path: .local/work/${{ inputs.kind }}
-            - name: Compare both builds and verify the files
-              if: steps.cache.outputs.cache-hit != 'true'
+                  name: ${{ inputs.kind }}-cached
+                  path: .local/work/${{ inputs.kind }}/asset
+            - if: needs.restore.outputs.route == 'build'
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: ${{ inputs.kind }}-asset
+                  path: .local/work/${{ inputs.kind }}/asset
+            - if: needs.restore.outputs.route == 'build'
+              uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+              with:
+                  name: ${{ inputs.kind }}-repeat
+                  path: .local/work/${{ inputs.kind }}/repeat
+            - name: Verify the restored files or compare both builds
               env:
                   KIND: ${{ inputs.kind }}
-              run: |
-                  cd ".local/work/$KIND"
-                  mv "$KIND-asset" asset
-                  diff -r asset "$KIND-repeat"
-                  cd asset
-                  sha256sum -c SHA256SUMS
-            - if: inputs.key != '' && steps.cache.outputs.cache-hit != 'true'
+                  ROUTE: ${{ needs.restore.outputs.route }}
+              run: bash src/dev/ci/matrix-asset.sh "$KIND" "$ROUTE"
+            - if: inputs.key != '' && needs.restore.outputs.route == 'build'
               uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
               with:
                   path: .local/work/${{ inputs.kind }}/asset
