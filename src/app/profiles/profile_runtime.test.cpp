@@ -30,6 +30,14 @@ int main() try {
               "copy has independent readable runtime scope");
         check(native_session_directory(root, profile, copy, id) == base / variant / "sessions" / id,
               "session belongs to selected machine");
+
+        for (const auto &machine : {unnamed, named, copy}) {
+            const auto directory = native_session_directory(root, profile, machine, id);
+            check(directory.native() ==
+                          std::filesystem::absolute(directory).lexically_normal().native(),
+                  "active session directory must match the supervisor's serialized owner path");
+        }
+
         check(native_current_active_directory(root, profile, copy) == base / variant / "active",
               "active owner belongs to selected machine");
         check(canonical_machine_name(profile, "") == profile &&

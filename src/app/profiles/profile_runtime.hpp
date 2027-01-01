@@ -5,7 +5,7 @@
 #include <stdexcept>
 namespace voyemu {
 inline std::filesystem::path native_runtime_directory(const std::filesystem::path &root) {
-    return root / ".local/machines";
+    return root / ".local" / "machines";
 }
 
 // The canonical machine is selected either unnamed or by its profile name; both spell one scope,
