@@ -986,10 +986,10 @@ int main(int argc, char **argv) try {
         const auto metadata = directory / "ui-observer.json";
         const Json connection = {
                 {"boot_id", "retry-boot"}, {"observer_pid", 777}, {"auth", "private-retry-token"}};
-        write_private_json(metadata, {{"schema", 1},
-                                      {"session_id", id},
-                                      {"android_pid", 123},
-                                      {"connection", connection}});
+        const Json owner = {{"schema", 1},
+                            {"session_id", id},
+                            {"android_pid", 123},
+                            {"connection", connection}};
         unsigned ui_reads = 0, hellos = 0;
         bool continuous = false, wrong_boot = false, slow_read = false;
         std::string reason = "window_changed";
@@ -1012,6 +1012,8 @@ int main(int argc, char **argv) try {
 
             if (slow_read) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(300));
+            } else if (continuous && ui_reads == 2) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(budget));
             }
 
             if (continuous || ui_reads == 1) {
@@ -1037,6 +1039,19 @@ int main(int argc, char **argv) try {
 
             return retry_api.call(value).at("result").at("multimedia")[0];
         };
+
+        // Session discovery may exhaust the deadline before owner lookup.
+        retries_guest->owner = [&](const Json &, bool, int budget) {
+            assert(budget > 0 && budget <= 20);
+            std::this_thread::sleep_for(std::chrono::milliseconds(budget));
+
+            return owner;
+        };
+        const auto early = query(20);
+        assert(early.at("error").at("code") == "TREE_TIMEOUT_UNKNOWN" && ui_reads == 0 &&
+               hellos == 0 && early.dump().find("cause=TREE_REJECTED") == std::string::npos);
+        retries_guest->owner = {};
+        write_private_json(metadata, owner);
 
         for (const auto *transient : {"window_changed", "display_changed", "snapshot_busy"}) {
             reason = transient;
@@ -1065,9 +1080,12 @@ int main(int argc, char **argv) try {
         wrong_boot = false;
         ui_reads = hellos = 0;
         continuous = true;
-        auto timeout = query(20);
-        assert(timeout.at("error").at("code") == "TREE_TIMEOUT_UNKNOWN" && ui_reads > 1 &&
-               timeout.dump().find("cause=TREE_REJECTED") != std::string::npos);
+        const auto before_retry = calls;
+        auto timeout = query(500);
+        assert(timeout.at("error").at("code") == "TREE_TIMEOUT_UNKNOWN" && ui_reads == 2 &&
+               calls == before_retry + 1 && hellos == 1 &&
+               timeout.at("error").at("message").get<std::string>().ends_with(
+                       "cause=TREE_REJECTED; reason=window_changed; attempts=2"));
         // Leave time for owned metadata discovery; the observer itself must exhaust the budget.
         ui_reads = hellos = 0;
         slow_read = true;
