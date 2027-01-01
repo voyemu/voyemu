@@ -13,6 +13,7 @@
 #include "qnx_host_prebuilt.hpp"
 #include "qnx_host_windows.hpp"
 #include "qnx_host_windows_cache.hpp"
+#include "qnx_host_windows_compiler.hpp"
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -578,14 +579,20 @@ Json install_qnx_host_windows_source(const std::filesystem::path &root, bool off
                         "  fi\n"
                         "  set -- \"$@\" \"$a\"\n"
                         "done\n") +
-            "MSYS2_ARG_CONV_EXCL='' exec " + z;
-    // Zig emits CodeView and a PDB signature by default and lld stamps the link time; stripping,
-    // /Brepro and the prefix map make the engine independent of the build time and root.
-    const auto flags = " -target x86_64-windows-gnu -UNDEBUG -s -Wl,-Brepro -ffile-prefix-map=" +
-                       shell(root.generic_string() + "=.") + " \"$@\"";
-    wrapper("cc", zig_command + " cc" + flags);
-    wrapper("cxx", zig_command + " c++" + flags);
-    wrapper("ar", zig_command + " ar \"$@\"");
+            "MSYS2_ARG_CONV_EXCL=";
+    // Keep the Windows spelling in the macro maps, but still let MSYS convert ordinary argv.
+    const auto compiler = zig_command + "'-fmacro-prefix-map=' exec " + z;
+    // Stripping, /Brepro and the prefix maps keep builds independent of the build time and root.
+    std::string flags;
+
+    for (const auto &flag : qnx_windows_compiler_flags(root, build, sources, source_key)) {
+        flags += " " + shell(flag);
+    }
+
+    flags += " \"$@\"";
+    wrapper("cc", compiler + " cc" + flags);
+    wrapper("cxx", compiler + " c++" + flags);
+    wrapper("ar", zig_command + "'' exec " + z + " ar \"$@\"");
     // The rc adapter answers the meson windres detection
     // probe (single '/?' argument) so configure detects a windows resource compiler.
     wrapper("rc",

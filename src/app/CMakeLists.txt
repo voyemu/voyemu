@@ -949,6 +949,21 @@ if(BUILD_TESTING)
     add_executable(qnx_host_windows_test qnx/qnx_host_windows.test.cpp)
     target_link_libraries(qnx_host_windows_test PRIVATE voyemu_zip)
     voyemu_add_test(qnx_host_windows LABELS host TIMEOUT 60 COMMAND qnx_host_windows_test)
+    if(NOT CMAKE_CROSSCOMPILING OR CMAKE_HOST_SYSTEM_NAME STREQUAL CMAKE_SYSTEM_NAME)
+        if(CMAKE_HOST_WIN32)
+            set(qnx_zig_host windowsBuild)
+        elseif(CMAKE_HOST_APPLE)
+            set(qnx_zig_host macosBuild)
+        else()
+            set(qnx_zig_host linuxBuild)
+        endif()
+        string(JSON qnx_zig_dir GET "${voyemu_toolchain_json}" developerTools ${qnx_zig_host} zig directory)
+        set(qnx_compiler "${CMAKE_CURRENT_SOURCE_DIR}/../dev/qnx/qnx_host_windows_compiler")
+        add_executable(qnx_host_windows_compiler_test "${qnx_compiler}.test.cpp")
+        voyemu_add_test(qnx_host_windows_compiler LABELS host TIMEOUT 60 COMMAND ${CMAKE_COMMAND}
+            "-DFLAGS=$<TARGET_FILE:qnx_host_windows_compiler_test>" "-DZIG=${voyemu_project_root}/${qnx_zig_dir}/zig${CMAKE_EXECUTABLE_SUFFIX}"
+            -P "${qnx_compiler}.test.cmake")
+    endif()
     if(WIN32)
         # The C++ recipe of the Windows engine that the qnx-host workflow runs; the launcher never
         # builds the engine.
