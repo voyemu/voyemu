@@ -294,9 +294,10 @@ inline void qnx_host_folder(const std::filesystem::path &path, std::set<std::str
             "linked engine folder");
 
     for (const auto &item : std::filesystem::directory_iterator(path)) {
+        const auto member = os::filesystem_call_path(item.path());
         require(names.erase(item.path().filename().string()) == 1 &&
-                        std::filesystem::is_regular_file(item.symlink_status()) &&
-                        std::filesystem::hard_link_count(item.path()) == 1,
+                        std::filesystem::is_regular_file(std::filesystem::symlink_status(member)) &&
+                        std::filesystem::hard_link_count(member) == 1,
                 "foreign or linked engine file");
     }
 

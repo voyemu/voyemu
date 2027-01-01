@@ -480,6 +480,12 @@ void installed_pin_tests(const std::filesystem::path &scratch) {
                install_cached_windows_qnx_host(root, component, 0, second_pin, true);
            }).empty(),
           "foreign Windows installed payload remains rejected");
+    // The executable can exceed MAX_PATH even when its parent does not.
+    const auto engine = path_from_utf8(second.at("executable").get<std::string>());
+    check(engine == engine.lexically_normal() &&
+                  engine.parent_path().parent_path() == pinned_asset_cache(root),
+          "the installed executable keeps its logical path");
+    std::filesystem::remove(os::filesystem_call_path(engine));
 }
 } // namespace
 

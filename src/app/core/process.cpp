@@ -2,6 +2,7 @@
 #include "error.hpp"
 #include "interruption.hpp"
 #include "os/digest.hpp"
+#include "os/fs.hpp"
 #include "os/random.hpp"
 #include "os/socket.hpp"
 #include "process_internal.hpp"
@@ -94,7 +95,9 @@ std::string sha256_file(const std::filesystem::path &path) {
 
 std::string sha256_file(const std::filesystem::path &path,
                         const std::function<void(std::uint64_t)> &advance) {
-    if (std::filesystem::is_symlink(path) || !std::filesystem::is_regular_file(path)) {
+    const auto input = os::filesystem_call_path(path);
+
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(input))) {
         throw VoyemuError("PIN_PATH", "regular nonsymlink input required");
     }
 
@@ -103,7 +106,7 @@ std::string sha256_file(const std::filesystem::path &path,
     std::ifstream file;
     file.rdbuf()->pubsetbuf(stream_buffer.data(),
                             static_cast<std::streamsize>(stream_buffer.size()));
-    file.open(path, std::ios::binary);
+    file.open(input, std::ios::binary);
 
     if (!file) {
         throw VoyemuError("PIN_READ", "cannot open input");
@@ -131,17 +134,19 @@ std::string sha256_file(const std::filesystem::path &path,
 
 std::string sha256_file_range(const std::filesystem::path &path, std::uint64_t offset,
                               std::uint64_t bytes) {
-    if (std::filesystem::is_symlink(path) || !std::filesystem::is_regular_file(path)) {
+    const auto input = os::filesystem_call_path(path);
+
+    if (!std::filesystem::is_regular_file(std::filesystem::symlink_status(input))) {
         throw VoyemuError("PIN_PATH", "regular nonsymlink input required");
     }
 
-    std::ifstream file(path, std::ios::binary);
+    std::ifstream file(input, std::ios::binary);
 
     if (!file) {
         throw VoyemuError("PIN_READ", "cannot open input");
     }
 
-    const auto size = std::filesystem::file_size(path);
+    const auto size = std::filesystem::file_size(input);
 
     if (offset > size || bytes > size - offset) {
         throw VoyemuError("PIN_RANGE", "bounded file range required");

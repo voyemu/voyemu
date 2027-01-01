@@ -1,4 +1,5 @@
 #include "core/process.hpp"
+#include "os/fs.hpp"
 #ifndef _WIN32
 #include <sys/stat.h>
 #endif
@@ -627,6 +628,16 @@ int main(int argc, char **argv) try {
     assert(sha256_file_range(path, 13, 65540) ==
            sha256_bytes(std::string_view(memory_vector).substr(13, 65540)));
     assert(sha256_file_range(path, memory_vector.size(), 0) == sha256_bytes(""));
+
+    const auto deep = std::filesystem::canonical(directory) / std::string(120, 'd') /
+                      std::string(120, 'e');
+    const auto long_file = deep / "qemu-system-aarch64.exe";
+    std::filesystem::create_directories(os::filesystem_call_path(deep));
+    std::filesystem::copy_file(path, os::filesystem_call_path(long_file));
+    assert(sha256_file(long_file) == sha256_file(path));
+    assert(sha256_file_range(long_file, 13, 65540) == sha256_file_range(path, 13, 65540));
+    std::filesystem::remove(os::filesystem_call_path(long_file));
+    std::filesystem::remove(os::filesystem_call_path(deep));
 
     for (const auto range : std::vector<std::pair<std::uint64_t, std::uint64_t>>{
                  {memory_vector.size() + 1, 0}, {memory_vector.size(), 1}, {1, UINT64_MAX}}) {
